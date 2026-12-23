@@ -535,6 +535,8 @@ const PlanEditor = Html.component({
     saved: Schema.NullOr(TrainingPlan),
     old: Schema.Boolean,
     routeId: Schema.NullOr(Schema.String),
+    /** The template of the run to plan, or `null`. */
+    templateId: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
   model: PlanModel,
@@ -761,7 +763,13 @@ const PlanEditor = Html.component({
         TodayCard(h, { key: `today-${userId}`, props: { userId, shown } }),
         WeekTable(h, {
           key: `week-${userId}`,
-          props: { userId, weeks: block.weeks, routeId: h.props.routeId, shown },
+          props: {
+            userId,
+            weeks: block.weeks,
+            routeId: h.props.routeId,
+            templateId: h.props.templateId,
+            shown,
+          },
         }),
         goalPart(h, model, goal),
         seasonPart(h, view, h.props, unit),
@@ -802,6 +810,8 @@ export const PlanPage = Html.component({
     userId: Schema.String,
     /** The route of the run to plan, or `null`. */
     routeId: Schema.NullOr(Schema.String),
+    /** The template of the run to plan, or `null`. */
+    templateId: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
   model: Schema.Null,
@@ -823,6 +833,7 @@ export const PlanPage = Html.component({
                 saved: document.plan,
                 old: isOld(h.queries.plan),
                 routeId: h.props.routeId,
+                templateId: h.props.templateId,
                 shown: h.props.shown,
               },
             }),

@@ -31,8 +31,10 @@ export const AppRoute = Route.union({
   RouteEditor: Route.make("/prepare/routes/:routeId/edit", {
     params: { routeId: Schema.NonEmptyString },
   }),
-  /** `route` is the route of a new run: the page opens the sheet with it. */
-  Plan: Route.make("/plan", { search: { route: Schema.optional(Schema.String) } }),
+  /** `route` and `workout` are the route and the template of a new run: the page opens the sheet with them. */
+  Plan: Route.make("/plan", {
+    search: { route: Schema.optional(Schema.String), workout: Schema.optional(Schema.String) },
+  }),
   Settings: Route.make("/settings"),
   Watch: Route.make("/watch"),
   SignIn: Route.make("/signin"),

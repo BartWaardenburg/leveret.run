@@ -12,8 +12,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Head, UiSchema } from "effect/ui";
+import type * as HttpClient from "effect/http/HttpClient";
+import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { Command, Component, Head, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "../clock.ts";
 import { compareTable } from "../compareTable.ts";
@@ -40,6 +41,7 @@ import {
   onActiveScale,
   POWER_SOURCE_NAMES,
 } from "../runStats.ts";
+import { todayOf as scheduleToday } from "../scheduled.ts";
 import {
   ariaFlag,
   loading,
@@ -50,12 +52,7 @@ import {
   unreadableNotice,
   valueText,
 } from "../view.ts";
-import {
-  cpHistoryCard,
-  type PowerDuration,
-  powerDurationCard,
-  unfittedCard,
-} from "./fitness/cpCards.ts";
+import { cpHistoryCard, type PowerDuration, powerDurationCard } from "./fitness/cpCards.ts";
 import {
   CHART_RANGES,
   ChartRange,
@@ -78,6 +75,7 @@ import {
   wholeText,
   windowDays,
 } from "./fitness/data.ts";
+import { StartCpCard } from "./fitness/StartCpCard.ts";
 import { gapView } from "./plan/goalCard.ts";
 import { loadChart } from "./fitness/loadChart.ts";
 
@@ -589,6 +587,12 @@ const powerDuration = (rows: ReadonlyArray<CpRow>): PowerDuration | null => {
   };
 };
 
+/** The side column with the power duration model, or `null` without a fitted CP. */
+const powerDurationSide = (h: Html.H<FitnessMessage>, rows: ReadonlyArray<CpRow>) => {
+  const pd = powerDuration(rows);
+  return pd === null ? null : h.div.class("rr-fit-side").children(powerDurationCard(h, pd));
+};
+
 /** The predicted time of the goal distance, or of the half marathon without a goal race. */
 const racePrediction = (
   h: Html.H<FitnessMessage>,
@@ -596,24 +600,28 @@ const racePrediction = (
   unit: DistanceUnit,
 ) => {
   const main = mainPrediction(shownValue(prediction));
-  return main === null
-    ? gapView(h, predictionGap(prediction))
-    : compareTable(h, {
-        label: "Prediction",
-        columns: ["Prediction", "Low", "Predicted", "High"],
-        strong: [1],
-        rows: [
-          {
-            key: "prediction",
-            name: raceName(main.distanceM, unit),
-            cells: [
-              clockText(main.lowSeconds),
-              clockText(main.seconds),
-              clockText(main.highSeconds),
-            ],
-          },
-        ],
-      });
+  const gap = main === null ? predictionGap(prediction) : null;
+  // The start card on this page is where the link of the gap goes.
+  return gap === "no-cp"
+    ? h.p.class("rr-plan-gap", "rr-muted").children("No CP")
+    : main === null
+      ? gapView(h, gap)
+      : compareTable(h, {
+          label: "Prediction",
+          columns: ["Prediction", "Low", "Predicted", "High"],
+          strong: [1],
+          rows: [
+            {
+              key: "prediction",
+              name: raceName(main.distanceM, unit),
+              cells: [
+                clockText(main.lowSeconds),
+                clockText(main.seconds),
+                clockText(main.highSeconds),
+              ],
+            },
+          ],
+        });
 };
 
 /** The day of the clock and the daily values that run to it. */
@@ -622,11 +630,20 @@ const seriesToday = (value: FitnessReportDocument, state: FitnessState) => {
   return { today, series: today === null ? value.series : seriesThrough(value.series, today) };
 };
 
+/** The training load of the shown days, or `null` without days. */
+const loadPart = (
+  h: Html.H<FitnessMessage>,
+  days: ReturnType<typeof windowDays>,
+  runs: ReadonlyArray<RunSummary>,
+  today: string | null,
+) => (days.length === 0 ? null : loadCard(h, days, testDays(runs), today));
+
 const report = (
   h: Html.H<FitnessMessage>,
   value: FitnessReportDocument,
   runs: ReadonlyArray<RunSummary>,
   state: FitnessState,
+  start: View.Content<FitnessMessage, AtomRegistry.AtomRegistry | HttpClient.HttpClient>,
 ) => {
   const cp = finite(value.latestCpWatts);
   const powerRuns = onActiveScale(runs, value.powerSource);
@@ -637,14 +654,14 @@ const report = (
   const efforts = newestEfforts(powerRuns, newestRow);
   const { today, series } = seriesToday(value, state);
   const days = windowDays(series, state.range);
-  const pd = cp === null ? null : powerDuration(rows);
   const active = effectiveCp(state.settings, cp);
   return h.div
     .class("rr-fit-body")
     .children(
       heroCard(h, value, series, days, active, newestRow, state.settings?.manualCpSource),
       unreadableNotice(h, "run", value.unreadableIds),
-      days.length === 0 ? null : loadCard(h, days, testDays(runs), today),
+      cp === null ? start : null,
+      loadPart(h, days, runs, today),
       dailyTable(h, days, runs),
       h.div
         .class("rr-fit-row")
@@ -658,9 +675,7 @@ const report = (
               racePrediction(h, state.prediction, state.settings?.distanceUnit ?? "km"),
             ),
           ),
-          h.div
-            .class("rr-fit-side")
-            .children(pd === null ? unfittedCard(h, checks) : powerDurationCard(h, pd)),
+          cp === null ? null : powerDurationSide(h, rows),
         ),
       state.records === null ? null : recordsStrip(h, state.records, state.scope, state.now),
     );
@@ -724,12 +739,25 @@ export const FitnessPage = Html.component({
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>
-            report(h, value, shownRuns(h.queries.runs) ?? [], {
-              ...model,
-              records: shownValue(h.queries.records),
-              settings: shownSettings(h.queries.settings),
-              prediction: h.queries.prediction,
-            }),
+            report(
+              h,
+              value,
+              shownRuns(h.queries.runs) ?? [],
+              {
+                ...model,
+                records: shownValue(h.queries.records),
+                settings: shownSettings(h.queries.settings),
+                prediction: h.queries.prediction,
+              },
+              StartCpCard(h, {
+                key: `start-${h.props.userId}`,
+                props: {
+                  userId: h.props.userId,
+                  today: scheduleToday(model.now, h.queries.settings),
+                  shown: h.props.shown,
+                },
+              }),
+            ),
         }),
       ),
   })

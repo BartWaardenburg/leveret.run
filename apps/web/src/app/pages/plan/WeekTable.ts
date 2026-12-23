@@ -97,10 +97,15 @@ const WeekMessage = UiSchema.TaggedEnum({
   Paged: { by: Schema.Int },
   WentToToday: {},
   ClickedAdd: { date: Schema.String },
-  /** The page asks for a run on a route. */
-  AskedRoute: { routeId: Schema.String },
-  /** The identifier of a new run, with its route or an empty text. */
-  NamedRun: { id: Schema.String, date: Schema.String, routeId: Schema.String },
+  /** The page asks for a run on a route or with a template. */
+  AskedRun: { routeId: Schema.NullOr(Schema.String), templateId: Schema.NullOr(Schema.String) },
+  /** The identifier of a new run, with its route or an empty text, and its template or `null`. */
+  NamedRun: {
+    id: Schema.String,
+    date: Schema.String,
+    routeId: Schema.String,
+    templateId: Schema.NullOr(Schema.String),
+  },
   OpenedRun: { id: Schema.String },
   ClickedLink: { date: Schema.String },
   RetriedWrite: {},
@@ -422,7 +427,7 @@ const weekNotes = (
   h.span.key("changed").class("rr-cal-changed").attr("aria-live", "polite").children(noticeText),
   failedWrite(h, write),
   document !== null && document.cpWatts === undefined
-    ? h.a.key("no-cp").attr("href", AppRoute.Settings.href()).children("No CP")
+    ? h.a.key("no-cp").attr("href", AppRoute.Fitness.href()).children("No CP")
     : null,
 ];
 
@@ -608,39 +613,42 @@ const isBlocked = ({ form, write }: WeekModel, week: WeekResult): boolean =>
 /** What the page asks of the card. */
 interface AskedPlan {
   readonly routeId: string | null;
+  readonly templateId: string | null;
   readonly shown: boolean;
 }
 
-/** Tells if the page asks for a run on a route, and no write is in the way. */
-const isRouteAsked = ({ routeId, shown }: AskedPlan, { write }: WeekModel): boolean =>
-  shown && routeId !== null && write._tag === "Idle";
+/** Tells if the page asks for a run, and no write is in the way. */
+const isRunAsked = ({ routeId, templateId, shown }: AskedPlan, { write }: WeekModel): boolean =>
+  shown && (routeId !== null || templateId !== null) && write._tag === "Idle";
 
 /**
- * Tells if the sheet can open for the route of the page. The first free day
- * needs the runs of this week and the recorded runs, and the sheet needs the
- * route.
+ * Tells if the sheet can open for the run that the page asks for. The first
+ * free day needs the runs of this week and the recorded runs, and a run on a
+ * route needs the routes.
  */
-const canOpenRoute = (
+const canOpenRun = (
   asked: AskedPlan,
   model: WeekModel,
   { settings, runs, routes, week }: WeekResults,
 ): boolean =>
-  isRouteAsked(asked, model) &&
+  isRunAsked(asked, model) &&
   model.offset === 0 &&
   todayOf(model.now, settings) !== null &&
   shownValue(week) !== null &&
   shownValue(runs) !== null &&
-  shownValue(routes) !== null;
+  (asked.routeId === null || shownValue(routes) !== null);
 
 /** Tells if a read failed and there is no earlier value. */
 const isMissing = (read: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
   AsyncResult.isFailure(read) && shownValue(read) === null;
 
-/** Tells if the sheet for the route of the page cannot open, because a list did not load. */
-const isRouteStuck = (
-  { routeId }: AskedPlan,
+/** Tells if the sheet that the page asks for cannot open, because a list did not load. */
+const isAskedStuck = (
+  { routeId, templateId }: AskedPlan,
   { runs, routes }: Pick<WeekResults, "runs" | "routes">,
-): boolean => routeId !== null && (isMissing(runs) || isMissing(routes));
+): boolean =>
+  (routeId !== null && (isMissing(runs) || isMissing(routes))) ||
+  (templateId !== null && isMissing(runs));
 
 /** The link of a day of the week plan, or `null`. */
 const linkOn = ({ sources }: ShownWeek, date: string) =>
@@ -702,6 +710,8 @@ export const WeekTable = Html.component({
     userId: Schema.String,
     /** The route of the run to plan, or `null`. */
     routeId: Schema.NullOr(Schema.String),
+    /** The template of the run to plan, or `null`. */
+    templateId: Schema.NullOr(Schema.String),
     /** The weeks of the stored plan, for the load budget. */
     weeks: Schema.Array(PlanBlockWeek),
     shown: Schema.Boolean,
@@ -753,10 +763,12 @@ export const WeekTable = Html.component({
       WentToToday: ($) => $.evolve({ offset: 0 }),
       ClickedAdd: ($, { date }) =>
         $.evolve({}).run(
-          MakeId.make().pipe(Command.map((id) => WeekMessage.NamedRun({ id, date, routeId: "" }))),
+          MakeId.make().pipe(
+            Command.map((id) => WeekMessage.NamedRun({ id, date, routeId: "", templateId: null })),
+          ),
         ),
-      // Without the route in the URL, a reload or Back does not open the sheet again.
-      AskedRoute: ($, { routeId }) => {
+      // Without the route and the workout in the URL, a reload or Back does not open the sheet again.
+      AskedRun: ($, { routeId, templateId }) => {
         const today = todayOf($.model.now, $.queries.settings);
         const isSaved = Arr.some(
           shownValue($.queries.routes)?.routes ?? [],
@@ -773,13 +785,18 @@ export const WeekTable = Html.component({
         return $.evolve({}).run(
           MakeId.make().pipe(
             Command.map((id) =>
-              WeekMessage.NamedRun({ id, date, routeId: isSaved ? routeId : "" }),
+              WeekMessage.NamedRun({
+                id,
+                date,
+                routeId: isSaved && routeId !== null ? routeId : "",
+                templateId,
+              }),
             ),
           ),
           AppNavigation.Plan.replace().pipe(Command.asNoop),
         );
       },
-      NamedRun: ($, { id, date, routeId }) => {
+      NamedRun: ($, { id, date, routeId, templateId }) => {
         const visit = $.model.visit + 1;
         const runs = shownValue($.queries.week)?.runs ?? [];
         return $.model.write._tag === "Sending"
@@ -787,7 +804,7 @@ export const WeekTable = Html.component({
           : $.set({
               ...closedSheet($.model),
               visit,
-              form: newForm(visit, id, date, routeId, runs),
+              form: newForm(visit, id, { date, routeId, templateId }, runs),
             });
       },
       OpenedRun: ($, { id }) => {
@@ -928,15 +945,15 @@ export const WeekTable = Html.component({
     },
     subscriptions: ({ props, model, queries }) => [
       clockSubscription((now) => WeekMessage.ReadClock({ now })),
-      isRouteAsked(props, model) &&
+      isRunAsked(props, model) &&
         model.offset !== 0 &&
         Subscription.make(
           "asked-this-week",
           Stream.sync(() => WeekMessage.WentToToday()),
         ),
-      canOpenRoute(props, model, queries) &&
-        Subscription.make("asked-route", [props.routeId], ([routeId]) =>
-          Stream.sync(() => WeekMessage.AskedRoute({ routeId: routeId ?? "" })),
+      canOpenRun(props, model, queries) &&
+        Subscription.make("asked-run", [props.routeId, props.templateId], ([routeId, templateId]) =>
+          Stream.sync(() => WeekMessage.AskedRun({ routeId, templateId })),
         ),
       readVerdict(model, queries.week) !== "open" &&
         Subscription.make(
@@ -956,7 +973,7 @@ export const WeekTable = Html.component({
         .children(
           weekHead(h, model, shownValue(week), todayOf(model.now, settings)),
           oldBanner(h, [week, workouts, routes]),
-          isRouteStuck(h.props, h.queries)
+          isAskedStuck(h.props, h.queries)
             ? OfflineBanner(h, { key: "route", props: { loss: "list" } })
             : null,
           unreadableNotice(h, "plannedRun", unreadableIds),
