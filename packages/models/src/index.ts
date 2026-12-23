@@ -113,6 +113,26 @@ export {
 } from "./Signature.ts";
 
 export {
+  isInsideTrim,
+  lineEnds,
+  STRETCH_END_RADIUS_M,
+  STRETCH_MIN_LINE_M,
+  STRETCH_MISS_SHARE,
+  STRETCH_NEAR_M,
+  type StretchColumns,
+  type StretchEffort,
+  stretchEffort,
+  stretchEfforts,
+  stretchLine,
+  stretchPasses,
+  type StretchRange,
+  type StretchTrack,
+  stretchTrack,
+  type TrackBox,
+  trackBox,
+} from "./Stretch.ts";
+
+export {
   BEST_EFFORTS_ALL_TIME_LIMIT,
   BEST_EFFORTS_MODEL_VERSION,
   BEST_EFFORTS_PER_YEAR_LIMIT,

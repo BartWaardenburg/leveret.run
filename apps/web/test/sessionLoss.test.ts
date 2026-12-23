@@ -764,6 +764,7 @@ describe("a session that ends while a page is open", () => {
     AppRoute.Fitness(),
     AppRoute.Prepare({ search: {} }),
     AppRoute.RouteBuilder(),
+    AppRoute.RouteEditor({ params: { routeId: sampleRoute.id } }),
     AppRoute.Plan(),
     AppRoute.Settings(),
     AppRoute.Watch(),

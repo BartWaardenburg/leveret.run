@@ -131,6 +131,7 @@ describe("ADR 0009 endpoint authentication coverage", () => {
           '{"waypoints":[{"lat":52.37,"lon":4.89},{"lat":52.38,"lon":4.9}],"preference":"pedestrian","snapToPaths":true}',
         "POST /routes/elevation": '{"polyline":"_p~iF~ps|U_ulLnnqC"}',
         "POST /stretches": '{"name":"Hill","distanceM":400,"elevationGainM":20,"avgGradePct":5}',
+        "PATCH /stretches/:stretchId": '{"name":"Hill"}',
         "PATCH /settings": '{"distanceUnit":"mi"}',
         "PUT /plan": '{"goalRace":null,"blockWeeks":[],"adaptations":[]}',
         "PUT /workouts/:workoutId": WORKOUT_BODY,
@@ -197,6 +198,9 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(forbiddenChecked).toContain("DELETE /routes/:routeId");
       expect(forbiddenChecked).toContain("GET /stretches");
       expect(forbiddenChecked).toContain("POST /stretches");
+      expect(forbiddenChecked).toContain("PATCH /stretches/:stretchId");
+      expect(forbiddenChecked).toContain("DELETE /stretches/:stretchId");
+      expect(forbiddenChecked).toContain("PATCH /routes/:routeId");
       expect(forbiddenChecked).toContain("GET /settings");
       expect(forbiddenChecked).toContain("PATCH /settings");
       expect(forbiddenChecked).toContain("GET /auth/session");

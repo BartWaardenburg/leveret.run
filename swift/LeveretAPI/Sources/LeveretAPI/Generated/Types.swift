@@ -135,6 +135,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /routes/router`.
     /// - Remark: Generated from `#/paths//routes/router/get(routes.router)`.
     func routes_router(_ input: Operations.Routes_router.Input) async throws -> Operations.Routes_router.Output
+    /// - Remark: HTTP `PATCH /routes/{routeId}`.
+    /// - Remark: Generated from `#/paths//routes/{routeId}/patch(routes.update)`.
+    func routes_update(_ input: Operations.Routes_update.Input) async throws -> Operations.Routes_update.Output
     /// - Remark: HTTP `DELETE /routes/{routeId}`.
     /// - Remark: Generated from `#/paths//routes/{routeId}/delete(routes.remove)`.
     func routes_remove(_ input: Operations.Routes_remove.Input) async throws -> Operations.Routes_remove.Output
@@ -147,6 +150,12 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /stretches`.
     /// - Remark: Generated from `#/paths//stretches/post(stretches.create)`.
     func stretches_create(_ input: Operations.Stretches_create.Input) async throws -> Operations.Stretches_create.Output
+    /// - Remark: HTTP `PATCH /stretches/{stretchId}`.
+    /// - Remark: Generated from `#/paths//stretches/{stretchId}/patch(stretches.update)`.
+    func stretches_update(_ input: Operations.Stretches_update.Input) async throws -> Operations.Stretches_update.Output
+    /// - Remark: HTTP `DELETE /stretches/{stretchId}`.
+    /// - Remark: Generated from `#/paths//stretches/{stretchId}/delete(stretches.remove)`.
+    func stretches_remove(_ input: Operations.Stretches_remove.Input) async throws -> Operations.Stretches_remove.Output
     /// - Remark: HTTP `GET /settings`.
     /// - Remark: Generated from `#/paths//settings/get(settings.get)`.
     func settings_get(_ input: Operations.Settings_get.Input) async throws -> Operations.Settings_get.Output
@@ -589,6 +598,19 @@ extension APIProtocol {
     public func routes_router(headers: Operations.Routes_router.Input.Headers = .init()) async throws -> Operations.Routes_router.Output {
         try await routes_router(Operations.Routes_router.Input(headers: headers))
     }
+    /// - Remark: HTTP `PATCH /routes/{routeId}`.
+    /// - Remark: Generated from `#/paths//routes/{routeId}/patch(routes.update)`.
+    public func routes_update(
+        path: Operations.Routes_update.Input.Path,
+        headers: Operations.Routes_update.Input.Headers = .init(),
+        body: Operations.Routes_update.Input.Body
+    ) async throws -> Operations.Routes_update.Output {
+        try await routes_update(Operations.Routes_update.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
     /// - Remark: HTTP `DELETE /routes/{routeId}`.
     /// - Remark: Generated from `#/paths//routes/{routeId}/delete(routes.remove)`.
     public func routes_remove(
@@ -619,6 +641,32 @@ extension APIProtocol {
         try await stretches_create(Operations.Stretches_create.Input(
             headers: headers,
             body: body
+        ))
+    }
+    /// - Remark: HTTP `PATCH /stretches/{stretchId}`.
+    /// - Remark: Generated from `#/paths//stretches/{stretchId}/patch(stretches.update)`.
+    public func stretches_update(
+        path: Operations.Stretches_update.Input.Path,
+        headers: Operations.Stretches_update.Input.Headers = .init(),
+        body: Operations.Stretches_update.Input.Body
+    ) async throws -> Operations.Stretches_update.Output {
+        try await stretches_update(Operations.Stretches_update.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /stretches/{stretchId}`.
+    /// - Remark: Generated from `#/paths//stretches/{stretchId}/delete(stretches.remove)`.
+    public func stretches_remove(
+        path: Operations.Stretches_remove.Input.Path,
+        query: Operations.Stretches_remove.Input.Query = .init(),
+        headers: Operations.Stretches_remove.Input.Headers = .init()
+    ) async throws -> Operations.Stretches_remove.Output {
+        try await stretches_remove(Operations.Stretches_remove.Input(
+            path: path,
+            query: query,
+            headers: headers
         ))
     }
     /// - Remark: HTTP `GET /settings`.

@@ -6,17 +6,22 @@
  * gives 409. A test changes the items as another device does.
  */
 import { CreateMcpTokenRequest, type McpToken } from "@leveret/contract/Mcp";
-import { CreateRouteRequest, type SavedRoute } from "@leveret/contract/Routes";
+import { CreateRouteRequest, type SavedRoute, UpdateRouteRequest } from "@leveret/contract/Routes";
 import { type RunSummary, UpdateRunRequest } from "@leveret/contract/Runs";
 import { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
 import { CreateShoeRequest, type Shoe } from "@leveret/contract/Shoes";
-import { CreateStretchRequest, type PersonalStretch } from "@leveret/contract/Stretches";
+import {
+  CreateStretchRequest,
+  type PersonalStretch,
+  UpdateStretchRequest,
+} from "@leveret/contract/Stretches";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Rec from "effect/Record";
+import * as Str from "effect/String";
 import {
   type Answer,
   pending,
@@ -39,6 +44,10 @@ export interface LibraryServer {
   run: RunSummary;
   /** Tells if the lists give what the server holds, or what it held at the start. */
   fresh: boolean;
+  /** The milliseconds before the list of routes arrives. */
+  readDelay: number;
+  /** The milliseconds before the answer of a write arrives. */
+  writeDelay: number;
   next: "answers" | "never arrives" | "stores in silence";
   readonly answers: Readonly<Record<string, Answer | ReadonlyArray<Answer> | Handler>>;
 }
@@ -58,14 +67,50 @@ const conflict: Answer = {
 const decode = <A, I>(schema: Schema.Codec<A, I>, body: string): A =>
   Effect.runSync(Effect.orDie(Schema.decodeEffect(Schema.fromJsonString(schema))(body)));
 
-/** Tells if a stored item has each value of a request. A route does not keep its preference. */
+/** Tells if a stored item has each value of a request. */
 const holds = (stored: object, request: object): boolean => {
   const values: Readonly<Record<string, unknown>> = { ...stored };
-  return Arr.every(
-    Rec.toEntries({ ...request }),
-    ([key, value]) => key === "preference" || Equal.equals(values[key] ?? null, value ?? null),
+  return Arr.every(Rec.toEntries({ ...request }), ([key, value]) =>
+    Equal.equals(values[key] ?? null, value ?? null),
   );
 };
+
+const missing: Answer = {
+  status: 404,
+  body: { _tag: "@leveret/contract/NotFoundError", message: "The item does not exist." },
+};
+
+/** The last part of the path of a request: the identifier of the item. */
+const itemId = ({ url }: Received): string =>
+  Option.getOrElse(Arr.last(Str.split("/")(new URL(url).pathname)), () => "");
+
+/** The next change number of a list. */
+const nextChange = (items: ReadonlyArray<{ readonly changeSeq: number }>): number =>
+  Arr.reduce(items, 0, (high, { changeSeq }) => Math.max(high, changeSeq)) + 1;
+
+/** The answer of an edit: the item that already has the values, a conflict, or the changed item. */
+const edited = <A extends { readonly id: string; readonly changeSeq: number }>(
+  items: ReadonlyArray<A>,
+  id: string,
+  values: Partial<A>,
+  baseChangeSeq: number | undefined,
+): { readonly items: ReadonlyArray<A>; readonly item: A } | Answer =>
+  Option.match(
+    Arr.findFirst(items, (item) => item.id === id),
+    {
+      onNone: () => missing,
+      onSome: (stored) => {
+        if (holds(stored, values)) {
+          return { items, item: stored };
+        }
+        if (baseChangeSeq !== undefined && baseChangeSeq !== stored.changeSeq) {
+          return conflict;
+        }
+        const item = { ...stored, ...values, changeSeq: nextChange(items) };
+        return { items: Arr.map(items, (other) => (other.id === id ? item : other)), item };
+      },
+    },
+  );
 
 /** The answer of a create: the stored item again, a conflict, or the new item. */
 const created = <A extends { readonly id: string }>(
@@ -90,7 +135,9 @@ export const libraryServer = (): LibraryServer => {
       return pending;
     }
     const answer = store();
-    return next === "stores in silence" ? pending : answer;
+    return next === "stores in silence" || answer === pending
+      ? pending
+      : { ...answer, delay: server.writeDelay };
   };
   const server: LibraryServer = {
     routes: [],
@@ -100,14 +147,19 @@ export const libraryServer = (): LibraryServer => {
     settings: sampleSettings,
     run: { ...sampleRun, title: "Morning run" },
     fresh: true,
+    readDelay: 0,
+    writeDelay: 0,
     next: "answers",
     answers: {
       ...prepareRoutes,
-      "GET /routes": () => ok({ routes: server.fresh ? server.routes : [] }),
+      "GET /routes": () => ({
+        ...ok({ routes: server.fresh ? server.routes : [] }),
+        delay: server.readDelay,
+      }),
       "POST /routes": ({ body }) =>
         write(() => {
           const request = decode(CreateRouteRequest, body);
-          const { preference: _preference, ...values } = request;
+          const { preference, ...values } = request;
           const next = created(
             server.routes,
             {
@@ -119,11 +171,41 @@ export const libraryServer = (): LibraryServer => {
               waytypeBreakdown: request.waytypeBreakdown ?? [],
               watchPolyline: request.watchPolyline ?? "",
               elevation: request.elevation ?? null,
+              ...(preference === undefined ? {} : { preference }),
             },
             request,
           );
           if (next === null) {
             return conflict;
+          }
+          server.routes = next.items;
+          return ok({ route: next.item });
+        }),
+      "PATCH /routes/*": (received) =>
+        write(() => {
+          const { name, drawing, baseChangeSeq } = decode(UpdateRouteRequest, received.body);
+          const next = edited(
+            server.routes,
+            itemId(received),
+            {
+              ...(name === undefined ? {} : { name }),
+              ...(drawing === undefined
+                ? {}
+                : {
+                    distanceM: drawing.distanceM,
+                    elevationGainM: drawing.elevationGainM,
+                    shape: drawing.shape,
+                    polyline: drawing.polyline,
+                    controlPoints: drawing.controlPoints,
+                    watchPolyline: drawing.watchPolyline ?? "",
+                    elevation: drawing.elevation ?? null,
+                    preference: drawing.preference ?? "pedestrian",
+                  }),
+            },
+            baseChangeSeq,
+          );
+          if ("status" in next) {
+            return next;
           }
           server.routes = next.items;
           return ok({ route: next.item });
@@ -174,6 +256,30 @@ export const libraryServer = (): LibraryServer => {
           }
           server.stretches = next.items;
           return ok({ stretch: next.item });
+        }),
+      "PATCH /stretches/*": (received) =>
+        write(() => {
+          const { name, baseChangeSeq } = decode(UpdateStretchRequest, received.body);
+          const next = edited(server.stretches, itemId(received), { name }, baseChangeSeq);
+          if ("status" in next) {
+            return next;
+          }
+          server.stretches = next.items;
+          return ok({ stretch: next.item });
+        }),
+      "DELETE /stretches/*": (received) =>
+        write(() => {
+          const id = itemId(received);
+          const base = new URLSearchParams(received.query).get("baseChangeSeq");
+          const stored = Arr.findFirst(server.stretches, (stretch) => stretch.id === id);
+          if (Option.isNone(stored)) {
+            return missing;
+          }
+          if (base !== null && Number(base) !== stored.value.changeSeq) {
+            return conflict;
+          }
+          server.stretches = Arr.filter(server.stretches, (stretch) => stretch.id !== id);
+          return ok({ deletedStretchId: id, changeSeq: nextChange(server.stretches) });
         }),
       "GET /account/mcp-tokens": () => ok({ tokens: server.tokens, audit: [] }),
       "POST /account/mcp-tokens": ({ body }) =>

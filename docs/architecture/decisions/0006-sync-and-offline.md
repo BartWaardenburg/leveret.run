@@ -176,6 +176,21 @@ The training plan is one row with a revision. `PUT /plan` and the MCP tool `upda
 - The delete of a route or a run also changes the stretches that name it. A repeat of a stretch leaves out the route and the runs that do not exist any more, and gives the stored stretch.
 - Without the key, the server makes the identifier. A retry then makes a second item.
 
+`PATCH /routes/:routeId`, `PATCH /stretches/:stretchId` and `DELETE /stretches/:stretchId` take an optional `baseChangeSeq`, the `changeSeq` of the item that the client read. The delete has it in the query:
+
+- Another number gives 409, and the server writes nothing.
+- A `PATCH` with the values that the item already has gives 200 from each number, and the server writes nothing.
+- A repeated delete of a stretch gives 200 and the `changeSeq` of the first delete. The delete keeps a mark in `store_meta`, so a late create with that identifier gives 409.
+- Without the key, the write replaces each stored value.
+- A `PATCH` of an imported route takes only a name. A `drawing` for a route without control points gives a refusal.
+
+A planned run holds the identifier of its route, not a copy. After a route change:
+
+- A new line or a new distance raises the revision of each planned run from today on that uses the route, as an edit of its workout does. The watch then gets a new prepared run and the new line, because the line has a new hash.
+- A new name raises no revision, because the line and its hash stay the same.
+- The active run and an interrupted run keep the route of their start.
+- A done run shows the route as it is now.
+
 `POST /account/mcp-tokens` takes an optional `id` too, but each repeat gives 409. The server holds only the hash of a token, so it cannot give the text again. The page then names the token whose text is lost and reads the list again. The runner revokes that token there, and the next create gets a new identifier.
 
 `PATCH /runs/:runId` takes an optional `baseChangeSeq`, the `changeSeq` of the run that the client read. Another number gives 409. The number also goes up without an edit, for example after a new zone calculation. So after a 409 the client reads the run again and compares the edited fields:
@@ -225,6 +240,21 @@ A `restore` operation of a batch brings a deleted scheduled run back:
 A client does not need this operation. The purge of the account removes the kept rows, and the account export holds them.
 
 A deleted saved workout keeps its row and its revision. A delete names its `baseRevision`, so a repeated delete cannot remove a workout that the runner restored.
+
+### The search for stretch attempts
+
+An attempt is a pass of a run over the line of a stretch ([0010](0010-models.md)). The user store does the search, so it needs no open page:
+
+- `stretch_matches` holds each pair of a run and a stretch that waits. The write that makes the work adds the pairs in its own transaction. These writes are an ingest, a new stretch, a trim and a restore. So a crash loses no pair, and a stretch that the runner creates during an upload finds that run.
+- The same transaction sets the alarm of the Durable Object. Each alarm searches 20 runs at most, the newest run first. It sets the next alarm while pairs wait. A run that a failed try holds up goes behind the other runs.
+- `run_boxes` holds the bounding box of each searched run. A stretch outside the box makes no pair, so most runs need no read of their samples. A run without a box always waits. Its first search stores the box.
+- The search stores its result only when the samples and the trim of the run are still the same. It replaces all attempts of the pair, and an attempt has a fixed identifier. So a repeated search gives no second attempt.
+- A trim removes the attempts outside the new range at once, and then searches the run again. A delete of the run removes its attempts, its pairs and its box.
+- After 12 failed tries, or for a run whose samples are gone, the pair stays as `unreadable`. `GET /stretches` then names the stretch in `incompleteIds`.
+- The search does not raise a `changeSeq`, so it never makes an edit of the runner conflict.
+- `matching` in the stretch tells the state: `none` (no line), `pending` or `done`. The web reads the list again every 5 seconds while a stretch is `pending`.
+
+Rejected: a search in the request, because 3 000 reads of samples do not fit in the limits of one request. Rejected: a queue or a workflow, because a second system can lose the agreement with the rows of the user store.
 
 ### The link of a recording to its scheduled run
 

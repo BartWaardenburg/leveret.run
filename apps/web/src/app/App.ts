@@ -11,7 +11,7 @@ import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
-import { afterGuard, leaveDialog, LeaveGuard, UnsavedForms } from "./leaveGuard.ts";
+import { afterGuard, leaveDialog, LeaveGuard, UnsavedForms, WaitForGuard } from "./leaveGuard.ts";
 import {
   askSession,
   endedInRender,
@@ -100,6 +100,7 @@ const currentLink = (route: AppRoute): string =>
     Fitness: () => AppRoute.Fitness.href(),
     Prepare: () => AppRoute.Prepare.href(),
     RouteBuilder: () => AppRoute.Prepare.href(),
+    RouteEditor: () => AppRoute.Prepare.href(),
     Plan: () => AppRoute.Plan.href(),
     Settings: () => AppRoute.Settings.href(),
     Watch: () => AppRoute.Settings.href(),
@@ -286,12 +287,20 @@ const pageTitle = (route: AppRoute): string =>
     Fitness: () => "Fitness",
     Prepare: () => "Prepare",
     RouteBuilder: () => "New route",
+    RouteEditor: () => "Edit route",
     Plan: () => "Plan",
     Settings: () => "Settings",
     Watch: () => "Watch",
     SignIn: () => "Sign in",
     NotFound: () => "Not found",
   });
+
+/** The routes of the prepare page, which has its own ribbons. */
+const PREPARE_ROUTES: ReadonlySet<AppRoute["_tag"]> = new Set([
+  "Prepare",
+  "RouteBuilder",
+  "RouteEditor",
+]);
 
 /**
  * The telemetry ribbon of a page that shows the data of one user, or
@@ -302,12 +311,7 @@ const pageTitle = (route: AppRoute): string =>
  * ribbons, because their cells follow the chosen tab and the draft.
  */
 const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
-  if (
-    userId === null ||
-    !isProtected(route) ||
-    route._tag === "Prepare" ||
-    route._tag === "RouteBuilder"
-  ) {
+  if (userId === null || !isProtected(route) || PREPARE_ROUTES.has(route._tag)) {
     return null;
   }
   switch (route._tag) {
@@ -432,10 +436,15 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
     Prepare: ({ search }) =>
       PreparePage(h, {
         key,
-        props: { userId, builder: false, saved: search.saved ?? null, shown },
+        props: { userId, builder: null, saved: search.saved ?? null, shown },
       }),
     RouteBuilder: () =>
-      PreparePage(h, { key, props: { userId, builder: true, saved: null, shown } }),
+      PreparePage(h, { key, props: { userId, builder: { routeId: null }, saved: null, shown } }),
+    RouteEditor: ({ params }) =>
+      PreparePage(h, {
+        key,
+        props: { userId, builder: { routeId: params.routeId }, saved: null, shown },
+      }),
     Plan: () => PlanPage(h, { key, props: { userId, shown } }),
     Settings: () => SettingsPage(h, { key, props: { userId, shown } }),
     Watch: () => WatchPage(h, { key, props }),
@@ -740,6 +749,7 @@ export const App = Html.component({
         CheckSession.layer,
         ReadPageAgain.layer,
         SessionReplies.layer,
+        WaitForGuard.layer,
       ),
     ),
   );

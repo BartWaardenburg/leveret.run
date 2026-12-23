@@ -76,10 +76,11 @@ An import or a delete between two downloads can move a run to another archive. E
 | `removed_scheduled_runs` | `removedScheduledRuns`: the scheduled runs that the runner deleted in the last days, with the time of the delete |
 | `shoes` | `shoes` |
 | `routes` | `routes` |
-| `stretches`, `stretch_attempts` | `stretches` |
+| `stretches`, `stretch_attempts` | `stretches`, with the line and the source of a stretch that has them |
 | `fitness_daily`, `race_predictions`, `prediction_state` | No. The server computes them from the runs and the settings. |
 | `deleted_runs`, `deleted_scheduled_runs` | No. They hold only identifiers and hashes, which stop a late upload. |
 | `run_files` | No. It holds the place, the size and the hash of each file, which `runs` names. |
+| `run_boxes`, `stretch_matches` | No. The first holds the area of each run, which the samples give. The second holds the runs that wait for the search for attempts. |
 | `account_deletion`, `store_meta` | No. They hold the state of the server. |
 
 Some columns of an exported table stay out:
@@ -89,6 +90,7 @@ Some columns of an exported table stay out:
 | `runs.original_object_key`, `runs.sample_object_key` | The place of a file in the object store. `files` names the file in the archive. |
 | `cp_history.id`, `cp_history.change_seq` | A key and a counter of the server. The date and the run name the row. |
 | `removed_scheduled_runs.day_run_ids` | The identifiers of the other scheduled runs of that day. A restore uses them. |
+| `stretches.start_lat`, `stretches.start_lon`, `stretches.end_lat`, `stretches.end_lon` | The two ends of the line. `line` holds them. |
 | `stretch_attempts.change_seq` | A counter of the server. The stretch has its own. |
 | `user_settings.id`, `training_plan.id` | Always 1, because the table has one row. |
 
@@ -105,7 +107,7 @@ A value that comes from more than one row has a mark when one of the rows does n
 | `GET /fitness` | `unreadableIds` | The runs whose load or day does not read. |
 | `GET /fitness` | `unreadableCpIds` | The runs whose critical power or power curve does not read. The latest critical power and its W' come from the last entry that reads. |
 | `GET /records` | `unreadableIds` | The runs with a time that does not read, at each distance. The key of the document names the times at another distance. |
-| `GET /stretches` | `incompleteIds` | The stretches with an attempt that does not read. |
+| `GET /stretches` | `incompleteIds` | The stretches with an attempt that does not read, or with a run whose samples the search for attempts could not read. |
 | `GET /prediction` | `unreadableCpDates` | The days with a critical power setting that does not read. |
 | `POST /plan/generate`, `POST /workouts/today` | `unreadableIds` | The scheduled and recorded runs that do not read ([0011](decisions/0011-workouts-catalogue-and-generation.md)). |
 

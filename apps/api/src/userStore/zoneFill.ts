@@ -199,6 +199,7 @@ const writeZone = <R>(
       runId,
     ]);
     yield* sql.exec("UPDATE best_efforts SET date = ? WHERE run_id = ?", [date, runId]);
+    yield* sql.exec("UPDATE stretch_attempts SET date = ? WHERE run_id = ?", [date, runId]);
   });
 
 /**

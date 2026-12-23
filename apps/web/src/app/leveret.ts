@@ -32,6 +32,7 @@ import { SettingsDocument } from "@leveret/contract/Settings";
 import { ShoeListDocument } from "@leveret/contract/Shoes";
 import { StretchListDocument } from "@leveret/contract/Stretches";
 import { WorkoutListDocument } from "@leveret/contract/Workouts";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -439,13 +440,28 @@ export class GetRouterStatus extends Query.Service<GetRouterStatus>()("leveret/G
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
+/** The time between two reads while the server searches runs for attempts, and after a failed read. */
+const SEARCH_READ = { next: "5 seconds", afterFailure: "15 seconds" } as const;
+
+/** Reads the stretches again while the search for the attempts of one is not complete. */
+const searchInterval = (
+  result: AsyncResult.AsyncResult<StretchListDocument, unknown>,
+): Duration.Input | undefined =>
+  Arr.some(shownValue(result)?.stretches ?? [], ({ matching }) => matching === "pending")
+    ? AsyncResult.isSuccess(result)
+      ? SEARCH_READ.next
+      : SEARCH_READ.afterFailure
+    : undefined;
+
 /** The Personal Stretches of the user with their attempts. */
 export class ListStretches extends Query.Service<ListStretches>()("leveret/ListStretches", {
   args: UserArgs,
   success: StretchListDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [StretchesTag, SessionTag],
+  // A change of a run changes its attempts.
+  tags: [StretchesTag, RunsTag, SessionTag],
+  refetchInterval: searchInterval,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {

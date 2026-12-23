@@ -235,7 +235,7 @@ describe("the range inspector of a run review", () => {
       }),
     );
 
-    it.effect("saves a range as a stretch with its distance, climb and first attempt", () =>
+    it.effect("saves a range as a stretch with its distance, climb and source", () =>
       Effect.gen(function* () {
         const before = sent(api, "POST").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -264,15 +264,7 @@ describe("the range inspector of a run review", () => {
             distanceM: 250,
             elevationGainM: 6,
             avgGradePct: 3,
-            attempts: [
-              {
-                runId: gpsRun.id,
-                date: "2026-10-15",
-                elapsedSeconds: 75,
-                averagePowerW: 254,
-                averageHeartRateBpm: 140,
-              },
-            ],
+            source: { runId: gpsRun.id, startSec: 19, endSec: 94 },
           },
         ]);
         yield* play.click(HtmlLocator.role("button", { name: "Close" }));

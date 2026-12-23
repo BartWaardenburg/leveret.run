@@ -11,6 +11,9 @@ export const AppRoute = Route.union({
   Fitness: Route.make("/fitness"),
   Prepare: Route.make("/prepare", { search: { saved: Schema.optional(Schema.String) } }),
   RouteBuilder: Route.make("/prepare/routes/new"),
+  RouteEditor: Route.make("/prepare/routes/:routeId/edit", {
+    params: { routeId: Schema.NonEmptyString },
+  }),
   Plan: Route.make("/plan"),
   Settings: Route.make("/settings"),
   Watch: Route.make("/watch"),

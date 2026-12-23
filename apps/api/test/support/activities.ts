@@ -38,7 +38,7 @@ export const fitFile = (startMs: number, isFromPod = false): Uint8Array => {
 };
 
 /** A GPX track with one point per second that moves north at about 3.3 m/s. */
-const gpxFile = (startMs: number): Uint8Array => {
+export const gpxFile = (startMs: number): Uint8Array => {
   const points = Arr.map(Arr.range(0, SECONDS), (second) => {
     const time = DateTime.formatIso(DateTime.makeUnsafe(startMs + second * 1000));
     return `<trkpt lat="${(52.1 + second * 0.00003).toFixed(6)}" lon="5.1"><time>${time}</time></trkpt>`;

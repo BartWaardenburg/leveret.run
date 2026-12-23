@@ -33,18 +33,23 @@ import {
 import {
   createRoute,
   createShoe,
-  createStretch,
   deleteRoute,
   getAccountDeletion,
   getRecords,
   getSettings,
   listRoutes,
   listShoes,
-  listStretches,
   setAccountDeletion,
   updateSettings,
+  updateRoute,
   updateShoe,
 } from "../../src/userStore/entities.ts";
+import {
+  createStretch,
+  deleteStretch,
+  listStretches,
+  updateStretch,
+} from "../../src/userStore/stretches.ts";
 import { generatePlan, suggestForDay } from "../../src/userStore/generation.ts";
 import { getPlan, putPlan } from "../../src/userStore/plan.ts";
 import { getPrediction } from "../../src/userStore/predictions.ts";
@@ -351,10 +356,16 @@ export const makeSqliteBackend = (
     listRoutes: (userId) => mapStoreError(listRoutes(storeOf(userId))),
     createRoute: (userId, id, input) =>
       createRoute(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
+    updateRoute: (userId, routeId, input) =>
+      updateRoute(storeOf(userId), routeId, input).pipe(Effect.mapError(toPlanFailure)),
     deleteRoute: (userId, routeId) => mapStoreError(deleteRoute(storeOf(userId), routeId)),
     listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
-    createStretch: (userId, id, input) =>
-      createStretch(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
+    createStretch: (userId, id, input, measured) =>
+      createStretch(storeOf(userId), id, input, measured).pipe(Effect.mapError(toPlanFailure)),
+    updateStretch: (userId, stretchId, input) =>
+      updateStretch(storeOf(userId), stretchId, input).pipe(Effect.mapError(toPlanFailure)),
+    deleteStretch: (userId, stretchId, baseChangeSeq) =>
+      deleteStretch(storeOf(userId), stretchId, baseChangeSeq).pipe(Effect.mapError(toPlanFailure)),
     getSettings: (userId) => mapStoreError(getSettings(storeOf(userId))),
     listZoneFillRuns: (userId, timeZone) =>
       mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),

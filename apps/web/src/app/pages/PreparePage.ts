@@ -7,6 +7,7 @@ import { AppRoute } from "../routes.ts";
 import { ariaFlag, pageHeading } from "../view.ts";
 import { PrepareRibbon } from "./prepare/PrepareRibbon.ts";
 import { RouteBuilder } from "./prepare/RouteBuilder.ts";
+import { RouteEditor } from "./prepare/RouteEditor.ts";
 import { RoutesLibrary } from "./prepare/RoutesLibrary.ts";
 import { StretchesLibrary } from "./prepare/StretchesLibrary.ts";
 import { WorkoutBuilder } from "./prepare/WorkoutBuilder.ts";
@@ -120,7 +121,8 @@ const onTab = (
  * and the workout catalogue with the W' builder. The page title and the
  * telemetry ribbon above the page follow the chosen tab, as the separate
  * screens of the Paper design show them. With `builder`, the page shows the
- * route builder in place of the tabs. `saved` names a route that the
+ * route builder in place of the tabs, for a new route or for the saved route
+ * of `routeId`. `saved` names a route that the
  * builder just saved. `shown` is `false` while the App keeps the page mounted
  * and hidden: the page then has no open dialog and takes no key.
  */
@@ -128,7 +130,7 @@ export const PreparePage = Html.component({
   name: "PreparePage",
   props: Schema.Struct({
     userId: Schema.String,
-    builder: Schema.Boolean,
+    builder: Schema.NullOr(Schema.Struct({ routeId: Schema.NullOr(Schema.String) })),
     saved: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
@@ -154,10 +156,16 @@ export const PreparePage = Html.component({
   ],
   head: () => [Head.title("Prepare")],
   view: (h, model) => {
-    const { userId, shown } = h.props;
-    if (h.props.builder) {
+    const { userId, shown, builder } = h.props;
+    if (builder !== null) {
+      const { routeId } = builder;
       return h.div.children(
-        RouteBuilder(h, { key: `builder-${userId}`, props: { userId, shown } }),
+        routeId === null
+          ? RouteBuilder(h, { key: `builder-${userId}`, props: { userId, shown, saved: null } })
+          : RouteEditor(h, {
+              key: `editor-${userId}-${routeId}`,
+              props: { userId, shown, routeId },
+            }),
       );
     }
     /** A tab with a form stays mounted and hidden after its first visit, so a change of tab keeps its edits. */

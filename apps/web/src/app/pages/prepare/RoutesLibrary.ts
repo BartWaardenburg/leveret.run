@@ -52,6 +52,7 @@ import {
   writerOf,
 } from "../../write.ts";
 import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
+import { RenameForm } from "./RenameForm.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
@@ -92,6 +93,8 @@ const RoutesMessage = UiSchema.TaggedEnum({
   AskedExport: { routeId: Schema.String },
   ClosedExport: {},
   DownloadedExport: {},
+  AskedRename: { routeId: Schema.String },
+  ClosedRename: { routeId: Schema.String },
 });
 
 type RoutesMessage = typeof RoutesMessage.Type;
@@ -549,6 +552,9 @@ const NEW_ROUTE_LINK = Html.ref("RouteNew", "a");
 /** The Export GPX button of the route whose export dialog opened last. */
 const EXPORT_ROUTE_BUTTON = Html.ref("RouteExportTrigger", "button");
 
+/** The Rename button of each route. */
+const RENAME_ROUTE_BUTTON = Html.ref("RouteRename", "button");
+
 /** The export of a saved route. */
 const savedRouteExport = (route: SavedRoute): RouteExport => ({
   name: route.name,
@@ -559,7 +565,28 @@ const savedRouteExport = (route: SavedRoute): RouteExport => ({
   elevation: route.elevation,
 });
 
-/** The foot of a route card: the Export GPX and Delete buttons, or the delete confirmation. */
+/** The actions that change a route: Edit opens the builder for a drawn route, and Rename opens the form. */
+const changeActions = (h: Html.H<RoutesMessage>, route: SavedRoute) => [
+  route.controlPoints.length < 2
+    ? null
+    : h.a
+        .key("edit")
+        .attrs({
+          href: AppRoute.RouteEditor.href({ params: { routeId: route.id } }),
+          "aria-label": `Edit ${route.name}`,
+        })
+        .class("rr-button", "rr-button-quiet")
+        .children(icon(h, "edit", 14), "Edit"),
+  h.button
+    .key("rename")
+    .ref(RENAME_ROUTE_BUTTON.at(route.id))
+    .attrs({ type: "button", "aria-label": `Rename ${route.name}` })
+    .class("rr-button", "rr-button-quiet")
+    .on("click", RoutesMessage.AskedRename({ routeId: route.id }))
+    .children("Rename"),
+];
+
+/** The foot of a route card: the actions, or the delete confirmation. */
 const cardFoot = (
   h: Html.H<RoutesMessage>,
   route: SavedRoute,
@@ -595,6 +622,7 @@ const cardFoot = (
           .class("rr-button", "rr-button-quiet")
           .on("click", RoutesMessage.AskedExport({ routeId: route.id }))
           .children(icon(h, "download", 14), "Export GPX"),
+        ...changeActions(h, route),
         (focusRouteId === route.id ? h.button.ref(DELETE_ROUTE_BUTTON) : h.button)
           .attrs({ type: "button", "aria-label": `Delete ${route.name}` })
           .class("rr-button", "rr-button-quiet")
@@ -605,7 +633,7 @@ const cardFoot = (
 /**
  * One saved route: the map, the name and shape, the distance with its
  * Personal Stretches and the climb, the surface breakdown, and the
- * delete action.
+ * actions, or the rename form in their place.
  */
 const routeCard = (
   h: Html.H<RoutesMessage>,
@@ -617,6 +645,7 @@ const routeCard = (
   exportOpener: string | null,
   unit: DistanceUnit,
   old: boolean,
+  renameForm: ReturnType<typeof RenameForm<RoutesMessage>> | null,
 ) =>
   h.article
     .key(route.id)
@@ -656,7 +685,7 @@ const routeCard = (
               fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
             ),
           breakdownRow(h, "Surface", route.surfaceBreakdown),
-          cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener, old),
+          renameForm ?? cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener, old),
         ),
     );
 
@@ -778,7 +807,8 @@ const stretchCounts = (
 /**
  * The route library: a GPX import bar, and a card per saved route with its
  * map, shape, distance, the number of Personal Stretches on it, climb, the
- * surface breakdown, and a delete with a confirmation.
+ * surface breakdown, a rename, an edit of a drawn route, and a delete with
+ * a confirmation.
  */
 export const RoutesLibrary = Html.component({
   name: "RoutesLibrary",
@@ -798,6 +828,8 @@ export const RoutesLibrary = Html.component({
     exporting: Schema.NullOr(Schema.String),
     /** The route whose Export GPX button opened the dialog last, so the focus returns to it. */
     exportOpener: Schema.NullOr(Schema.String),
+    /** The routes with an open rename form. */
+    renaming: Schema.Array(Schema.String),
   }),
   message: RoutesMessage,
   // After Back or Forward, no command waits for the answer of a write.
@@ -826,6 +858,7 @@ export const RoutesLibrary = Html.component({
       notice: Notice.None(),
       exporting: null,
       exportOpener: null,
+      renaming: [],
     }),
     update: {
       ChoseGpx: ($, { files }) => {
@@ -888,6 +921,16 @@ export const RoutesLibrary = Html.component({
       },
       FailedDelete: ($, { reason }) =>
         $.evolve({ deleting: null, notice: Notice.Failed({ reason }) }),
+      AskedRename: ($, { routeId }) =>
+        $.evolve({
+          renaming: (open) => [...open, routeId],
+          confirming: null,
+          notice: Notice.None(),
+        }),
+      ClosedRename: ($, { routeId }) =>
+        $.evolve({ renaming: (open) => Arr.filter(open, (id) => id !== routeId) }).run(
+          focusWhenLost(RENAME_ROUTE_BUTTON.at(routeId)),
+        ),
       AskedExport: ($, { routeId }) => $.evolve({ exporting: routeId, exportOpener: routeId }),
       ClosedExport: ($) =>
         $.evolve({ exporting: null }).run(
@@ -922,23 +965,35 @@ export const RoutesLibrary = Html.component({
             onSuccess: ({ value }) =>
               value.routes.length === 0
                 ? h.p.class("rr-muted").children("No saved routes.")
-                : h.div
-                    .class("rr-prep-route-grid")
-                    .children(
-                      Arr.map(value.routes, (route) =>
-                        routeCard(
-                          h,
-                          route,
-                          counts === null ? null : (counts.get(route.id) ?? 0),
-                          model.confirming,
-                          model.deleting,
-                          model.focusRouteId,
-                          model.exportOpener,
-                          unit,
-                          isOld(h.queries.routes),
-                        ),
+                : h.div.class("rr-prep-route-grid").children(
+                    Arr.map(value.routes, (route) =>
+                      routeCard(
+                        h,
+                        route,
+                        counts === null ? null : (counts.get(route.id) ?? 0),
+                        model.confirming,
+                        model.deleting,
+                        model.focusRouteId,
+                        model.exportOpener,
+                        unit,
+                        isOld(h.queries.routes),
+                        Arr.contains(model.renaming, route.id)
+                          ? RenameForm(h, {
+                              key: `rename-${route.id}`,
+                              props: {
+                                userId: h.props.userId,
+                                kind: "route",
+                                id: route.id,
+                                name: route.name,
+                                changeSeq: route.changeSeq,
+                                shown: h.props.shown,
+                              },
+                              onEmit: () => RoutesMessage.ClosedRename({ routeId: route.id }),
+                            })
+                          : null,
                       ),
                     ),
+                  ),
           }),
           exportDialog(
             h,

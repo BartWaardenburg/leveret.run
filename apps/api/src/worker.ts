@@ -533,6 +533,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .getByName(userId)
           .createRoute(id, input)
           .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
+      updateRoute: (userId, routeId, input) =>
+        userStores
+          .getByName(userId)
+          .updateRoute(routeId, input)
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       deleteRoute: (userId, routeId) =>
         userStores
           .getByName(userId)
@@ -549,10 +554,20 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
-      createStretch: (userId, id, input) =>
+      createStretch: (userId, id, input, measured) =>
         userStores
           .getByName(userId)
-          .createStretch(id, input)
+          .createStretch(id, input, measured)
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
+      updateStretch: (userId, stretchId, input) =>
+        userStores
+          .getByName(userId)
+          .updateStretch(stretchId, input)
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
+      deleteStretch: (userId, stretchId, baseChangeSeq) =>
+        userStores
+          .getByName(userId)
+          .deleteStretch(stretchId, baseChangeSeq)
           .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       getSettings: (userId) =>
         userStores
@@ -663,7 +678,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        UserStoreLive,
+        Layer.provide(UserStoreLive, Cloudflare.R2.ReadWriteBucketBinding),
         Cloudflare.D1.QueryDatabaseBinding,
         Cloudflare.R2.ReadWriteBucketBinding,
         Cloudflare.R2.ReadBucketBinding,

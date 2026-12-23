@@ -6,17 +6,17 @@
 import { ACCOUNT_DOCUMENT_VERSION, type AccountExportDocument } from "@leveret/contract/Account";
 import {
   ExportedPlan,
-  ExportedRoute,
   ExportedRun,
   type ExportedRunFile,
   ExportedScheduledRun,
+  ExportedStretch,
   ExportedWorkout,
   type UnreadableRow,
   type UntrimmedRunSummary,
 } from "@leveret/contract/AccountExport";
+import { SavedRoute } from "@leveret/contract/Routes";
 import { UserSettings } from "@leveret/contract/Settings";
 import { Shoe } from "@leveret/contract/Shoes";
-import { PersonalStretch } from "@leveret/contract/Stretches";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { toRunSummary } from "../http/documents.ts";
@@ -28,6 +28,7 @@ import type {
   StoredList,
   StoredRun,
 } from "../userStore/schema.ts";
+import { storedRange } from "../userStore/stretchMatching.ts";
 import type { ArchiveList, ExportFiles } from "./exportFiles.ts";
 
 /** The items of one table that pass, and the rows of the table that do not. */
@@ -154,12 +155,21 @@ const checkRuns = ({ rows, runs }: ExportSource, files: ExportFiles): Checked<Ex
   });
 };
 
-const checkRoutes = ({ rows, routes }: ExportSource): Checked<ExportedRoute> => {
-  const columnsOf = byId(rows.routeColumns);
-  return check("routes", routes, Schema.is(ExportedRoute), (route) => ({
-    ...route,
-    ...optional("preference", columnsOf.get(route.id)?.preference ?? null),
-  }));
+const checkStretches = ({ rows, stretches }: ExportSource): Checked<ExportedStretch> => {
+  const columnsOf = byId(rows.stretchColumns);
+  return check("stretches", stretches, Schema.is(ExportedStretch), (stretch) => {
+    const columns = columnsOf.get(stretch.id);
+    if (columns === undefined) {
+      return stretch;
+    }
+    const range = storedRange(columns.source_start_sec, columns.source_end_sec);
+    const runId = columns.source_run_id;
+    return {
+      ...stretch,
+      ...optional("line", columns.line),
+      ...optional("source", runId === null || range === null ? null : { runId, ...range }),
+    };
+  });
 };
 
 const checkWorkouts = ({ rows, workouts }: ExportSource): Checked<ExportedWorkout> => {
@@ -199,8 +209,8 @@ export const toExportDocument = (
   const { rows } = source;
   const runs = checkRuns(source, files);
   const shoes = check("shoes", source.shoes, Schema.is(Shoe));
-  const routes = checkRoutes(source);
-  const stretches = check("stretches", source.stretches, Schema.is(PersonalStretch));
+  const routes = check("routes", source.routes, Schema.is(SavedRoute));
+  const stretches = checkStretches(source);
   const workouts = checkWorkouts(source);
   const scheduledRuns = checkScheduledRuns(source);
   const plan = check(

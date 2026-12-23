@@ -5,7 +5,8 @@
  */
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { getSettings, listRoutes, listShoes, listStretches } from "./entities.ts";
+import { getSettings, listRoutes, listShoes } from "./entities.ts";
+import { listStretches } from "./stretches.ts";
 import { getExportedPlan } from "./plan.ts";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import { getPredictionEffect, updatePredictions } from "./predictions.ts";

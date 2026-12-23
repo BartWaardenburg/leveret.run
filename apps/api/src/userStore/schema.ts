@@ -10,7 +10,7 @@ import type {
   PredictionTarget,
 } from "@leveret/contract/Prediction";
 import type { BestEffortRecord, DistanceRecords } from "@leveret/contract/Records";
-import type { CreateRouteRequest, SavedRoute } from "@leveret/contract/Routes";
+import type { CreateRouteRequest, SavedRoute, UpdateRouteRequest } from "@leveret/contract/Routes";
 import type {
   RunLoadBasis,
   RunPowerSource,
@@ -23,12 +23,17 @@ import type {
 import type { ScheduledRun, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
 import type { CreateShoeRequest, Shoe, UpdateShoeRequest } from "@leveret/contract/Shoes";
-import type { CreateStretchRequest, PersonalStretch } from "@leveret/contract/Stretches";
+import type {
+  CreateStretchRequest,
+  PersonalStretch,
+  UpdateStretchRequest,
+} from "@leveret/contract/Stretches";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
 import type { Prediction } from "@leveret/models/Prediction";
 import type { MeasuredPowerSource } from "@leveret/models/PowerSource";
 import type { BacktestReport, CpChoice } from "@leveret/models/PredictionHistory";
 import * as Effect from "effect/Effect";
+import type { StretchEffort, TrackBox } from "@leveret/models/Stretch";
 import * as Schema from "effect/Schema";
 import type { ExportRows } from "./exportRows.ts";
 import type { StoredRunObjects } from "./runObjects.ts";
@@ -162,6 +167,8 @@ export interface RecordRunInput {
   readonly timeZone?: string | null;
   /** The prepared run of the recording header. It links the run to its scheduled run. */
   readonly preparedRunId?: string | null;
+  /** The ground of the whole recording, or `null` without GPS. Absent: a later read of the samples finds it. */
+  readonly box?: TrackBox | null;
 }
 
 export interface RecordRunResult {
@@ -322,6 +329,16 @@ export type StoredRoute = SavedRoute;
 export type StoredCreateRouteInput = CreateRouteRequest;
 export type StoredStretch = PersonalStretch;
 export type StoredCreateStretchInput = CreateStretchRequest;
+
+/** What the samples of a source give for a new stretch. */
+export interface StretchMeasurement {
+  /** The ground of the stretch, or `null` when the source has no GPS for it. */
+  readonly line: string | null;
+  readonly effort: StretchEffort;
+}
+
+export type StoredUpdateStretchInput = UpdateStretchRequest;
+export type StoredUpdateRouteInput = UpdateRouteRequest;
 export type StoredSettings = UserSettings;
 export type StoredUpdateSettingsInput = UpdateSettingsRequest;
 
@@ -496,7 +513,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 15;
+export const LATEST_SCHEMA_VERSION = 16;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -525,6 +542,12 @@ export const LATEST_SCHEMA_VERSION = 15;
  * Version 14 adds the power source and the load basis to `runs`, and the choice of the power source to
  * `user_settings`. A run of an older store with a Stryd critical power is a run of a pod. Each other run
  * has an unknown source.
+ * Version 15 adds the deleted scheduled runs that a restore can bring back, and the critical power
+ * of the day to `runs`.
+ * Version 16 adds the line and the source to `stretches`, the start to `stretch_attempts`, the ground
+ * of each run, and the pairs of a run and a stretch that wait for the search for attempts. A stretch of
+ * an older store has no line, because its attempts do not tell where in the run they are. A later
+ * version of the search needs a migration that puts each pair in `stretch_matches` again.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -928,6 +951,38 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       ) STRICT`,
       `CREATE INDEX idx_removed_scheduled_runs_time ON removed_scheduled_runs (removed_at)`,
       `ALTER TABLE runs ADD COLUMN cp_watts REAL`,
+    ],
+  },
+  {
+    version: 16,
+    statements: [
+      // The ends of the line are also columns, because the search for candidates compares them.
+      `ALTER TABLE stretches ADD COLUMN line TEXT`,
+      `ALTER TABLE stretches ADD COLUMN start_lat REAL`,
+      `ALTER TABLE stretches ADD COLUMN start_lon REAL`,
+      `ALTER TABLE stretches ADD COLUMN end_lat REAL`,
+      `ALTER TABLE stretches ADD COLUMN end_lon REAL`,
+      `ALTER TABLE stretches ADD COLUMN source_run_id TEXT`,
+      `ALTER TABLE stretches ADD COLUMN source_start_sec REAL`,
+      `ALTER TABLE stretches ADD COLUMN source_end_sec REAL`,
+      `ALTER TABLE stretch_attempts ADD COLUMN start_sec REAL`,
+      `CREATE INDEX idx_stretch_attempts_run_id ON stretch_attempts (run_id)`,
+      // Four empty columns stand for a run without GPS. A run without a row is not known yet.
+      `CREATE TABLE run_boxes (
+        run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        min_lat REAL,
+        min_lon REAL,
+        max_lat REAL,
+        max_lon REAL
+      ) STRICT`,
+      `CREATE TABLE stretch_matches (
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        stretch_id TEXT NOT NULL REFERENCES stretches(id) ON DELETE CASCADE,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'unreadable')),
+        tries INTEGER NOT NULL,
+        PRIMARY KEY (run_id, stretch_id)
+      ) STRICT`,
+      `CREATE INDEX idx_stretch_matches_stretch_id ON stretch_matches (stretch_id)`,
     ],
   },
 ];

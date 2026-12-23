@@ -51,6 +51,7 @@ import {
   trimRunSamples,
   validateTrimRange,
 } from "@leveret/models/Trim";
+import { stretchTrack, trackBox } from "@leveret/models/Stretch";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -149,13 +150,17 @@ import type {
   StoredSettings,
   StoredShoe,
   StoredStretch,
+  StoredUpdateRouteInput,
   StoredUpdateSettingsInput,
   StoredUpdateShoeInput,
+  StoredUpdateStretchInput,
+  StretchMeasurement,
 } from "../userStore/schema.ts";
 import type { StoredRunObjects } from "../userStore/runObjects.ts";
 import type { ZoneFill, ZoneFillPlan } from "../userStore/zoneFill.ts";
 import type { UploadFile } from "../userStore/runFiles.ts";
 import { uploadRun } from "./runUpload.ts";
+import { measureSource } from "./stretchSource.ts";
 import { saveSettings } from "./zoneFillLoads.ts";
 
 /** Cloud-agnostic backend capabilities injected by `worker.ts` or tests. */
@@ -252,6 +257,11 @@ export interface ApiBackend {
     id: string,
     input: StoredCreateRouteInput,
   ) => Effect.Effect<StoredRoute, PlanWriteError | InternalError>;
+  readonly updateRoute: (
+    userId: string,
+    routeId: string,
+    input: StoredUpdateRouteInput,
+  ) => Effect.Effect<StoredRoute | null, PlanWriteError | InternalError>;
   readonly deleteRoute: (
     userId: string,
     routeId: string,
@@ -259,11 +269,23 @@ export interface ApiBackend {
   readonly listStretches: (
     userId: string,
   ) => Effect.Effect<StoredPartList<StoredStretch>, InternalError>;
+  /** Creates a stretch. `measured` holds what the samples of its source give. */
   readonly createStretch: (
     userId: string,
     id: string,
     input: StoredCreateStretchInput,
+    measured: StretchMeasurement | null,
   ) => Effect.Effect<StoredStretch, PlanWriteError | InternalError>;
+  readonly updateStretch: (
+    userId: string,
+    stretchId: string,
+    input: StoredUpdateStretchInput,
+  ) => Effect.Effect<StoredStretch | null, PlanWriteError | InternalError>;
+  readonly deleteStretch: (
+    userId: string,
+    stretchId: string,
+    baseChangeSeq: number | undefined,
+  ) => Effect.Effect<DeleteEntityResult | null, PlanWriteError | InternalError>;
   readonly getSettings: (userId: string) => Effect.Effect<StoredSettings, InternalError>;
   /** The runs whose load changes when the runs without a zone get `timeZone`. */
   readonly listZoneFillRuns: (
@@ -542,6 +564,7 @@ const buildWatchRecordInput = (
     originalSha256,
     timeZone: decoded.header.timeZone ?? null,
     preparedRunId: decoded.header.preparedRunId,
+    box: trackBox(stretchTrack(summarized.columns)),
   };
 };
 
@@ -658,6 +681,7 @@ const ingestParsedRun = (
       sampleSha256: encoded.sha256,
       originalSha256,
       timeZone: options.timeZone,
+      box: trackBox(stretchTrack(parsed.columns)),
     };
 
     const attempt = Effect.gen(function* () {
@@ -1607,6 +1631,17 @@ export const makeApiRoutes = (
         Effect.andThen(requireFullSession, backend.routing.elevation(payload)),
       )
       .handle("router", () => Effect.andThen(requireFullSession, backend.routing.status))
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const route = yield* backend
+            .updateRoute(session.userId, params.routeId, payload)
+            .pipe(Effect.mapError(planWriteFailure));
+          return route === null
+            ? yield* new NotFoundError({ message: `Route ${params.routeId} not found.` })
+            : { version: RUN_DOCUMENT_VERSION, route };
+        }),
+      )
       .handle("remove", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
@@ -1656,13 +1691,43 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const { id = yield* Effect.sync(() => `stretch_${randomToken(12)}`), ...input } = payload;
+          const measured =
+            input.source === undefined
+              ? null
+              : yield* measureSource(backend, session.userId, input.source);
           const stretch = yield* backend
-            .createStretch(session.userId, id, input)
+            .createStretch(session.userId, id, input, measured)
             .pipe(Effect.mapError(planWriteFailure));
           return {
             version: RUN_DOCUMENT_VERSION,
             stretch,
           };
+        }),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const stretch = yield* backend
+            .updateStretch(session.userId, params.stretchId, payload)
+            .pipe(Effect.mapError(planWriteFailure));
+          return stretch === null
+            ? yield* new NotFoundError({ message: `Stretch ${params.stretchId} not found.` })
+            : { version: RUN_DOCUMENT_VERSION, stretch };
+        }),
+      )
+      .handle("remove", ({ params, query }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const deleted = yield* backend
+            .deleteStretch(session.userId, params.stretchId, query.baseChangeSeq)
+            .pipe(Effect.mapError(planWriteFailure));
+          return deleted === null
+            ? yield* new NotFoundError({ message: `Stretch ${params.stretchId} not found.` })
+            : {
+                version: RUN_DOCUMENT_VERSION,
+                deletedStretchId: deleted.deletedId,
+                changeSeq: deleted.changeSeq,
+              };
         }),
       ),
   );
@@ -2009,11 +2074,17 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   createRoute: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  updateRoute: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   deleteRoute: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   listStretches: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   createStretch: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  updateStretch: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  deleteStretch: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getSettings: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

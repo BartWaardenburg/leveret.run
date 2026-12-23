@@ -3,7 +3,7 @@
  * undo and redo history, and the state of the snap request. The functions
  * are pure, so a test drives them without a view.
  */
-import { CreateRouteRequest } from "@leveret/contract/Routes";
+import { CreateRouteRequest, SavedRoute } from "@leveret/contract/Routes";
 import {
   MAX_ROUTE_WAYPOINTS,
   type RouteCoordinate,
@@ -282,6 +282,25 @@ export const ExportOpener = Schema.Literals(["toolbar", "banner"]);
 
 export type ExportOpener = typeof ExportOpener.Type;
 
+/**
+ * The save of the builder.
+ *
+ * - `Sending`: what the page sent, to tell a later change from it.
+ * - `Finished`: the server holds the route, and the page is about to leave.
+ * - `Conflicted`: another device changed the saved route first.
+ * - `Gone`: another device deleted the saved route, so a save makes a new one.
+ */
+export const SaveState = UiSchema.TaggedEnum({
+  Idle: {},
+  Sending: { draft: Draft, name: Schema.String, route: SnapRouteResponse },
+  Finished: {},
+  Failed: { reason: Schema.String },
+  Conflicted: {},
+  Gone: {},
+});
+
+export type SaveState = typeof SaveState.Type;
+
 /** What the runner and the API do in the route builder. */
 export const BuilderMessage = UiSchema.TaggedEnum({
   /** The live map cannot start, so the sketch map stays. */
@@ -323,11 +342,17 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   SnapFailed: { seq: Schema.Int, reason: Schema.String },
   Retried: {},
   ClickedSave: {},
-  Saved: { name: Schema.String },
+  Saved: { route: SavedRoute },
   Finished: { name: Schema.String },
   /** The identifier is for a route that the page did not send before. */
   NamedRoute: { id: Schema.String, content: CreateRouteRequest },
   SaveFailed: { reason: Schema.String },
+  /** Another device changed the route first. */
+  SaveConflicted: {},
+  /** Another device deleted the route. */
+  LostRoute: {},
+  /** Shows the saved route again as the other device left it. */
+  Reloaded: {},
   OpenedExport: { opener: ExportOpener },
   ClosedExport: {},
   Downloaded: {},

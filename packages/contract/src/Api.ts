@@ -76,6 +76,7 @@ import {
   DeleteRouteResponse,
   RouteListDocument,
   RouteResponse,
+  UpdateRouteRequest,
 } from "./Routes.ts";
 import {
   DeleteRunResponse,
@@ -100,7 +101,13 @@ import {
 } from "./ScheduledRuns.ts";
 import { SettingsDocument, UpdateSettingsRequest } from "./Settings.ts";
 import { CreateShoeRequest, ShoeListDocument, ShoeResponse, UpdateShoeRequest } from "./Shoes.ts";
-import { CreateStretchRequest, StretchListDocument, StretchResponse } from "./Stretches.ts";
+import {
+  CreateStretchRequest,
+  DeleteStretchResponse,
+  StretchListDocument,
+  StretchResponse,
+  UpdateStretchRequest,
+} from "./Stretches.ts";
 import {
   DeleteWorkoutResponse,
   EntityId,
@@ -458,6 +465,14 @@ export class RoutesGroup extends HttpApiGroup.make("routes")
     }),
   )
   .add(
+    HttpApiEndpoint.patch("update", "/routes/:routeId", {
+      params: { routeId: Schema.NonEmptyString },
+      payload: UpdateRouteRequest,
+      success: RouteResponse,
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
+    }),
+  )
+  .add(
     HttpApiEndpoint.delete("remove", "/routes/:routeId", {
       params: { routeId: Schema.NonEmptyString },
       success: DeleteRouteResponse,
@@ -490,6 +505,22 @@ export class StretchesGroup extends HttpApiGroup.make("stretches")
       payload: CreateStretchRequest,
       success: StretchResponse,
       error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("update", "/stretches/:stretchId", {
+      params: { stretchId: Schema.NonEmptyString },
+      payload: UpdateStretchRequest,
+      success: StretchResponse,
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/stretches/:stretchId", {
+      params: { stretchId: Schema.NonEmptyString },
+      query: { baseChangeSeq: Schema.optionalKey(ChangeSeqFromString) },
+      success: DeleteStretchResponse,
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}

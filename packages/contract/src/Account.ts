@@ -10,17 +10,17 @@ import {
   ExportedPlan,
   ExportedPrediction,
   ExportedRemovedRun,
-  ExportedRoute,
   ExportedRun,
   ExportedScheduledRun,
+  ExportedStretch,
   ExportedWorkout,
   OversizedRun,
   UnreadableRow,
 } from "./AccountExport.ts";
 import { SessionScope } from "./Auth.ts";
+import { SavedRoute } from "./Routes.ts";
 import { UserSettings } from "./Settings.ts";
 import { Shoe } from "./Shoes.ts";
-import { PersonalStretch } from "./Stretches.ts";
 import { EpochMillis } from "./Time.ts";
 
 /** Version of account lifecycle documents. */
@@ -69,8 +69,8 @@ export const AccountExportDocument = Schema.Struct({
   exportedAt: IsoDateTime,
   settings: UserSettings,
   shoes: Schema.Array(Shoe),
-  routes: Schema.Array(ExportedRoute),
-  stretches: Schema.Array(PersonalStretch),
+  routes: Schema.Array(SavedRoute),
+  stretches: Schema.Array(ExportedStretch),
   plan: Schema.NullOr(ExportedPlan),
   runs: Schema.Array(ExportedRun),
   /** The saved workouts with the deleted ones. */

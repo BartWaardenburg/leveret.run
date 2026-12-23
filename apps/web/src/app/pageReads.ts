@@ -38,6 +38,7 @@ export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.T
   Fitness: [...RIBBON, GetRecords, GetPrediction],
   Prepare: [...RIBBON, GetPrediction, ListRoutes, ListStretches, ListWorkouts, ListScheduledRuns],
   RouteBuilder: [GetRouterStatus, GetSettings, ListRoutes, ListRuns, GetRun],
+  RouteEditor: [GetRouterStatus, GetSettings, ListRoutes, ListRuns, GetRun],
   Plan: [
     ...RIBBON,
     GetPlan,

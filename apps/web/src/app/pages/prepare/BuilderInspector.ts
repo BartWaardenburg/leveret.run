@@ -12,7 +12,8 @@ import { numberText } from "../../format.ts";
 import { AppRoute } from "../../routes.ts";
 import { distanceNumber, distanceText } from "../../units.ts";
 import { ariaFlag } from "../../view.ts";
-import { BuilderMessage, nudgeFor } from "./builderState.ts";
+import { CHANGED_ELSEWHERE } from "../../write.ts";
+import { BuilderMessage, nudgeFor, type SaveState } from "./builderState.ts";
 
 /** One row of the waypoint list. */
 interface WaypointRow {
@@ -37,8 +38,7 @@ export interface InspectorView {
   readonly canSave: boolean;
   /** The label of the reason that the route cannot save, or `null`. */
   readonly blocked: string | null;
-  readonly saving: boolean;
-  readonly failure: string | null;
+  readonly save: SaveState;
 }
 
 /** The id of the name field, so its label names it. */
@@ -143,6 +143,55 @@ const waypointList = (h: Html.H<BuilderMessage>, view: InspectorView) =>
         ),
       );
 
+/** The Save button. It takes the focus after a save that failed. */
+export const SAVE_ROUTE_REF = Html.ref("BuilderSave", "button");
+
+/** The reason that the route is not saved, or `null`. */
+const failureOf = (save: SaveState): string | null => {
+  switch (save._tag) {
+    case "Failed":
+      return save.reason;
+    case "Conflicted":
+      return CHANGED_ELSEWHERE;
+    case "Gone":
+      return "Deleted elsewhere";
+    default:
+      return null;
+  }
+};
+
+/** The label of the Save button. Without its saved route, the drawing can only be a new one. */
+const saveLabel = (save: SaveState): string => {
+  switch (save._tag) {
+    case "Sending":
+    case "Finished":
+      return "Saving";
+    case "Gone":
+      return "Save as new route";
+    default:
+      return "Save route";
+  }
+};
+
+/** Tells if a save is on its way, or done with the page about to leave. */
+export const isSaving = (save: SaveState): boolean =>
+  save._tag === "Sending" || save._tag === "Finished";
+
+/** The alert of a save that failed, and the way to the version of the other device. */
+const saveProblem = (h: Html.H<BuilderMessage>, save: SaveState) => {
+  const failure = failureOf(save);
+  return [
+    failure === null ? null : h.p.attr("role", "alert").class("rr-alert").children(failure),
+    save._tag === "Conflicted"
+      ? h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-quiet")
+          .on("click", BuilderMessage.Reloaded())
+          .children("Load saved route")
+      : null,
+  ];
+};
+
 /** The inspector of the route builder. */
 export const builderInspector = (
   h: Html.H<BuilderMessage>,
@@ -200,9 +249,7 @@ export const builderInspector = (
       h.div
         .class("rr-builder-list")
         .children(h.h2.class("rr-card-title").children("Waypoints"), waypointList(h, view)),
-      view.failure === null
-        ? null
-        : h.p.attr("role", "alert").class("rr-alert").children(view.failure),
+      ...saveProblem(h, view.save),
       view.blocked === null ? null : h.p.class("rr-alert").children(view.blocked),
       h.div.class("rr-builder-actions").children(
         h.a
@@ -210,10 +257,11 @@ export const builderInspector = (
           .class("rr-button", "rr-button-quiet")
           .children("Cancel"),
         h.button
-          .attrs({ type: "button", "aria-busy": ariaFlag(view.saving) })
+          .ref(SAVE_ROUTE_REF)
+          .attrs({ type: "button", "aria-busy": ariaFlag(isSaving(view.save)) })
           .class("rr-button")
-          .disabled(!view.canSave || view.saving)
+          .disabled(!view.canSave || isSaving(view.save))
           .on("click", BuilderMessage.ClickedSave())
-          .children(view.saving ? "Saving" : "Save route"),
+          .children(saveLabel(view.save)),
       ),
     );

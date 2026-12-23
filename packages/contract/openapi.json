@@ -3119,6 +3119,113 @@
       }
     },
     "/routes/{routeId}": {
+      "patch": {
+        "tags": [
+          "routes"
+        ],
+        "operationId": "routes.update",
+        "parameters": [
+          {
+            "name": "routeId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RouteResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRouteRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      },
       "delete": {
         "tags": [
           "routes"
@@ -3372,6 +3479,220 @@
             }
           },
           "required": true
+        }
+      }
+    },
+    "/stretches/{stretchId}": {
+      "patch": {
+        "tags": [
+          "stretches"
+        ],
+        "operationId": "stretches.update",
+        "parameters": [
+          {
+            "name": "stretchId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "StretchResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StretchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStretchRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": [
+          "stretches"
+        ],
+        "operationId": "stretches.remove",
+        "parameters": [
+          {
+            "name": "stretchId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          },
+          {
+            "name": "baseChangeSeq",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DeleteStretchResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteStretchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -5054,13 +5375,13 @@
           "routes": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ExportedRoute"
+              "$ref": "#/components/schemas/SavedRoute"
             }
           },
           "stretches": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PersonalStretch"
+              "$ref": "#/components/schemas/ExportedStretch"
             }
           },
           "plan": {
@@ -6934,7 +7255,7 @@
         ],
         "additionalProperties": false
       },
-      "PersonalStretch": {
+      "ExportedStretch": {
         "type": "object",
         "properties": {
           "id": {
@@ -6969,10 +7290,19 @@
               "$ref": "#/components/schemas/StretchAttempt"
             }
           },
+          "matching": {
+            "$ref": "#/components/schemas/StretchMatching"
+          },
           "changeSeq": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "line": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/StretchSource"
           }
         },
         "required": [
@@ -6986,6 +7316,37 @@
           "changeSeq"
         ],
         "additionalProperties": false
+      },
+      "StretchSource": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startSec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "endSec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "runId",
+          "startSec",
+          "endSec"
+        ],
+        "additionalProperties": false
+      },
+      "StretchMatching": {
+        "type": "string",
+        "enum": [
+          "none",
+          "pending",
+          "done"
+        ]
       },
       "StretchAttempt": {
         "type": "object",
@@ -7027,6 +7388,10 @@
               "number",
               "null"
             ]
+          },
+          "startSec": {
+            "type": "number",
+            "minimum": 0
           }
         },
         "required": [
@@ -7041,7 +7406,7 @@
         ],
         "additionalProperties": false
       },
-      "ExportedRoute": {
+      "SavedRoute": {
         "type": "object",
         "properties": {
           "id": {
@@ -7090,13 +7455,13 @@
           "elevation": {
             "$ref": "#/components/schemas/ElevationProfile"
           },
+          "preference": {
+            "$ref": "#/components/schemas/RoutePreference"
+          },
           "changeSeq": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
-          },
-          "preference": {
-            "$ref": "#/components/schemas/RoutePreference"
           }
         },
         "required": [
@@ -7953,6 +8318,34 @@
         },
         "additionalProperties": false
       },
+      "DeleteStretchResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deletedStretchId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "version",
+          "deletedStretchId",
+          "changeSeq"
+        ],
+        "additionalProperties": false
+      },
       "StretchResponse": {
         "type": "object",
         "properties": {
@@ -7971,6 +8364,80 @@
         "required": [
           "version",
           "stretch"
+        ],
+        "additionalProperties": false
+      },
+      "PersonalStretch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "routeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "distanceM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevationGainM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "avgGradePct": {
+            "type": "number"
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StretchAttempt"
+            }
+          },
+          "matching": {
+            "$ref": "#/components/schemas/StretchMatching"
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "routeId",
+          "distanceM",
+          "elevationGainM",
+          "avgGradePct",
+          "attempts",
+          "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateStretchRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseChangeSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "name"
         ],
         "additionalProperties": false
       },
@@ -8011,6 +8478,9 @@
             "items": {
               "$ref": "#/components/schemas/CreateStretchAttemptInput"
             }
+          },
+          "source": {
+            "$ref": "#/components/schemas/StretchSource"
           }
         },
         "required": [
@@ -8198,6 +8668,110 @@
           "version",
           "deletedRouteId",
           "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "RouteResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "route": {
+            "$ref": "#/components/schemas/SavedRoute"
+          }
+        },
+        "required": [
+          "version",
+          "route"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateRouteRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "drawing": {
+            "$ref": "#/components/schemas/RouteDrawing"
+          },
+          "baseChangeSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      },
+      "RouteDrawing": {
+        "type": "object",
+        "properties": {
+          "distanceM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevationGainM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "shape": {
+            "$ref": "#/components/schemas/RouteShape"
+          },
+          "surfaceBreakdown": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RouteBreakdownEntry"
+            }
+          },
+          "waytypeBreakdown": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RouteBreakdownEntry"
+            }
+          },
+          "polyline": {
+            "type": "string",
+            "minLength": 1
+          },
+          "controlPoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCoordinate"
+            },
+            "minItems": 2
+          },
+          "watchPolyline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "elevation": {
+            "$ref": "#/components/schemas/ElevationProfile"
+          },
+          "preference": {
+            "$ref": "#/components/schemas/RoutePreference"
+          }
+        },
+        "required": [
+          "distanceM",
+          "elevationGainM",
+          "shape",
+          "polyline",
+          "controlPoints"
         ],
         "additionalProperties": false
       },
@@ -8419,97 +8993,6 @@
           "waypoints",
           "preference",
           "snapToPaths"
-        ],
-        "additionalProperties": false
-      },
-      "RouteResponse": {
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "enum": [
-              1
-            ],
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "route": {
-            "$ref": "#/components/schemas/SavedRoute"
-          }
-        },
-        "required": [
-          "version",
-          "route"
-        ],
-        "additionalProperties": false
-      },
-      "SavedRoute": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "distanceM": {
-            "type": "number",
-            "minimum": 0
-          },
-          "elevationGainM": {
-            "type": "number",
-            "minimum": 0
-          },
-          "shape": {
-            "$ref": "#/components/schemas/RouteShape"
-          },
-          "surfaceBreakdown": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RouteBreakdownEntry"
-            }
-          },
-          "waytypeBreakdown": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RouteBreakdownEntry"
-            }
-          },
-          "polyline": {
-            "type": "string"
-          },
-          "controlPoints": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RouteCoordinate"
-            }
-          },
-          "watchPolyline": {
-            "type": "string"
-          },
-          "elevation": {
-            "$ref": "#/components/schemas/ElevationProfile"
-          },
-          "changeSeq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "distanceM",
-          "elevationGainM",
-          "shape",
-          "surfaceBreakdown",
-          "waytypeBreakdown",
-          "polyline",
-          "controlPoints",
-          "watchPolyline",
-          "changeSeq"
         ],
         "additionalProperties": false
       },

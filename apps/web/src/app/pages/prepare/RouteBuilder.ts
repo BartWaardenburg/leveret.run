@@ -1,12 +1,19 @@
 /**
- * The route builder at `/prepare/routes/new`, as Paper W4-02 and W4-03 draw
- * it: the map with the toolbar and the legend, the elevation strip, the
+ * The route builder at `/prepare/routes/new`, and at
+ * `/prepare/routes/:routeId/edit` for a saved route, as Paper W4-02 and W4-03
+ * draw it: the map with the toolbar and the legend, the elevation strip, the
  * inspector, the router state, and the GPX export. The draft and its
  * history live in `builderState.ts`. The builder asks `POST /routes/snap`
  * 250 ms after the last change of a draft with two waypoints or more.
  * Save and Export read only the answer for the current draft.
  */
-import { CreateRouteRequest, type RouteListDocument } from "@leveret/contract/Routes";
+import {
+  CreateRouteRequest,
+  type RouteDrawing,
+  type RouteListDocument,
+  SavedRoute,
+  UpdateRouteRequest,
+} from "@leveret/contract/Routes";
 import { SnapRouteRequest, SnapRouteResponse } from "@leveret/contract/Routing";
 import type { RunDetailDocument } from "@leveret/contract/Runs";
 import {
@@ -29,7 +36,8 @@ import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { DownloadGpx } from "../../gpx.ts";
-import { afterGuard, unsavedChanges } from "../../leaveGuard.ts";
+import { focusWhenLost } from "../../focus.ts";
+import { afterGuard, unsavedChanges, WaitForGuard } from "../../leaveGuard.ts";
 import {
   GetMapManifest,
   GetRouterStatus,
@@ -65,7 +73,13 @@ import {
 import { AppRoute } from "../../routes.ts";
 import { distanceText, UNIT_HEADS, unitOf } from "../../units.ts";
 import { ariaFlag, oldBanner } from "../../view.ts";
-import { builderInspector, type InspectorView, REMOVE_WAYPOINT_REF } from "./BuilderInspector.ts";
+import {
+  builderInspector,
+  type InspectorView,
+  isSaving,
+  REMOVE_WAYPOINT_REF,
+  SAVE_ROUTE_REF,
+} from "./BuilderInspector.ts";
 import {
   addWaypoint,
   answered,
@@ -84,6 +98,7 @@ import {
   requestWaypoints,
   reverse,
   RouteRequest,
+  SaveState,
   selectWaypoint,
   setPreference,
   setSnap,
@@ -97,6 +112,7 @@ import { builderRibbon } from "./PrepareRibbon.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 import { SHAPE_NAMES } from "./RoutesLibrary.ts";
+import { openedRoute } from "./savedRouteDraft.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -124,7 +140,19 @@ const MAP_HOST_REF = Html.ref("BuilderMapHost", "div");
 /** A save of the drawn route. */
 const RouteAttempt = attemptOf(CreateRouteRequest);
 
+/** The saved route that the builder changes, as it was when the builder opened it. */
+const RouteBase = Schema.Struct({
+  id: Schema.String,
+  changeSeq: Schema.Int,
+  name: Schema.String,
+  draft: Draft,
+  /** The stored line, which shows again when the draft comes back to the saved one. */
+  route: SnapRouteResponse,
+});
+
 const BuilderModel = Schema.Struct({
+  /** `null` for a new route. */
+  base: Schema.NullOr(RouteBase),
   builder: BuilderState,
   request: RouteRequest,
   /** The sequence number of the last snap request. */
@@ -143,10 +171,7 @@ const BuilderModel = Schema.Struct({
   nudging: Schema.NullOr(Schema.String),
   /** The waypoint whose Remove button took the focus last. */
   focusId: Schema.NullOr(Schema.String),
-  saving: Schema.Boolean,
-  /** The draft and the name that the last save sent, or `null` before a save and after a failed one. */
-  sent: Schema.NullOr(Schema.Struct({ draft: Draft, name: Schema.String })),
-  failure: Schema.NullOr(Schema.String),
+  save: SaveState,
   /** The last save. The server can hold its route when the answer did not arrive. */
   attempt: Schema.NullOr(RouteAttempt),
   /** The control that opened the export dialog, or `null` while it is closed. */
@@ -156,9 +181,54 @@ const BuilderModel = Schema.Struct({
 type BuilderModel = typeof BuilderModel.Type;
 
 /** Tells if the runner drew or named a route that no save holds. */
-const isUnsaved = ({ builder: { draft }, name, sent, saving }: BuilderModel): boolean =>
-  (draft.waypoints.length > 0 || Str.trim(name) !== "") &&
-  (saving || !Equal.equals(sent, { draft, name }));
+const isUnsaved = ({ base, builder: { draft }, name, save }: BuilderModel): boolean => {
+  if (isSaving(save)) {
+    return save._tag === "Sending";
+  }
+  return base === null
+    ? draft.waypoints.length > 0 || Str.trim(name) !== ""
+    : !Equal.equals(draft, base.draft) || name !== base.name;
+};
+
+/** The model of a builder without a route. */
+const NEW_ROUTE: BuilderModel = {
+  base: null,
+  builder: initialBuilder,
+  request: RouteRequest.Idle(),
+  seq: 0,
+  route: null,
+  camera: null,
+  sketch: null,
+  mapFailed: false,
+  pan: { seq: 0, x: 0, y: 0 },
+  name: "",
+  nudging: null,
+  focusId: null,
+  save: SaveState.Idle(),
+  attempt: null,
+  exportFrom: null,
+};
+
+/** The model of a builder that opens: empty for a new route, or with a saved route as it is stored. */
+const openedModel = (saved: SavedRoute | null): BuilderModel => {
+  if (saved === null) {
+    return NEW_ROUTE;
+  }
+  const { builder, answer: route } = openedRoute(saved);
+  const { id, changeSeq, name } = saved;
+  return {
+    ...NEW_ROUTE,
+    base: { id, changeSeq, name, draft: builder.draft, route },
+    builder,
+    request: RouteRequest.Ready({ route }),
+    route,
+    name,
+  };
+};
+
+/** Opens the library, which names the saved route. */
+const goToRoutes = (name: string) =>
+  AppNavigation.Prepare.push({ search: { saved: name } }).pipe(Command.asNoop);
 
 /** Waits `SNAP_DELAY`, then says that the request with `seq` is due. */
 const WaitForSnap = Command.make("leveret/WaitForSnap", { args: { seq: Schema.Int } }, ({ seq }) =>
@@ -193,7 +263,30 @@ class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDraw
       const client = yield* LeveretClient;
       return ({ writer, attempt: { id, content } }) =>
         send(writer, client.routes.create({ payload: { ...content, id } }), {
-          stored: ({ route }) => BuilderMessage.Saved({ name: route.name }),
+          stored: ({ route }) => BuilderMessage.Saved({ route }),
+          refused: (reason) => BuilderMessage.SaveFailed({ reason }),
+        });
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * Saves the changes of a saved route with `PATCH /routes/:routeId`. A route
+ * that another device changed first keeps the change of that device.
+ */
+class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/UpdateDrawnRoute", {
+  args: { writer: Writer, routeId: Schema.String, change: UpdateRouteRequest },
+  success: BuilderMessage,
+  invalidates: () => [RoutesTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ writer, routeId, change }) =>
+        send(writer, client.routes.update({ params: { routeId }, payload: change }), {
+          stored: ({ route }) => BuilderMessage.Saved({ route }),
+          conflicted: () => BuilderMessage.SaveConflicted(),
+          missing: () => BuilderMessage.LostRoute(),
           refused: (reason) => BuilderMessage.SaveFailed({ reason }),
         });
     }),
@@ -231,9 +324,8 @@ const hasTerrain = (route: SnapRouteResponse): boolean => route.elevation.source
 const shapeOf = (draft: Draft, route: SnapRouteResponse): CreateRouteRequest["shape"] =>
   draft.outAndBack ? "out_and_back" : routeShape(decodePolyline(route.polyline), route.distanceM);
 
-/** The body of `POST /routes` for a drawn route. A synthetic profile saves no climb. */
-const savePayload = (model: BuilderModel, route: SnapRouteResponse): CreateRouteRequest => ({
-  name: routeName(model.name),
+/** The drawing that a save sends. A synthetic profile saves no climb. */
+const drawingOf = (model: BuilderModel, route: SnapRouteResponse): RouteDrawing => ({
   distanceM: Math.round(route.distanceM),
   elevationGainM: hasTerrain(route) ? Math.round(route.elevationGainM) : 0,
   shape: shapeOf(model.builder.draft, route),
@@ -244,10 +336,22 @@ const savePayload = (model: BuilderModel, route: SnapRouteResponse): CreateRoute
   preference: model.builder.draft.preference,
 });
 
+/** The change of a saved route: its name, and its drawing when the runner changed it. */
+const changeOf = (
+  model: BuilderModel,
+  base: typeof RouteBase.Type,
+  route: SnapRouteResponse,
+): UpdateRouteRequest => ({
+  name: routeName(model.name),
+  ...(Equal.equals(model.builder.draft, base.draft) ? {} : { drawing: drawingOf(model, route) }),
+  baseChangeSeq: base.changeSeq,
+});
+
 /**
  * The model after a change of the draft, and the sequence number of the
  * snap request that it needs. A draft with fewer than two request
- * waypoints needs no request and shows no route.
+ * waypoints needs no request and shows no route. The draft of the saved
+ * route needs no request and shows the stored line.
  */
 const afterEdit = (
   model: BuilderModel,
@@ -257,6 +361,14 @@ const afterEdit = (
     return { model, due: null };
   }
   const seq = model.seq + 1;
+  const { base } = model;
+  if (base !== null && Equal.equals(builder.draft, base.draft)) {
+    const { route } = base;
+    return {
+      model: { ...model, builder, seq, request: RouteRequest.Ready({ route }), route },
+      due: null,
+    };
+  }
   return requestWaypoints(builder.draft).length < 2
     ? { model: { ...model, builder, seq, request: RouteRequest.Idle(), route: null }, due: null }
     : { model: { ...model, builder, seq, request: RouteRequest.Pending({ seq }) }, due: seq };
@@ -598,6 +710,16 @@ const serviceDownPanel = (h: Html.H<BuilderMessage>, canExport: boolean) =>
       ),
     );
 
+/** The elevation strip of a route, or its empty frame before the first route. */
+const routeElevation = (
+  h: Html.H<BuilderMessage>,
+  route: SnapRouteResponse | null,
+  unit: DistanceUnit,
+) =>
+  route === null
+    ? elevationStrip(h, null, 0, 0, unit)
+    : elevationStrip(h, route.elevation, route.elevationGainM, route.elevationLossM, unit);
+
 /** The button that asks for the route again after a request without a good answer. */
 const snapRetry = (h: Html.H<BuilderMessage>, request: BuilderModel["request"]) =>
   request._tag === "Failed"
@@ -746,8 +868,37 @@ const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView =
     canSave: readyRoute(model) !== null,
     blocked:
       model.request._tag === "Ready" && hasNoDistance(model.request.route) ? NO_DISTANCE : null,
-    saving: model.saving,
-    failure: model.failure,
+    save: model.save,
+  };
+};
+
+/** The save that the history keeps: no command waits for its answer. */
+const keptSave = (save: SaveState): SaveState => {
+  switch (save._tag) {
+    case "Sending":
+      return SaveState.Failed({ reason: NO_ANSWER });
+    case "Finished":
+      return SaveState.Idle();
+    default:
+      return save;
+  }
+};
+
+/**
+ * The model after the server stored the route. The builder now changes that
+ * route. A change that the runner made after the save started is not stored,
+ * so the guard asks before the page leaves.
+ */
+const savedModel = (model: BuilderModel, { id, changeSeq }: SavedRoute): BuilderModel => {
+  if (model.save._tag !== "Sending") {
+    return model;
+  }
+  const { draft, name, route } = model.save;
+  const isStored = Equal.equals(draft, model.builder.draft) && name === model.name;
+  return {
+    ...model,
+    base: { id, changeSeq, name, draft, route },
+    save: isStored ? SaveState.Finished() : SaveState.Idle(),
   };
 };
 
@@ -761,7 +912,7 @@ const keptBuilder = (model: BuilderModel): BuilderModel => ({
   ...(model.request._tag === "Pending"
     ? { request: RouteRequest.Failed({ reason: NO_ANSWER }), route: null }
     : {}),
-  ...(model.saving ? { saving: false, sent: null, failure: NO_ANSWER } : {}),
+  save: keptSave(model.save),
 });
 
 /**
@@ -771,7 +922,12 @@ const keptBuilder = (model: BuilderModel): BuilderModel => ({
  */
 export const RouteBuilder = Html.component({
   name: "RouteBuilder",
-  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    shown: Schema.Boolean,
+    /** The saved route to change, as it was when the page opened, or `null` for a new route. */
+    saved: Schema.NullOr(SavedRoute),
+  }),
   model: BuilderModel,
   message: BuilderMessage,
   restore: keptBuilder,
@@ -796,24 +952,7 @@ export const RouteBuilder = Html.component({
   },
 })
   .make({
-    init: () => ({
-      builder: initialBuilder,
-      request: RouteRequest.Idle(),
-      seq: 0,
-      route: null,
-      camera: null,
-      sketch: null,
-      mapFailed: false,
-      pan: { seq: 0, x: 0, y: 0 },
-      name: "",
-      nudging: null,
-      focusId: null,
-      saving: false,
-      sent: null,
-      failure: null,
-      attempt: null,
-      exportFrom: null,
-    }),
+    init: ($) => $.set(openedModel($.props.saved)),
     update: {
       LostMap: ($) => $.evolve({ mapFailed: true, camera: null }),
       ClickedMap: ($, { lat, lon, view }) => {
@@ -916,16 +1055,23 @@ export const RouteBuilder = Html.component({
       },
       ClickedSave: ($) => {
         const route = readyRoute($.model);
-        if (route === null || $.model.saving) {
+        if (route === null || isSaving($.model.save)) {
           return $.evolve({});
         }
-        const content = savePayload($.model, route);
-        const { attempt } = $.model;
-        const next = $.evolve({
-          saving: true,
-          sent: () => ({ draft: $.model.builder.draft, name: $.model.name }),
-          failure: null,
-        });
+        const { attempt, base } = $.model;
+        const { name } = $.model;
+        const { draft } = $.model.builder;
+        const next = $.evolve({ save: () => SaveState.Sending({ draft, name, route }) });
+        if (base !== null) {
+          return next.run(
+            UpdateDrawnRoute.make({
+              writer: writerOf($.props.userId),
+              routeId: base.id,
+              change: changeOf($.model, base, route),
+            }),
+          );
+        }
+        const content = { name: routeName(name), ...drawingOf($.model, route) };
         return isRepeat(attempt, content)
           ? next.run(SaveDrawnRoute.make({ writer: writerOf($.props.userId), attempt }))
           : next.run(
@@ -938,19 +1084,36 @@ export const RouteBuilder = Html.component({
           SaveDrawnRoute.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
         );
       },
-      Saved: ($, { name }) =>
-        $.evolve({ saving: false }).run(afterGuard(() => BuilderMessage.Finished({ name }))),
-      Finished: ($, { name }) =>
-        $.evolve({}).run(
-          AppNavigation.Prepare.push({ search: { saved: name } }).pipe(Command.asNoop),
-        ),
+      Saved: ($, { route }) => {
+        const next = savedModel($.model, route);
+        const { name } = route;
+        return isUnsaved(next)
+          ? $.set(next).run(goToRoutes(name))
+          : $.set(next).run(afterGuard(() => BuilderMessage.Finished({ name })));
+      },
+      Finished: ($, { name }) => $.evolve({}).run(goToRoutes(name)),
       SaveFailed: ($, { reason }) =>
         $.evolve({
-          saving: false,
-          sent: () => null,
-          failure: reason,
+          save: () => SaveState.Failed({ reason }),
           attempt: (attempt) => attemptAfter(attempt, reason),
-        }),
+        }).run(focusWhenLost(SAVE_ROUTE_REF)),
+      SaveConflicted: ($) =>
+        $.evolve({ save: () => SaveState.Conflicted() }).run(focusWhenLost(SAVE_ROUTE_REF)),
+      LostRoute: ($) =>
+        $.evolve({ base: () => null, save: () => SaveState.Gone() }).run(
+          focusWhenLost(SAVE_ROUTE_REF),
+        ),
+      Reloaded: ($) => {
+        const newer = Arr.findFirst(
+          shownValue($.queries.routes)?.routes ?? [],
+          ({ id }) => id === $.model.base?.id,
+        );
+        return (
+          Option.isSome(newer)
+            ? $.set(openedModel(newer.value))
+            : $.evolve({ base: () => null, save: () => SaveState.Gone() })
+        ).run(focusWhenLost(SAVE_ROUTE_REF));
+      },
       OpenedExport: ($, { opener }) =>
         readyRoute($.model) === null ? $.evolve({}) : $.evolve({ exportFrom: opener }),
       ClosedExport: ($) =>
@@ -993,7 +1156,7 @@ export const RouteBuilder = Html.component({
         }),
         h.section
           .class("rr-page", "rr-builder")
-          .attr("aria-label", "New route")
+          .attr("aria-label", model.base === null ? "New route" : "Edit route")
           .children(
             h.div
               .class("rr-builder-main")
@@ -1009,15 +1172,7 @@ export const RouteBuilder = Html.component({
                 serviceDown
                   ? serviceDownPanel(h, readyRoute(model) !== null)
                   : snapRetry(h, model.request),
-                route === null
-                  ? elevationStrip(h, null, 0, 0, unit)
-                  : elevationStrip(
-                      h,
-                      route.elevation,
-                      route.elevationGainM,
-                      route.elevationLossM,
-                      unit,
-                    ),
+                routeElevation(h, route, unit),
               ),
             builderInspector(h, inspectorView(model, unit)),
           ),
@@ -1045,6 +1200,8 @@ export const RouteBuilder = Html.component({
         GetRun.layer,
         SnapRoute.layer,
         SaveDrawnRoute.layer,
+        UpdateDrawnRoute.layer,
+        WaitForGuard.layer,
       ),
     ),
   );
