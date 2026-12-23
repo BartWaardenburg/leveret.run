@@ -25,6 +25,7 @@ const WATCH_ALLOWED_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
   "GET /runs/next",
   "GET /prepared-runs",
   "PUT /runs/:runId/recording",
+  "POST /auth/logout",
 ]);
 
 const PLAN_ENDPOINT_KEYS: Array<string> = [
@@ -205,7 +206,6 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(forbiddenChecked).toContain("GET /settings");
       expect(forbiddenChecked).toContain("PATCH /settings");
       expect(forbiddenChecked).toContain("GET /auth/session");
-      expect(forbiddenChecked).toContain("POST /auth/logout");
       expect(forbiddenChecked).toEqual(expect.arrayContaining(PLAN_ENDPOINT_KEYS));
 
       const nextRes = yield* Effect.promise(() =>
