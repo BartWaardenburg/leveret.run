@@ -1,23 +1,25 @@
 /**
- * The workouts of the prepare page and the plan page: the edits of the
- * builder, the strip steps, and the W' balance of a workout for one runner.
+ * The workouts of the prepare page and the plan page: the strip steps, the
+ * blocks of a chart, and the W' balance of a workout for one runner.
  * The balance follows the model of `validateWorkout` in
  * `@leveret/workouts`: linear use above critical power and Skiba recovery
  * below it.
  */
-import type {
-  Workout,
-  WorkoutElement,
-  WorkoutRepeat,
-  WorkoutStep,
-} from "@leveret/contract/Workout";
+import type { Workout, WorkoutElement, WorkoutStep } from "@leveret/contract/Workout";
 import { stepWatts, validateWorkout } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
-import { distanceInput, IN_WATTS, type PowerDisplay, powerNumber, withPowerUnit } from "./units.ts";
+import {
+  distanceInput,
+  IN_WATTS,
+  paceNumber,
+  type PowerDisplay,
+  powerNumber,
+  withPowerUnit,
+} from "./units.ts";
 
 /** The critical power, the W' and the speed of a runner. */
 export interface Physiology {
@@ -33,7 +35,7 @@ export const DEFAULT_W_PRIME_J = 20_000;
 /** The critical power of a runner without a fitted value, in watts. */
 export const DEFAULT_CP_WATTS = 250;
 
-/** The unit of the length of a work step, and the seconds or metres of one unit. */
+/** The unit of the length of a step, and the seconds or metres of one unit. */
 interface LengthUnit {
   readonly label: "min" | "m" | "km";
   readonly size: number;
@@ -66,127 +68,6 @@ const lengthOf = (end: WorkoutStep["end"]): number => {
     case "button":
       return 0;
   }
-};
-
-/** The end of a step with another length. A step until the button stays. */
-const withLength = (end: WorkoutStep["end"], length: number): WorkoutStep["end"] => {
-  switch (end.type) {
-    case "seconds":
-      return { type: "seconds", seconds: length };
-    case "meters":
-      return { type: "meters", meters: length };
-    case "button":
-      return end;
-  }
-};
-
-/**
- * The edits of the builder: the repeat count, and the length and the
- * intensity of the first work step. The length is in seconds or in metres,
- * as the end of the step. The intensity is `null` without a percent-of-CP
- * target.
- */
-interface WorkoutEdits {
-  readonly reps: number;
-  readonly workLength: number;
-  readonly workPct: number | null;
-}
-
-/** The half width of a work target without a percent-of-CP band, in percent of CP. */
-const WORK_BAND_PCT = 2;
-
-/** The middle of a percent-of-CP target, or `null` for another target. */
-const targetMiddle = (target: WorkoutStep["target"]): number | null =>
-  target.type === "percentCp" ? (target.lowPct + target.highPct) / 2 : null;
-
-/** The first work step of a workout, inside or outside a repeat. */
-const firstWorkStep = (elements: ReadonlyArray<WorkoutElement>): WorkoutStep | undefined => {
-  for (const element of elements) {
-    const steps = element.type === "repeat" ? element.steps : [element];
-    const found = Arr.findFirst(steps, (candidate) => candidate.kind === "work");
-    if (Option.isSome(found)) {
-      return found.value;
-    }
-  }
-  return undefined;
-};
-
-/** The first repeat of a workout, or `undefined`. */
-const firstRepeat = (elements: ReadonlyArray<WorkoutElement>): WorkoutRepeat | undefined =>
-  Option.getOrUndefined(
-    Arr.findFirst(elements, (element): element is WorkoutRepeat => element.type === "repeat"),
-  );
-
-/** The edits that leave a workout as it is. */
-export const editsOf = (base: Workout): WorkoutEdits => {
-  const work = firstWorkStep(base.elements);
-  const repeat = firstRepeat(base.elements);
-  return {
-    reps: repeat === undefined ? 1 : repeat.count,
-    workLength: work === undefined ? 0 : lengthOf(work.end),
-    workPct: work === undefined ? null : targetMiddle(work.target),
-  };
-};
-
-/** The unit of the length of the first work step, or `null` when it has no length. */
-export const workLengthUnit = (base: Workout): LengthUnit | null => {
-  const work = firstWorkStep(base.elements);
-  return work === undefined ? null : lengthUnitOf(work.end);
-};
-
-/** `true` when the workout has a repeat block, so the builder offers a repeat count. */
-export const hasRepeat = (base: Workout): boolean => firstRepeat(base.elements) !== undefined;
-
-/** The half width of a target band: the band of the step, or `WORK_BAND_PCT`. */
-const bandHalfWidth = (target: WorkoutStep["target"]): number =>
-  target.type === "percentCp" ? (target.highPct - target.lowPct) / 2 : WORK_BAND_PCT;
-
-/**
- * The first work step with the edited length and intensity. Other steps
- * stay. The band keeps its width around the new middle, so the edits of
- * `editsOf` give back the same band. A target that is not a percent of CP
- * stays.
- */
-const editedStep = (
-  original: WorkoutStep,
-  first: WorkoutStep | undefined,
-  edits: WorkoutEdits,
-): WorkoutStep => {
-  if (original !== first) {
-    return original;
-  }
-  const halfWidth = bandHalfWidth(original.target);
-  return {
-    ...original,
-    end: withLength(original.end, edits.workLength),
-    target:
-      original.target.type === "percentCp" && edits.workPct !== null
-        ? {
-            type: "percentCp",
-            lowPct: edits.workPct - halfWidth,
-            highPct: edits.workPct + halfWidth,
-          }
-        : original.target,
-  };
-};
-
-/** A workout with the edits of the builder applied to its first work step and repeat. */
-export const applyEdits = (base: Workout, edits: WorkoutEdits): Workout => {
-  const first = firstWorkStep(base.elements);
-  const repeat = firstRepeat(base.elements);
-  return {
-    ...base,
-    elements: Arr.map(base.elements, (element): WorkoutElement => {
-      if (element.type === "step") {
-        return editedStep(element, first, edits);
-      }
-      return {
-        ...element,
-        count: element === repeat ? edits.reps : element.count,
-        steps: Arr.map(element.steps, (inner) => editedStep(inner, first, edits)),
-      };
-    }),
-  };
 };
 
 /** The steps of a workout in order, with each repeat unrolled. */
@@ -246,8 +127,8 @@ const STRIP_KINDS = {
   "cool-down": "coolDown",
 } as const satisfies Record<WorkoutStep["kind"], string>;
 
-/** The target of a step in words, such as `98-102% CP`. A target in watts shows in the unit of `display`. */
-const targetText = (item: WorkoutStep, display: PowerDisplay = IN_WATTS): string => {
+/** The power target of a step in words, such as `98-102% CP`. A target in watts shows in the unit of `display`. */
+const powerText = (item: WorkoutStep, display: PowerDisplay = IN_WATTS): string => {
   switch (item.target.type) {
     case "percentCp":
       return `${Math.round(item.target.lowPct)}-${Math.round(item.target.highPct)}% CP`;
@@ -258,6 +139,21 @@ const targetText = (item: WorkoutStep, display: PowerDisplay = IN_WATTS): string
       );
     case "paceSecPerKm":
     case "heartRateBpm":
+    case "none":
+      return "";
+  }
+};
+
+/** The target of a step in words, such as `98-102% CP`, `5:00-5:30 /km` or `140-150 bpm`. */
+const targetText = (item: WorkoutStep, display: PowerDisplay, unit: DistanceUnit): string => {
+  switch (item.target.type) {
+    case "percentCp":
+    case "watts":
+      return powerText(item, display);
+    case "paceSecPerKm":
+      return `${paceNumber(item.target.minSecondsPerKm, unit)}-${paceNumber(item.target.maxSecondsPerKm, unit)} /${unit}`;
+    case "heartRateBpm":
+      return `${Math.round(item.target.minBpm)}-${Math.round(item.target.maxBpm)} bpm`;
     case "none":
       return "";
   }
@@ -277,7 +173,7 @@ export const stripSteps = (base: Workout): ReadonlyArray<StripStep> =>
     kind: STRIP_KINDS[item.kind],
     seconds: drawnSeconds(item),
     label: item.name,
-    detail: targetText(item),
+    detail: powerText(item),
   }));
 
 /** A distance step as a step in seconds. Another step stays, and so does each step without a speed. */
@@ -311,8 +207,11 @@ export interface BalancePoint {
   readonly joules: number;
 }
 
-/** The time between two points of the balance trace inside a step, in seconds. */
+/** The shortest time between two points of the balance trace inside a step, in seconds. */
 const TRACE_STEP_SECONDS = 15;
+
+/** The largest number of points that the balance trace adds inside its steps. The chart has fewer pixels. */
+const MAX_TRACE_POINTS = 2000;
 
 /** The time constant of the W' recovery below CP, in seconds (Skiba 2012). */
 const recoveryTau = (watts: number, physiology: Physiology): number =>
@@ -337,15 +236,20 @@ const balanceAfter = (
   );
 };
 
-/** The W' balance over a workout, from the start to the end of the last timed step. */
+/**
+ * The W' balance over a workout, from the start to the end of the last timed
+ * step. The balance goes in one direction inside a step, so the ends of the
+ * steps hold the lowest balance at each resolution.
+ */
 export const wPrimeTrace = (base: Workout, physiology: Physiology): ReadonlyArray<BalancePoint> => {
   const points: Array<BalancePoint> = [{ seconds: 0, joules: physiology.wPrimeJoules }];
+  const resolution = Math.max(TRACE_STEP_SECONDS, workoutSeconds(base) / MAX_TRACE_POINTS);
   let clock = 0;
   let balance = physiology.wPrimeJoules;
   for (const item of flatSteps(base.elements)) {
     const seconds = stepSeconds(item);
     const watts = stepWatts(item, physiology.cpWatts);
-    for (let elapsed = TRACE_STEP_SECONDS; elapsed < seconds; elapsed += TRACE_STEP_SECONDS) {
+    for (let elapsed = resolution; elapsed < seconds; elapsed += resolution) {
       points.push({
         seconds: clock + elapsed,
         joules: balanceAfter(balance, watts, elapsed, physiology),
@@ -413,25 +317,29 @@ export const endText = (item: WorkoutStep, distanceUnit: DistanceUnit = "km"): s
 };
 
 /** One step in words, such as `10 min warm-up` or `4 min at 98-102% CP`. */
-const stepWords = (item: WorkoutStep, display: PowerDisplay): string => {
-  const target = targetText(item, display);
+const stepWords = (item: WorkoutStep, display: PowerDisplay, unit: DistanceUnit): string => {
+  const target = targetText(item, display, unit);
   const words = item.kind === "work" && target !== "" ? `at ${target}` : Str.toLowerCase(item.name);
-  return Str.trim(`${endText(item)} ${words}`);
+  return Str.trim(`${endText(item, unit)} ${words}`);
 };
 
 /**
  * The structure line of a workout (DESIGN.md: the strip in words), such as
  * `10 min warm-up, 5 x 4 min at 98-102% CP, 2 min recovery, 10 min cool-down`.
  */
-export const structureLine = (base: Workout, display: PowerDisplay = IN_WATTS): string =>
+export const structureLine = (
+  base: Workout,
+  display: PowerDisplay = IN_WATTS,
+  unit: DistanceUnit = "km",
+): string =>
   Arr.join(
     Arr.flatMap(base.elements, (element) =>
       element.type === "step"
-        ? [stepWords(element, display)]
+        ? [stepWords(element, display, unit)]
         : Arr.map(element.steps, (item, index) =>
             index === 0
-              ? `${element.count} x ${stepWords(item, display)}`
-              : stepWords(item, display),
+              ? `${element.count} x ${stepWords(item, display, unit)}`
+              : stepWords(item, display, unit),
           ),
     ),
     ", ",
@@ -447,65 +355,82 @@ export interface PlannedBlock {
   readonly seconds: number;
   readonly lowPct: number | null;
   readonly highPct: number | null;
+  /** The index of the element, and of the step in it. Each round of a repeat has the same place. */
+  readonly place: string;
   /** The index of the repeat element that holds the step, or `null` outside a repeat. */
   readonly repeat: number | null;
   /** The round of the repeat, from 1, or `null` outside a repeat. */
   readonly round: number | null;
 }
 
-/** The planned block of one step that starts at `startSeconds`. */
-const blockOf = (
-  item: WorkoutStep,
-  startSeconds: number,
-  repeat: number | null,
-  round: number | null,
-): PlannedBlock => ({
-  kind: item.kind,
-  name: item.name,
-  end: endText(item),
-  startSeconds,
-  seconds: drawnSeconds(item),
-  lowPct: item.target.type === "percentCp" ? item.target.lowPct : null,
-  highPct: item.target.type === "percentCp" ? item.target.highPct : null,
-  repeat,
-  round,
-});
+/** The place of a step in a workout: the index of its element, and its index in a repeat. */
+export const stepPlace = (index: number, inner: number | null): string =>
+  inner === null ? String(index) : `${index}-${inner}`;
+
+/** How a chart shows the blocks of a workout. */
+interface BlockOptions {
+  /** The CP that gives a target in watts its height. Without it, such a block has no height. */
+  readonly cpWatts?: number;
+  readonly unit?: DistanceUnit;
+}
+
+/** The power band of a step in percent of CP, or `null` for each edge without one. */
+export const bandPct = (
+  { target }: WorkoutStep,
+  cpWatts: number | undefined,
+): Pick<PlannedBlock, "lowPct" | "highPct"> => {
+  if (target.type === "percentCp") {
+    return { lowPct: target.lowPct, highPct: target.highPct };
+  }
+  return target.type === "watts" && cpWatts !== undefined
+    ? { lowPct: (target.minWatts / cpWatts) * 100, highPct: (target.maxWatts / cpWatts) * 100 }
+    : { lowPct: null, highPct: null };
+};
 
 /**
  * The steps of a workout in order on its time axis, with each repeat
  * unrolled. A step without a time takes the width of `drawnSeconds`. A step
  * inside a repeat carries the index of its repeat element and its round.
  */
-export const plannedBlocks = (base: Workout): ReadonlyArray<PlannedBlock> => {
+export const plannedBlocks = (
+  base: Workout,
+  { cpWatts, unit }: BlockOptions = {},
+): ReadonlyArray<PlannedBlock> => {
   const placed = Arr.flatMap(
     base.elements,
     (
       element,
       index,
-    ): ReadonlyArray<{
-      readonly item: WorkoutStep;
-      readonly repeat: number | null;
-      readonly round: number | null;
-    }> =>
+    ): ReadonlyArray<
+      Pick<PlannedBlock, "place" | "repeat" | "round"> & { readonly item: WorkoutStep }
+    > =>
       element.type === "step"
-        ? [{ item: element, repeat: null, round: null }]
+        ? [{ item: element, place: stepPlace(index, null), repeat: null, round: null }]
         : Arr.flatMap(element.count < 1 ? [] : Arr.range(1, element.count), (round) =>
-            Arr.map(element.steps, (item) => ({ item, repeat: index, round })),
+            Arr.map(element.steps, (item, inner) => ({
+              item,
+              place: stepPlace(index, inner),
+              repeat: index,
+              round,
+            })),
           ),
   );
   const blocks: Array<PlannedBlock> = [];
   let clock = 0;
-  for (const { item, repeat, round } of placed) {
-    blocks.push(blockOf(item, clock, repeat, round));
-    clock += drawnSeconds(item);
+  for (const { item, ...where } of placed) {
+    const seconds = drawnSeconds(item);
+    blocks.push({
+      ...where,
+      ...bandPct(item, cpWatts),
+      kind: item.kind,
+      name: item.name,
+      end: endText(item, unit),
+      startSeconds: clock,
+      seconds,
+    });
+    clock += seconds;
   }
   return blocks;
-};
-
-/** The half width of the target band of the first work step, in percent of CP. */
-export const workBandHalfWidth = (base: Workout): number => {
-  const work = firstWorkStep(base.elements);
-  return work === undefined ? WORK_BAND_PCT : bandHalfWidth(work.target);
 };
 
 /** The watts that the stress case adds to the upper edge of each work band. */
@@ -549,11 +474,19 @@ export const stressCase = (base: Workout, cpWatts: number): Workout => ({
   ),
 });
 
-/** The watts of the first work step in the stress case, or `null` without a power band. */
-export const stressWatts = (base: Workout, cpWatts: number): number | null => {
-  const work = firstWorkStep(base.elements);
-  const upper = work === undefined ? null : upperWatts(work, cpWatts);
-  return upper === null ? null : upper + STRESS_OVER_WATTS;
+/** The lowest and the highest watts of the work steps in the stress case, or `null` without a power band. */
+export const stressRange = (
+  base: Workout,
+  cpWatts: number,
+): { readonly low: number; readonly high: number } | null => {
+  const steps = Arr.flatMap(base.elements, (element) =>
+    element.type === "step" ? [element] : element.steps,
+  );
+  const watts = Arr.flatMap(steps, (item) => {
+    const upper = item.kind === "work" ? upperWatts(item, cpWatts) : null;
+    return upper === null ? [] : [upper + STRESS_OVER_WATTS];
+  });
+  return watts.length === 0 ? null : { low: Math.min(...watts), high: Math.max(...watts) };
 };
 
 /** The first recovery step of a workout, with the share of the W' gap that it gives back. */

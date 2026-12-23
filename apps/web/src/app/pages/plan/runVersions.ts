@@ -191,7 +191,7 @@ const workoutTexts = (
     workout === null
       ? MISSING
       : isSameName
-        ? structureLine(workout, display)
+        ? structureLine(workout, display, unit)
         : plannedName(workout, saved, unit);
   const ownName = (workout: Workout | null): string =>
     workout === null ? MISSING : plannedName(workout, saved, unit);

@@ -1,10 +1,11 @@
 import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
-import type { Workout, WorkoutStep } from "@leveret/contract/Workout";
+import type { Workout, WorkoutFamily } from "@leveret/contract/Workout";
 import { MAX_WORKOUT_NAME_LENGTH, type WorkoutListDocument } from "@leveret/contract/Workouts";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { shownName } from "@leveret/workouts/Name";
+import { plannedTotals } from "@leveret/workouts/Totals";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -16,7 +17,7 @@ import { Command, Component, Subscription } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "../../clock.ts";
 import type { CpSource } from "../../criticalPower.ts";
-import { clockText, numberText } from "../../format.ts";
+import { clockText, MISSING, numberText } from "../../format.ts";
 import { leaveDialog, unsavedChanges } from "../../leaveGuard.ts";
 import {
   GetFitness,
@@ -30,15 +31,17 @@ import {
   userQueryArgs,
   shownSettings,
 } from "../../leveret.ts";
+import { speedOf } from "../../routeFit.ts";
+import { FAMILY_NAMES } from "../../runStats.ts";
 import {
+  distanceNumber,
   type PowerDisplay,
   powerDisplayOf,
-  powerIn,
   powerNumber,
   unitOf,
   withPowerUnit,
 } from "../../units.ts";
-import { blockColor, blockMiddle } from "../../miniStrip.ts";
+import { blockColor, OPEN_PCT } from "../../miniStrip.ts";
 import {
   isStored,
   REFETCH_BUDGET,
@@ -51,27 +54,24 @@ import {
   WriteSchedule,
 } from "../../scheduled.ts";
 import { afterAnswer, keptWrite, MakeId, NO_ANSWER, writerOf } from "../../write.ts";
-import { oldBanner, rowHead } from "../../view.ts";
+import { oldBanner, valueText } from "../../view.ts";
 import {
   type BalancePoint,
   balanceShare,
   DEFAULT_CP_WATTS,
   DEFAULT_W_PRIME_J,
-  endText,
   firstRecovery,
   hasBalance,
-  hasRepeat,
   isTimed,
   type Physiology,
   type PlannedBlock,
   plannedBlocks,
   SAFETY_SHARE,
   STRESS_OVER_WATTS,
+  stepPlace,
   stressCase,
-  stressWatts,
+  stressRange,
   structureLine,
-  workLengthUnit,
-  workoutSeconds,
   workoutVerdict,
   timedWorkout,
   wPrimeTrace,
@@ -87,33 +87,57 @@ import {
   scheduleSheet,
   ScheduleSheet,
 } from "./scheduleSheet.ts";
+import {
+  addBar,
+  focusAdd,
+  focusAfterRemoval,
+  focusMoved,
+  focusProblem,
+  focusRow,
+  stepTable,
+  type StepTableContext,
+} from "./StepTable.ts";
 import { BuilderMessage, CatalogueRow, WriteWorkout } from "./workoutCommands.ts";
 import {
-  type BuilderField,
   builtWorkout,
   committed,
+  draftOf,
+  extentOf,
   isCurrent,
   isEdited,
-  limitOf,
+  isNew,
   notStored,
   openFirst,
+  openNew,
   openSaved,
   openTemplate,
   refreshed,
   reset,
   saveOf,
+  saveProblem,
   sending,
+  settled,
   sourceOf,
   stored,
   waitsFor,
+  withCopy,
   withDraft,
+  withEnd,
+  withFamily,
+  withKind,
+  withMove,
   withName,
   withoutEmptyName,
+  withoutNode,
+  withRepeat,
+  withStep,
+  withTarget,
   WorkoutEdit,
   hasAutoName,
   WorkoutSubmission,
   WorkoutWrite,
 } from "./workoutEdit.ts";
+import { neighbourOf, nodeNames, placeOf, placesOf } from "./workoutTree.ts";
 
 /** The label of the CP in the readout, by the source of the CP. */
 const CP_LABELS: Readonly<Record<CpSource | "default", string>> = {
@@ -150,7 +174,13 @@ const blockSpans = (
 };
 
 /** The height of a target in the step chart: one pixel per percent of CP, capped. */
-const pctHeight = (pct: number | null): number => Math.min(STEPS.maxPct, Math.max(0, pct ?? 0));
+const pctHeight = (pct: number): number => Math.min(STEPS.maxPct, Math.max(0, pct));
+
+/** The heights of the low and the high edge of a block. A block without a power target has one height. */
+const blockEdges = (block: PlannedBlock): { readonly low: number; readonly high: number } => ({
+  low: pctHeight(block.lowPct ?? OPEN_PCT),
+  high: pctHeight(block.highPct ?? OPEN_PCT),
+});
 
 /** A percent of the width of a chart, for an HTML label over the chart. */
 const leftPct = (x: number, width: number): string => `${((x / width) * 100).toFixed(2)}%`;
@@ -217,24 +247,27 @@ const repeatBrackets = <M>(
   });
 };
 
-/** The outline around the first work step of the step chart: the step that the runner edits. */
+/** The outline around the step that the runner edits, in its first round. */
 const editedOutline = <M>(
   h: Html.H<M>,
   blocks: ReadonlyArray<PlannedBlock>,
   spans: ReadonlyArray<{ readonly x: number; readonly width: number }>,
+  place: string | null,
 ) => {
-  const index = Arr.findFirstIndex(blocks, (block) => block.kind === "work");
+  const index = Arr.findFirstIndex(blocks, (block) => block.place === place);
   const span = Option.getOrUndefined(Option.flatMap(index, (at) => Arr.get(spans, at)));
   const block = Option.getOrUndefined(Option.flatMap(index, (at) => Arr.get(blocks, at)));
   if (span === undefined || block === undefined) {
     return [];
   }
-  const top = pctHeight(block.highPct ?? blockMiddle(block)) + 3;
+  const top = blockEdges(block).high + 3;
+  const left = Math.max(1, span.x - 2);
+  const right = Math.min(STEPS.width - 1, span.x + span.width + 2);
   return [
     h.rect.key("edited").attrs({
-      x: (span.x - 2).toFixed(1),
+      x: left.toFixed(1),
       y: (STEPS.base - top).toFixed(1),
-      width: (span.width + 4).toFixed(1),
+      width: (right - left).toFixed(1),
       height: top.toFixed(1),
       rx: "4",
       fill: "none",
@@ -248,10 +281,15 @@ const editedOutline = <M>(
  * The step chart of the builder: a block per step on the time axis, as
  * high as its target in percent of CP with a pale cap for the band, the
  * dashed CP line, a bracket over each repeat, an outline around the edited
- * work step, and the names of the first and the last step.
+ * step, and the names of the first and the last step.
  */
-const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number, display: PowerDisplay) => {
-  const blocks = plannedBlocks(built);
+const stepChart = <M>(
+  h: Html.H<M>,
+  built: Workout,
+  { cpWatts, display, unit }: Pick<StepTableContext, "cpWatts" | "display" | "unit">,
+  place: string | null,
+) => {
+  const blocks = plannedBlocks(built, { cpWatts, unit });
   const spans = blockSpans(blocks);
   const total = Arr.reduce(blocks, 0, (sum, block) => sum + block.seconds);
   const brackets = repeatBrackets(h, blocks, spans);
@@ -262,7 +300,7 @@ const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number, display: Po
   );
   return h.div
     .class("rr-prep-steps")
-    .attrs({ role: "img", "aria-label": structureLine(built, display) })
+    .attrs({ role: "img", "aria-label": structureLine(built, display, unit) })
     .children(
       h.svg
         .attrs({
@@ -277,8 +315,7 @@ const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number, display: Po
             if (span === undefined) {
               return [];
             }
-            const low = pctHeight(block.lowPct ?? blockMiddle(block));
-            const high = pctHeight(block.highPct ?? blockMiddle(block));
+            const { low, high } = blockEdges(block);
             const color = blockColor(block);
             return [
               h.rect.key(`b${index}`).attrs({
@@ -318,7 +355,7 @@ const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number, display: Po
               "stroke-linejoin": "round",
             }),
           ),
-          ...editedOutline(h, blocks, spans),
+          ...editedOutline(h, blocks, spans, place),
         ),
       ...Arr.map(brackets, (bracket) =>
         h.span
@@ -342,296 +379,6 @@ const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number, display: Po
             ];
       }),
       isTimed(built) ? timeLabels(h, total) : null,
-    );
-};
-
-/** What the fields of the step table share: the draft of the runner and the workout with its limits. */
-interface FieldContext {
-  readonly draft: WorkoutEdit["draft"];
-  readonly base: Workout;
-}
-
-/** The step of the arrow keys in each field. */
-const FIELD_STEPS: Readonly<Record<BuilderField, string>> = {
-  reps: "1",
-  workLength: "any",
-  workLowPct: "0.1",
-  workHighPct: "0.1",
-};
-
-/** A value as its field shows it, with two decimals at most. */
-const fieldText = (value: number): string => String(Math.round(value * 100) / 100);
-
-/**
- * A number field of the step table: the input and its unit inside one
- * 28 px box. The field shows the draft while the runner types, and
- * commits it on blur or Enter.
- */
-const numberField = (
-  h: Html.H<BuilderMessage>,
-  context: FieldContext,
-  field: BuilderField,
-  label: string,
-  value: number,
-  unit: string | null,
-) => {
-  const limit = limitOf(context.base, field);
-  return h.span
-    .class("rr-prep-field")
-    .attr("data-field", field)
-    .children(
-      h.input
-        .attrs({
-          type: "number",
-          inputmode: "decimal",
-          name: field,
-          "aria-label": label,
-          min: String(limit.min),
-          max: String(limit.max),
-          step: FIELD_STEPS[field],
-        })
-        .value(context.draft?.field === field ? context.draft.text : fieldText(value))
-        .on("input", ({ value: text }) => BuilderMessage.TypedField({ field, text }))
-        .on("change", ({ value: text }) => BuilderMessage.CommittedField({ field, text }))
-        .on("keydown", ({ key }) =>
-          key === "Enter" ? BuilderMessage.CommittedDraft({ field }) : undefined,
-        ),
-      unit === null ? null : h.span.attr("aria-hidden", "true").children(unit),
-    );
-};
-
-/** The low and the high watts of a target band at the CP, or `-` without a power target. */
-const bandWatts = (item: WorkoutStep, cpWatts: number): readonly [string, string] => {
-  switch (item.target.type) {
-    case "percentCp":
-      return [
-        numberText((cpWatts * item.target.lowPct) / 100),
-        numberText((cpWatts * item.target.highPct) / 100),
-      ];
-    case "watts":
-      return [numberText(item.target.minWatts), numberText(item.target.maxWatts)];
-    case "paceSecPerKm":
-    case "heartRateBpm":
-    case "none":
-      return ["-", "-"];
-  }
-};
-
-/** The note of a work step: below or above CP, or `null`. */
-const cpNote = (item: WorkoutStep): string | null => {
-  if (item.kind !== "work" || item.target.type !== "percentCp") {
-    return null;
-  }
-  return item.target.highPct < 100 ? "Below CP" : item.target.lowPct > 100 ? "Above CP" : null;
-};
-
-/** The colour swatch and the name of a step. */
-const kindCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
-  h.span.class("rr-prep-kind").children(
-    h.i.style({
-      background: blockColor({
-        kind: item.kind,
-        name: item.name,
-        end: "",
-        startSeconds: 0,
-        seconds: 0,
-        lowPct: item.target.type === "percentCp" ? item.target.lowPct : null,
-        highPct: item.target.type === "percentCp" ? item.target.highPct : null,
-        repeat: null,
-        round: null,
-      }),
-    }),
-    item.name,
-  );
-
-/** The low and the high target of a step in percent of CP, or `null` when the step has none. */
-const bandShares = (item: WorkoutStep, display: PowerDisplay): readonly [number, number] | null => {
-  if (item.target.type === "percentCp") {
-    return [item.target.lowPct, item.target.highPct];
-  }
-  if (item.target.type !== "watts" || display.unit === "W") {
-    return null;
-  }
-  const low = powerIn(item.target.minWatts, display);
-  const high = powerIn(item.target.maxWatts, display);
-  return low === null || high === null ? null : [Math.round(low), Math.round(high)];
-};
-
-/** The low and the high target of a step as plain text. */
-const targetCell = <M>(h: Html.H<M>, item: WorkoutStep, display: PowerDisplay) => {
-  const shares = bandShares(item, display);
-  return shares === null
-    ? h.span.class("rr-prep-target").children("-")
-    : h.span
-        .class("rr-prep-target")
-        .children(
-          h.b(numberText(shares[0], Number.isInteger(shares[0]) ? 0 : 1)),
-          h.span.children("to"),
-          h.b(numberText(shares[1], Number.isInteger(shares[1]) ? 0 : 1)),
-        );
-};
-
-/** The end of a step as plain text: the time, the distance, or `-` for the button. */
-const endCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
-  item.end.type === "seconds"
-    ? [clockText(item.end.seconds), h.small(" min")]
-    : [item.end.type === "meters" ? endText(item) : "-"];
-
-/** The size of the end of a step: seconds, metres, or 0 for the button. */
-const endSize = ({ end }: WorkoutStep): number => {
-  if (end.type === "seconds") {
-    return end.seconds;
-  }
-  return end.type === "meters" ? end.meters : 0;
-};
-
-/**
- * One row of the step table. The first work step is the edited step: its
- * length and its target are inputs, and the row takes the olive tint.
- */
-const stepRow = (
-  h: Html.H<BuilderMessage>,
-  context: FieldContext,
-  key: string,
-  item: WorkoutStep,
-  edited: boolean,
-  cpWatts: number,
-  display: PowerDisplay,
-) => {
-  const unit = workLengthUnit(context.base);
-  return h.tr
-    .key(key)
-    .attr("data-edited", edited ? "true" : undefined)
-    .children(
-      rowHead(h).children(kindCell(h, item)),
-      h.td(
-        edited && unit !== null
-          ? numberField(
-              h,
-              context,
-              "workLength",
-              `Work (${unit.label})`,
-              endSize(item) / unit.size,
-              unit.label,
-            )
-          : h.span.class("rr-prep-plain").children(...endCell(h, item)),
-      ),
-      h.td(
-        edited && item.target.type === "percentCp"
-          ? h.span
-              .class("rr-prep-target")
-              .children(
-                numberField(h, context, "workLowPct", "Work (% CP)", item.target.lowPct, null),
-                h.span.children("to"),
-                numberField(
-                  h,
-                  context,
-                  "workHighPct",
-                  "Work up to (% CP)",
-                  item.target.highPct,
-                  null,
-                ),
-              )
-          : targetCell(h, item, display),
-      ),
-      display.unit === "W"
-        ? Arr.map(bandWatts(item, cpWatts), (watts, index) =>
-            h.td
-              .key(index === 0 ? "from" : "to")
-              .class("rr-prep-watts")
-              .children(watts),
-          )
-        : null,
-      h.td.class("rr-prep-note").children(cpNote(item)),
-    );
-};
-
-/** The time of a repeat block as text, or `null` when a step of the block has no time. */
-const repeatText = (steps: ReadonlyArray<WorkoutStep>, count: number): string | null =>
-  Arr.every(steps, (item) => item.end.type === "seconds")
-    ? `${clockText(
-        count *
-          Arr.reduce(
-            steps,
-            0,
-            (sum, item) => sum + (item.end.type === "seconds" ? item.end.seconds : 0),
-          ),
-      )} in the block`
-    : null;
-
-/**
- * The step table of the builder: a row per step, and a group with the
- * repeat count and the time of the block for each repeat. The targets are in
- * percent of CP. A runner who reads powers in watts also gets them in watts.
- */
-const stepTable = (
-  h: Html.H<BuilderMessage>,
-  context: FieldContext,
-  built: Workout,
-  editsRepeat: boolean,
-  cpWatts: number,
-  display: PowerDisplay,
-) => {
-  let editedSeen = false;
-  const isEdited = (item: WorkoutStep): boolean => {
-    if (editedSeen || item.kind !== "work") {
-      return false;
-    }
-    editedSeen = true;
-    return true;
-  };
-  let repeatSeen = false;
-  return h.table
-    .class("rr-prep-step-table")
-    .attr("aria-label", "Workout steps")
-    .children(
-      h.thead(
-        h.tr(
-          h.th.attr("scope", "col").children("Kind"),
-          h.th.attr("scope", "col").children("Duration"),
-          h.th.attr("scope", "col").children("Target % CP"),
-          display.unit === "W"
-            ? Arr.map(["From W", "To W"], (label) =>
-                h.th.key(label).attr("scope", "col").class("rr-prep-watts").children(label),
-              )
-            : null,
-          h.th.attr("scope", "col").children(h.span.class("rr-visually-hidden").children("Note")),
-        ),
-      ),
-      ...Arr.map(built.elements, (element, index) => {
-        if (element.type === "step") {
-          return h.tbody
-            .key(`e${index}`)
-            .children(
-              stepRow(h, context, `s${index}`, element, isEdited(element), cpWatts, display),
-            );
-        }
-        const editable = editsRepeat && !repeatSeen;
-        repeatSeen = true;
-        return h.tbody
-          .key(`e${index}`)
-          .class("rr-prep-repeat")
-          .children(
-            h.tr
-              .class("rr-prep-repeat-head")
-              .children(
-                h.td
-                  .attr("colspan", display.unit === "W" ? "6" : "4")
-                  .children(
-                    h.span
-                      .class("rr-prep-repeat-chip")
-                      .children(editable ? "Repeat" : `Repeat ${element.count}x`),
-                    editable
-                      ? numberField(h, context, "reps", "Repeats", element.count, "x")
-                      : null,
-                    h.span.class("rr-muted").children(repeatText(element.steps, element.count)),
-                  ),
-              ),
-            ...Arr.map(element.steps, (item, inner) =>
-              stepRow(h, context, `s${index}-${inner}`, item, isEdited(item), cpWatts, display),
-            ),
-          );
-      }),
     );
 };
 
@@ -833,6 +580,22 @@ const recoveryReadout = <M>(h: Html.H<M>, built: Workout, physiology: Physiology
 };
 
 /**
+ * The power of the work steps in the stress case and the power over their
+ * bands, or `null` without a power band. Different bands give a range.
+ */
+const stressText = (built: Workout, cpWatts: number, display: PowerDisplay): string | null => {
+  const range = stressRange(built, cpWatts);
+  if (range === null) {
+    return null;
+  }
+  const texts = Arr.dedupe(
+    Arr.map([range.low, range.high], (watts) => powerNumber(watts, display)),
+  );
+  const over = withPowerUnit(powerNumber(STRESS_OVER_WATTS, display), display.unit);
+  return `${withPowerUnit(Arr.join(texts, "-"), display.unit)} per rep, ${over} over the band`;
+};
+
+/**
  * The W' card. The verdict pill checks the planned targets with
  * `validateWorkout`. The stress case readout, the finish and the chart use
  * the stress case: each work step at the upper edge of its band plus
@@ -849,7 +612,7 @@ const balanceCard = <M>(
   const verdict = workoutVerdict(built, physiology);
   const timed = timedWorkout(built, physiology);
   const trace = wPrimeTrace(stressCase(timed, physiology.cpWatts), physiology);
-  const stress = stressWatts(built, physiology.cpWatts);
+  const stress = stressText(built, physiology.cpWatts, display);
   const finish = Option.match(Arr.last(trace), {
     onNone: () => 1,
     onSome: (point) => balanceShare(point.joules, physiology),
@@ -886,13 +649,7 @@ const balanceCard = <M>(
             W_PRIME_LABELS[wPrimeSource],
             `${numberText(physiology.wPrimeJoules / 1000, wPrimeSource === "fitted" ? 1 : 0)} kJ`,
           ),
-          stress === null
-            ? null
-            : readout(
-                h,
-                "Stress case",
-                `${withPowerUnit(powerNumber(stress, display), display.unit)} per rep, ${withPowerUnit(powerNumber(STRESS_OVER_WATTS, display), display.unit)} over the band`,
-              ),
+          stress === null ? null : readout(h, "Stress case", stress),
           recoveryReadout(h, timed, physiology),
           readout(h, "Finish", pctText(finish)),
         ),
@@ -924,6 +681,10 @@ const BuilderModel = Schema.Struct({
   submissions: Schema.Int,
   /** The number of the last visit to the Schedule sheet. */
   visits: Schema.Int,
+  /** The row that had the focus last, or `null` until the runner goes to one. */
+  activeId: Schema.NullOr(Schema.Int),
+  /** What the last move, copy or removal did, for a screen reader. */
+  said: Schema.String,
 });
 
 type BuilderModel = typeof BuilderModel.Type;
@@ -1034,51 +795,156 @@ const nameField = (h: Html.H<BuilderMessage>, edit: WorkoutEdit, name: string) =
     .on("input", ({ value }) => BuilderMessage.TypedName({ text: value }))
     .on("blur", BuilderMessage.LeftName());
 
-/** The builder card: the name and the actions, the step chart and the step table. */
-const builderCard = (
-  h: Html.H<BuilderMessage>,
-  edit: WorkoutEdit,
-  physiology: Physiology,
-  blocks: BuilderBlocks,
-  display: PowerDisplay,
+/** The families in the order of the catalogue. */
+const FAMILIES: ReadonlyArray<WorkoutFamily> = ["easy", "reps", "long", "steady_hard", "test"];
+
+/** The family of the workout. A new workout takes it from its steps until the runner chooses. */
+const familyField = (h: Html.H<BuilderMessage>, family: WorkoutFamily) =>
+  h.select
+    .class("rr-select", "rr-prep-family")
+    .attr("aria-label", "Family")
+    .value(family)
+    .on("change", ({ value }) =>
+      Option.match(
+        Arr.findFirst(FAMILIES, (each) => each === value),
+        {
+          onNone: () => undefined,
+          onSome: (chosen) => BuilderMessage.ChoseFamily({ family: chosen }),
+        },
+      ),
+    )
+    .children(
+      Arr.map(FAMILIES, (each) =>
+        h.option
+          .key(each)
+          .attr("value", each)
+          .selected(each === family)
+          .children(FAMILY_NAMES[each]),
+      ),
+    );
+
+/**
+ * The totals of the workout: the time, the distance and the load. A value
+ * that needs the average speed of the runner or the default CP is an estimate.
+ */
+const totalsRow = <M>(
+  h: Html.H<M>,
+  built: Workout,
+  { physiology, cpSource }: BuilderRunner,
+  speedMps: number | null,
   unit: DistanceUnit,
 ) => {
+  const totals = plannedTotals(built, physiology.cpWatts, speedMps);
+  const exact = plannedTotals(built, physiology.cpWatts, null);
+  const total = (label: string, text: string, estimated: boolean) =>
+    h.div
+      .key(label)
+      .children(
+        h.dt(label),
+        h.dd(valueText(h, { text, estimated: estimated && text !== MISSING })),
+      );
+  return h.dl
+    .class("rr-prep-readouts", "rr-prep-totals")
+    .children(
+      total("Time", clockText(totals.seconds), exact.seconds === undefined),
+      total(
+        `Distance ${unit}`,
+        distanceNumber(totals.distanceM, unit),
+        exact.distanceM === undefined,
+      ),
+      total("Load", numberText(totals.load), exact.load === undefined || cpSource === "default"),
+    );
+};
+
+/** The name on the builder: `New workout` until a workout from scratch has a step or a name. */
+const builderName = (edit: WorkoutEdit, built: Workout, unit: DistanceUnit): string =>
+  isNew(edit) && built.elements.length === 0 && hasAutoName(edit)
+    ? "New workout"
+    : shownName(built, unit, hasAutoName(edit));
+
+/** The step that the table and the chart mark: the row with the last focus, or first the work step. */
+const activeStep = (
+  { tree }: WorkoutEdit,
+  activeId: number | null,
+): { readonly id: number; readonly place: string } | null => {
+  const found = Arr.findFirst(placesOf(tree), ({ node }) =>
+    activeId === null ? node.type === "step" && node.step.kind === "work" : node.id === activeId,
+  );
+  if (Option.isNone(found) || found.value.node.type === "repeat") {
+    return null;
+  }
+  const { node, repeat, index } = found.value;
+  const outer = repeat === null ? null : placeOf(tree, repeat.id);
+  return {
+    id: node.id,
+    place: outer === null ? stepPlace(index, null) : stepPlace(outer.index, index),
+  };
+};
+
+/** The builder card: the name and the actions, the totals, the step chart and the step table. */
+const builderCard = (
+  h: Html.H<BuilderMessage>,
+  { edit, activeId, said }: BuilderModel,
+  runner: BuilderRunner,
+  blocks: BuilderBlocks,
+  { display, unit, speedMps }: BuilderUnits,
+) => {
   const built = builtWorkout(edit);
-  const name = shownName(built, unit, hasAutoName(edit));
+  const name = builderName(edit, built, unit);
+  const active = activeStep(edit, activeId);
+  const extent = extentOf(edit);
+  const context: StepTableContext = {
+    edit,
+    unit,
+    display,
+    cpWatts: runner.physiology.cpWatts,
+    activeId: active?.id ?? null,
+  };
   return h.section
     .class("rr-card", "rr-prep-builder")
     .attr("aria-label", name)
     .children(
-      h.div.class("rr-prep-builder-head").children(
-        nameField(h, edit, name),
-        isTimed(built)
-          ? h.span
-              .key("time")
-              .class("rr-muted")
-              .children(clockText(workoutSeconds(built)))
-          : null,
-        writeStatus(h, edit, blocks.blocked),
-        h.span.class("rr-prep-grow"),
-        builderActions(h, edit, blocks),
-      ),
       h.div
-        .class("rr-prep-steps-wrap")
-        .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
-        .children(stepChart(h, built, physiology.cpWatts, display)),
-      h.div
-        .class("rr-prep-step-table-wrap")
+        .class("rr-prep-builder-head")
         .children(
-          stepTable(
-            h,
-            { draft: edit.draft, base: edit.base },
-            built,
-            hasRepeat(edit.base),
-            physiology.cpWatts,
-            display,
-          ),
+          nameField(h, edit, name),
+          familyField(h, built.family),
+          writeStatus(h, edit, blocks.blocked),
+          h.span.class("rr-prep-grow"),
+          builderActions(h, edit, blocks),
         ),
+      extent === null
+        ? null
+        : h.p.key("extent").class("rr-prep-problem").attr("role", "alert").children(extent),
+      ...(built.elements.length === 0
+        ? []
+        : [
+            totalsRow(h, built, runner, speedMps, unit).key("totals"),
+            // A workout outside the limits can have too many blocks to draw.
+            extent === null
+              ? h.div
+                  .key("chart")
+                  .class("rr-prep-steps-wrap")
+                  .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
+                  .children(stepChart(h, built, context, active?.place ?? null))
+              : null,
+            h.div.key("steps").class("rr-prep-step-table-wrap").children(stepTable(h, context)),
+          ]),
+      addBar(h, edit),
+      h.p
+        .key("said")
+        .class("rr-visually-hidden", "rr-prep-said")
+        .attr("role", "status")
+        .children(said),
     );
 };
+
+/** How the builder shows its values, and the average speed of the runner. */
+interface BuilderUnits {
+  readonly display: PowerDisplay;
+  readonly unit: DistanceUnit;
+  readonly speedMps: number | null;
+}
 
 /** The CP and the W' of the builder, with the source of each. */
 interface BuilderRunner {
@@ -1098,16 +964,20 @@ const builderRunner = ({ cp, fittedWPrimeJ, speedPerWatt }: RunnerPhysiology): B
   wPrimeSource: fittedWPrimeJ === null ? "default" : "fitted",
 });
 
-/** The W' card, or `null` for a workout whose balance is not known. */
+/** The W' card, or `null` for a workout without a step, outside the limits, or whose balance is not known. */
 const builderBalance = <M>(
   h: Html.H<M>,
-  built: Workout,
+  edit: WorkoutEdit,
   runner: BuilderRunner,
   display: PowerDisplay,
-) =>
-  hasBalance(timedWorkout(built, runner.physiology))
+) => {
+  const built = builtWorkout(edit);
+  return built.elements.length > 0 &&
+    extentOf(edit) === null &&
+    hasBalance(timedWorkout(built, runner.physiology))
     ? balanceCard(h, built, runner.physiology, runner.cpSource, runner.wPrimeSource, display)
     : null;
+};
 
 /** The question before a delete. */
 const deleteSheet = (h: Html.H<BuilderMessage>, open: boolean, name: string) =>
@@ -1143,9 +1013,11 @@ const savedList = (result: AsyncResult.AsyncResult<WorkoutListDocument, unknown>
 
 /** The row of the catalogue that the builder shows. */
 const chosenRow = (edit: WorkoutEdit): CatalogueRow =>
-  edit.workoutId !== null && edit.revision !== null
-    ? { kind: "saved", id: edit.workoutId }
-    : { kind: "template", id: edit.templateId ?? "" };
+  isNew(edit)
+    ? { kind: "new", id: "" }
+    : edit.workoutId !== null && edit.revision !== null
+      ? { kind: "saved", id: edit.workoutId }
+      : { kind: "template", id: edit.templateId ?? "" };
 
 /** The model that shows one workout, with each sheet closed. A plan on its way goes on. */
 const showing = (model: BuilderModel, edit: WorkoutEdit): BuilderModel => ({
@@ -1153,6 +1025,8 @@ const showing = (model: BuilderModel, edit: WorkoutEdit): BuilderModel => ({
   edit,
   next: null,
   deleting: false,
+  activeId: null,
+  said: "",
 });
 
 /** The model with a closed Schedule sheet. */
@@ -1168,6 +1042,9 @@ const editOfRow = (
   list: WorkoutListDocument | null,
   visit: number,
 ): WorkoutEdit | null => {
+  if (row.kind === "new") {
+    return openNew(visit);
+  }
   if (row.kind === "template") {
     return openTemplate(row.id, visit);
   }
@@ -1183,6 +1060,33 @@ const opened = (
 ): BuilderModel => {
   const edit = editOfRow(row, list, model.edit.visit + 1);
   return edit === null ? { ...model, next: null } : showing(model, edit);
+};
+
+type BuilderStep<L> = Component.Step<BuilderModel, BuilderMessage, never, never, L>;
+
+/** The step that opens a row of the catalogue. A new workout takes the focus to its first button. */
+const openRow = <L extends { readonly queries: { readonly workouts: ListResult } }>(
+  $: BuilderStep<L> & L,
+  row: CatalogueRow,
+) => {
+  const next = $.set(opened($.model, row, shownValue($.queries.workouts)));
+  return row.kind === "new" ? next.run(focusAdd(null)) : next;
+};
+
+/** The number of rows, with each repeat as one. A screen reader reads a status only when its text changes. */
+const rowsText = ({ tree }: WorkoutEdit): string => {
+  const rows = placesOf(tree).length;
+  return `${rows} ${rows === 1 ? "row" : "rows"}`;
+};
+
+/** The step after a new row: the first number of the tree that was free is the new row. */
+const addedRow = <L>($: BuilderStep<L>, edit: WorkoutEdit, verb: "added" | "copied") => {
+  const id = $.model.edit.tree.nextId;
+  return $.evolve({
+    edit: () => edit,
+    activeId: () => id,
+    said: () => `${nodeNames(edit.tree).get(id) ?? ""} ${verb}, ${rowsText(edit)}`,
+  }).run(focusRow(edit.tree, id));
 };
 
 /** Tells if a write still has an answer to come, or an edit is not stored. */
@@ -1295,9 +1199,9 @@ const sendPlan = (userId: string, submission: typeof Submission.Type) =>
 /**
  * The workout catalogue and the builder: the saved workouts and the
  * templates as cards with their W' check, and the chosen workout as a step
- * chart and a step table. The runner edits the name, the repeat count, and
- * the length and the target of the work step, saves the workout, and plans it
- * on a day. The W' card checks the planned targets with `validateWorkout`,
+ * chart and a step table. The runner starts from nothing or from one of them,
+ * adds, copies, moves, removes and edits the steps, saves the workout, and
+ * plans it on a day. The W' card checks the planned targets with `validateWorkout`,
  * and draws the W' balance of the stress case for the critical power and
  * fitted W' of the runner. A workout without a time or a power target for
  * each work step has no W' card.
@@ -1342,41 +1246,91 @@ export const WorkoutBuilder = Html.component({
       plan: ScheduleWrite.Idle(),
       submissions: 0,
       visits: 0,
+      activeId: null,
+      said: "",
     }),
     update: {
       ChoseWorkout: ($, { row }) =>
-        isUnsaved($.model.edit)
-          ? $.evolve({ next: () => row })
-          : $.set(opened($.model, row, shownValue($.queries.workouts))),
+        isUnsaved($.model.edit) ? $.evolve({ next: () => row }) : openRow($, row),
       StayedOnWorkout: ($) => $.evolve({ next: () => null }),
-      LeftWorkout: ($) =>
-        $.model.next === null
-          ? $.evolve({})
-          : $.set(opened($.model, $.model.next, shownValue($.queries.workouts))),
+      LeftWorkout: ($) => ($.model.next === null ? $.evolve({}) : openRow($, $.model.next)),
       TypedName: ($, { text }) => $.evolve({ edit: (edit) => withName(edit, text) }),
       LeftName: ($) => $.evolve({ edit: withoutEmptyName }),
-      TypedField: ($, { field, text }) =>
-        $.evolve({ edit: (edit) => withDraft(edit, field, text) }),
-      CommittedField: ($, { field, text }) =>
-        $.evolve({ edit: (edit) => committed(edit, field, text) }),
-      CommittedDraft: ($, { field }) =>
+      ChoseFamily: ($, { family }) => $.evolve({ edit: (edit) => withFamily(edit, family) }),
+      TypedField: ($, { place, text }) =>
+        $.evolve({ edit: (edit) => withDraft(edit, place, text) }),
+      CommittedField: ($, { place, text }) =>
+        $.evolve({ edit: (edit) => committed(edit, place, text, unitOf($.queries.settings)) }),
+      CommittedDraft: ($, { place }) => {
+        const draft = draftOf($.model.edit, place);
+        return draft === null
+          ? $.evolve({})
+          : $.evolve({
+              edit: (edit) => committed(edit, place, draft.text, unitOf($.queries.settings)),
+            });
+      },
+      AddedStep: ($, { kind, repeatId }) =>
+        addedRow($, withStep($.model.edit, kind, repeatId), "added"),
+      AddedRepeat: ($) => addedRow($, withRepeat($.model.edit), "added"),
+      CopiedNode: ($, { id }) => addedRow($, withCopy($.model.edit, id), "copied"),
+      MovedNode: ($, { id, by }) => {
+        const edit = withMove($.model.edit, id, by);
+        const place = placeOf(edit.tree, id);
+        const name = nodeNames(edit.tree).get(id) ?? "";
+        return place === null
+          ? $.evolve({})
+          : $.evolve({
+              edit: () => edit,
+              said: () => `${name} moved to ${place.index + 1} of ${place.count}`,
+            }).run(focusMoved(edit.tree, id, by));
+      },
+      RemovedNode: ($, { id }) => {
+        const { tree } = $.model.edit;
+        const name = nodeNames(tree).get(id) ?? "";
+        const next = withoutNode($.model.edit, id);
+        return $.evolve({
+          edit: () => next,
+          activeId: () => neighbourOf(tree, id),
+          said: () => `${name} removed, ${rowsText(next)} left`,
+        }).run(focusAfterRemoval(tree, id));
+      },
+      ChoseKind: ($, { id, kind }) => $.evolve({ edit: (edit) => withKind(edit, id, kind) }),
+      ChoseEnd: ($, { id, end }) =>
+        $.evolve({ edit: (edit) => withEnd(edit, id, end, unitOf($.queries.settings)) }),
+      ChoseTarget: ($, { id, target }) => {
+        const { runs, fitness, prediction, settings } = $.queries;
+        const { physiology } = builderRunner(runnerPhysiology(runs, fitness, prediction, settings));
+        return $.evolve({
+          edit: (edit) => withTarget(edit, id, target, physiology, unitOf(settings)),
+        });
+      },
+      FocusedRow: ($, { id }) => $.evolve({ activeId: () => id }),
+      ResetWorkout: ($) =>
         $.evolve({
-          edit: (edit) =>
-            edit.draft?.field === field ? committed(edit, field, edit.draft.text) : edit,
+          edit: reset,
+          activeId: (id) => ($.model.edit.write._tag === "Saving" ? id : null),
         }),
-      ResetWorkout: ($) => $.evolve({ edit: reset }),
-      ClickedSave: ($) =>
-        $.evolve({}).run(
-          MakeId.make().pipe(
-            Command.map((id) => BuilderMessage.NamedWorkout({ visit: $.model.edit.visit, id })),
-          ),
-        ),
+      ClickedSave: ($) => {
+        const edit = settled($.model.edit, unitOf($.queries.settings));
+        const problem = saveProblem(edit);
+        if (problem === null) {
+          return $.evolve({ edit: () => edit }).run(
+            MakeId.make().pipe(
+              Command.map((id) => BuilderMessage.NamedWorkout({ visit: edit.visit, id })),
+            ),
+          );
+        }
+        const next = $.evolve({ edit: () => ({ ...edit, checked: true }) });
+        const focus = focusProblem(problem);
+        return focus === null ? next : next.run(focus);
+      },
       NamedWorkout: ($, { visit, id }) => {
         const { edit } = $.model;
-        if (edit.visit !== visit || !canSave(edit)) {
+        const workoutId = edit.workoutId ?? id;
+        if (edit.visit !== visit || !canSave(edit) || saveProblem(edit, workoutId) !== null) {
           return $.evolve({});
         }
-        const submission = saveOf(edit, $.model.submissions + 1, edit.workoutId ?? id);
+        const submission = saveOf(edit, $.model.submissions + 1, workoutId);
         return $.evolve({
           submissions: submission.id,
           edit: () => sending(edit, submission),
@@ -1531,20 +1485,15 @@ export const WorkoutBuilder = Html.component({
         .attr("aria-label", "Workouts")
         .children(
           catalogueColumn(h, savedList(workouts), chosenRow(edit), runner.physiology, unit),
-          h.div
-            .class("rr-prep-builder-column")
-            .children(
-              oldBanner(h, [runs, fitness, prediction, settings, workouts]),
-              builderCard(
-                h,
-                edit,
-                runner.physiology,
-                builderBlocks(model, source, workouts),
-                display,
-                unit,
-              ),
-              builderBalance(h, builtWorkout(edit), runner, display),
-            ),
+          h.div.class("rr-prep-builder-column").children(
+            oldBanner(h, [runs, fitness, prediction, settings, workouts]),
+            builderCard(h, model, runner, builderBlocks(model, source, workouts), {
+              display,
+              unit,
+              speedMps: speedOf(routes),
+            }),
+            builderBalance(h, edit, runner, display),
+          ),
           scheduleSheet(
             h,
             h.props.shown ? model.schedule : null,
@@ -1555,7 +1504,7 @@ export const WorkoutBuilder = Html.component({
           deleteSheet(
             h,
             h.props.shown && model.deleting,
-            shownName(builtWorkout(edit), unit, hasAutoName(edit)),
+            builderName(edit, builtWorkout(edit), unit),
           ),
           leaveDialog(h, h.props.shown && model.next !== null, {
             stay: BuilderMessage.StayedOnWorkout(),
