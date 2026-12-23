@@ -110,8 +110,6 @@ final class WatchModel {
     @ObservationIgnored private var refreshGate = RefreshGate()
     /// The finished runs that the disk refused, until the queue takes them.
     private var held: [HeldRecording] = []
-    /// `true` when a recording came during an upload pass, so the model starts another pass after it.
-    @ObservationIgnored private var uploadsAgain = false
     /// Runs after each change of the pairing, the prepared run cache or the upload queue, so the
     /// iPhone gets a new status.
     @ObservationIgnored var linkStateDidChange: @MainActor () -> Void = {}
@@ -159,9 +157,7 @@ final class WatchModel {
     /// The number of the active pairing attempt. A cancel or a new attempt increments it, so the
     /// result of an older attempt is never applied.
     private var pairingAttempt = 0
-    private var isUploading = false
-    /// The moment from which the watch may send recordings again after the server limited the account.
-    @ObservationIgnored private var uploadsResumeAt = Date.distantPast
+    @ObservationIgnored private var uploadGate = UploadPassGate()
     @ObservationIgnored private var isEndingSessions = false
     @ObservationIgnored private let library = WatchFiles.planLibrary()
     /// The number of times that the plan went away. A result for an older number is late, and the model drops it.
@@ -334,15 +330,10 @@ final class WatchModel {
     /// No upload starts while a run records, or while the server allows no more requests of the account. The end of
     /// that run or of that wait starts the next pass.
     func uploadPending() async {
-        guard activeRunId == nil, Date() >= uploadsResumeAt else { return }
-        guard !isUploading else {
-            uploadsAgain = true
-            return
-        }
+        guard activeRunId == nil, uploadGate.requestPass(at: Date()) else { return }
         repeat {
-            uploadsAgain = false
             await uploadPass()
-        } while uploadsAgain
+        } while uploadGate.passEnded(at: Date())
     }
 
     /// The wait after the server refused a request because the account sent too many.
@@ -350,7 +341,7 @@ final class WatchModel {
 
     /// Sends no recording for ``limitSeconds``, and then starts a pass.
     private func waitForLimit() {
-        uploadsResumeAt = Date().addingTimeInterval(Self.limitSeconds)
+        uploadGate.limit(until: Date().addingTimeInterval(Self.limitSeconds))
         Task {
             try? await Task.sleep(for: .seconds(Self.limitSeconds + 1))
             await uploadPending()
@@ -362,15 +353,12 @@ final class WatchModel {
     /// An error of the server for one recording does not stop the others. The pass stops when each next recording
     /// would fail too. See `WatchServiceError.stopsUploads`.
     private func uploadPass() async {
-        guard let serverURL, let queue, let owner, let token = TokenStore.read(), pairing == .paired else { return }
+        guard activeRunId == nil, let serverURL, let queue, let owner, let token = TokenStore.read(), pairing == .paired else { return }
         // The token is fixed for this pass, so a new pairing during an upload cannot send these recordings.
         let uploader = WatchService(serverURL: serverURL, token: { token })
         isUploading = true
         let awake = AwakeHold(reason: "Upload of the recordings")
-        defer {
-            awake.end()
-            isUploading = false
-        }
+        defer { awake.end() }
         reloadUploads()
         if !uploads.isEmpty { lastUploadAttempt = Date() }
         for entry in uploads {
