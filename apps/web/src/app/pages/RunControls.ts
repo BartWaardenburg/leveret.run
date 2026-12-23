@@ -19,7 +19,7 @@ import * as Struct from "effect/Struct";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { focusWhenLost } from "../focus.ts";
-import { clockText } from "../format.ts";
+import { clockText, MISSING } from "../format.ts";
 import { unsavedChanges } from "../leaveGuard.ts";
 import {
   GetRun,
@@ -565,7 +565,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
 const VERSIONS_REF = Html.ref("RunVersions", "section");
 
 /** The text of a value that a run can miss. */
-const orNone = (text: string | null | undefined): string => text ?? "None";
+const orMissing = (text: string | null | undefined): string => text ?? MISSING;
 
 /** The text of each value of a form as the API stores it. */
 const fieldTexts = (
@@ -578,13 +578,13 @@ const fieldTexts = (
     shoeName,
   );
   return {
-    title: orNone(title),
-    family: orNone(family === null ? null : FAMILY_NAMES[family]),
-    shoeId: orNone(Option.getOrNull(shoe)),
-    effort: orNone(effort === null ? null : `${effort} of 5`),
-    surface: orNone(surface === null ? null : SURFACE_NAMES[surface]),
+    title: orMissing(title),
+    family: orMissing(family === null ? null : FAMILY_NAMES[family]),
+    shoeId: orMissing(Option.getOrNull(shoe)),
+    effort: orMissing(effort === null ? null : `${effort} of 5`),
+    surface: orMissing(surface === null ? null : SURFACE_NAMES[surface]),
     powerSource: POWER_SOURCE_NAMES[powerSource],
-    note: orNone(note),
+    note: orMissing(note),
     race: RACE_NAMES[race],
   };
 };

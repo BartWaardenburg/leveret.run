@@ -472,6 +472,7 @@ const shownWeek = (model: WeekModel, results: WeekResults): ShownWeek | null => 
     monday: firstMonday(today, model.offset),
     sources: {
       today,
+      unit: shownValue(results.settings)?.settings.distanceUnit ?? "km",
       scheduled: document.runs,
       runs,
       loads: runLoads(runs, shownValue(results.fitness)?.series ?? []),

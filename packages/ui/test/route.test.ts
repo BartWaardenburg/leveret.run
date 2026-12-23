@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import { clearMarks } from "../src/geometry/marks.ts";
 import {
   elevationProfile,
   distanceMarks,
@@ -84,6 +85,39 @@ describe("the strokes and the kilometre marks of a trace", () => {
   it("marks each whole mile in miles", () => {
     const marks = distanceMarks(points, [0, 600, 1200, 1800, 2400, 2900], "mi");
     expect(marks).toStrictEqual([{ distance: 1, x: 30, y: 0 }]);
+  });
+
+  it("keeps the first of the marks that lie on one place", () => {
+    const marks = [
+      { distance: 1, x: 0, y: 0 },
+      { distance: 2, x: 30, y: 0 },
+      { distance: 3, x: 3, y: 4 },
+      { distance: 4, x: 30, y: 17 },
+      { distance: 5, x: 30, y: 18 },
+    ];
+    expect(Arr.map(clearMarks(marks, 18), ({ distance }) => distance)).toStrictEqual([1, 2, 5]);
+  });
+
+  it("draws one label per place for a route with laps", () => {
+    const lap = 40;
+    const samples = Arr.makeBy(lap * 8 + 1, (index) => (index / lap) * 2 * Math.PI);
+    const geometry = routeGeometry(
+      {
+        lat: Arr.map(samples, (angle) => 52 + 0.0015 * Math.sin(angle)),
+        lon: Arr.map(samples, (angle) => 5 + 0.0024 * Math.cos(angle)),
+        distanceM: Arr.map(samples, (_, index) => index * 25.1),
+      },
+      [],
+      FRAME,
+      "km",
+    );
+    const marks = geometry?.marks ?? [];
+    expect(marks.length).toBeGreaterThan(0);
+    for (const [index, mark] of marks.entries()) {
+      for (const other of marks.slice(index + 1)) {
+        expect(Math.hypot(mark.x - other.x, mark.y - other.y)).toBeGreaterThanOrEqual(18);
+      }
+    }
   });
 
   it("gives no route to a run without GPS", () => {

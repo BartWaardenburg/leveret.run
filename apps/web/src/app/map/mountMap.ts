@@ -203,21 +203,45 @@ const writeRoute = (target: MapLibreMap, data: MapData): boolean => {
   return false;
 };
 
-/** Adds the marks and the waypoints and returns the new DOM markers. */
-const placeMarkers = (
+/** A mark of the data with its DOM marker. */
+interface PlacedMark {
+  readonly mark: MapData["marks"][number];
+  readonly marker: Marker;
+}
+
+/** Hides each mark that does not show at this zoom. */
+const showClearMarks = (
+  target: MapLibreMap,
+  data: MapData,
+  placed: ReadonlyArray<PlacedMark>,
+  shownMarks: MapOptions["shownMarks"],
+): void => {
+  const shown = new Set(shownMarks(data.marks, ({ lon, lat }) => target.project([lon, lat])));
+  for (const { mark, marker } of placed) {
+    marker.getElement().style.visibility = shown.has(mark) ? "visible" : "hidden";
+  }
+};
+
+/** Adds the DOM markers of the marks. */
+const placeMarks = (target: MapLibreMap, data: MapData): ReadonlyArray<PlacedMark> => {
+  const placed: Array<PlacedMark> = [];
+  for (const mark of data.marks) {
+    const marker = new Marker({ element: element("rr-map-mark", mark.kind, mark.label) })
+      .setLngLat([mark.lon, mark.lat])
+      .addTo(target);
+    placed.push({ mark, marker });
+  }
+  return placed;
+};
+
+/** Adds the DOM markers of the waypoints. */
+const placeWaypoints = (
   target: MapLibreMap,
   data: MapData,
   draggable: boolean,
   emit: Emit,
-): Array<Marker> => {
+): ReadonlyArray<Marker> => {
   const markers: Array<Marker> = [];
-  for (const mark of data.marks) {
-    markers.push(
-      new Marker({ element: element("rr-map-mark", mark.kind, mark.label) })
-        .setLngLat([mark.lon, mark.lat])
-        .addTo(target),
-    );
-  }
   for (const waypoint of data.waypoints) {
     markers.push(waypointMarker(target, waypoint, draggable, emit));
   }
@@ -294,7 +318,8 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
   let data = initial;
   let style: MapStyle = options.style;
   let map: MapLibreMap | null = null;
-  let markers: ReadonlyArray<Marker> = [];
+  let marks: ReadonlyArray<PlacedMark> = [];
+  let waypoints: ReadonlyArray<Marker> = [];
   let failed = false;
   let ready = false;
   // The route source did not exist at the last write, so the next style event writes `data`.
@@ -312,6 +337,15 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     }
   };
 
+  const clearMarkers = (): void => {
+    for (const { marker } of marks) {
+      marker.remove();
+    }
+    removeMarkers(waypoints);
+    marks = [];
+    waypoints = [];
+  };
+
   /**
    * Writes `data` to the map. A route source that is busy with an earlier
    * write takes the new data too, so the last write wins. Without a route
@@ -319,8 +353,10 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
    */
   const redraw = (target: MapLibreMap): void => {
     pending = !writeRoute(target, data);
-    removeMarkers(markers);
-    markers = placeMarkers(target, data, editable, emit);
+    clearMarkers();
+    marks = placeMarks(target, data);
+    waypoints = placeWaypoints(target, data, editable, emit);
+    showClearMarks(target, data, marks, options.shownMarks);
   };
 
   const replay = (target: MapLibreMap): void => {
@@ -391,6 +427,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     target.on("movestart", (event) => {
       moved ||= event.originalEvent !== undefined;
     });
+    target.on("zoom", () => showClearMarks(target, data, marks, options.shownMarks));
     target.on("moveend", () => reportCamera(target, emit));
     if (editable) {
       target.on("click", (event) =>
@@ -402,8 +439,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
 
   const destroy = (): void => {
     cancelLimit();
-    removeMarkers(markers);
-    markers = [];
+    clearMarkers();
     ready = false;
     map?.remove();
     map = null;

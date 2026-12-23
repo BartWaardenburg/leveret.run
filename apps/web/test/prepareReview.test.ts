@@ -1,5 +1,6 @@
 import type { PersonalStretch, StretchAttempt } from "@leveret/contract/Stretches";
 import { expect, layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -86,6 +87,21 @@ layer(appTest("/prepare", api.layer), { buildPerTest: true })("the prepare page"
       const table = HtmlLocator.role("table", { name: "Dike climb attempts" });
       yield* play.expect(Locator.inside(table, Locator.text("10 Jan"))).toExist();
       yield* play.expect(Locator.inside(card, Locator.text("3:10", { exact: true }))).toExist();
+    }),
+  );
+
+  it.effect("names a unit in the column head only, and the average outside the chart", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+      yield* play.click(HtmlLocator.role("tab", { name: "Stretches" }));
+      const table = HtmlLocator.role("table", { name: "Dike climb attempts" });
+      const texts = (tag: string) =>
+        Arr.map(play.root.all(Locator.inside(table, Locator.tag(tag))), Locator.textOf);
+      expect(texts("th")).toContain("Vs 90-day avg s");
+      expect(Arr.filter(texts("td"), (text) => /\d s$/u.test(text))).toStrictEqual([]);
+      const chart = HtmlLocator.role("img", { name: /^Efficiency of the last/u });
+      expect(Locator.textOf(play.root.get(chart))).not.toContain("avg");
+      yield* play.expect(Locator.className("rr-prep-eff-avg")).toHaveText(/^90-day avg \d\.\d\d$/u);
     }),
   );
 

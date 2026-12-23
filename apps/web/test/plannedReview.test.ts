@@ -66,7 +66,7 @@ const title = HtmlLocator.role("heading", { name: "Dike & tower" });
 
 describe("the review of a planned run", () => {
   layer(appTest(reviewOf(planned)), { buildPerTest: true })("with a route", (it) => {
-    it.effect("compares the plan with the run and leaves a missing value empty", () =>
+    it.effect("compares the plan with the run and shows a dash for a missing value", () =>
       Effect.gen(function* () {
         const play = yield* open;
         yield* play.expect(line).toHaveText("PlannedEasy45 min easyDike loop");
@@ -81,9 +81,9 @@ describe("the review of a planned run", () => {
           "6:00",
           "5:00",
           "\u22121:00",
-          "",
+          "-",
           "12",
-          "",
+          "-",
         ]);
         yield* play.expect(paleRoute).toExist();
         yield* play

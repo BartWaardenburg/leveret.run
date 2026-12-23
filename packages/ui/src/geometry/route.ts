@@ -5,6 +5,7 @@
  * mark and kilometre marks), and the elevation profile over the distance.
  */
 import * as Arr from "effect/Array";
+import { clearMarks } from "./marks.ts";
 import { type DistanceUnit, METRES_PER_UNIT } from "./units.ts";
 import { coordinate, finiteOrNull } from "./number.ts";
 
@@ -229,6 +230,9 @@ export const distanceMarks = (
   return marks;
 };
 
+/** The space between two labels of a drawn map, in the pixels of its frame: two digits of 11 px. */
+const LABEL_GAP = 18;
+
 /** The positions of a run, and of its planned route when it has one. */
 interface RouteTrace {
   readonly lat: ReadonlyArray<number | null>;
@@ -311,7 +315,7 @@ export const routeGeometry = (
     planned: projected.planned.length < MIN_ROUTE_POINTS ? null : strokePath(projected.planned),
     start,
     finish,
-    marks: distanceMarks(points, columns.distanceM, unit),
+    marks: clearMarks(distanceMarks(points, columns.distanceM, unit), LABEL_GAP),
   };
 };
 

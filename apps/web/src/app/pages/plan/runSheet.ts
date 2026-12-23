@@ -4,7 +4,7 @@ import type { ScheduledRun, ScheduledRunOperation } from "@leveret/contract/Sche
 import type { SavedWorkout, TemplateParam } from "@leveret/contract/Workouts";
 import type { Workout } from "@leveret/contract/Workout";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
-import { TEMPLATES } from "@leveret/workouts";
+import { shownName, TEMPLATES } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { UiSchema, type View } from "effect/ui";
@@ -94,7 +94,9 @@ const workoutField = <M>(
       .attr("value", value)
       .selected(value === form.fields.workout)
       .children(name);
-  const saved = Arr.map(context.saved, ({ id, workout }) => option(savedOption(id), workout.name));
+  const saved = Arr.map(context.saved, ({ id, workout }) =>
+    option(savedOption(id), shownName(workout, context.unit)),
+  );
   const templates = Arr.map(TEMPLATES, ({ id, name }) => option(templateOption(id), name));
   const isListed =
     run === null ||
@@ -107,7 +109,7 @@ const workoutField = <M>(
       .attrs({ name: "workout", "aria-label": "Workout" })
       .on("change", ({ value }) => chose(value))
       .children(
-        isListed ? null : option(form.opened.workout, run.workout.name),
+        isListed ? null : option(form.opened.workout, shownName(run.workout, context.unit)),
         saved.length === 0 ? null : h.optgroup.key("saved").attr("label", "Saved").children(saved),
         h.optgroup.key("templates").attr("label", "Templates").children(templates),
       ),
@@ -191,7 +193,7 @@ const versionsSheet = <M>(
   h: Html.H<M>,
   form: RunForm,
   operations: ReadonlyArray<ScheduledRunOperation>,
-  { saved, routes, old, newer, display }: SheetContext,
+  { saved, routes, old, newer, display, unit }: SheetContext,
   send: (message: SheetMessage) => M,
 ): View.Content<M> => {
   const kept = newer === null ? null : keptChange(form, operations, newer, form.id);
@@ -199,7 +201,7 @@ const versionsSheet = <M>(
   return sheet(
     h,
     {
-      title: form.run?.workout.name ?? "Plan a run",
+      title: form.run === null ? "Plan a run" : shownName(form.run.workout, unit),
       isSending: false,
       body: [
         old ? OfflineBanner(h, { key: "week", props: { loss: "old" } }) : null,
@@ -207,7 +209,7 @@ const versionsSheet = <M>(
           kept,
           opened: form.run,
           runs: newer?.runs ?? [],
-          names: { saved, routes, display },
+          names: { saved, routes, display, unit },
         }),
       ],
       failure: null,
@@ -303,7 +305,7 @@ export const runSheet = <M>(
   return sheet(
     h,
     {
-      title: run?.workout.name ?? "Plan a run",
+      title: run === null ? "Plan a run" : shownName(run.workout, context.unit),
       isSending,
       body: [
         context.old ? OfflineBanner(h, { key: "week", props: { loss: "old" } }) : null,

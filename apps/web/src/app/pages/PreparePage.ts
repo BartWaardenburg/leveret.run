@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { AppRoute } from "../routes.ts";
+import { AppRoute, PrepareTab } from "../routes.ts";
 import { ariaFlag, pageHeading } from "../view.ts";
 import { PrepareRibbon } from "./prepare/PrepareRibbon.ts";
 import { RouteBuilder } from "./prepare/RouteBuilder.ts";
@@ -11,11 +11,6 @@ import { RouteEditor } from "./prepare/RouteEditor.ts";
 import { RoutesLibrary } from "./prepare/RoutesLibrary.ts";
 import { StretchesLibrary } from "./prepare/StretchesLibrary.ts";
 import { WorkoutBuilder } from "./prepare/WorkoutBuilder.ts";
-
-/** The tabs of the prepare page. */
-const PrepareTab = Schema.Literals(["routes", "stretches", "workouts"]);
-
-type PrepareTab = typeof PrepareTab.Type;
 
 /** The name of each tab. */
 const TAB_NAMES: Readonly<Record<PrepareTab, string>> = {
@@ -123,7 +118,7 @@ const onTab = (
  * screens of the Paper design show them. With `builder`, the page shows the
  * route builder in place of the tabs, for a new route or for the saved route
  * of `routeId`. `saved` names a route that the
- * builder just saved. `shown` is `false` while the App keeps the page mounted
+ * builder just saved. `tab` is the tab that the page opens on. `shown` is `false` while the App keeps the page mounted
  * and hidden: the page then has no open dialog and takes no key.
  */
 export const PreparePage = Html.component({
@@ -132,13 +127,14 @@ export const PreparePage = Html.component({
     userId: Schema.String,
     builder: Schema.NullOr(Schema.Struct({ routeId: Schema.NullOr(Schema.String) })),
     saved: Schema.NullOr(Schema.String),
+    tab: PrepareTab,
     shown: Schema.Boolean,
   }),
   model: PrepareModel,
   message: PrepareMessage,
   restore: (model) => ({ ...model, saved: null }),
 }).make({
-  init: () => onTab({ tab: "routes", visited: [], saved: null }, "routes"),
+  init: ({ props: { tab } }) => onTab({ tab, visited: [], saved: null }, tab),
   update: {
     ChoseTab: ($, { tab }) => $.set(onTab($.model, tab)),
     MovedToTab: ($, { tab }) =>

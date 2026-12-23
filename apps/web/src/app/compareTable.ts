@@ -5,9 +5,10 @@
  */
 import * as Arr from "effect/Array";
 import type { Html } from "effect/ui/html";
+import { MISSING } from "./format.ts";
 import { type ValueText, valueText } from "./view.ts";
 
-/** One row: its name, an optional note after the name, and one text per value column. */
+/** One row: its name, an optional note after the name, and one text per value column. An empty text in a body row is no value. */
 interface CompareRow {
   readonly key: string;
   readonly name: string;
@@ -24,7 +25,7 @@ interface CompareTable {
   /** The head of the name column, then the head of each value column. */
   readonly columns: readonly [string, ...ReadonlyArray<string>];
   readonly rows: ReadonlyArray<CompareRow>;
-  /** The row that sums up the others, below them. */
+  /** The row that sums up the others, below them. A column without a sum stays empty. */
   readonly foot?: CompareRow | undefined;
   /** The value columns that show in ink and bold, from 0. The other columns are muted. */
   readonly strong: ReadonlyArray<number>;
@@ -37,7 +38,7 @@ const textFlag = ({ text }: CompareTable, index: number): string | undefined =>
   text !== undefined && Arr.contains(text, index) ? "true" : undefined;
 
 /** One row of the table. */
-const compareRow = <M>(h: Html.H<M>, row: CompareRow, table: CompareTable) =>
+const compareRow = <M>(h: Html.H<M>, row: CompareRow, table: CompareTable, noValue: string) =>
   h.tr
     .key(row.key)
     .attr("data-tone", row.tone)
@@ -55,7 +56,7 @@ const compareRow = <M>(h: Html.H<M>, row: CompareRow, table: CompareTable) =>
             "data-strong": Arr.contains(table.strong, index) ? "true" : undefined,
             "data-text": textFlag(table, index),
           })
-          .children(typeof cell === "string" ? cell : valueText(h, cell)),
+          .children(typeof cell === "string" ? cell || noValue : valueText(h, cell)),
       ),
     );
 
@@ -82,7 +83,7 @@ export const compareTable = <M>(
               ),
             ),
           ),
-          h.tbody(Arr.map(table.rows, (row) => compareRow(h, row, table))),
-          table.foot === undefined ? null : h.tfoot(compareRow(h, table.foot, table)),
+          h.tbody(Arr.map(table.rows, (row) => compareRow(h, row, table, MISSING))),
+          table.foot === undefined ? null : h.tfoot(compareRow(h, table.foot, table, "")),
         ),
     );

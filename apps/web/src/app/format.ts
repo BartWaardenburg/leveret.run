@@ -20,7 +20,7 @@ export const typedNumber = (text: string): number | null => {
 };
 
 /** The text of a missing value in a table cell. */
-const MISSING = "-";
+export const MISSING = "-";
 
 /** Below this speed a sample shows no pace: the runner stands or walks slowly. */
 const MIN_PACE_SPEED_MPS = 0.5;

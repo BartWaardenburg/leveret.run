@@ -111,9 +111,7 @@ describe("cpPoints", () => {
       point("2026-12-03", 258.4, null),
       point("2026-12-01", 257.9, null),
     ];
-    expect(
-      Arr.map(cpPoints(rows), ({ entry, change }) => [entry.date, change]),
-    ).toStrictEqual([
+    expect(Arr.map(cpPoints(rows), ({ entry, change }) => [entry.date, change])).toStrictEqual([
       ["2026-12-20", 35],
       ["2026-12-10", 1],
       ["2026-12-05", 1],
@@ -127,9 +125,7 @@ describe("cpPoints", () => {
       point("2026-12-10", 258.4, null),
       point("2026-12-01", 257.6, null),
     ];
-    expect(
-      Arr.map(cpPoints(rows), ({ entry, change }) => [entry.date, change]),
-    ).toStrictEqual([
+    expect(Arr.map(cpPoints(rows), ({ entry, change }) => [entry.date, change])).toStrictEqual([
       ["2026-12-20", 37],
       ["2026-12-01", null],
     ]);

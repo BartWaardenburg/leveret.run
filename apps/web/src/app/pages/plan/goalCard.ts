@@ -15,7 +15,14 @@ import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { dateText } from "../../dateText.ts";
-import { clockText, numberText, signedClock, signedWhole, wholeChange } from "../../format.ts";
+import {
+  clockText,
+  numberText,
+  signedClock,
+  signedWhole,
+  wholeChange,
+  MISSING,
+} from "../../format.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import {
   daysBetween,
@@ -605,7 +612,7 @@ export const goalFormCard = <M>(
 /** The values of a goal race in a table of two versions. */
 const goalCells = (race: GoalRace | null, unit: DistanceUnit): ReadonlyArray<string> =>
   race === null
-    ? ["No goal", "", "", ""]
+    ? ["No goal", MISSING, MISSING, MISSING]
     : [
         race.name,
         dateText(race.date),

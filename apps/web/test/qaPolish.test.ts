@@ -487,12 +487,10 @@ describe("QA polish across web pages", () => {
 
           yield* play.click(HtmlLocator.role("button", { name: "Delete account" }));
           yield* play
-            .expect(
-              Locator.text(
-                "Watch and other device sessions are signed out immediately and are not restored if deletion is cancelled.",
-              ),
-            )
-            .toExist();
+            .expect(HtmlLocator.role("group", { name: "Delete account" }))
+            .toHaveText(
+              /^Ends nowWatch, other sessions, MCP tokensAfter a cancelSign in and pair again/u,
+            );
 
           yield* play.click(tab("General & Units"));
           yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));

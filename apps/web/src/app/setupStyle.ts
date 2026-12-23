@@ -320,6 +320,8 @@ const onboardingRules = `
 .rr-imp-failures .rr-table thead th { position: sticky; top: 0; z-index: 1; background: var(--color-surface); }
 .rr-imp-failures .rr-table :is(td, tbody th) { height: 36px; white-space: normal; overflow-wrap: anywhere; }
 .rr-imp-failures .rr-table :is(th, td):first-child { width: 45%; }
+.rr-imp-results .rr-table { width: 100%; }
+.rr-imp-results .rr-imp-file { min-width: 9em; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .rr-imp-cp { max-width: 200px; }
 
 .rr-banner { position: relative; display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 14px 12px 18px; overflow: clip; border-radius: 10px; background: var(--color-surface); box-shadow: inset 3px 0 0 var(--color-tick), 0 0 0 1px #1F1D1A12; color: var(--color-muted); font-size: 12px; line-height: 16px; }

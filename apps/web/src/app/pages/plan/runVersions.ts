@@ -6,13 +6,15 @@ import type { SavedRoute } from "@leveret/contract/Routes";
 import type { ScheduledRun, ScheduledRunOperation } from "@leveret/contract/ScheduledRuns";
 import type { Workout } from "@leveret/contract/Workout";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
-import { rowDayText } from "../../format.ts";
+import { rowDayText, MISSING } from "../../format.ts";
 import { dateMillis } from "../../plan.ts";
 import { changeRun, runWith } from "../../scheduled.ts";
 import type { PowerDisplay } from "../../units.ts";
@@ -125,6 +127,7 @@ interface VersionNames {
   readonly saved: ReadonlyArray<SavedWorkout>;
   readonly routes: ReadonlyArray<SavedRoute>;
   readonly display: PowerDisplay;
+  readonly unit: DistanceUnit;
 }
 
 /** A version of a run: a text for each field. */
@@ -135,8 +138,6 @@ interface VersionTexts {
   readonly status: string;
   readonly lock: string;
 }
-
-const NONE = "None";
 
 /** The fields of a version in the order of the table. */
 const FIELDS: ReadonlyArray<readonly [keyof VersionTexts, string]> = [
@@ -183,23 +184,27 @@ const workoutOf = (
 const workoutTexts = (
   mine: Workout | null,
   theirs: Workout | null,
-  display: PowerDisplay,
+  { display, unit }: Pick<VersionNames, "display" | "unit">,
 ): readonly [string, string] => {
   const isSameName = mine !== null && theirs !== null && mine.name === theirs.name;
   const text = (workout: Workout | null): string =>
-    workout === null ? NONE : isSameName ? structureLine(workout, display) : workout.name;
-  return Equal.equals(mine, theirs)
-    ? [mine?.name ?? NONE, mine?.name ?? NONE]
-    : [text(mine), text(theirs)];
+    workout === null
+      ? MISSING
+      : isSameName
+        ? structureLine(workout, display)
+        : shownName(workout, unit);
+  const ownName = (workout: Workout | null): string =>
+    workout === null ? MISSING : shownName(workout, unit);
+  return Equal.equals(mine, theirs) ? [ownName(mine), ownName(mine)] : [text(mine), text(theirs)];
 };
 
 /** The texts of a stored run. A run that is gone has only its status. */
-const storedTexts = (run: ScheduledRun | null, { routes }: VersionNames): VersionTexts =>
+const storedTexts = (run: ScheduledRun | null, { routes, unit }: VersionNames): VersionTexts =>
   run === null
-    ? { day: NONE, workout: NONE, route: NONE, status: "Removed", lock: NONE }
+    ? { day: MISSING, workout: MISSING, route: MISSING, status: "Removed", lock: MISSING }
     : {
         day: dayText(run.date),
-        workout: run.workout.name,
+        workout: shownName(run.workout, unit),
         route: routeText(routes, run.routeId),
         status: STATUS_NAMES[run.status],
         lock: lockText(run.locked),
@@ -220,7 +225,7 @@ const versionTexts = (
     newer !== null && Equal.equals(run.source, newer.source)
       ? newer.workout
       : workoutOf(run.source, names.saved);
-  const [workout, newerWorkout] = workoutTexts(mine, newer?.workout ?? null, names.display);
+  const [workout, newerWorkout] = workoutTexts(mine, newer?.workout ?? null, names);
   return [
     {
       day: dayText(run.date),
@@ -245,7 +250,7 @@ const versionRows = (
   if (operations === null) {
     const theirs = storedTexts(form.run, names);
     return Arr.flatMap(FIELDS, ([field, name]) =>
-      before === null || before[field] === theirs[field] || theirs[field] === NONE
+      before === null || before[field] === theirs[field] || theirs[field] === MISSING
         ? []
         : [{ key: field, name, cells: [before[field], theirs[field]] }],
     );
@@ -269,7 +274,7 @@ const versionRows = (
         : [
             {
               key: operation.id,
-              name: `${partner.workout.name} day`,
+              name: `${shownName(partner.workout, names.unit)} day`,
               cells: [dayText(operation.run.date), dayText(partner.date)],
             },
           ];

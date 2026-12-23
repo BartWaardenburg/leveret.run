@@ -7,6 +7,8 @@ import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunSummary } from "@leveret/contract/Runs";
 import type { ScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { Workout, WorkoutFamily } from "@leveret/contract/Workout";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -59,6 +61,8 @@ interface PlanLink {
 /** What the week plan reads. */
 export interface WeekSources {
   readonly today: string;
+  /** The unit of the distances in the workout names. */
+  readonly unit: DistanceUnit;
   readonly scheduled: ReadonlyArray<ScheduledRun>;
   readonly runs: ReadonlyArray<RunSummary>;
   readonly loads: ReadonlyMap<string, RunLoad | null>;
@@ -88,7 +92,7 @@ const scheduledEntry = (run: ScheduledRun, sources: WeekSources): WeekEntry => {
   return {
     key: run.id,
     state: run.status,
-    name: run.workout.name,
+    name: shownName(run.workout, sources.unit),
     family: run.workout.family,
     workout: run.workout,
     routeName: route?.name ?? null,

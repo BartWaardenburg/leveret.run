@@ -167,7 +167,7 @@ const secretBanner = (
         .class("rr-set-row-text")
         .children(
           h.span.class("rr-set-row-name").children(`New token ${secret.label}`),
-          h.span.class("rr-set-row-detail").children("Shown once. Copy it now."),
+          h.span.class("rr-set-row-detail").children("Shown once"),
         ),
       h.code.class("rr-set-secret-text").children(secret.plaintext),
       h.div.class("rr-set-actions-end").children(

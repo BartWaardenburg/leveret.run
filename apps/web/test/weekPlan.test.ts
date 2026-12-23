@@ -212,13 +212,13 @@ describe("the week card", () => {
     },
   });
   layer(appTest(noCp), { buildPerTest: true })("without a critical power", (it) => {
-    it.effect("leaves the planned load empty and links to the settings", () =>
+    it.effect("shows a dash for the planned load and links to the settings", () =>
       Effect.gen(function* () {
         const play = yield* openPlan;
         yield* play
           .expect(Locator.inside(card, HtmlLocator.role("link", { name: "No CP" })))
           .toHaveAttribute("href", "/settings");
-        expect(numbersOf(play, "2026-12-24")).toStrictEqual(["km", "Load", "10.0", ""]);
+        expect(numbersOf(play, "2026-12-24")).toStrictEqual(["km", "Load", "10.0", "-"]);
       }),
     );
   });
@@ -256,14 +256,14 @@ describe("the week card", () => {
         // Two planned runs are to come, and the skipped run counts for nothing.
         expect(rows).toStrictEqual([
           "TotalThis weekNext week",
-          "Planned km30.0",
-          "Done km12.3",
-          "Planned load151",
-          "Done load61",
-          "Expected load162",
-          "Previous week162",
+          "Planned km30.0-",
+          "Done km12.3-",
+          "Planned load151-",
+          "Done load61-",
+          "Expected load162-",
+          "Previous week-162",
           "Budget310320",
-          "Ramp %",
+          "Ramp %--",
         ]);
       }),
     );
@@ -308,12 +308,12 @@ describe("a week with an estimated load", () => {
           Locator.textOf,
         );
         expect(Arr.drop(rows, 3)).toStrictEqual([
-          "Planned load50",
-          "Done loadestimated ~61",
-          "Expected loadestimated ~111",
+          "Planned load50-",
+          "Done loadestimated ~61-",
+          "Expected loadestimated ~111-",
           "Previous week100estimated ~111",
           "Budget310320",
-          "Ramp %estimated ~+11",
+          "Ramp %estimated ~+11-",
         ]);
       }),
     );

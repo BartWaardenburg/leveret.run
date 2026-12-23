@@ -11,6 +11,7 @@ import {
 } from "@leveret/contract/Account";
 import type { ExportArchive, OversizedRun } from "@leveret/contract/AccountExport";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -70,6 +71,7 @@ const AccountMessage = UiSchema.TaggedEnum({
   ClickedRevoke: { sessionId: Schema.String },
   RevokedSession: {},
   AskedDeletion: {},
+  OpenedDeletion: { now: Schema.Finite },
   KeptAccount: {},
   ConfirmedDeletion: {},
   ClickedCancelDeletion: {},
@@ -81,6 +83,14 @@ const AccountMessage = UiSchema.TaggedEnum({
 });
 
 type AccountMessage = typeof AccountMessage.Type;
+
+/** Reads the time of the question, from which the confirmation shows the day of the deletion. */
+const OpenDeletion = Command.make("leveret/OpenDeletion", {}, () =>
+  Clock.currentTimeMillis.pipe(Effect.map((now) => AccountMessage.OpenedDeletion({ now }))),
+);
+
+/** The time between the schedule and the deletion of the data, as the API sets it. */
+const GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Revokes one session of another device with `DELETE /account/sessions/:sessionId`. */
 class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSession", {
@@ -445,15 +455,26 @@ const deletionStep = <M>(
       action,
     );
 
-/** The confirmation of a deletion: what ends at once, and the schedule and keep actions. */
-const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep, old: boolean) =>
+/** The confirmation of a deletion: what ends at once, the day of the deletion, and the actions. */
+const deletionConfirmation = (
+  h: Html.H<AccountMessage>,
+  step: DeletionStep,
+  askedAt: number | null,
+  old: boolean,
+) =>
   h.div
     .class("rr-set-confirm")
     .attrs({ role: "group", "aria-label": "Delete account" })
     .children(
-      h.p(
-        "Watch and other device sessions are signed out immediately and are not restored if deletion is cancelled.",
-      ),
+      h.dl
+        .class("rr-set-facts")
+        .children(
+          h.div(h.dt("Ends now"), h.dd("Watch, other sessions, MCP tokens")),
+          h.div(h.dt("After a cancel"), h.dd("Sign in and pair again")),
+          askedAt === null
+            ? null
+            : h.div(h.dt("Data deleted"), h.dd(shortDayText(askedAt + GRACE_PERIOD_MS))),
+        ),
       h.button
         .ref(SCHEDULE_BUTTON)
         .attr("type", "button")
@@ -478,6 +499,7 @@ const deletionCard = (
   userId: string,
   status: AccountDeletionStatus,
   step: DeletionStep,
+  askedAt: number | null,
   old: boolean,
   noPasskey: boolean,
 ) =>
@@ -507,12 +529,12 @@ const deletionCard = (
               .children("Download"),
           ),
           status.scheduledFor === null
-            ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
+            ? deletionStep(h, 2, "Schedule deletion", "14-day grace period", null)
             : null,
         ),
       status.scheduledFor === null
         ? step === "confirming" || step === "scheduling"
-          ? deletionConfirmation(h, step, old)
+          ? deletionConfirmation(h, step, askedAt, old)
           : h.button
               .attrs({ type: "button", "aria-expanded": "false" })
               .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
@@ -533,9 +555,6 @@ const deletionCard = (
                 .children(step === "cancelling" ? "Cancelling" : "Cancel deletion"),
             ),
       passkeyNotice(h, noPasskey),
-      status.scheduledFor === null
-        ? h.p.class("rr-set-card-note").children("Sessions and the Watch end at once")
-        : null,
     );
 
 /**
@@ -551,6 +570,8 @@ export const AccountCard = Html.component({
   model: Schema.Struct({
     revoking: Schema.NullOr(Schema.String),
     step: DeletionStep,
+    /** The time at which the runner opened the confirmation last. */
+    askedAt: Schema.NullOr(Schema.Finite),
     /** The card of the download that waits for its passkey check. */
     downloading: Schema.NullOr(CheckedCard),
     /** The card of the last action, when its passkey check gave no passkey. */
@@ -559,11 +580,12 @@ export const AccountCard = Html.component({
   }),
   message: AccountMessage,
   // After Back or Forward, no command waits for the answer of a write.
-  restore: ({ revoking, step, failure }) => {
+  restore: ({ revoking, step, askedAt, failure }) => {
     const isWaiting = revoking !== null || step === "scheduling" || step === "cancelling";
     return {
       revoking: null,
       step: isWaiting ? "idle" : step,
+      askedAt,
       downloading: null,
       noPasskey: null,
       failure: isWaiting ? NO_ANSWER : failure,
@@ -579,6 +601,7 @@ export const AccountCard = Html.component({
     init: () => ({
       revoking: null,
       step: "idle" as const,
+      askedAt: null,
       downloading: null,
       noPasskey: null,
       failure: null,
@@ -591,7 +614,8 @@ export const AccountCard = Html.component({
             )
           : $.evolve({}),
       RevokedSession: ($) => $.evolve({ revoking: null }),
-      AskedDeletion: ($) => $.evolve({ step: "confirming", failure: null, noPasskey: null }),
+      AskedDeletion: ($) => $.evolve({ failure: null, noPasskey: null }).run(OpenDeletion.make({})),
+      OpenedDeletion: ($, { now }) => $.evolve({ step: "confirming", askedAt: now }),
       KeptAccount: ($) => $.evolve({ step: "idle", noPasskey: null }),
       ConfirmedDeletion: ($) =>
         $.model.step === "confirming"
@@ -677,6 +701,7 @@ export const AccountCard = Html.component({
                 h.props.userId,
                 value,
                 model.step,
+                model.askedAt,
                 isOld(h.queries.deletion),
                 model.noPasskey === "deletion",
               ),

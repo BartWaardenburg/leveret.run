@@ -95,6 +95,7 @@ describe("the prediction of the goal race", () => {
     it.effect("links to the settings without a CP", () =>
       Effect.gen(function* () {
         const play = yield* open;
+        yield* play.expect(table("Goal needs")).toHaveText(/Time-1:40:00-Pace/u);
         yield* play
           .expect(inGoal(HtmlLocator.role("link", { name: "No CP" })))
           .toHaveAttribute("href", "/settings");

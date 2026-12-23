@@ -1,6 +1,11 @@
 import * as Schema from "effect/Schema";
 import { Route } from "effect/ui";
 
+/** The tabs of the prepare page. */
+export const PrepareTab = Schema.Literals(["routes", "stretches", "workouts"]);
+
+export type PrepareTab = typeof PrepareTab.Type;
+
 /** The routes of the web application. `/*` is the catch-all. */
 export const AppRoute = Route.union({
   Home: Route.make("/"),
@@ -9,7 +14,10 @@ export const AppRoute = Route.union({
   RunReview: Route.make("/runs/:runId", { params: { runId: Schema.NonEmptyString } }),
   Import: Route.make("/import"),
   Fitness: Route.make("/fitness"),
-  Prepare: Route.make("/prepare", { search: { saved: Schema.optional(Schema.String) } }),
+  /** `tab` is the tab that a link opens, and `saved` names a route that the builder just saved. */
+  Prepare: Route.make("/prepare", {
+    search: { tab: Schema.optional(PrepareTab), saved: Schema.optional(Schema.String) },
+  }),
   RouteBuilder: Route.make("/prepare/routes/new"),
   RouteEditor: Route.make("/prepare/routes/:routeId/edit", {
     params: { routeId: Schema.NonEmptyString },

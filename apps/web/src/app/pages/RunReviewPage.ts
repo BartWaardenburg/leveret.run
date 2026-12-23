@@ -818,7 +818,7 @@ const reviewTitle = <M>(
             .children(startLine(runClock(run))),
         ),
       h.h1(runTitle(run)),
-      detail.planned === undefined ? null : plannedLine(h, detail.planned),
+      detail.planned === undefined ? null : plannedLine(h, detail.planned, unit),
       detail.planned === undefined ? null : doneLine(h, plan),
       steadyLine(h, detail, steps),
       run.weather === undefined ? null : weatherLine(h, run.weather, tempUnit, unit),

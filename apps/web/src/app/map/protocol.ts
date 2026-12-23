@@ -28,6 +28,11 @@ export interface MapOptions {
   readonly gestureText: { readonly desktop: string; readonly touch: string };
   /** Calls `run` after the time that a new map waits for its tiles. The result cancels the call. */
   readonly afterTileLimit: (run: () => void) => () => void;
+  /** The marks that show when `toPixels` places each mark. */
+  readonly shownMarks: (
+    marks: MapData["marks"],
+    toPixels: (mark: MapData["marks"][number]) => { readonly x: number; readonly y: number },
+  ) => MapData["marks"];
 }
 
 /** What a map reports to its component. */

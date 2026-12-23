@@ -38,7 +38,16 @@ describe("the runs list with a large text size", () => {
       expect(declarations(selector)).not.toMatch(/line-height: [\d.]+px/u);
     }
     expect(declarations(".rr-run-row")).toContain("line-height: 1.231");
-    expect(declarations(".rr-week-sum")).not.toMatch(/grid-template-columns: [^;]*px/u);
+    const cards = /@container \(max-width: [\d.]+em\) \{([\s\S]*?)\n\}/u.exec(reedRhythmStyle)?.[1];
+    expect(cards).toMatch(
+      /\.rr-week-head > \.rr-week-sum \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(6em, 1fr\)\);/u,
+    );
+  });
+
+  it("puts the sums of a week in the columns of its runs", () => {
+    expect(declarations(".rr-week-sum")).toContain("display: contents");
+    expect(declarations('.rr-week-sum > [data-col="load"]')).toContain("padding-right: 38px");
+    expect(declarations('.rr-runs-head > [data-col="load"]')).toContain("padding-right: 38px");
   });
 
   it("measures the width of the list in the text size", () => {

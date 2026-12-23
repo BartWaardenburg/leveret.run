@@ -93,7 +93,7 @@ const zoneShiftBlock = <M>(h: Html.H<M>, shift: ZoneShift) =>
           },
         ],
       }),
-      h.span.class("rr-cp-zone-note").children("Applies to future workouts only"),
+      h.span.class("rr-cp-zone-note").children("Future workouts only"),
     );
 
 /** One effort behind the fit: its source and duration, its power, its day and its role. */

@@ -436,14 +436,29 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
     Prepare: ({ search }) =>
       PreparePage(h, {
         key,
-        props: { userId, builder: null, saved: search.saved ?? null, shown },
+        props: {
+          userId,
+          builder: null,
+          saved: search.saved ?? null,
+          tab: search.tab ?? "routes",
+          shown,
+        },
       }),
     RouteBuilder: () =>
-      PreparePage(h, { key, props: { userId, builder: { routeId: null }, saved: null, shown } }),
+      PreparePage(h, {
+        key,
+        props: { userId, builder: { routeId: null }, saved: null, tab: "routes", shown },
+      }),
     RouteEditor: ({ params }) =>
       PreparePage(h, {
         key,
-        props: { userId, builder: { routeId: params.routeId }, saved: null, shown },
+        props: {
+          userId,
+          builder: { routeId: params.routeId },
+          saved: null,
+          tab: "routes",
+          shown,
+        },
       }),
     Plan: ({ search }) =>
       PlanPage(h, { key, props: { userId, routeId: search.route ?? null, shown } }),
@@ -548,7 +563,11 @@ const signOutAction = (
       : null,
   );
 
-/** The account action at the foot of the rail: the sign-out of a shown user, or the sign-in of a visitor. */
+/**
+ * The account action at the foot of the rail: the sign-out of a shown user, or
+ * the sign-in of a visitor. Without an answer about the session there is no
+ * action, because the runner can have a session.
+ */
 const railAction = (
   h: Html.H<typeof AppMessage.Type>,
   owner: PageOwner,
@@ -558,7 +577,7 @@ const railAction = (
   if (shownUser(owner, session) !== null) {
     return signOutAction(h, signOut, "rr-rail-action");
   }
-  return sessionEnded(owner, session)
+  return isHidden(owner) || lastAnswer(session) === null || sessionEnded(owner, session)
     ? null
     : h.a
         .attr("href", AppRoute.SignIn.href())
