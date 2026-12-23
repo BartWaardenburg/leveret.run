@@ -9,9 +9,11 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { MAX_SAMPLE_COUNT } from "../src/ColumnCodec.ts";
 import {
   decodeRecording,
   encodeRecording,
+  MAX_STEP_EVENTS,
   summarizeWatchRecording,
 } from "../src/RecordingCodec.ts";
 
@@ -205,5 +207,36 @@ describe("versioned watch recording codec (ADR 0006)", () => {
         const bombResult = yield* Effect.result(decodeRecording(bombPacket));
         expect(bombResult).toMatchObject({ _tag: "Failure", failure: { refusal: "size" } });
       }),
+  );
+
+  it.effect("refuses more step events than a run can have", () =>
+    Effect.gen(function* () {
+      const vector = yield* readVector;
+      const withEvents = (count: number) =>
+        encodeRecording({
+          header: {
+            ...vector.header,
+            stepEvents: Arr.makeBy(count, (stepIndex) => ({
+              stepIndex,
+              name: `Lap ${stepIndex + 1}`,
+              kind: "work" as const,
+              isLap: true,
+              startedAtSec: 0,
+              endedAtSec: MAX_SAMPLE_COUNT,
+              target: { type: "none" as const },
+            })),
+          },
+          samples: vector.samples,
+        });
+      const most = yield* withEvents(MAX_STEP_EVENTS);
+      const { header } = yield* decodeRecording(most.bytes);
+      expect(header.stepEvents).toHaveLength(MAX_STEP_EVENTS);
+      const over = yield* withEvents(MAX_STEP_EVENTS + 1);
+      const refused = yield* Effect.result(decodeRecording(over.bytes));
+      expect(refused).toMatchObject({
+        _tag: "Failure",
+        failure: { message: "The recording has more than 2000 step events." },
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

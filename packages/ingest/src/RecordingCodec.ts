@@ -96,6 +96,13 @@ const deflateCompress = (raw: Uint8Array): Effect.Effect<Uint8Array, RecordingCo
 /** Maximum allowed decompressed LVRC body size in bytes (16 MiB). */
 export const MAX_DECOMPRESSED_RECORDING_BYTES = 16 * 1024 * 1024;
 
+/**
+ * The most step events that a recording can hold. A workout has at most 200
+ * steps, and the other events are laps that the runner makes with a button.
+ * Each event can read all samples, so the number limits the work.
+ */
+export const MAX_STEP_EVENTS = 2000;
+
 const readStreamWithLimit = (
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
@@ -320,6 +327,13 @@ export const decodeRecording = (
           }),
       ),
     );
+
+    if (header.stepEvents.length > MAX_STEP_EVENTS) {
+      return yield* new RecordingCodecError({
+        operation: "decodeRecording.header",
+        message: `The recording has more than ${String(MAX_STEP_EVENTS)} step events.`,
+      });
+    }
 
     const rawBodySlice = bytes.subarray(bodyOffset);
     const rawColumns =

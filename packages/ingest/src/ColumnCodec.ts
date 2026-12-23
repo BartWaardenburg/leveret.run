@@ -89,6 +89,8 @@ export const COLUMN_SPECS: ReadonlyArray<ColumnSpec> = [
   { id: 12, key: "temperatureC", scale: 10, optional: true },
 ];
 
+const KNOWN_COLUMN_IDS: ReadonlySet<number> = new Set(Arr.map(COLUMN_SPECS, ({ id }) => id));
+
 const zigzagEncode = (value: number): number => ((value << 1) ^ (value >> 31)) >>> 0;
 const zigzagDecode = (value: number): number => (value >>> 1) ^ -(value & 1);
 
@@ -438,7 +440,10 @@ export const decodeSampleColumnsRaw = (
     let cursor = 11;
     for (let c = 0; c < columnCount; c += 1) {
       const chunk = yield* decodeSingleColumn(raw, cursor, sampleCount, maskBytes);
-      decodedById.set(chunk.columnId, chunk.values);
+      // A file can declare 255 columns of 24 hours. Together they do not fit in the memory of a Worker.
+      if (KNOWN_COLUMN_IDS.has(chunk.columnId)) {
+        decodedById.set(chunk.columnId, chunk.values);
+      }
       cursor = chunk.nextCursor;
     }
     return assembleColumns(decodedById, sampleCount);

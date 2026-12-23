@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { Worker } from "node:worker_threads";
 import { FitBaseType, FitEncoder } from "fit-file-parser";
 import {
+  COLUMN_SPECS,
   decodeSampleColumns,
   encodeSampleColumns,
   type RunSampleColumns,
@@ -10,6 +12,21 @@ import {
 import { isDuplicateRun } from "../src/Duplicate.ts";
 import { parseFitBuffer, SIGNATURE_POINTS } from "../src/FitParser.ts";
 import { fitPowerSource, type PowerSourceMessages } from "../src/FitPowerSource.ts";
+
+/** Decodes `raw` in a thread with the heap of a Worker, and gives the number of columns or the failure. */
+const decodeInSmallHeap = (raw: Uint8Array): Effect.Effect<unknown> =>
+  Effect.callback((resume) => {
+    const codec = new URL("../src/ColumnCodec.ts", import.meta.url).href;
+    const thread = new Worker(
+      `const { parentPort, workerData } = require("node:worker_threads");
+       Promise.all([import(workerData.codec), import("effect/Effect")])
+         .then(([{ decodeSampleColumnsRaw }, { runPromise }]) => runPromise(decodeSampleColumnsRaw(workerData.raw)))
+         .then((columns) => parentPort.postMessage({ columns: Object.keys(columns).length }));`,
+      { eval: true, workerData: { codec, raw }, resourceLimits: { maxOldGenerationSizeMb: 128 } },
+    );
+    thread.once("message", (message) => resume(Effect.succeed(message)));
+    thread.once("error", (error) => resume(Effect.succeed(String(error))));
+  });
 
 const buildSyntheticFit = (
   startDate: Date,
@@ -127,6 +144,22 @@ describe("column sample codec (ADR 0003)", () => {
       expect(decoded.formPowerW).toBeUndefined();
       expect(decoded.legSpringStiffness).toBeUndefined();
       expect(decoded).toEqual(columns);
+    }),
+  );
+
+  it.effect("reads a long run with many unknown columns in the heap of a Worker", () =>
+    Effect.gen(function* () {
+      const sampleCount = 86_400;
+      const columnBytes = 5 + sampleCount / 8;
+      const raw = new Uint8Array(11 + 255 * columnBytes);
+      raw.set([0x4c, 0x56, 0x52, 0x43, 1, 0], 0);
+      new DataView(raw.buffer).setUint32(6, sampleCount, true);
+      raw[10] = 255;
+      for (let id = 0; id < 255; id += 1) {
+        raw.set([id, 1], 11 + id * columnBytes);
+      }
+      const outcome = yield* decodeInSmallHeap(raw);
+      expect(outcome).toEqual({ columns: COLUMN_SPECS.length });
     }),
   );
 
