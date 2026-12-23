@@ -54,12 +54,12 @@ import Testing
         }
     }
 
-    /// The live title counts the work steps. A name that has a number already keeps it.
+    /// The live title gives the work steps one count, also in a plan of an older server that counts each repeat.
     @Test func aWorkStepShowsItsPlace() async throws {
         let step = { (name: String, kind: String) in
             #"{"name":"\#(name)","kind":"\#(kind)","end":{"type":"time","seconds":60},"target":{"type":"none"}}"#
         }
-        let steps = [("Easy", "warmUp"), ("Rep", "work"), ("Float", "recovery"), ("Rep", "work"), ("Hill 3", "work")]
+        let steps = [("Easy", "warmUp"), ("Work 1 of 2", "work"), ("Float 1 of 2", "recovery"), ("Work 2 of 2", "work"), ("3 min", "work")]
         let json = Data(#"""
         {"version":2,"generatedAt":1000,"today":"2026-12-23","routes":[],"runs":[
           {"id":"sr.a.1","scheduledRunId":"a","name":"Reps","date":"2999-01-01","steps":[\#(steps.map(step).joined(separator: ","))]}
@@ -67,7 +67,7 @@ import Testing
         """#.utf8)
         try await withLibrary { library, _ in
             let plan = try await accept(json, at: 1000, in: library)
-            #expect(plan.steps.indices.map(plan.stepTitle) == ["Easy", "Rep 1 / 3", "Float", "Rep 2 / 3", "Hill 3"])
+            #expect(plan.steps.indices.map(plan.stepTitle) == ["Easy", "Rep 1 / 3", "Float", "Rep 2 / 3", "Rep 3 / 3"])
             #expect(plan.stepTitle(9) == "Reps")
         }
     }

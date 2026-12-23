@@ -14,31 +14,31 @@
           "target": { "type": "power", "minWatts": 190, "maxWatts": 220 }
         },
         {
-          "name": "800 m 1 of 3",
+          "name": "Rep 1 / 3",
           "kind": "work",
           "end": { "type": "distance", "meters": 800 },
           "target": { "type": "pace", "minSecondsPerKilometer": 225, "maxSecondsPerKilometer": 235 }
         },
         {
-          "name": "Rest 1 of 3",
+          "name": "Rest",
           "kind": "recovery",
           "end": { "type": "time", "seconds": 90 },
           "target": { "type": "heartRate", "minBeatsPerMinute": 110, "maxBeatsPerMinute": 140 }
         },
         {
-          "name": "800 m 2 of 3",
+          "name": "Rep 2 / 3",
           "kind": "work",
           "end": { "type": "distance", "meters": 800 },
           "target": { "type": "power", "minWatts": 300, "maxWatts": 320 }
         },
         {
-          "name": "Rest 2 of 3",
+          "name": "Rest",
           "kind": "recovery",
           "end": { "type": "time", "seconds": 90 },
           "target": { "type": "none" }
         },
         {
-          "name": "800 m 3 of 3",
+          "name": "Rep 3 / 3",
           "kind": "work",
           "end": { "type": "distance", "meters": 800 },
           "target": { "type": "power", "minWatts": 300, "maxWatts": 320 }

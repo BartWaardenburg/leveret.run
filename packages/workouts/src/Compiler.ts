@@ -21,6 +21,7 @@ import {
   type WorkoutStepTarget,
 } from "@leveret/contract/Workout";
 import { TARGET_LIMITS } from "@leveret/contract/Workouts";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -214,14 +215,13 @@ const compileStepTarget = (
 
 const compileSingleStep = (
   step: WorkoutStep,
-  name: string,
   cpWatts: number,
 ): Effect.Effect<PreparedStep, WorkoutCompileError> =>
   Effect.gen(function* () {
     const end = yield* compileStepEnd(step.end);
     const target = yield* compileStepTarget(step.target, cpWatts);
     return {
-      name,
+      name: step.name,
       kind: compileStepKind(step.kind),
       end,
       target,
@@ -234,7 +234,7 @@ const compileElement = (
 ): Effect.Effect<ReadonlyArray<PreparedStep>, WorkoutCompileError> =>
   Effect.gen(function* () {
     if (element.type === "step") {
-      return [yield* compileSingleStep(element, element.name, cpWatts)];
+      return [yield* compileSingleStep(element, cpWatts)];
     }
     if (
       !Number.isInteger(element.count) ||
@@ -255,15 +255,38 @@ const compileElement = (
     const compiled: Array<PreparedStep> = [];
     for (let rep = 1; rep <= element.count; rep += 1) {
       for (const inner of element.steps) {
-        const stepName =
-          element.count > 1
-            ? `${inner.name} ${String(rep)} of ${String(element.count)}`
-            : inner.name;
-        compiled.push(yield* compileSingleStep(inner, stepName, cpWatts));
+        compiled.push(yield* compileSingleStep(inner, cpWatts));
       }
     }
     return compiled;
   });
+
+/**
+ * Names the work steps by their place in the workout, such as `Rep 2 / 4`,
+ * when two of them share a name. So the repeats and the single steps of one
+ * workout share one count. The watch shows these names, and the recording
+ * brings them to the reviews. Work steps with different names keep them, such
+ * as `3 min all out` and `12 min all out`. `RunPlan.stepTitle` on the watch
+ * uses the same rule for the plan of an older server.
+ */
+const nameReps = (steps: ReadonlyArray<PreparedStep>): ReadonlyArray<PreparedStep> => {
+  const names = Arr.map(
+    Arr.filter(steps, (step) => step.kind === "work"),
+    ({ name }) => name,
+  );
+  const count = names.length;
+  if (Arr.dedupe(names).length === count) {
+    return steps;
+  }
+  let place = 0;
+  return Arr.map(steps, (step) => {
+    if (step.kind !== "work") {
+      return step;
+    }
+    place += 1;
+    return { ...step, name: `Rep ${place} / ${count}` };
+  });
+};
 
 /**
  * Returns the total planned duration in seconds when every step has a fixed
@@ -334,7 +357,7 @@ export const compileWorkout = (
       name: workout.name,
       date,
       family: workout.family,
-      steps,
+      steps: nameReps(steps),
     }).pipe(
       Effect.mapError(
         () =>
