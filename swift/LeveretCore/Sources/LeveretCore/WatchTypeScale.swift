@@ -56,6 +56,16 @@ public enum WatchTypeScale {
         (62, 26), (56, 26), (50, 26), (50, 22), (46, 22), (42, 20), (38, 18), (34, 16), (30, 16), (26, 14),
     ]
 
+    /// The sizes of the finish time of a race and the gap to the goal next to it, the largest pair first.
+    ///
+    /// The finish time is the largest number of the screen, so its smallest size stays over ``raceCellSize``.
+    public static let raceRowSizes: [(main: Double, side: Double)] = [
+        (40, 19), (36, 19), (33, 18), (30, 16), (28, 14), (28, 11),
+    ]
+
+    /// The size of the lap pace and the last kilometer or mile on the live screen of a race.
+    public static let raceCellSize = 22.0
+
     /// The size of `base` for the `scaled` size that Dynamic Type gives, kept in the range of `role`.
     public static func clamp(scaled: Double, base: Double, role: WatchTextRole) -> Double {
         guard base > 0, scaled.isFinite else { return max(base, 0) }

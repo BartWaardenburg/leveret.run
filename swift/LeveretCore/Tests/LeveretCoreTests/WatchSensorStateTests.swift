@@ -76,3 +76,25 @@ import Testing
     #expect(WatchRunSettings.standard.powerSmoothing == .tenSeconds)
     #expect(WatchRunSettings.standard.powerSource == .auto)
 }
+
+@Test func aMissingPodThatTheRunnerExpectsIsNeverReady() {
+    for pod in [SensorCheck.searching, .unavailable] {
+        #expect(PowerSensorCheck(preference: .auto, hasPairedPod: true, pod: pod) == .init(source: .pod, state: pod))
+        #expect(PowerSensorCheck(preference: .pod, hasPairedPod: false, pod: pod) == .init(source: .pod, state: pod))
+    }
+    // Board A2-02, screen 3: with Bluetooth off, the pod check shows its cross.
+    let off = PowerSensorCheck(preference: .auto, hasPairedPod: false, pod: .unavailable)
+    #expect(off == .init(source: .pod, state: .unavailable))
+}
+
+@Test func theWatchIsTheReadyPowerSensorWithoutAPod() {
+    // Board A2-02, screen 1.
+    let noPod = PowerSensorCheck(preference: .auto, hasPairedPod: false, pod: .searching)
+    #expect(noPod == .init(source: .watch, state: .locked))
+    let watch = PowerSensorCheck(preference: .watch, hasPairedPod: true, pod: .unavailable)
+    #expect(watch == .init(source: .watch, state: .locked))
+}
+
+@Test func aConnectedPodIsReady() {
+    #expect(PowerSensorCheck(preference: .auto, hasPairedPod: false, pod: .locked) == .init(source: .pod, state: .locked))
+}

@@ -15,81 +15,83 @@ struct InterruptedRunView: View {
     let save: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    LeveretMark().frame(width: 16, height: 16)
-                    MicroLabel("Leveret", size: 13)
+        ClockRowScreen {
+            HStack(spacing: 6) {
+                LeveretMark().frame(width: 14, height: 14)
+                MicroLabel("Leveret", size: 12, role: .live)
+            }
+        } content: {
+            VStack(spacing: 6) {
+                ViewThatFits(in: .vertical) {
+                    facts(hasName: true)
+                    facts(hasName: false)
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 4) {
-                        Circle().fill(Tokens.Watch.under).frame(width: 6, height: 6)
-                        ViewThatFits(in: .horizontal) {
-                            MicroLabel("Interrupted run found", size: 12, colour: Tokens.Watch.under)
-                            MicroLabel("Interrupted run", size: 12, colour: Tokens.Watch.under)
-                        }
-                    }
-                    Text(run.name ?? "Run")
-                        .watchFont(.text(.semibold), size: 16)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            time
-                            distance
-                        }
-                        VStack(alignment: .leading, spacing: 0) {
-                            time
-                            distance
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tokens.Watch.raised))
-                .accessibilityElement(children: .combine)
+                .frame(maxHeight: .infinity, alignment: .top)
                 Button(action: resume) {
                     Label("Resume run", systemImage: "play.fill")
                 }
-                .buttonStyle(WatchButtonStyle(.primary))
+                .buttonStyle(WatchButtonStyle.pinned(.primary))
                 Button(action: save) {
                     Label("Save as is", systemImage: "stop.fill")
                 }
-                .buttonStyle(WatchButtonStyle(.secondary, minHeight: Tokens.Watch.primaryTarget))
-                .padding(.top, 6)
-                if saveFailed {
-                    Text("Save failed")
-                        .watchFont(.text(.semibold), size: 13)
-                        .foregroundStyle(Tokens.Watch.under)
-                        .frame(maxWidth: .infinity)
-                }
-                if queuedCount > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.up")
-                            .watchFont(.text(.bold), size: 11)
-                        Text(queuedCount == 1 ? "1 run queued" : "\(queuedCount) runs queued")
-                            .watchFont(.text(.regular), size: 13)
-                    }
-                    .foregroundStyle(Tokens.Watch.label)
-                    .frame(maxWidth: .infinity)
-                }
+                .buttonStyle(WatchButtonStyle.pinned(.secondary))
             }
-            .padding(.horizontal, 4)
         }
-        .coversClockRow()
+    }
+
+    /// The run in a card, then the runs that wait for upload. A failed save replaces the title of the card.
+    private func facts(hasName: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 1) {
+                ViewThatFits(in: .horizontal) {
+                    title(saveFailed ? "Save failed" : "Interrupted run found")
+                    title(saveFailed ? "Save failed" : "Interrupted run")
+                }
+                if hasName {
+                    Text(run.name ?? "Run")
+                        .watchFont(.text(.semibold), size: 14, role: .live)
+                        .foregroundStyle(.white)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    time
+                    distance
+                }
+                .foregroundStyle(.white)
+                .minimumScaleFactor(0.6)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tokens.Watch.raised))
+            .accessibilityElement(children: .combine)
+            if hasName, queuedCount > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up")
+                        .watchFont(.text(.bold), size: 11, role: .live)
+                    Text(queuedCount == 1 ? "1 run queued" : "\(queuedCount) runs queued")
+                        .watchFont(.text(.regular), size: 13, role: .live)
+                }
+                .foregroundStyle(Tokens.Watch.label)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func title(_ text: String) -> some View {
+        MicroLabel(text, size: 11, colour: Tokens.Watch.under, role: .live)
     }
 
     private var time: some View {
-        Text(WatchFormat.clock(run.elapsedSec + 1)).watchFont(.hero, size: 28)
+        Text(WatchFormat.clock(run.elapsedSec + 1)).watchFont(.hero, size: 26)
     }
 
     private var distance: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(display.distanceText(run.distanceM, decimals: 1)).watchFont(.hero, size: 28)
+            Text(display.distanceText(run.distanceM, decimals: 1)).watchFont(.hero, size: 26)
             Text(display.unit.symbol)
-                .watchFont(.text(.medium), size: 13)
+                .watchFont(.text(.medium), size: 13, role: .live)
                 .foregroundStyle(Tokens.Watch.label)
         }
     }
