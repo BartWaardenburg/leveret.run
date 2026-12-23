@@ -43,7 +43,7 @@ public struct UploadQueueSummary: Hashable, Sendable {
     /// `true` when the queue of the paired account is empty.
     public var isSynced: Bool { waitingCount == 0 }
 
-    /// The value of the uploads row in the settings: `3 waiting`, `2 runs need account` or `All synced`.
+    /// The value of the uploads row in the settings: `3 waiting`, `2 runs wait for their account` or `All synced`.
     public var settingsValue: String {
         isSynced ? accountText ?? "All synced" : "\(waitingCount) waiting"
     }
@@ -63,9 +63,11 @@ public struct UploadQueueSummary: Hashable, Sendable {
 
     /// The count and the size of the header as separate fields, such as `3 waiting` and `1.2 MB`.
     ///
-    /// An empty queue gives the single field `All synced`, or no field while recordings of other accounts wait.
+    /// An empty queue gives one field that says so. It names only the runs of this account while recordings of other
+    /// accounts wait.
     public var headerFields: [String] {
-        isSynced ? (otherAccountCount == 0 ? ["All synced"] : []) : ["\(waitingCount) waiting", Self.megabytes(byteCount)]
+        guard isSynced else { return ["\(waitingCount) waiting", Self.size(byteCount)] }
+        return [otherAccountCount == 0 ? "All synced" : "Your runs are synced"]
     }
 
     /// The last upload pass, such as `Last try 14:05`, or `nil` for an empty queue or before the first pass.
@@ -74,12 +76,12 @@ public struct UploadQueueSummary: Hashable, Sendable {
         return "Last try \(Self.clock(lastAttempt, timeZone: timeZone))"
     }
 
-    /// The line for the recordings of other accounts, such as `2 runs need account`, or `nil` without them.
+    /// The line for the recordings of other accounts, such as `2 runs wait for their account`, or `nil` without them.
     public var accountText: String? {
         switch otherAccountCount {
         case 0: return nil
-        case 1: return "1 run needs account"
-        default: return "\(otherAccountCount) runs need account"
+        case 1: return "1 run waits for its account"
+        default: return "\(otherAccountCount) runs wait for their account"
         }
     }
 
@@ -101,9 +103,21 @@ public struct UploadQueueSummary: Hashable, Sendable {
         }
     }
 
-    /// A size in megabytes with one decimal, such as `1.2 MB`. One megabyte is 1,000,000 bytes.
-    public static func megabytes(_ bytes: Int) -> String {
-        String(format: "%.1f MB", Double(max(bytes, 0)) / 1_000_000)
+    /// A size in megabytes with one decimal, such as `1.2 MB`, or in whole kilobytes under 0.1 MB, such as `46 KB`.
+    ///
+    /// One megabyte is 1,000,000 bytes. A recording is never 0 KB.
+    public static func size(_ bytes: Int) -> String {
+        guard bytes < 100_000 else { return String(format: "%.1f MB", Double(bytes) / 1_000_000) }
+        return "\(bytes > 0 ? max(1, Int((Double(bytes) / 1000).rounded())) : 0) KB"
+    }
+
+    /// The runs that the watch holds in memory because the disk refused them, such as `1 run waits for space`, or `nil` without them.
+    public static func spaceText(heldCount: Int) -> String? {
+        switch heldCount {
+        case ...0: nil
+        case 1: "1 run waits for space"
+        default: "\(heldCount) runs wait for space"
+        }
     }
 
     /// The hour and the minute of `date` in `timeZone`, such as `07:05`.

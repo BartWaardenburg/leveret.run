@@ -233,3 +233,36 @@ private func service(_ server: FakeServer, token: String?) throws -> WatchServic
         }
     }
 }
+
+/// One recording that the server cannot store must not stop the uploads behind it. Without an answer the next upload
+/// fails too, so the pass stops.
+@Test(arguments: [
+    (500, #"{"_tag":"@leveret/contract/InternalError","message":"Failed"}"#, WatchServiceError.server, false),
+    (500, "<html>", .server, false),
+    (502, "{}", .server, false),
+    (413, "{}", .server, false),
+    (200, "{}", .server, false),
+    (429, "{}", .rateLimited, true),
+    (401, "{}", .unauthorized, true),
+])
+func anAnswerOfTheServerStopsOnlyTheUploadOfOneRecording(
+    status: Int, body: String, expected: WatchServiceError, stops: Bool
+) async throws {
+    let server = FakeServer(routes: ["/runs/run-1/recording": (status, body)])
+    await #expect(throws: expected) {
+        try await service(server, token: "tok").uploadRecording(runId: "run-1", sha256: "00", data: Data([1]))
+    }
+    #expect(expected.stopsUploads == stops)
+}
+
+@Test(arguments: [URLError.Code.timedOut, .notConnectedToInternet, .networkConnectionLost])
+func anUploadWithoutAnAnswerStopsTheOthers(code: URLError.Code) async throws {
+    let lost = WatchService(serverURL: try #require(serverURL), transport: FailingServer(error: URLError(code)), token: { "t" })
+    do {
+        _ = try await lost.uploadRecording(runId: "run", sha256: "00", data: Data())
+        Issue.record("The upload must fail")
+    } catch {
+        #expect(error.stopsUploads)
+        #expect(error != .server)
+    }
+}

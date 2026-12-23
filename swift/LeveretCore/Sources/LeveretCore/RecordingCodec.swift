@@ -308,6 +308,30 @@ public enum RecordingCodec {
         return out
     }
 
+    /// The start of a recording in milliseconds since 1970, with the time zone of the watch at that moment.
+    public struct Start: Hashable, Sendable {
+        public let epochMs: Int64
+        /// The zone of the recording, or `nil` when the recording names none.
+        public let timeZone: TimeZone?
+    }
+
+    /// The largest header that ``start(ofFileAt:)`` reads. The header of a run of 999 steps is smaller.
+    private static let maxHeaderBytes = 1_000_000
+
+    /// Reads only the header of the recording at `url`, or returns `nil` for a file that is no recording.
+    static func start(ofFileAt url: URL) -> Start? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let prefix = try? file.read(upToCount: containerHeaderBytes).map({ [UInt8]($0) }),
+              prefix.count == containerHeaderBytes, Array(prefix[0..<4]) == containerMagic, prefix[4] == formatVersion
+        else { return nil }
+        let length = Int(readUInt32LE(prefix, offset: 6))
+        guard length <= maxHeaderBytes, let json = try? file.read(upToCount: length),
+              let header = try? JSONDecoder().decode(RecordingHeader.self, from: json)
+        else { return nil }
+        return Start(epochMs: header.startedAt, timeZone: header.timeZone.flatMap(TimeZone.init(identifier:)))
+    }
+
     /// Decodes an `LVRR` container into a `WatchRecording`.
     public static func decode(_ data: Data) throws -> WatchRecording {
         let bytes = [UInt8](data)

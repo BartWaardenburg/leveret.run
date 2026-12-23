@@ -46,8 +46,22 @@ public enum WatchServiceError: Error, Hashable, Sendable {
     case rateLimited
     /// The watch stopped the request. This says nothing about the server or the network.
     case cancelled
-    /// The server or the network failed.
+    /// The server answered with an error, or with an answer that the watch cannot read.
+    case server
+    /// No answer came: there is no network, or the server took too long.
     case unavailable(String)
+
+    /// `true` when the next recording of an upload pass would fail in the same way.
+    ///
+    /// An answer of the server says something about one recording, so the pass goes on with the next one. A limit counts
+    /// for the account, an ended session for each request, and a missing answer for the connection. A server that takes
+    /// too long gives no answer, so it costs one time limit for each pass, and not one for each recording.
+    public var stopsUploads: Bool {
+        switch self {
+        case .server: false
+        case .unauthorized, .rateLimited, .cancelled, .unavailable: true
+        }
+    }
 }
 
 /// The requests of the watch application, on top of the generated client.
@@ -171,7 +185,7 @@ public struct WatchService: Sendable {
         }
         switch output {
         case let .ok(response):
-            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
+            guard case let .json(body) = response.body else { throw .server }
             return .stored(runId: body.runId, sha256: body.sha256, deduplicated: body.deduplicated)
         case .conflict:
             return .conflict
@@ -180,8 +194,10 @@ public struct WatchService: Sendable {
             return .rejected(message: body.message)
         case .unauthorized:
             throw .unauthorized
+        case .undocumented(statusCode: 429, _):
+            throw .rateLimited
         default:
-            throw .unavailable("Upload failed")
+            throw .server
         }
     }
 
@@ -193,7 +209,9 @@ public struct WatchService: Sendable {
             return .unauthorized
         case 429:
             return .rateLimited
-        default:
+        case .some:
+            return .server
+        case nil:
             return .unavailable(error.localizedDescription)
         }
     }
