@@ -305,6 +305,18 @@ describe("the route geometry", () => {
 });
 
 describe("simplifyToLimit", () => {
+  it("simplifies a zigzag that splits at its end each time, in a short time", () => {
+    const line = Arr.makeBy(4000, (index) => ({
+      lat: 52 + (index % 2 === 0 ? -1 : 1) * 0.01 * (1 + index / 4000),
+      lon: 5 + index * 0.0001,
+    }));
+    const from = performance.now();
+    const { points, toleranceM } = simplifyToLimit(line, 1500);
+    expect(performance.now() - from).toBeLessThan(1000);
+    expect(points.length).toBeLessThanOrEqual(1500);
+    expect(largestOffsetM(line, points)).toBeLessThanOrEqual(toleranceM + 0.01);
+  });
+
   const start = { lat: 52.3, lon: 4.9 };
   /** A zigzag whose teeth are 12 to 36 m wide, so a small tolerance keeps each point. */
   const zigzag = Arr.map(Arr.range(0, 4999), (index) =>

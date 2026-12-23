@@ -15,6 +15,7 @@ public enum RecordingCodecError: Error, Equatable, Sendable {
     case varintOverflow
     case mismatchedColumnLength(expected: Int, actual: Int)
     case sampleCountExceedsLimit(Int)
+    case stepEventCountExceedsLimit(Int)
     case emptyColumnsForNonZeroSamples
 }
 
@@ -272,6 +273,8 @@ public struct WatchRecording: Equatable, Sendable {
 public enum RecordingCodec {
     public static let formatVersion: UInt8 = 1
     public static let maxSampleCount: Int = 86_400
+    /// Shared step-event limit with `MAX_STEP_EVENTS` in `@leveret/ingest`.
+    public static let maxStepEvents: Int = 2_000
     private static let containerMagic: [UInt8] = [0x4C, 0x56, 0x52, 0x52] // "LVRR"
     private static let columnMagic: [UInt8] = [0x4C, 0x56, 0x52, 0x43] // "LVRC"
     private static let columnFormatVersion: UInt8 = 1
@@ -364,6 +367,9 @@ public enum RecordingCodec {
         }
         guard header.version == Int(formatVersion) else {
             throw RecordingCodecError.unsupportedVersion(UInt8(clamping: header.version))
+        }
+        guard header.stepEvents.count <= maxStepEvents else {
+            throw RecordingCodecError.stepEventCountExceedsLimit(header.stepEvents.count)
         }
 
         let samples = try decodeColumnsRaw(Array(bytes[bodyOffset..<bytes.count]))

@@ -246,7 +246,7 @@ const lockAccount = (
         params: [nowMs, userId],
       },
     ])
-    .pipe(orInternal("purge.lockAccount"));
+    .pipe(Effect.asVoid, orInternal("purge.lockAccount"));
 
 /**
  * Lists and deletes the R2 objects under `prefix` until a list comes back

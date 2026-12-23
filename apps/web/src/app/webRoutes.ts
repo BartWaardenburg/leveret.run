@@ -10,6 +10,7 @@ import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import { API_PREFIX, apiProxy } from "./apiProxy.ts";
+import { withPageHeaders } from "./pageHeaders.ts";
 import { pages } from "./pages.ts";
 import { EndedInRender, onSessionEnd } from "./pageUser.ts";
 
@@ -68,5 +69,7 @@ export const handleWebRequest = (
 > =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
     const api = requestApiClient(client, request.headers["cookie"]);
-    return Str.startsWith(`${API_PREFIX}/`)(request.url) ? answerWith(api) : answerPage(api);
+    return Str.startsWith(`${API_PREFIX}/`)(request.url)
+      ? answerWith(api)
+      : Effect.map(answerPage(api), withPageHeaders);
   });

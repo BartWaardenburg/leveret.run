@@ -22,6 +22,7 @@ import {
   type AccountsSql,
   type AccountsStatement,
   AccountsStoreError,
+  pruneExpiredRows,
 } from "./auth/store.ts";
 import { userStoreTestHooksConfig } from "./config/testLane.ts";
 import { describeError, orInternal, orInternalExcept } from "./errors/internalError.ts";
@@ -74,7 +75,10 @@ const orStoreError =
 const tileReadError = (error: unknown): TileArchiveError =>
   new TileArchiveError({ message: describeError(error) });
 
-/** The hourly cron of the account purge, at minute 17 to stay off the top of the hour. */
+/**
+ * The hourly cron of the account purge and of the expired sign-in rows, at
+ * minute 17 to stay off the top of the hour.
+ */
 const ACCOUNT_PURGE_CRON = "17 * * * *";
 
 /**
@@ -127,12 +131,16 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .pipe(Effect.asVoid, orStoreError("d1.execute"), Effect.provideContext(context)),
       batch: (statements: ReadonlyArray<AccountsStatement>) =>
         accountsDb
-          .batch(
+          .batch<Readonly<Record<string, unknown>>>(
             Arr.map(statements, (statement) =>
               accountsDb.prepare(statement.sql).bind(...(statement.params ?? [])),
             ),
           )
-          .pipe(Effect.asVoid, orStoreError("d1.batch"), Effect.provideContext(context)),
+          .pipe(
+            Effect.map(Arr.map((result) => result.results)),
+            orStoreError("d1.batch"),
+            Effect.provideContext(context),
+          ),
     });
 
     const listRunObjectsUnder = (
@@ -183,7 +191,10 @@ export default class Api extends Cloudflare.Worker<Api>()(
 
     yield* Cloudflare.Workers.cron(ACCOUNT_PURGE_CRON, (controller) =>
       Effect.flatMap(Effect.context<RuntimeContext>(), (context) =>
-        runAccountPurge(purgeBackendFor(context), controller.scheduledTime),
+        pruneExpiredRows(accountsSqlFor(context), controller.scheduledTime).pipe(
+          Effect.catch((error) => Effect.logError("Expired rows stay for now", error)),
+          Effect.andThen(runAccountPurge(purgeBackendFor(context), controller.scheduledTime)),
+        ),
       ).pipe(
         Effect.tap((report) => Effect.logInfo("Account purge finished", report)),
         Effect.tapError((error) => Effect.logError("Account purge failed", error)),

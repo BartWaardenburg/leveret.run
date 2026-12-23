@@ -247,6 +247,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         routing: makeRouteService({ valhalla: null }),
         auth: {
           secureCookie: false,
+          limitSignIn: () => Effect.void,
           beginRegister: () => Effect.fail(new InternalError({ message: "unused" })),
           completeRegister: () => Effect.fail(new InternalError({ message: "unused" })),
           beginLogin: Effect.fail(new InternalError({ message: "unused" })),

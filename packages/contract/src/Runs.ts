@@ -322,6 +322,13 @@ export type ImportFitResponse = typeof ImportFitResponse.Type;
 export const MAX_STRAVA_BATCH_FILES = 10;
 
 /**
+ * The largest sum of `dataBase64` lengths across all activities in one
+ * `POST /imports/strava` request (32 MiB of base64 text, about 24 MiB of raw
+ * files), keeping the JSON body under `MAX_UPLOAD_BODY_BYTES` (40 MiB).
+ */
+export const MAX_STRAVA_BATCH_BASE64_LENGTH = 32 * 1024 * 1024;
+
+/**
  * One activity file of a Strava export with its row of `activities.csv`.
  * `path` is the path in the archive, for example `activities/123.fit.gz`.
  * The API reads `.fit`, `.fit.gz`, `.gpx`, and `.gpx.gz` files.
@@ -343,6 +350,16 @@ export const ImportStravaRequest = Schema.Struct({
   activities: Schema.Array(StravaActivityUpload).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(MAX_STRAVA_BATCH_FILES),
+    Schema.makeFilter((activities) => {
+      let totalLength = 0;
+      for (const activity of activities) {
+        totalLength += activity.dataBase64.length;
+        if (totalLength > MAX_STRAVA_BATCH_BASE64_LENGTH) {
+          return `Total base64 payload across activities must be at most ${String(MAX_STRAVA_BATCH_BASE64_LENGTH)} characters.`;
+        }
+      }
+      return undefined;
+    }),
   ),
 }).annotate({ identifier: "ImportStravaRequest" });
 

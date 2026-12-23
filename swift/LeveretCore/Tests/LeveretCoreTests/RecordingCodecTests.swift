@@ -112,3 +112,31 @@ private let vectorURL = URL(fileURLWithPath: #filePath)
         #expect((data.range(of: Data("timeZone".utf8)) != nil) == (zone != nil))
     }
 }
+
+@Test func rejectsStepEventCountExceedingLimit() throws {
+    let samples = RecordingSampleColumns(
+        elapsedSec: [0], powerW: [200], heartRateBpm: [140], speedMps: [3.2], cadenceSpm: [176],
+        altitudeM: [10], distanceM: [0], lat: [nil], lon: [nil]
+    )
+    func encode(stepEventCount: Int) throws -> Data {
+        let events = (0..<stepEventCount).map { index in
+            RecordingStepEvent(
+                stepIndex: index, name: "Lap \(index + 1)", kind: .work, isLap: true,
+                startedAtSec: 0, endedAtSec: 1, target: .none
+            )
+        }
+        let header = RecordingHeader(
+            runId: "run-steps", preparedRunId: nil, powerSource: .watch, device: "Apple Watch",
+            startedAt: 1_797_408_000_000, columns: ["elapsedSec"], stepEvents: events
+        )
+        return try RecordingCodec.encode(WatchRecording(header: header, samples: samples))
+    }
+
+    let atLimit = try encode(stepEventCount: RecordingCodec.maxStepEvents)
+    #expect(try RecordingCodec.decode(atLimit).header.stepEvents.count == RecordingCodec.maxStepEvents)
+
+    let overLimit = try encode(stepEventCount: RecordingCodec.maxStepEvents + 1)
+    #expect(throws: RecordingCodecError.stepEventCountExceedsLimit(RecordingCodec.maxStepEvents + 1)) {
+        try RecordingCodec.decode(overLimit)
+    }
+}

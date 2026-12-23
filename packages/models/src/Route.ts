@@ -388,10 +388,20 @@ const farthestIndex = (
 };
 
 /**
+ * The number of splits in a row at the farthest point. A route of 40,000
+ * points needs fewer than 30.
+ */
+const MAX_SPLIT_DEPTH = 64;
+
+/**
  * A line with fewer points by Ramer-Douglas-Peucker: no removed point lies
  * more than `toleranceM` from the simplified line. The distance is measured
  * on an equirectangular projection around the first point. The first and
  * the last point stay.
+ *
+ * A zigzag can give a split that removes only one point each time, and the
+ * time then grows with the square of the points. After `MAX_SPLIT_DEPTH`
+ * splits a part splits in the middle. The tolerance holds for each split.
  */
 export const simplifyPolyline = <P extends GeoPoint>(
   points: ReadonlyArray<P>,
@@ -403,14 +413,15 @@ export const simplifyPolyline = <P extends GeoPoint>(
   }
   const plane = toPlane(points, origin);
   const keep = new Set<number>([0, points.length - 1]);
-  const stack: Array<readonly [number, number]> = [[0, points.length - 1]];
+  const stack: Array<readonly [number, number, number]> = [[0, points.length - 1, 0]];
   let span = stack.pop();
   while (span !== undefined) {
-    const [first, last] = span;
+    const [first, last, depth] = span;
     const farthest = farthestIndex(plane, first, last, toleranceM);
     if (farthest !== -1) {
-      keep.add(farthest);
-      stack.push([first, farthest], [farthest, last]);
+      const split = depth < MAX_SPLIT_DEPTH ? farthest : Math.floor((first + last) / 2);
+      keep.add(split);
+      stack.push([first, split, depth + 1], [split, last, depth + 1]);
     }
     span = stack.pop();
   }

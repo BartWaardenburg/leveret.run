@@ -1,10 +1,10 @@
-import { BadRequestError, Unauthorized } from "@leveret/contract/Errors";
+import { BadRequestError, TooManyRequestsError, Unauthorized } from "@leveret/contract/Errors";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
-import { GetSession, LeveretClient, verifyPasskey } from "./leveret.ts";
+import { GetSession, LeveretClient, verifyPasskey, writeFailureText } from "./leveret.ts";
 import { PasskeyDismissed, PasskeyFailed, Passkeys } from "./passkeys.ts";
 import { changesSession } from "./sessionMarker.ts";
 
@@ -21,6 +21,9 @@ const failureMessage = (error: unknown): string => {
   }
   if (Schema.is(Unauthorized)(error)) {
     return "The passkey was not accepted.";
+  }
+  if (Schema.is(TooManyRequestsError)(error)) {
+    return writeFailureText(error);
   }
   return "Leveret does not answer.";
 };

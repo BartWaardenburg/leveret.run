@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { MAX_AUTH_BODY_BYTES } from "@leveret/contract/BodyLimit";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -48,6 +49,7 @@ const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: Reque
     );
     return {
       status: response.status,
+      headers: response.headers,
       contentType: response.headers.get("content-type"),
       disposition: response.headers.get("content-disposition"),
       setCookie: response.headers.getSetCookie(),
@@ -365,7 +367,67 @@ describe("the server render", () => {
   );
 });
 
+describe("the headers of a page", () => {
+  it.effect.each([
+    ["a page", "/runs"],
+    ["a page that does not exist", "/nothing"],
+    ["the sign-in", "/signin"],
+    ["a redirect", "/runs/"],
+  ] as const)("closes %s for frames, foreign scripts and caches", ([, path]) =>
+    Effect.gen(function* () {
+      const { headers } = yield* send(path, signedIn().layer, { headers: { cookie: COOKIE } });
+      const policy = Str.split("; ")(headers.get("content-security-policy") ?? "");
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).toContain("frame-ancestors 'none'");
+      expect(policy).toContain("base-uri 'none'");
+      expect(headers.get("x-frame-options")).toBe("DENY");
+      expect(headers.get("x-content-type-options")).toBe("nosniff");
+      expect(headers.get("referrer-policy")).toBe("same-origin");
+      expect(headers.get("cache-control")).toBe("private, no-store");
+    }),
+  );
+
+  it.effect("renders no script and no event handler that the policy stops", () =>
+    Effect.gen(function* () {
+      for (const [path] of PAGES) {
+        const { body } = yield* send(path, signedIn().layer, { headers: { cookie: COOKIE } });
+        const scripts = Arr.map([...Str.matchAll(/<script[^>]*>/gu)(body)], ([tag]) => tag);
+        expect(scripts).toEqual([
+          '<script type="application/json" id="state">',
+          `<script type="module" src="${CLIENT_SCRIPT}">`,
+        ]);
+        expect(body).not.toMatch(/<[^>]+\son[a-z]+\s*=/u);
+      }
+    }),
+  );
+
+  it.effect.each([
+    ["two slashes", "//other.example/", "/other.example"],
+    ["two slashes and a page", "//other.example/runs/", "/other.example/runs"],
+    ["a backslash", "/\\other.example/", "/other.example"],
+    ["a dot segment", "/..//other.example/", "/other.example"],
+    ["one slash", "/runs/", "/runs"],
+  ] as const)("keeps a redirect from a path with %s on this origin", ([, path, location]) =>
+    Effect.gen(function* () {
+      const { headers, status } = yield* send(path, signedIn().layer);
+      expect(status).toBe(301);
+      expect(headers.get("location")).toBe(location);
+    }),
+  );
+});
+
 describe("the API proxy", () => {
+  it.effect("gives the API the address of the browser, so each address has its own limits", () =>
+    Effect.gen(function* () {
+      const api = signedIn();
+      yield* send("/api/runs", api.layer, {
+        headers: { cookie: COOKIE, "cf-connecting-ip": "203.0.113.9" },
+      });
+      expect(api.requests[0]?.headers["cf-connecting-ip"]).toBe("203.0.113.9");
+    }),
+  );
+
   it.effect("forwards a GET under /api with its query and the forwarded headers only", () =>
     Effect.gen(function* () {
       const api = signedIn();
@@ -390,6 +452,21 @@ describe("the API proxy", () => {
       expect(request?.headers["accept"]).toBe("application/json");
       expect(request?.headers["if-none-match"]).toBe('"tile-1"');
       expect(request?.headers["x-forwarded-for"]).toBeUndefined();
+    }),
+  );
+
+  it.effect("refuses a body above the limit of its path and does not call the API", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/passkey/register/options": { status: 200, body: {} } });
+      const register = (length: number) =>
+        send("/api/auth/passkey/register/options", api.layer, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: Str.repeat(length)("a"),
+        });
+      expect((yield* register(MAX_AUTH_BODY_BYTES + 1)).status).toBe(413);
+      expect(api.requests).toHaveLength(0);
+      expect((yield* register(MAX_AUTH_BODY_BYTES)).status).toBe(200);
     }),
   );
 

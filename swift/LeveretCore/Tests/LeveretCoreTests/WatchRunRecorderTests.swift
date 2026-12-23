@@ -324,3 +324,24 @@ private func lapPace(steps: [PreparedStep], seconds: Int, fastFrom fast: Int) ->
     }
     #expect(recorder.completedSteps.map(\.endedAtSec) == [60, 180, 240])
 }
+
+@Test func manualLapsStopAtTheSharedStepEventLimit() throws {
+    var recorder = WatchRunRecorder(
+        identity: WatchRunIdentity(runId: "r-laps", preparedRunId: nil, family: nil, powerSource: .watch, device: "Watch", startedAt: 1),
+        steps: []
+    )
+    let totalSeconds = RecordingCodec.maxStepEvents + 10
+    for second in 0..<totalSeconds {
+        recorder.record(WatchRunSample(
+            elapsedSec: Double(second),
+            distanceM: Double(second) * 3,
+            buttonPressed: second > 0
+        ))
+    }
+    let finished = try recorder.finish()
+    #expect(finished.recording.header.stepEvents.count == RecordingCodec.maxStepEvents)
+    #expect(finished.steps.count == RecordingCodec.maxStepEvents)
+    #expect(finished.recording.header.stepEvents.last?.stepIndex == RecordingCodec.maxStepEvents - 1)
+    #expect(finished.recording.header.stepEvents.last?.endedAtSec == totalSeconds)
+    #expect(try RecordingCodec.decode(finished.data).header.stepEvents.count == RecordingCodec.maxStepEvents)
+}

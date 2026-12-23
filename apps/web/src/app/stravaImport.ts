@@ -6,7 +6,11 @@
  */
 import { ForbiddenError, TooManyRequestsError, Unauthorized } from "@leveret/contract/Errors";
 import type { ImportStravaResponse, StravaActivityUpload } from "@leveret/contract/Runs";
-import { MAX_FIT_BASE64_LENGTH, MAX_STRAVA_BATCH_FILES } from "@leveret/contract/Runs";
+import {
+  MAX_FIT_BASE64_LENGTH,
+  MAX_STRAVA_BATCH_BASE64_LENGTH,
+  MAX_STRAVA_BATCH_FILES,
+} from "@leveret/contract/Runs";
 import {
   parseStravaActivitiesCsv,
   planStravaArchive,
@@ -54,8 +58,8 @@ export const settledCount = ({ imported, skipped, failures }: StravaReport): num
 /** The largest activity file that fits in `MAX_FIT_BASE64_LENGTH` once encoded. */
 const MAX_FILE_BYTES = (MAX_FIT_BASE64_LENGTH / 4) * 3;
 
-/** The most file bytes in one request, so a batch stays well under the Worker body limit. */
-const MAX_BATCH_BYTES = 24 * 1024 * 1024;
+/** The most file bytes in one request, matching `MAX_STRAVA_BATCH_BASE64_LENGTH` once encoded. */
+const MAX_BATCH_BYTES = (MAX_STRAVA_BATCH_BASE64_LENGTH / 4) * 3;
 
 /** The message of a chosen file that is moved, changed or deleted on the disk. */
 export const UNREADABLE = "The browser cannot read the file. Choose it again.";

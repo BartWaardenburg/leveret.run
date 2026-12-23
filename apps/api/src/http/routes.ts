@@ -163,6 +163,8 @@ import type {
 import type { StoredRunObjects } from "../userStore/runObjects.ts";
 import type { ZoneFill, ZoneFillPlan } from "../userStore/zoneFill.ts";
 import type { UploadFile } from "../userStore/runFiles.ts";
+import { bodyLimitLayer } from "./bodyLimit.ts";
+import { clientAddressKey } from "./clientAddress.ts";
 import { uploadRun } from "./runUpload.ts";
 import { measureSource } from "./stretchSource.ts";
 import { saveSettings } from "./zoneFillLoads.ts";
@@ -499,21 +501,6 @@ const planWriteFailure = (
   error._tag === "@leveret/api/PlanWriteError" && error.code === "conflict"
     ? new ConflictError({ message: error.message })
     : planReadFailure(error);
-
-const extractClientKey = (headers: Readonly<Record<string, string | undefined>>): string => {
-  const cfIp = headers["cf-connecting-ip"];
-  if (cfIp !== undefined && Str.trim(cfIp).length > 0) {
-    return Str.trim(cfIp);
-  }
-  const forwarded = headers["x-forwarded-for"];
-  if (forwarded !== undefined && Str.trim(forwarded).length > 0) {
-    const first = Str.trim(Str.split(",")(forwarded)[0] ?? "");
-    if (first.length > 0) {
-      return first;
-    }
-  }
-  return "local";
-};
 
 const buildWatchRecordInput = (
   runId: string,
@@ -878,11 +865,19 @@ export const makeApiRoutes = (
 > => {
   const sessionAuthLayer = makeSessionAuthLayer(backend.auth);
 
+  /** Counts the request of a caller without a session against the limit of its address. */
+  const limitSignIn = Effect.flatMap(HttpServerRequest.HttpServerRequest, ({ headers }) =>
+    backend.auth.limitSignIn(clientAddressKey(headers)),
+  );
+
   const authHandlers = HttpApiBuilder.group(LeveretApi, "auth", (group) =>
     group
-      .handle("registerOptions", ({ payload }) => backend.auth.beginRegister(payload.deviceLabel))
+      .handle("registerOptions", ({ payload }) =>
+        Effect.andThen(limitSignIn, backend.auth.beginRegister(payload.deviceLabel)),
+      )
       .handle("registerVerify", ({ payload }) =>
         Effect.gen(function* () {
+          yield* limitSignIn;
           const result = yield* backend.auth.completeRegister({
             challengeId: payload.challengeId,
             deviceLabel: payload.deviceLabel,
@@ -892,9 +887,10 @@ export const makeApiRoutes = (
           return result;
         }),
       )
-      .handle("loginOptions", () => backend.auth.beginLogin)
+      .handle("loginOptions", () => Effect.andThen(limitSignIn, backend.auth.beginLogin))
       .handle("loginVerify", ({ payload }) =>
         Effect.gen(function* () {
+          yield* limitSignIn;
           const result = yield* backend.auth.completeLogin({
             challengeId: payload.challengeId,
             deviceLabel: payload.deviceLabel,
@@ -938,7 +934,7 @@ export const makeApiRoutes = (
       .handle("watchCode", ({ payload }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
-          const clientKey = extractClientKey(request.headers);
+          const clientKey = clientAddressKey(request.headers);
           return yield* backend.auth.createWatchCode(payload.deviceLabel, clientKey);
         }),
       )
@@ -946,7 +942,7 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const request = yield* HttpServerRequest.HttpServerRequest;
-          const clientKey = extractClientKey(request.headers);
+          const clientKey = clientAddressKey(request.headers);
           return yield* backend.auth.claimWatchCode({
             userId: session.userId,
             code: payload.code,
@@ -1974,6 +1970,7 @@ export const makeApiRoutes = (
       accountHandlers,
     ]),
     Layer.provide([sessionAuthLayer, requestDecodingLayer]),
+    Layer.merge(bodyLimitLayer),
   );
 };
 
@@ -1995,6 +1992,7 @@ const unauthenticatedBackend: ApiBackend = {
   },
   auth: {
     secureCookie: false,
+    limitSignIn: () => Effect.void,
     beginRegister: () =>
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),
     completeRegister: () =>

@@ -68,6 +68,19 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -130,6 +143,19 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -182,6 +208,16 @@
               }
             }
           },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -230,6 +266,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
                 }
               }
             }
@@ -500,6 +549,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "429": {
             "description": "TooManyRequestsError",
             "content": {
@@ -621,6 +673,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "429": {
             "description": "TooManyRequestsError",
             "content": {
@@ -710,6 +765,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "429": {
             "description": "TooManyRequestsError",
             "content": {
@@ -781,6 +839,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -861,6 +922,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -939,6 +1003,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -1077,6 +1144,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -1323,6 +1393,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -1508,6 +1581,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -1942,6 +2018,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -2040,6 +2119,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -2333,6 +2415,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -2516,6 +2601,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -2840,6 +2928,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -2938,6 +3029,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -3085,6 +3179,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -3164,6 +3261,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -3242,6 +3342,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -3420,6 +3523,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -3676,6 +3782,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -3784,6 +3893,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -4036,6 +4148,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -4182,6 +4297,9 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -4277,6 +4395,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",
@@ -5002,6 +5123,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "Request body exceeded the size limit for this path."
           },
           "500": {
             "description": "InternalError",

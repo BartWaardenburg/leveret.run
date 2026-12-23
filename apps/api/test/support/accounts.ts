@@ -61,20 +61,19 @@ export const makeAccountsSql = (db: DatabaseSync): AccountsSql => {
       try: () => db.exec(sql),
       catch: (error) => new AccountsStoreError({ operation: sql, message: String(error) }),
     });
+  const toRows = (rows: ReadonlyArray<unknown>): ReadonlyArray<Readonly<Record<string, unknown>>> =>
+    Arr.map(rows, (row) => (typeof row === "object" && row !== null ? { ...row } : {}));
   return {
-    query: (sql, params = []) =>
-      Effect.map(run(sql, params), (rows) =>
-        Arr.map(rows, (row) => (typeof row === "object" && row !== null ? { ...row } : {})),
-      ),
+    query: (sql, params = []) => Effect.map(run(sql, params), toRows),
     execute: (sql, params = []) => Effect.asVoid(run(sql, params)),
     batch: (statements) =>
       exec("BEGIN").pipe(
         Effect.andThen(
-          Effect.forEach(statements, (statement) => run(statement.sql, statement.params ?? []), {
-            discard: true,
-          }),
+          Effect.forEach(statements, (statement) =>
+            Effect.map(run(statement.sql, statement.params ?? []), toRows),
+          ),
         ),
-        Effect.andThen(exec("COMMIT")),
+        Effect.tap(() => exec("COMMIT")),
         Effect.tapError(() => Effect.ignore(exec("ROLLBACK"))),
       ),
   };
@@ -110,7 +109,7 @@ export const insertPasskey = (
         params: [id, userId, publicKey],
       },
     ])
-    .pipe(Effect.orDie);
+    .pipe(Effect.asVoid, Effect.orDie);
 
 /**
  * The backend members for account purge, MCP tokens, and weather on one
