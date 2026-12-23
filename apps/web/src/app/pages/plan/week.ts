@@ -75,8 +75,8 @@ export interface WeekSources {
 /** The days of one week. */
 const WEEK = [0, 1, 2, 3, 4, 5, 6];
 
-/** The number of days in which a new run looks for a free day. The read of this week holds them all. */
-const FREE_DAY_LIMIT = 28;
+/** The number of weeks in which a new run looks for a free day. The read of this week holds them all. */
+export const FREE_DAY_WEEKS = 4;
 
 /** The Monday of the week that holds a day. */
 export const mondayOfDay = (day: string): string => mondayOf(dateMillis(day) ?? 0);
@@ -180,12 +180,12 @@ export const weekDays = (monday: string, sources: WeekSources): ReadonlyArray<We
   });
 };
 
-/** The first day from today on that has no run yet, or today when each day of the read has one. */
+/** The first day from today on that has no run yet, or `null` when each day of the next weeks has one. */
 export const firstFreeDay = (
   today: string,
   scheduled: ReadonlyArray<ScheduledRun>,
   runs: ReadonlyArray<RunSummary>,
-): string => {
+): string | null => {
   const taken = [
     ...Arr.map(
       Arr.filter(scheduled, ({ status }) => status !== "skipped"),
@@ -193,12 +193,11 @@ export const firstFreeDay = (
     ),
     ...Arr.map(runs, runDay),
   ];
-  return Option.getOrElse(
+  return Option.getOrNull(
     Arr.findFirst(
-      Arr.makeBy(FREE_DAY_LIMIT, (offset) => addDays(today, offset)),
+      Arr.makeBy(FREE_DAY_WEEKS * 7, (offset) => addDays(today, offset)),
       (day) => !Arr.contains(taken, day),
     ),
-    () => today,
   );
 };
 

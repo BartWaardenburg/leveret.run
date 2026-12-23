@@ -345,6 +345,10 @@ describe("the generation of the plan", () => {
         Effect.gen(function* () {
           yield* play.click(button("Build plan"));
           yield* play.expect(inDialog(alert)).toHaveText(REFUSALS[reason]);
+          const start = inDialog(HtmlLocator.role("link", { name: "No CP" }));
+          yield* reason === "no-cp"
+            ? play.expect(start).toHaveAttribute("href", "/fitness")
+            : play.expect(start).toBeAbsent();
           yield* play.expect(inDialog(button("Apply plan change"))).toBeAbsent();
           yield* play.click(inDialog(button("Close")));
           yield* play.expect(alert).toBeAbsent();

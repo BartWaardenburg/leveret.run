@@ -5,6 +5,7 @@ import type { UserSettings } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import { AtomRegistry } from "effect/reactivity";
 import * as TestClock from "effect/testing/TestClock";
@@ -14,6 +15,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { addDays } from "../src/app/plan.ts";
 import { cpEfforts } from "../src/app/startCp.ts";
 import {
   type Answer,
@@ -27,7 +29,7 @@ import {
   sampleSettings,
   sent,
 } from "./apiFake.ts";
-import { plannedRun, type PlanServer, planServer } from "./planFake.ts";
+import { plannedRun, type PlanServer, planServer, workoutOf } from "./planFake.ts";
 
 const TODAY = "2026-12-22";
 
@@ -45,6 +47,10 @@ const down: Answer = {
   status: 500,
   body: { _tag: "@leveret/contract/InternalError", message: "Internal error." },
 };
+
+const cpTest = plannedRun("test", "2026-12-30", "cp-test");
+const scheduledAnswer = (scheduled: PlanServer["runs"]): Answer =>
+  ok({ version: 1, today: TODAY, timeZone: "UTC", runs: scheduled });
 
 const runWithPowers = (
   id: string,
@@ -218,6 +224,25 @@ describe("the first steps on the runs page", () => {
   );
 
   pageTest(
+    "does not count a done CP test or another test",
+    {
+      url: "/runs",
+      scheduled: [
+        plannedRun("done", TODAY, "cp-test", { status: "done", runId: "run" }),
+        plannedRun("5k", "2026-12-29", "easy", {
+          source: { type: "saved", workoutId: "saved-5k" },
+          workout: { ...workoutOf("easy"), family: "test" },
+        }),
+      ],
+    },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(progress).toHaveText("0 of 3");
+        yield* play.expect(link("Schedule CP test")).toExist();
+      }),
+  );
+
+  pageTest(
     "counts a start CP with its power source",
     {
       url: "/runs",
@@ -267,6 +292,25 @@ describe("the first steps on the runs page", () => {
         yield* play.expect(HtmlLocator.role("search", { name: "Filter runs" })).toExist();
       }),
   );
+
+  const missing: Readonly<Record<string, Answer>> = {
+    "/fitness": ok({ version: 1, latestCpWatts: null, series: [], cpHistory: [] }),
+    "/settings": ok({ version: 1, settings: sampleSettings }),
+  };
+  for (const [path, answer] of Rec.toEntries(missing)) {
+    pageTest(
+      `shows Retry above the runs after a failed read of ${path}`,
+      { url: "/runs", runs: [easy], answers: { [path]: [down, answer] } },
+      (play) =>
+        Effect.gen(function* () {
+          yield* play.expect(HtmlLocator.role("search", { name: "Filter runs" })).toExist();
+          yield* play.expect(Locator.text("Not loaded")).toExist();
+          yield* play.click(button("Retry"));
+          yield* play.expect(progress).toHaveText("1 of 3");
+          yield* play.expect(Locator.text("Not loaded")).toBeAbsent();
+        }),
+    );
+  }
 
   pageTest(
     "goes away when the three steps are done",
@@ -358,6 +402,72 @@ describe("the start CP on the fitness page", () => {
       }),
   );
 
+  pageTest(
+    "reads the runs again after a save, because the server gives them the new CP",
+    { url: "/fitness", answers: patched(280, "pod") },
+    (play, { api }) =>
+      Effect.gen(function* () {
+        const reads = () =>
+          Arr.filter(sent(api, "GET"), ({ url }) => Str.endsWith("/runs")(url)).length;
+        yield* play.type(watts, "280");
+        yield* play.click(inStart(button("Pod")));
+        const before = reads();
+        yield* play.click(save);
+        yield* play.expect(inStart(Locator.text("Saved"))).toExist();
+        expect(reads()).toBeGreaterThan(before);
+      }),
+  );
+
+  pageTest(
+    "offers no CP test while the planned runs load",
+    { url: "/fitness", answers: { "/scheduled-runs": pending } },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(inStart(link("Import runs"))).toExist();
+        yield* play.expect(inStart(link("Schedule CP test"))).toBeAbsent();
+        yield* play.expect(inStart(button("Retry"))).toBeAbsent();
+      }),
+  );
+
+  pageTest(
+    "reads the planned runs again on Retry",
+    { url: "/fitness", answers: { "/scheduled-runs": [down, scheduledAnswer([cpTest])] } },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(inStart(Locator.text("Not loaded"))).toExist();
+        yield* play.expect(inStart(link("Schedule CP test"))).toBeAbsent();
+        yield* play.click(inStart(button("Retry")));
+        yield* play.expect(inStart(link("CP test, 30 Dec"))).toHaveAttribute("href", "/plan");
+        yield* play.expect(inStart(Locator.text("Not loaded"))).toBeAbsent();
+      }),
+  );
+
+  pageTest(
+    "reads the settings again on Retry",
+    {
+      url: "/fitness",
+      answers: { "/settings": [down, ok({ version: 1, settings: sampleSettings })] },
+    },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(save).toBeDisabled();
+        yield* play.click(inStart(button("Retry")));
+        yield* play.expect(save).toBeDisabled(false);
+        yield* play.expect(inStart(link("Schedule CP test"))).toExist();
+      }),
+  );
+
+  pageTest(
+    "reads the runs again on Retry",
+    { url: "/fitness", answers: { "/runs": [down, ok({ version: 1, runs: [] })] } },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(efforts).toBeAbsent();
+        yield* play.click(inStart(button("Retry")));
+        yield* play.expect(efforts).toExist();
+      }),
+  );
+
   pageTest("asks for a power source", { url: "/fitness" }, (play, { api }) =>
     Effect.gen(function* () {
       yield* play.type(watts, "280");
@@ -367,7 +477,7 @@ describe("the start CP on the fitness page", () => {
     }),
   );
 
-  for (const text of ["", "49", "1001", "abc"]) {
+  for (const text of ["", "49", "1001", "abc", "49.5", "1000.4", "0x100", "1e2"]) {
     pageTest(`refuses "${text}" watts`, { url: "/fitness" }, (play, { api }) =>
       Effect.gen(function* () {
         yield* play.type(watts, text);
@@ -430,6 +540,25 @@ describe("Schedule CP test", () => {
             ({ date, source }) => [date, source],
           ),
         ).toStrictEqual([["2026-12-23", { type: "template", templateId: "cp-test", values: {} }]]);
+      }),
+  );
+
+  pageTest(
+    "leaves the date open when each day of the next 4 weeks has a run",
+    {
+      url: "/plan?workout=cp-test",
+      scheduled: Arr.makeBy(28, (offset) =>
+        plannedRun(`run-${offset}`, addDays(TODAY, offset), "easy"),
+      ),
+    },
+    (play) =>
+      Effect.gen(function* () {
+        const date = inDialog(HtmlLocator.label("Date"));
+        yield* play.expect(date).toHaveValue("");
+        yield* play.expect(inDialog(Locator.text("No free day in 4 weeks"))).toExist();
+        yield* play.expect(date).toHaveAttribute("aria-describedby", "run-date-note");
+        yield* play.expect(inDialog(button("Add to week"))).toBeDisabled();
+        yield* play.expect(inDialog(button("Replace"))).toBeAbsent();
       }),
   );
 

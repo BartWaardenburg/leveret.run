@@ -122,6 +122,8 @@ export const fitnessStyle = `
 .rr-fit-model-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .rr-fit-model-value { margin: 0; color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 14px; font-variant-numeric: var(--font-numeric); }
 .rr-fit-start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 32px; padding: 14px 18px 16px; }
+.rr-fit-start > .rr-banner { grid-column: 1 / -1; }
+.rr-fit-start .rr-actions .rr-skeleton { width: 150px; height: 36px; }
 .rr-fit-start-ways { display: grid; align-content: start; gap: 14px; }
 .rr-fit-start-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
 .rr-fit-start-form .rr-input { width: 132px; }

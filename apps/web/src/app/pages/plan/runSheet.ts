@@ -22,6 +22,7 @@ import { plannedName } from "../../plannedName.ts";
 import {
   chosenWorkout,
   isChanged,
+  lacksFreeDay,
   operationsOf,
   paramsOf,
   type RunForm,
@@ -31,6 +32,9 @@ import {
 } from "./runForm.ts";
 import { keptChange, type NewerWeek, runVersions } from "./runVersions.ts";
 import { cancelButton, dateField, type DayRange, routeField, sheet } from "./scheduleFields.ts";
+import { FREE_DAY_WEEKS } from "./week.ts";
+
+const DATE_NOTE_ID = "run-date-note";
 
 /** What the runner does in the sheet. */
 export const SheetMessage = UiSchema.TaggedEnum({
@@ -312,7 +316,20 @@ export const runSheet = <M>(
       isSending,
       body: [
         context.old ? OfflineBanner(h, { key: "week", props: { loss: "old" } }) : null,
-        dateField(h, fields.date, context.range, (date) => send(SheetMessage.ChoseDate({ date }))),
+        dateField(
+          h,
+          fields.date,
+          context.range,
+          (date) => send(SheetMessage.ChoseDate({ date })),
+          lacksFreeDay(form) ? DATE_NOTE_ID : null,
+        ),
+        lacksFreeDay(form)
+          ? h.p
+              .key("no-free-day")
+              .attr("id", DATE_NOTE_ID)
+              .class("rr-alert")
+              .children(`No free day in ${FREE_DAY_WEEKS} weeks`)
+          : null,
         h.div.class("rr-cal-choice").children(
           workoutField(h, form, context, (choice) =>
             send(SheetMessage.ChoseWorkout({ workout: choice })),

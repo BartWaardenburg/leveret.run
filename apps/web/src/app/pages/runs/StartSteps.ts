@@ -10,7 +10,7 @@ import { icon, type IconName } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import type { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -20,6 +20,7 @@ import { finite, numberText } from "../../format.ts";
 import {
   GetFitness,
   GetSettings,
+  isNotLoaded,
   ListAccountSessions,
   ListScheduledRuns,
   shownSettings,
@@ -209,10 +210,7 @@ export const StartSteps = Html.component({
         h.queries.scheduled,
       ];
       const isWaiting = Arr.some(steps, ({ state }) => state === "waiting");
-      const hasFailed = Arr.some(
-        reads,
-        (read) => AsyncResult.isFailure(read) && shownValue(read) === null,
-      );
+      const hasFailed = Arr.some(reads, isNotLoaded);
       return h.div.children(
         hasRuns && done === steps.length
           ? null

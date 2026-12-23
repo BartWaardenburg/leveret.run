@@ -91,6 +91,7 @@ const openForm = (
 
 /** What a new run starts with. */
 interface NewRunFields {
+  /** The day, or an empty text when no day is free and the runner chooses one. */
   readonly date: string;
   /** The identifier of the route, or an empty text for no route. */
   readonly routeId: string;
@@ -117,6 +118,10 @@ export const newForm = (
     runs,
   );
 };
+
+/** Tells if the form opened without a free day and the runner did not choose a day yet. */
+export const lacksFreeDay = ({ opened, fields }: RunForm): boolean =>
+  opened.date === "" && fields.date === "";
 
 /** The form after the runner saw the runs of its day. */
 export const withSeenDay = (form: RunForm, runs: ReadonlyArray<ScheduledRun>): RunForm => ({

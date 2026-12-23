@@ -65,12 +65,13 @@ export const cancelButton = <M>(h: Html.H<M>, close: M): SheetButton<M> =>
     .on("click", close)
     .children("Cancel");
 
-/** The date field of a sheet. */
+/** The date field of a sheet. `noteId` is the element with a text about the date, or `null`. */
 export const dateField = <M>(
   h: Html.H<M>,
   date: string,
   range: DayRange,
   chose: (date: string) => M,
+  noteId: string | null = null,
 ): Html.Element<M, never, Html.Events, HTMLLabelElement, "label"> =>
   h.label.class("rr-field").children(
     "Date",
@@ -82,6 +83,7 @@ export const dateField = <M>(
         min: range.from,
         max: range.to,
         "aria-invalid": isDayIn(date, range) ? undefined : "true",
+        "aria-describedby": noteId ?? undefined,
       })
       .value(date)
       .on("change", ({ value }) => chose(value)),

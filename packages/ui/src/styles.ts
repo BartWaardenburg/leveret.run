@@ -170,6 +170,7 @@ th { font-weight: 500; }
 .rr-input::placeholder { color: var(--color-label); opacity: 1; }
 .rr-input:focus-visible { outline: none; box-shadow: ${FOCUS_RING}; }
 .rr-input[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--color-deep-heather); }
+.rr-input[aria-invalid="true"]:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 textarea.rr-input { padding: 8px 12px; }
 .rr-alert { color: var(--color-deep-heather); font-weight: 500; }
 .rr-status { color: var(--color-deep-olive); font-weight: 500; }
@@ -301,6 +302,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rr-start { display: grid; gap: 14px; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--color-paper); box-shadow: var(--shadow-well); }
 .rr-start-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 12px; }
+.rr-start-head .rr-card-title { color: var(--color-muted); }
 .rr-start-head .rr-micro { color: var(--color-ink); font-weight: 600; white-space: nowrap; }
 .rr-start[data-layout="row"] { margin-bottom: 16px; }
 .rr-start[data-layout="row"] .rr-checklist { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px; }

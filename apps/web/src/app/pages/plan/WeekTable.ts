@@ -28,6 +28,7 @@ import {
   isOld,
   ListRoutes,
   ListRuns,
+  isNotLoaded,
   ListScheduledRuns,
   ListWorkouts,
   shownRuns,
@@ -99,7 +100,10 @@ const WeekMessage = UiSchema.TaggedEnum({
   ClickedAdd: { date: Schema.String },
   /** The page asks for a run on a route or with a template. */
   AskedRun: { routeId: Schema.NullOr(Schema.String), templateId: Schema.NullOr(Schema.String) },
-  /** The identifier of a new run, with its route or an empty text, and its template or `null`. */
+  /**
+   * The identifier of a new run, with its day or an empty text when no day is
+   * free, its route or an empty text, and its template or `null`.
+   */
   NamedRun: {
     id: Schema.String,
     date: Schema.String,
@@ -638,17 +642,13 @@ const canOpenRun = (
   shownValue(runs) !== null &&
   (asked.routeId === null || shownValue(routes) !== null);
 
-/** Tells if a read failed and there is no earlier value. */
-const isMissing = (read: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
-  AsyncResult.isFailure(read) && shownValue(read) === null;
-
 /** Tells if the sheet that the page asks for cannot open, because a list did not load. */
 const isAskedStuck = (
   { routeId, templateId }: AskedPlan,
   { runs, routes }: Pick<WeekResults, "runs" | "routes">,
 ): boolean =>
-  (routeId !== null && (isMissing(runs) || isMissing(routes))) ||
-  (templateId !== null && isMissing(runs));
+  (routeId !== null && (isNotLoaded(runs) || isNotLoaded(routes))) ||
+  (templateId !== null && isNotLoaded(runs));
 
 /** The link of a day of the week plan, or `null`. */
 const linkOn = ({ sources }: ShownWeek, date: string) =>
@@ -777,11 +777,13 @@ export const WeekTable = Html.component({
         if (today === null) {
           return $.evolve({});
         }
-        const date = firstFreeDay(
+        const day = firstFreeDay(
           today,
           shownValue($.queries.week)?.runs ?? [],
           shownRuns($.queries.runs) ?? [],
         );
+        // The runner chooses the day when none is free. A taken day would replace its run.
+        const date = day ?? "";
         return $.evolve({}).run(
           MakeId.make().pipe(
             Command.map((id) =>

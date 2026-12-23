@@ -44,11 +44,13 @@ import {
   GetFitness,
   GetSettings,
   keptResult,
+  isNotLoaded,
   ListRuns,
   ListShoes,
   shownSettings,
   shownValue,
 } from "../leveret.ts";
+import { OfflineBanner } from "../OfflineBanner.ts";
 import { AppRoute } from "../routes.ts";
 import {
   keptNotice,
@@ -815,6 +817,10 @@ export const RunsPage = Html.component({
             value.runs.length === 0 || context === null || shown === null
               ? emptyState(h, h.props.userId, model.now)
               : [
+                  // Without these reads it is not known if the runner needs the first steps.
+                  Arr.some([h.queries.fitness, h.queries.settings], isNotLoaded)
+                    ? OfflineBanner(h, { key: "not-loaded", props: { loss: "list" } })
+                    : null,
                   hasNoCp(fitness, shownSettings(h.queries.settings))
                     ? startSteps(h, h.props.userId, true, model.now)
                     : null,

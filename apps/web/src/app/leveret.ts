@@ -137,6 +137,10 @@ export const shownSettings = (
 export const isOld = (result: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
   AsyncResult.isFailure(result) && shownValue(result) !== null;
 
+/** Tells if a read failed and there is no earlier value to show. */
+export const isNotLoaded = (result: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
+  AsyncResult.isFailure(result) && shownValue(result) === null;
+
 /** The queries that show the session of the user. */
 export const SessionTag = Query.Tag("leveret/session");
 

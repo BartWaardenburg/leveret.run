@@ -5,6 +5,7 @@
  */
 import { PowerSource } from "@leveret/contract/Recording";
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import {
   MAX_MANUAL_CP_WATTS,
   MIN_MANUAL_CP_WATTS,
@@ -15,6 +16,7 @@ import { icon } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -25,10 +27,12 @@ import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   GetFitness,
   GetSettings,
+  isNotLoaded,
   isOld,
   LeveretClient,
   ListRuns,
   ListScheduledRuns,
+  RunsTag,
   SettingsTag,
   shownRuns,
   shownSettings,
@@ -36,11 +40,12 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
+import { OfflineBanner } from "../../OfflineBanner.ts";
 import { AppRoute } from "../../routes.ts";
 import { FAMILY_NAMES, onActiveScale, POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
 import { CP_TEST_HREF, cpEfforts, plannedTest, startWatts, testDaysArgs } from "../../startCp.ts";
-import { ariaFlag } from "../../view.ts";
+import { ariaFlag, oldBanner } from "../../view.ts";
 import { NO_ANSWER, writerOf } from "../../write.ts";
 
 /** The state of the save. A problem is a field that the runner must change first. */
@@ -68,7 +73,8 @@ type StartCpMessage = typeof StartCpMessage.Type;
 class StoreStartCp extends Command.Service<StoreStartCp>()("leveret/StoreStartCp", {
   args: { writer: Writer, change: SettingsChange },
   success: StartCpMessage,
-  invalidates: () => [SettingsTag],
+  // The server gives the runs from today on the new CP.
+  invalidates: () => [SettingsTag, RunsTag],
   writes: (message, { writer: { userId } }) =>
     message._tag === "Stored" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {
@@ -194,22 +200,47 @@ const startForm = (
     );
 };
 
-/** The links to the import and to the CP test. A planned test shows its date. */
-const startLinks = <M>(h: Html.H<M>, test: ReturnType<typeof plannedTest>) =>
+type ScheduledResult = AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>;
+
+/**
+ * The link to the CP test. A planned test shows its date. Before the planned
+ * runs load, it is not known if there is a test, so there is no link.
+ */
+const testLink = <M>(h: Html.H<M>, scheduled: ScheduledResult) => {
+  const document = shownValue(scheduled);
+  if (document === null) {
+    return isNotLoaded(scheduled) ? null : h.i.key("test").class("rr-skeleton");
+  }
+  const test = plannedTest(document.runs);
+  return h.a
+    .key("test")
+    .class("rr-button", "rr-button-quiet")
+    .attr("href", test === null ? CP_TEST_HREF : AppRoute.Plan.href())
+    .children(
+      icon(h, "calendar", 14),
+      test === null ? "Schedule CP test" : `CP test, ${dayMonthText(test.date)}`,
+    );
+};
+
+/** Retry for a read of the card that gave no value, or the mark of old planned runs. The page marks its own old reads. */
+const readNotice = <M>(
+  h: Html.H<M>,
+  scheduled: ScheduledResult,
+  others: ReadonlyArray<AsyncResult.AsyncResult<unknown, unknown>>,
+) =>
+  Arr.some([scheduled, ...others], isNotLoaded)
+    ? OfflineBanner(h, { key: "not-loaded", props: { loss: "list" } })
+    : oldBanner(h, [scheduled]);
+
+/** The links to the import and to the CP test. */
+const startLinks = <M>(h: Html.H<M>, scheduled: ScheduledResult) =>
   h.div.class("rr-actions").children(
     h.a
       .key("import")
       .class("rr-button", "rr-button-quiet")
       .attr("href", AppRoute.Import.href())
       .children(icon(h, "import", 14), "Import runs"),
-    h.a
-      .key("test")
-      .class("rr-button", "rr-button-quiet")
-      .attr("href", test === null ? CP_TEST_HREF : AppRoute.Plan.href())
-      .children(
-        icon(h, "calendar", 14),
-        test === null ? "Schedule CP test" : `CP test, ${dayMonthText(test.date)}`,
-      ),
+    testLink(h, scheduled),
   );
 
 /** The best power at each duration of the fit, with the run that holds it, and the number of found ones. */
@@ -313,11 +344,11 @@ export const StartCpCard = Html.component({
       const settings = shownSettings(h.queries.settings);
       const report = shownValue(h.queries.fitness);
       const runs = shownRuns(h.queries.runs);
-      const test = plannedTest(shownValue(h.queries.scheduled)?.runs ?? []);
       return h.section
         .class("rr-card", "rr-fit-start")
         .attr("aria-label", "Start CP")
         .children(
+          readNotice(h, h.queries.scheduled, [h.queries.settings, h.queries.runs]),
           h.div
             .class("rr-fit-start-ways")
             .children(
@@ -328,7 +359,7 @@ export const StartCpCard = Html.component({
                 model.save,
                 settings === null || isOld(h.queries.settings),
               ),
-              startLinks(h, test),
+              startLinks(h, h.queries.scheduled),
             ),
           runs === null || report === null
             ? null

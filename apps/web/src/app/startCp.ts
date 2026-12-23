@@ -22,8 +22,11 @@ import { addDays } from "./plan.ts";
 import { AppRoute } from "./routes.ts";
 import { type BestEffort, bestEfforts, criticalPowerResult, newestDay } from "./runStats.ts";
 
+/** The catalogue template of the CP test. */
+const CP_TEST_ID = "cp-test";
+
 /** The page that plans the CP test: its sheet opens with the test. */
-export const CP_TEST_HREF: string = AppRoute.Plan.href({ search: { workout: "cp-test" } });
+export const CP_TEST_HREF: string = AppRoute.Plan.href({ search: { workout: CP_TEST_ID } });
 
 /** The days after today on which a planned CP test counts. */
 const TEST_AHEAD_DAYS = 365;
@@ -35,10 +38,17 @@ export const testDaysArgs = (
 ): { readonly userId: string; readonly from: string; readonly to: string } | undefined =>
   today === null ? undefined : { userId, from: today, to: addDays(today, TEST_AHEAD_DAYS) };
 
-/** The first test in a list of scheduled runs that the runner did not skip, or `null`. */
+/**
+ * The first CP test in a list of scheduled runs that is still to come, or
+ * `null`. The family `test` also holds other tests, so the template decides.
+ */
 export const plannedTest = (runs: ReadonlyArray<ScheduledRun>): ScheduledRun | null =>
   Option.getOrNull(
-    Arr.findFirst(runs, ({ status, workout }) => status !== "skipped" && workout.family === "test"),
+    Arr.findFirst(
+      runs,
+      ({ status, source }) =>
+        status === "planned" && source.type === "template" && source.templateId === CP_TEST_ID,
+    ),
   );
 
 /** The runs in the window of the fit, which ends on the day of the newest run. */
@@ -93,8 +103,9 @@ export const cpEfforts = (runs: ReadonlyArray<RunSummary>): CpEfforts => {
   };
 };
 
-/** The typed CP in whole watts, or `null` for a text that the server does not accept. */
+/** The typed CP, or `null` for a text that is not a whole number of watts in the range of the server. */
 export const startWatts = (text: string): number | null => {
-  const watts = Str.trim(text) === "" ? Number.NaN : Math.round(Number(text));
+  const digits = Str.trim(text);
+  const watts = /^\d+$/u.test(digits) ? Number(digits) : Number.NaN;
   return watts >= MIN_MANUAL_CP_WATTS && watts <= MAX_MANUAL_CP_WATTS ? watts : null;
 };
