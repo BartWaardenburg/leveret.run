@@ -566,7 +566,7 @@ const maxEasyMinutes = (work: PlanWork, { runs, week }: WeekDraft): number => {
     Option.getOrElse(() => max * 60),
   );
   const steps = Math.floor(longSeconds / 60 / EASY_MINUTES.step);
-  return Math.max(EASY_MINUTES.min, Math.min(max, steps * EASY_MINUTES.step));
+  return Math.min(max, steps * EASY_MINUTES.step);
 };
 
 /** Fills the open days with easy runs of one time. Gives `true` when they cannot get longer. */
@@ -574,6 +574,9 @@ const placeEasyRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<boolean>
   Effect.gen(function* () {
     const { bench, state } = work;
     const longest = maxEasyMinutes(work, draft);
+    if (longest < EASY_MINUTES.min) {
+      return false;
+    }
     const isAfterLong = (day: number): boolean => state.marks.long.has(day - 1);
     // Without room for each day, the day after a long run goes first and then the last day.
     let days: ReadonlyArray<number> = [

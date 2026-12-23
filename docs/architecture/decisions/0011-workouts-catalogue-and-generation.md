@@ -74,7 +74,7 @@ The server refuses a workout outside these limits with 400. The read of a stored
 
 The limit of the weekly rise comes from the fitness model: a rise of fitness above 5 to 7 points per week for 4 weeks is too much (verified, Coggan). Leveret takes the low end: at most 5 points in one week, and at most 18 points in 4 weeks. The 18 is a choice.
 
-The rules have the version `rules-v4`. A change of a rule or of a number changes the version. A stored plan of another version is `stale`, and its course does not count. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
+The rules have the version `rules-v5`. A change of a rule or of a number changes the version. A stored plan of another version is `stale`, and its course does not count. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
 
 **Each number in the sections below is a choice of Leveret, without a source, unless the text names one.** Load and fitness have the scale of `packages/models`: one hour at critical power has a load of 100.
 
@@ -82,11 +82,12 @@ The rules have the version `rules-v4`. A change of a rule or of a number changes
 
 - `POST /plan/generate` needs a goal race and a critical power. It refuses with 400 and a `reason`: `no-goal`, `race-in-past`, `race-too-far` (more than 52 weeks), `no-cp` or `invalid-date`.
 - The phases are base, build, peak, taper and race. A race of 15 km or more has 2 taper weeks. A shorter race has 1.
+- The race week and the taper weeks come first, then the peak. The peak has 2 weeks from 8 weeks before the taper on, and else 1. Within the last 24 weeks before the race, the build has 45 percent of the weeks before the peak, and at least 1 of them. Earlier weeks stay in base. A plan of 3 weeks to a race below 15 km then has a peak, a taper and a race week.
 - A deload week has 80 percent of the load. The count goes back from the last week before the taper: 3 loading weeks, then 1 deload week. So the last 3 weeks before the taper always load, in the peak too.
 - The first 2 weeks of a plan are never a deload week. A plan can then start with 4 or 5 loading weeks. All later blocks have at most 3.
 - A week can rise by 6 percent, and only in the last 24 weeks before the race. An earlier week holds its load. A rise over 40 weeks gives a load that nobody asked for. A runner below the full plan is the exception (see below).
 - The first week starts from the mean load of the last 4 full weeks, or of the 2 or 3 full weeks that exist. With fewer it starts from 7 times the fitness. It is at least 80.
-- The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). A runner who starts above it can rise by 10 percent.
+- The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). It can always rise to 10 percent above the start, also when the start is just below or above that value.
 - The taper weeks have 75 and 55 percent of the highest load. The race week has 40 percent, without the race.
 - The difference of a generation shows the planned runs of each week as the calendar shows them after an apply: their load, the longest one and their number. A skipped run does not count. The budget of a week is in the plan and not in the difference, because the runs of a week do not always fill it.
 - The fitness limits come after these numbers and can only lower a week. The calculation treats added load as load on the last day of the week, which is the strictest case.
@@ -144,13 +145,15 @@ The full plan of a new course starts from the best mean load of 4 weeks in the l
 - The cap is 14 km (5 km race), 18 km (10 km), 24 km (half marathon) or 32 km (marathon and longer).
 - It is at most 3 hours and at most 50 percent of the load of the week. With 3 run days or fewer it is at most 60 percent.
 - The reason for the 60 percent: with 3 run days, a week has only 2 other runs. At 50 percent the marathon plan of such a runner stops at 24 km, and the long run gets shorter toward the race. At 60 percent it reaches the cap.
-- In the 14 days before the race it is at most 60 percent of the longest one. In the 6 days before the race there is none.
+- From 13 days before the race on, it is at most 60 percent of the longest one. The last long run is 6 days before the race or earlier.
+- The target of the first full long run is 8 km or longer, also for a runner without a history. Below 10 km the workout is an easy run in 5-minute steps, so its rounded distance can be shorter.
 - Two long runs have at least 5 days between their dates. A hard run is not on the day before or after a long run.
 - A long run below 10 km, or for a runner without a known speed, is an easy run on time.
 
 #### The hard runs
 
 - A runner with a fitness below 20 gets no hard run. A runner with a short history also needs 28 days since the first run.
+- A done run without a planned workout counts as a hard run from a load of 75 per hour. A run counts as a long run from 90 minutes.
 - A runner with fewer than 6 runs in the last 28 days first gets 3 weeks without a hard run.
 - A normal week has 1 hard run, or 2 from 5 run days. A deload or a taper week has at most 1.
 - Two hard runs have at least 2 days between them. The last hard run is 4 days before the race or earlier.
@@ -224,7 +227,7 @@ The server can fail to read a stored run, for example when its workout is not va
 - An apply computes the difference again and compares it inside the write transaction. A different result gives 409. A second apply of the same token also gives 409, because the first one raised the revision.
 - A dry run without a difference shows the stored plan with its revision. An apply of it writes nothing and succeeds, and so does each repeat.
 - An apply writes one row for each run, the plan and one change number.
-- `generation.stale` is `true` when the race date, the distance, an adaptation or the rules version changed, or when a full week after the generation had less than 60 or more than 130 percent of its load.
+- `generation.stale` is `true` when the race date, the distance, an adaptation or the rules version changed, or when a full week after the generation had less than 60 or more than 130 percent of its load. The week of the generation counts only when the generation is on its Monday.
 
 #### The workout for a day
 
@@ -237,7 +240,7 @@ The server can fail to read a stored run, for example when its workout is not va
 | `race-week` | The race week, or fewer than 4 days to the race                                                         | 30 minutes easy                                     |
 | T2          | The day after a hard or a long run, a form below -25, or an adaptation                                  | 30 minutes recovery, 40 minutes easy                |
 | T3          | 2 hard runs in 7 days, a hard run within 2 days, a long run on the day before or after, a break, or no base    | No hard run                                         |
-| T4          | Saturday or Sunday without a long run in this week, in the 6 days before and in the 4 days after        | The long run of the week, or the longest run + 2 km |
+| T4          | Saturday or Sunday without a long run in this week, in the 6 days before and in the 4 days after        | The long run of the week, or the longest run + 2 km. From 13 days before the race on, at most 60 percent of the longest run |
 | T5, T7      | Each other day                                                                                          | A hard template of the phase, after its last run    |
 | T6          | Each other day                                                                                          | An easy run up to 75 minutes                        |
 | T8, T9      | The load does not fit the week or the limit of one run, or a check of the next section fails            | A smaller workout, or none                          |

@@ -70,7 +70,15 @@ const kept = (changes: Partial<KeptRun> & { readonly day: number }): KeptRun => 
 
 describe("the phases of a plan", () => {
   it.each([
-    [3, 10_000, { taper: 2, race: 1 }],
+    [1, 10_000, { race: 1 }],
+    [2, 10_000, { taper: 1, race: 1 }],
+    [3, 10_000, { peak: 1, taper: 1, race: 1 }],
+    [4, 10_000, { build: 1, peak: 1, taper: 1, race: 1 }],
+    [2, 21_097.5, { taper: 1, race: 1 }],
+    [3, 21_097.5, { taper: 2, race: 1 }],
+    [4, 21_097.5, { peak: 1, taper: 2, race: 1 }],
+    [8, 14_999, { base: 3, build: 2, peak: 1, taper: 1, race: 1 }],
+    [8, 15_000, { base: 3, build: 1, peak: 1, taper: 2, race: 1 }],
     [8, 10_000, { base: 3, build: 2, peak: 1, taper: 1, race: 1 }],
     [16, 21_097.5, { base: 7, build: 4, peak: 2, taper: 2, race: 1 }],
     [30, 42_195, { base: 17, build: 8, peak: 2, taper: 2, race: 1 }],

@@ -16,7 +16,7 @@ import { instantiate } from "../catalogue/index.ts";
 import { plannedTotals } from "../Totals.ts";
 import { type Bench, type GenerationRunner, makeBench } from "./Bench.ts";
 import { mondayOf, weekdayOf } from "./Calendar.ts";
-import { longRunCapKm } from "./LongRun.ts";
+import { limitNearRace, longRunCapKm } from "./LongRun.ts";
 import {
   type DayMarks,
   dayMarks,
@@ -220,10 +220,19 @@ const canRunLong = (input: TodayInput, marks: DayMarks): boolean => {
   );
 };
 
-/** The long run of the plan week, else one step above the longest run of the last 4 weeks. */
-const longIdeas = ({ longestRunKm, planLongKm, race }: TodayInput): ReadonlyArray<Idea> => {
+/**
+ * The long run of the plan week, else one step above the longest run of the
+ * last 4 weeks. Near the race it is shorter, also without the weeks of a plan.
+ */
+const longIdeas = (input: TodayInput): ReadonlyArray<Idea> => {
+  const { longestRunKm, planLongKm, race } = input;
   const cap = longRunCapKm(race?.distanceM ?? DEFAULT_RACE_M);
-  const km = planLongKm > 0 ? planLongKm : Math.min(cap, Math.floor(longestRunKm) + LONG_STEP_KM);
+  const fullKm = Math.min(cap, Math.floor(longestRunKm) + LONG_STEP_KM);
+  const km = limitNearRace(
+    Math.min(cap, longestRunKm),
+    planLongKm > 0 ? planLongKm : fullKm,
+    daysToRace(input),
+  );
   return km < MIN_LONG_KM ? [] : [{ rule: "T4", templateId: "long", values: { km } }];
 };
 

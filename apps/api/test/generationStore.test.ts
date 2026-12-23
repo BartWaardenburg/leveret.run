@@ -195,7 +195,7 @@ describe("an apply", () => {
       expect(plan).toEqual(applied.plan);
       expect(plan?.generation).toEqual({
         generatedAt: NOW,
-        rulesVersion: "rules-v4",
+        rulesVersion: "rules-v5",
         revision: 1,
         stale: false,
       });
@@ -532,7 +532,7 @@ describe("a new generation", () => {
       );
       expect((yield* readPlan(sql))?.generation?.course).toBeUndefined();
       const next = yield* generate(sql);
-      expect(next.rulesVersion).toBe("rules-v4");
+      expect(next.rulesVersion).toBe("rules-v5");
       expect(next.plan.blockWeeks).toEqual(first.plan.blockWeeks);
       expect((yield* readPlan(sql))?.generation?.course).toBeDefined();
     }).pipe(at),
@@ -737,6 +737,18 @@ describe("the day of a generation", () => {
       expect((yield* dryRun(sql, moment)).weeks[0]?.weekStart).toBe("2026-12-28");
       const earlier = yield* dryRun(sql, moment - 60 * 60 * 1000);
       expect(earlier.weeks[0]?.weekStart).toBe(MONDAY);
+    }).pipe(at),
+  );
+
+  it.effect("follows the clock of the runner over the change to summer time", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* setTimeZone(sql, "Europe/Amsterdam");
+      const firstWeekAt = (moment: string) =>
+        Effect.map(dryRun(sql, Date.parse(moment)), ({ weeks }) => weeks[0]?.weekStart);
+      // The clock goes from 2:00 to 3:00 on Sunday 2027-03-28, so Monday starts at 22:00 in UTC.
+      expect(yield* firstWeekAt("2027-03-28T21:59:00.000Z")).toBe("2027-03-22");
+      expect(yield* firstWeekAt("2027-03-28T22:01:00.000Z")).toBe("2027-03-29");
     }).pipe(at),
   );
 });
@@ -990,13 +1002,53 @@ describe("a stale plan", () => {
     }).pipe(at),
   );
 
-  it.effect("follows a week that ends far below its budget", () =>
+  it.effect("follows a full week that ends far below its budget", () =>
     Effect.gen(function* () {
       const sql = yield* openTrainedStore;
       yield* generate(sql);
-      const nextMonday = Date.parse("2026-12-28T12:00:00.000Z");
-      expect(yield* staleOf(sql, nextMonday - 24 * 60 * 60 * 1000)).toBe(false);
-      expect(yield* staleOf(sql, nextMonday)).toBe(true);
+      const secondMonday = Date.parse("2027-01-04T12:00:00.000Z");
+      expect(yield* staleOf(sql, secondMonday - 24 * 60 * 60 * 1000)).toBe(false);
+      expect(yield* staleOf(sql, secondMonday)).toBe(true);
+    }).pipe(at),
+  );
+
+  it.effect("does not follow the week that the generation starts in", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql);
+      expect(yield* staleOf(sql, Date.parse("2026-12-28T12:00:00.000Z"))).toBe(false);
+    }).pipe(at),
+  );
+
+  it.effect("judges the first week of a generation on a Monday", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql, Date.parse("2026-12-21T12:00:00.000Z"));
+      expect(yield* staleOf(sql, Date.parse("2026-12-27T12:00:00.000Z"))).toBe(false);
+      expect(yield* staleOf(sql, Date.parse("2026-12-28T12:00:00.000Z"))).toBe(true);
+    }).pipe(at),
+  );
+
+  it.effect("judges a week below 60 and above 130 percent of its load", () =>
+    Effect.gen(function* () {
+      const staleAt = (share: number) =>
+        Effect.gen(function* () {
+          const sql = yield* openTrainedStore;
+          yield* generate(sql);
+          const { blockWeeks } = (yield* getPlan(sql)) ?? { blockWeeks: [] };
+          const budget = blockWeeks[1]?.loadBudget ?? 0;
+          yield* sql.exec(
+            "INSERT OR REPLACE INTO fitness_daily (date, load, fitness, fatigue, form, change_seq) VALUES (?, ?, 0, 0, 0, 1)",
+            ["2026-12-30", budget * share],
+          );
+          return yield* staleOf(sql, Date.parse("2027-01-04T12:00:00.000Z"));
+        });
+      expect(yield* Effect.forEach([0.59, 0.61, 1.29, 1.31], staleAt)).toEqual([
+        true,
+        false,
+        false,
+        true,
+      ]);
     }).pipe(at),
   );
 });

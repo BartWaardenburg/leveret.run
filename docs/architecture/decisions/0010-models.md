@@ -31,7 +31,7 @@ Stryd does not publish its critical power algorithm or the constants of its stre
 | User store, on an alarm | The passes of each run over each stretch (see [0006](0006-sync-and-offline.md)) |
 | Watch and phone                                                   | No model. The watch runs only the step state machine (see 0002).                                    |
 
-Each model is a pure function in `packages/models`. The package imports only `effect` and does no I/O, as `packages/scanner` in isagentready. A fallow zone enforces this.
+Each model is a pure function in `packages/models`. The package imports no package and does no I/O. A fallow zone enforces this.
 
 Each stored result names the model version. A new version computes the history again: the values of a run from the sample objects in R2, and the prediction from the stored values.
 
@@ -40,7 +40,7 @@ Each stored result names the model version. A new version computes the history a
 | Model                             | Method                                                                                                                                                                                                                 | Source                                                                                                                                              |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Power curve of a run              | Best mean power for about 100 durations on a log scale, from a running sum of the 1 Hz power. Pauses are not zeros.                                                                                                    | Inferred; Golden Cheetah uses the same base (verified, `RideFileCache.cpp`)                                                                         |
-| Critical power                    | Two-parameter model `P = W'/t + CP`, least squares on the best efforts of 2 to 15 minutes in a window of 90 days. Refuse a fit with fewer than 3 efforts or a standard error above 5%.                                 | Verified form (Golden Cheetah `PDModel.cpp`); excerpt for the duration rule (Muniz-Pumares 2019) and the error limit (Jones 2019)                   |
+| Critical power                    | Two-parameter model `P = W'/t + CP`, least squares on the best efforts of 2 to 15 minutes in a window of 90 days. Refuse a fit with fewer than 3 efforts, a standard error above 5% or a `W'` below 1 kJ.                                 | Verified form (Golden Cheetah `PDModel.cpp`); excerpt for the duration rule (Muniz-Pumares 2019) and the error limit (Jones 2019)                   |
 | Load of a run                     | A value per second from power divided by critical power, summed. One hour at critical power is 100. The curve is a parameter.                                                                                          | Verified form of the Stryd and the Coggan scores; the Stryd constants are not public                                                                |
 | Fitness, fatigue, form            | Exponential averages of the daily load with 42 and 7 days. Form is fitness minus fatigue.                                                                                                                              | Verified (Coggan, <https://www.trainingpeaks.com/learn/articles/the-science-of-the-performance-manager/>)                                           |
 | Prediction                        | The race power table gives the power for the distance as a share of the 10 km power. The model takes critical power as the 10 km power. The runner's own speed per watt then gives the speed and the time. Riegel and the Daniels equations give two reference values. | Verified table of Stryd by distance (<https://help.stryd.com/en/articles/6879547-race-power-calculator>, read 2026-12-22); a choice of the model for the 10 km share (see "The prediction"); verified effectiveness definition (Palladino) |
@@ -156,6 +156,11 @@ The error share:
 - 10 km, 10 miles and the half marathon together give 0.0825 (bootstrap 95 %: 0.077 to 0.087). The marathon gives 0.1203 (0.114 to 0.131).
 - This is the error of a prediction from race to race on the data of 2303 runners, and not the error of this model. It holds until 5 own races exist.
 - Most marathons were slower than their prediction (median 6 %). The published range is symmetric, so its fast end is too wide for a marathon.
+
+The speed per watt and the limits are choices of the model:
+
+- The speed per watt is the median of the runs of 20 minutes or longer at 70 percent of critical power or more. With fewer than 3 of these runs, all runs of 20 minutes or longer count. With fewer than 3 of those, there is no prediction.
+- A race from 3 to 50 km has a prediction.
 
 `PREDICTION_MODEL` in `packages/models/src/Prediction.ts` holds these numbers. Other numbers need another model version.
 

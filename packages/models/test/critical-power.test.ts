@@ -79,6 +79,45 @@ describe("critical power model", () => {
     expect(result.standardErrorPct ?? 0).toBeGreaterThan(CRITICAL_POWER_MAX_STANDARD_ERROR_PCT);
   });
 
+  it("reads the efforts from 2 to 15 minutes, both included", () => {
+    const durations = [120, 300, 900];
+    const outside = [
+      { durationSeconds: 119, watts: 900 },
+      { durationSeconds: 901, watts: 900 },
+    ];
+    const result = fitCriticalPower([...makeSyntheticEfforts(280, 15_000, durations), ...outside]);
+    expect(result).toMatchObject({ status: "fitted", effortCount: 3 });
+    expect(result.status === "fitted" ? result.cpWatts : 0).toBeCloseTo(280, 6);
+  });
+
+  it("accepts a standard error just below 5 % and refuses one just above it", () => {
+    const withNoise = (noiseWatts: number) => {
+      const efforts: Array<PowerCurvePoint> = [];
+      for (const [index, point] of makeSyntheticEfforts(
+        280,
+        15_000,
+        [120, 240, 420, 600, 900],
+      ).entries()) {
+        efforts.push({
+          ...point,
+          watts: point.watts + (index % 2 === 0 ? noiseWatts : -noiseWatts),
+        });
+      }
+      return fitCriticalPower(efforts);
+    };
+    const accepted = withNoise(14);
+    const refused = withNoise(15);
+    expect([accepted.status, refused.status]).toEqual(["fitted", "insufficient"]);
+    expect(accepted.standardErrorPct).toBeCloseTo(4.68, 2);
+    expect(refused.standardErrorPct).toBeCloseTo(5.02, 2);
+  });
+
+  it("refuses a W' below 1 kJ, which only easy runs give", () => {
+    const statusOf = (wPrimeJoules: number): string =>
+      fitCriticalPower(makeSyntheticEfforts(220, wPrimeJoules, [120, 300, 900])).status;
+    expect([statusOf(990), statusOf(1010)]).toEqual(["insufficient", "fitted"]);
+  });
+
   it("refuses non-physical negative W' fits cleanly", () => {
     const inverted: ReadonlyArray<PowerCurvePoint> = [
       { durationSeconds: 120, watts: 280 },

@@ -95,6 +95,18 @@ describe("the load that a week asks for", () => {
     expect(startLoad(0, 30)).toBe(80);
   });
 
+  it.each([
+    [5000, 350],
+    [5001, 400],
+    [10_000, 400],
+    [10_001, 500],
+    [21_097.5, 500],
+    [21_101, 600],
+    [42_195, 600],
+  ])("builds to its load for a race of %d m", (raceDistanceM, load) => {
+    expect(startLoadPath(100, raceDistanceM).ceiling).toBe(load);
+  });
+
   it("stops at the ceiling of the race distance, or 10 % above a higher start", () => {
     const normal = { kind: "normal", weeksToRace: 10 } as const;
     expect(askedLoad({ ...path, normalLoad: 390 }, normal)).toBe(400);

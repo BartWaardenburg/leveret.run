@@ -184,11 +184,12 @@ const isStale = <R>(
     ) {
       return true;
     }
-    const ended = Arr.filter(plan.blockWeeks, ({ startDate }) => {
-      const nextMonday = addDays(startDate, DAYS_PER_WEEK);
-      return nextMonday > generation.day && nextMonday <= today;
-    });
-    for (const week of ended) {
+    // The budget of the week of the generation is for 7 days, and the plan can start on its last one.
+    const fullWeeks = Arr.filter(
+      plan.blockWeeks,
+      ({ startDate }) => startDate >= generation.day && addDays(startDate, DAYS_PER_WEEK) <= today,
+    );
+    for (const week of fullWeeks) {
       if (yield* isWeekOff(sql, week)) {
         return true;
       }

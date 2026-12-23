@@ -421,6 +421,36 @@ describe("stretchPasses", () => {
     expect(passesOf(gap, ROAD_LINE)).toStrictEqual([]);
   });
 
+  it("lets a pass miss up to a tenth of the line", () => {
+    const track = madeTrack({ path: ROAD });
+    const passesWithGap = (gapM: number): number =>
+      passesOf(withoutFixes(track, track.secondAt(1500), track.secondAt(1500 + gapM)), ROAD_LINE)
+        .length;
+    expect([passesWithGap(90), passesWithGap(115)]).toEqual([1, 0]);
+  });
+
+  it("follows the line up to 30 m to its side", () => {
+    const passesBeside = (sideM: number): number => {
+      const path: ReadonlyArray<PathPoint> = [
+        [-1000, 0],
+        [300, 0],
+        [300, sideM],
+        [600, sideM],
+        [600, 0],
+        [2000, 0],
+      ];
+      return passesOf(madeTrack({ path }), ROAD_LINE).length;
+    };
+    expect([passesBeside(29), passesBeside(31)]).toEqual([1, 0]);
+  });
+
+  it("gives each lap for a line just over one lap, and no passes that overlap more", () => {
+    const track = madeTrack({ path: TRACK });
+    const passesFor = (laps: number): number =>
+      passesOf(track, lineOf(TRACK, 0, laps * TRACK_LAP_M)).length;
+    expect([passesFor(1.05), passesFor(1.2)]).toEqual([6, 3]);
+  });
+
   it("gives no pass for a straight gap between the two ends of a line", () => {
     const track = madeTrack({ path: ROAD });
     const gap = withoutFixes(track, track.secondAt(1010), track.secondAt(1990));
