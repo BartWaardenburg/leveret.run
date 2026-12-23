@@ -494,6 +494,35 @@ describe("the API proxy", () => {
     }),
   );
 
+  it.effect("keeps the auth body limit on normalized and malformed proxy paths", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/passkey/register/options": { status: 200, body: {} } });
+      const oversized = Str.repeat(MAX_AUTH_BODY_BYTES + 1)("a");
+      for (const path of [
+        "/api/AUTH/passkey/register/options",
+        "/api//auth/passkey/register/options",
+        "/api/auth//passkey/register/options",
+        "/api/auth%2fpasskey/register/options",
+        "/api/auth;/passkey/register/options",
+      ]) {
+        const response = yield* send(path, api.layer, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: oversized,
+        });
+        expect(response.status, path).toBe(413);
+      }
+      // Malformed percent-encoding is rejected before reaching the API.
+      const malformed = yield* send("/api/auth%ZZ/passkey/register/options", api.layer, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: oversized,
+      });
+      expect([404, 413]).toContain(malformed.status);
+      expect(api.requests).toHaveLength(0);
+    }),
+  );
+
   it.effect("passes the file name of an original recording back to the browser", () =>
     Effect.gen(function* () {
       const api = apiRoutes({
@@ -570,31 +599,36 @@ describe("the API proxy", () => {
     }),
   );
 
-  it.effect.each(["/auth/passkey/register/verify", "/auth/passkey/login/verify"])(
-    "keeps the session token of %s from the browser and passes the cookie",
-    (path) =>
-      Effect.gen(function* () {
-        const api = apiRoutes({
-          [path]: {
-            status: 200,
-            body: { userId: "user-1", deviceId: "device-1", sessionToken: "secret", expiresAt: 1 },
-            headers: { "set-cookie": "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax" },
-          },
-        });
-        const response = yield* send(`/api${path}`, api.layer, {
-          method: "POST",
-          headers: { "content-type": "application/json", origin: "http://localhost" },
-          body: '{"challengeId":"c1","response":{"id":"x"}}',
-        });
-        expect(response.status).toBe(200);
-        expect(response.contentType).toContain("application/json");
-        expect(response.setCookie).toStrictEqual([
-          "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax",
-        ]);
-        expect(response.body).not.toContain("sessionToken");
-        expect(response.body).not.toContain("secret");
-        expect(response.body).toBe('{"userId":"user-1","deviceId":"device-1","expiresAt":1}');
-      }),
+  it.effect.each([
+    "/auth/passkey/register/verify",
+    "/auth/passkey/login/verify",
+    "/AUTH/passkey/register/verify",
+    "//auth/passkey/login/verify",
+    "/auth/passkey/login/verify/",
+    "/auth/passkey/register/verify;v=1",
+  ])("keeps the session token of %s from the browser and passes the cookie", (path) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        [path]: {
+          status: 200,
+          body: { userId: "user-1", deviceId: "device-1", sessionToken: "secret", expiresAt: 1 },
+          headers: { "set-cookie": "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax" },
+        },
+      });
+      const response = yield* send(`/api${path}`, api.layer, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost" },
+        body: '{"challengeId":"c1","response":{"id":"x"}}',
+      });
+      expect(response.status).toBe(200);
+      expect(response.contentType).toContain("application/json");
+      expect(response.setCookie).toStrictEqual([
+        "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax",
+      ]);
+      expect(response.body).not.toContain("sessionToken");
+      expect(response.body).not.toContain("secret");
+      expect(response.body).toBe('{"userId":"user-1","deviceId":"device-1","expiresAt":1}');
+    }),
   );
 
   it.effect("passes a failed session check through unchanged", () =>

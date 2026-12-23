@@ -17,7 +17,7 @@ import {
 } from "@leveret/contract/Runs";
 import { MAX_WORKOUT_BYTES } from "@leveret/contract/Workouts";
 import { AccountsStoreError, pruneExpiredRows } from "../src/auth/store.ts";
-import { openSessionApi, START_MS, type SessionApi } from "./support/sessions.ts";
+import { DAY_MS, openSessionApi, START_MS, type SessionApi } from "./support/sessions.ts";
 
 const MINUTE_MS = 60 * 1000;
 
@@ -162,6 +162,43 @@ describe("the size of a body", () => {
       const path = "/auth/passkey/register/options";
       expect(yield* statusOf(api, path, post("203.0.113.9", large(1000)))).toBe(200);
       expect(yield* statusOf(api, path, post("203.0.113.9", large(70_000)))).toBe(413);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the auth limit for case, slash, encoded, and parameter path variants", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi();
+      for (const path of [
+        "/AUTH/passkey/register/options",
+        "//auth/passkey/register/options",
+        "/auth//passkey/register/options",
+        "/%61uth/passkey/register/options",
+        "/auth/passkey/register/options;a=1",
+        "/auth/passkey/register/options/",
+      ]) {
+        expect(yield* statusOf(api, path, post("203.0.113.9", large(70_000))), path).toBe(413);
+      }
+      // Encoded slash and semicolon segment variants are rejected by the router before reading the body.
+      for (const path of ["/auth%2fpasskey/register/options", "/auth;/passkey/register/options"]) {
+        expect(yield* statusOf(api, path, post("203.0.113.9", large(70_000))), path).toBe(404);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the upload limit for a recording run ID with an encoded slash", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi();
+      yield* api.addSession("token-1", "full", START_MS + DAY_MS);
+      const body = `{${Str.repeat(9 * 1024 * 1024)(" ")}}`;
+      const response = yield* api.request("/runs/club%2f2026/recording", {
+        method: "PUT",
+        headers: {
+          authorization: "Bearer token-1",
+          "content-type": "application/json",
+        },
+        body,
+      });
+      expect(response.status).toBe(400);
     }).pipe(Effect.scoped),
   );
 
