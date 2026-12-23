@@ -18,6 +18,29 @@ SEPARATORS = {";", "&&", "||", "|", "&", "|&"}
 BOUNDING_PAGERS = {"tail", "head", "less", "more", "wc", "grep", "rg"}
 WRAPPERS = {"npx", "bunx", "pnpx"}
 XCODEBUILD_TEST_ACTIONS = {"test", "test-without-building"}
+# The options of `xcodebuild` that take a value. The value is not an action.
+XCODEBUILD_VALUE_OPTIONS = {
+    "-project", "-workspace", "-scheme", "-target", "-configuration", "-destination",
+    "-destination-timeout", "-sdk", "-arch", "-toolchain", "-jobs", "-xcconfig",
+    "-derivedDataPath", "-resultBundlePath", "-resultBundleVersion", "-resultStreamPath",
+    "-archivePath", "-exportPath", "-exportOptionsPlist", "-clonedSourcePackagesDirPath",
+    "-packageCachePath", "-testPlan", "-only-testing", "-skip-testing", "-xctestrun",
+    "-testProductsPath", "-testLanguage", "-testRegion", "-test-iterations",
+    "-parallel-testing-enabled", "-parallel-testing-worker-count",
+    "-maximum-parallel-testing-workers", "-maximum-concurrent-test-device-destinations",
+    "-maximum-concurrent-test-simulator-destinations", "-enableCodeCoverage",
+    "-test-timeouts-enabled", "-default-test-execution-time-allowance",
+    "-maximum-test-execution-time-allowance", "-collect-test-diagnostics",
+    "-enumerate-tests", "-test-enumeration-style", "-test-enumeration-format",
+    "-test-enumeration-output-path", "-scmProvider", "-authenticationKeyPath",
+    "-authenticationKeyID", "-authenticationKeyIssuerID",
+}
+SIMCTL_VALUE_OPTIONS = {"--set", "--profiles"}
+# Words that run the command that follows them.
+COMMAND_PREFIXES = {"env", "command", "exec", "nohup", "time", "caffeinate"}
+XCRUN_VALUE_OPTIONS = {"-sdk", "--sdk", "-toolchain", "--toolchain"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z_][A-Za-z0-9_]*))")
 # A loop or a condition puts these words before the command, as in `do xcrun simctl boot`.
 SHELL_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "(", "time"}
 ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -92,9 +115,39 @@ def find_repo_root(cwd: Path) -> Path | None:
     return None
 
 
+def logical_lines(command: str) -> list[str]:
+    """Joins continued lines and drops the body of each here-document.
+
+    The body is data for the command that reads it. A shell is the exception:
+    it runs the body, so the body of a here-document for a shell stays.
+    """
+    lines = command.replace("\\\n", " ").splitlines()
+    kept: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        kept.append(line)
+        index += 1
+        for match in HEREDOC.finditer(line):
+            end = next(group for group in match.groups() if group)
+            body: list[str] = []
+            while index < len(lines) and lines[index].strip() != end:
+                body.append(lines[index])
+                index += 1
+            index += 1
+            if feeds_shell(line):
+                kept.extend(body)
+    return kept
+
+
+def feeds_shell(line: str) -> bool:
+    words = re.split(r"[\s;|&<>()]+", line)
+    return any(Path(word).name in SHELLS for word in words if word)
+
+
 def command_positions(command: str) -> list[list[str]] | None:
     segments: list[list[str]] = []
-    for line in command.splitlines():
+    for line in logical_lines(command):
         try:
             lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
             lexer.whitespace_split = False
@@ -113,7 +166,31 @@ def command_positions(command: str) -> list[list[str]] | None:
         if current:
             segments.append(current)
 
-    return [argv for argv in (strip_env(seg) for seg in segments) if argv]
+    return [argv for argv in (unwrap(strip_env(seg)) for seg in segments) if argv]
+
+
+def unwrap(argv: list[str]) -> list[str]:
+    """Removes the words that only start another command, as in `env A=1 xcrun -sdk x tool`."""
+    while argv:
+        name = Path(argv[0]).name
+        if name in COMMAND_PREFIXES:
+            argv = strip_env(drop_options(argv[1:], set()))
+        elif name == "xcrun":
+            rest = drop_options(argv[1:], XCRUN_VALUE_OPTIONS)
+            if not rest or any(arg in {"-f", "--find", "--show-sdk-path"} for arg in argv[1:]
+            ):
+                return argv
+            argv = rest
+        else:
+            break
+    return argv
+
+
+def drop_options(args: list[str], value_options: set[str]) -> list[str]:
+    index = 0
+    while index < len(args) and args[index].startswith("-"):
+        index += 2 if args[index] in value_options else 1
+    return args[index:]
 
 
 def strip_env(segment: list[str]) -> list[str]:
@@ -143,20 +220,52 @@ def uses_global_wrangler(commands: list[list[str]]) -> bool:
 
 
 def boots_simulator_directly(commands: list[list[str]]) -> bool:
-    """True for `simctl boot` and for an `xcodebuild` test action, which boots its destination."""
-    for argv in commands:
-        name = Path(argv[0]).name
-        args = argv[1:]
-        if name == "xcrun" and args and args[0] == "simctl":
-            name, args = "simctl", args[1:]
-        if name == "simctl":
-            verbs = [arg for arg in args if not arg.startswith("-")]
-            # `--set <path>` puts the path before the verb.
-            if "boot" in verbs[:2]:
-                return True
-        if name == "xcodebuild" and any(arg in XCODEBUILD_TEST_ACTIONS for arg in args):
-            return True
-    return False
+    return any(simctl_boots(argv) or xcodebuild_boots(argv) for argv in commands)
+
+
+def simctl_boots(argv: list[str]) -> bool:
+    """True for `simctl boot`, and for `simctl bootstatus` with the boot flag."""
+    if Path(argv[0]).name != "simctl":
+        return False
+    args = drop_options(argv[1:], SIMCTL_VALUE_OPTIONS)
+    if not args:
+        return False
+    if args[0] == "boot":
+        return True
+    if args[0] != "bootstatus":
+        return False
+    return any(
+        arg == "--boot" or (arg.startswith("-") and not arg.startswith("--") and "b" in arg)
+        for arg in args[1:]
+    )
+
+
+def xcodebuild_boots(argv: list[str]) -> bool:
+    """True for a test action that can run on a simulator.
+
+    A test action without a destination takes the default of the scheme, which
+    is a simulator for the iOS and watchOS schemes. Only a run where each
+    destination names another platform or a device passes.
+    """
+    if Path(argv[0]).name != "xcodebuild":
+        return False
+    actions: list[str] = []
+    destinations: list[str] = []
+    args = argv[1:]
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in XCODEBUILD_VALUE_OPTIONS:
+            if arg == "-destination" and index + 1 < len(args):
+                destinations.append(args[index + 1])
+            index += 2
+            continue
+        if not arg.startswith("-") and "=" not in arg:
+            actions.append(arg)
+        index += 1
+    if not any(action in XCODEBUILD_TEST_ACTIONS for action in actions):
+        return False
+    return not destinations or any("simulator" in value.lower() for value in destinations)
 
 
 def uses_unbounded_noisy_command(command: str, commands: list[list[str]]) -> bool:

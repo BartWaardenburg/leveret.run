@@ -20,7 +20,7 @@ const PHONE = "BBBBBBBB-0000-0000-0000-000000000001";
  * that boots two devices at the same time cannot pass.
  */
 const FAKE_XCRUN = `#!/usr/bin/env node
-const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const dir = __dirname;
 const [, , tool, verb, ...rest] = process.argv;
@@ -30,7 +30,9 @@ const save = () => writeFileSync(statePath, JSON.stringify(state));
 if (tool !== "simctl") process.exit(2);
 if (verb !== "list") appendFileSync(join(dir, "calls.log"), [verb, ...rest].join(" ") + "\\n");
 const find = (udid) => state.devices.find((device) => device.udid === udid);
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 if (verb === "list") {
+  if (existsSync(join(dir, "fail-list"))) { process.stderr.write("list failed"); process.exit(1); }
   process.stdout.write(JSON.stringify({ devices: { "runtime-1": state.devices } }));
 } else if (verb === "boot") {
   if (state.failBoot) { process.stderr.write("boot failed"); process.exit(1); }
@@ -38,21 +40,28 @@ if (verb === "list") {
     process.stderr.write("two devices booted"); process.exit(1);
   }
   find(rest[0]).state = "Booted"; save();
+} else if (verb === "bootstatus") {
+  pause(state.bootstatusDelay ?? 0);
 } else if (verb === "shutdown") {
-  for (const device of state.devices) {
-    if (rest[0] === "all" || device.udid === rest[0]) device.state = "Shutdown";
+  if (state.failShutdown) { process.stderr.write("shutdown failed"); process.exit(1); }
+  const targets = state.devices.filter((device) => rest[0] === "all" || device.udid === rest[0]);
+  if (rest[0] !== "all" && targets.every((device) => device.state === "Shutdown")) {
+    process.stderr.write("Unable to shutdown device in current state: Shutdown"); process.exit(149);
   }
+  for (const device of targets) device.state = "Shutdown";
   save();
 } else if (verb === "create") {
   const udid = "CCCCCCCC-0000-0000-0000-00000000000" + state.devices.length;
   state.devices.push({ udid, name: rest[0], state: "Shutdown", isAvailable: true });
-  save(); process.stdout.write(udid + "\\n");
+  save(); pause(state.createDelay ?? 0); process.stdout.write(udid + "\\n");
 } else if (verb === "delete") {
+  if (state.failDelete) { process.stderr.write("delete failed"); process.exit(1); }
   state.devices = state.devices.filter((device) => device.udid !== rest[0]); save();
 }
 `;
 
 const FAKE_SYSCTL = `#!/bin/sh
+[ -n "$FAKE_SYSCTL_FAIL" ] && exit 1
 case "$2" in
   kern.memorystatus_vm_pressure_level) echo "\${FAKE_PRESSURE:-1}" ;;
   kern.memorystatus_level) echo "\${FAKE_FREE:-60}" ;;
@@ -65,8 +74,9 @@ const FAKE_SIMSLIM = `#!/bin/sh
 echo "simslim $*" >> "$(dirname "$0")/calls.log"
 `;
 
-const makeHost = (options = {}) => {
+const makeHost = (t, options = {}) => {
   const dir = mkdtempSync(join(tmpdir(), "leveret-sim-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const write = (name, text) => {
     writeFileSync(join(dir, name), text);
     chmodSync(join(dir, name), 0o755);
@@ -77,6 +87,7 @@ const makeHost = (options = {}) => {
     write("simslim", FAKE_SIMSLIM);
   }
   const devices = [
+    ...(options.devices ?? []),
     { udid: WATCH_40, name: "watch-40", state: "Shutdown", isAvailable: true },
     { udid: WATCH_49, name: "watch-49", state: "Shutdown", isAvailable: true },
     { udid: PHONE, name: "phone", state: "Shutdown", isAvailable: true },
@@ -95,7 +106,11 @@ const makeHost = (options = {}) => {
     calls: () => readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n").filter(Boolean),
     devices: () => JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).devices,
     booted: () => host.devices().filter((device) => device.state === "Booted"),
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    setState: (change) => {
+      const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+      change(state);
+      writeFileSync(join(dir, "state.json"), JSON.stringify(state));
+    },
   };
   return host;
 };
@@ -136,8 +151,8 @@ test("parseArgs refuses a run without a simulator, without a command, and with t
   assert.equal(parseArgs(["--device", "a", "--", "xcodebuild", "--device"]).command.length, 2);
 });
 
-test("boots one simulator, runs the command with its UDID, and shuts it down", () => {
-  const host = makeHost();
+test("boots one simulator, runs the command with its UDID, and shuts it down", (t) => {
+  const host = makeHost(t);
   const out = join(host.dir, "out.txt");
   const result = simRun(host, [
     "--device",
@@ -156,11 +171,10 @@ test("boots one simulator, runs the command with its UDID, and shuts it down", (
   ]);
   assert.equal(host.booted().length, 0);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
 });
 
-test("runs two watch sizes one after the other, never two at the same time", () => {
-  const host = makeHost();
+test("runs two watch sizes one after the other, never two at the same time", (t) => {
+  const host = makeHost(t);
   const result = simRun(host, ["--device", "watch-40", "--device", WATCH_49, "--", "true"]);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(host.calls(), [
@@ -171,11 +185,10 @@ test("runs two watch sizes one after the other, never two at the same time", () 
     `bootstatus ${WATCH_49} -b`,
     `shutdown ${WATCH_49}`,
   ]);
-  host.cleanup();
 });
 
-test("a failed command stops the serial run, shuts down, and keeps its exit code", () => {
-  const host = makeHost();
+test("a failed command stops the serial run, shuts down, and keeps its exit code", (t) => {
+  const host = makeHost(t);
   const result = simRun(host, [
     "--device",
     "watch-40",
@@ -190,21 +203,22 @@ test("a failed command stops the serial run, shuts down, and keeps its exit code
   assert.deepEqual(host.calls().at(-1), `shutdown ${WATCH_40}`);
   assert.equal(host.calls().includes(`boot ${WATCH_49}`), false);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
 });
 
-test("a temporary simulator is deleted after the run, also when the command fails", () => {
-  const host = makeHost();
+test("a temporary simulator is deleted after the run, also when the command fails", (t) => {
+  const host = makeHost(t);
   const result = simRun(host, ["--temp", "Apple Watch SE 3 (40mm)", "--", "false"]);
   assert.equal(result.status, 1);
   assert.equal(host.devices().length, 3);
-  assert.match(host.calls()[0], /^create leveret-tmp-\d+ Apple Watch SE 3 \(40mm\)$/);
+  assert.match(
+    host.calls()[0],
+    /^create leveret-sim-tmp-\d+-[0-9a-f]{8} Apple Watch SE 3 \(40mm\)$/,
+  );
   assert.match(host.calls().at(-1), /^delete CCCCCCCC/);
-  host.cleanup();
 });
 
-test("refuses to boot while another run holds the lock, and names the holder", async () => {
-  const host = makeHost();
+test("refuses to boot while another run holds the lock, and names the holder", async (t) => {
+  const host = makeHost(t);
   const first = simRunAsync(host, ["--device", "phone", "--hold", "60"]);
   await waitFor(() => host.booted().length === 1);
   const result = simRun(host, ["--device", "watch-40", "--", "true"]);
@@ -213,17 +227,32 @@ test("refuses to boot while another run holds the lock, and names the holder", a
   assert.equal(host.calls().filter((call) => call.startsWith("boot ")).length, 1);
   first.child.kill("SIGTERM");
   await first.exit;
-  host.cleanup();
 });
 
-test("a run after SIGKILL shuts down and deletes the simulator that the killed run left booted", async () => {
-  const host = makeHost();
-  const killed = simRunAsync(host, ["--temp", "Apple Watch SE 3 (40mm)", "--", "sleep", "3"]);
-  await waitFor(() => host.booted().length === 1);
+test("after SIGKILL of a run, its command keeps the lock, and the next run cleans up", async (t) => {
+  const host = makeHost(t);
+  const marker = join(host.dir, "alive");
+  const killed = simRunAsync(host, [
+    "--temp",
+    "Apple Watch SE 3 (40mm)",
+    "--",
+    "sh",
+    "-c",
+    `touch ${marker}; sleep 30; rm ${marker}`,
+  ]);
+  await waitFor(() => existsSync(marker));
   killed.child.kill("SIGKILL");
   await killed.exit;
   assert.equal(host.booted().length, 1);
-  assert.equal(existsSync(host.holder), true);
+
+  const early = simRun(host, ["--device", "watch-40", "--", "true"]);
+  assert.equal(early.status, EXIT_REFUSED, early.stderr);
+  assert.equal(host.calls().filter((call) => call.startsWith("boot ")).length, 1);
+
+  const group = JSON.parse(readFileSync(host.holder, "utf8")).command.pgid;
+  assert.equal(simRun(host, ["stop"]).status, 0);
+  await waitFor(() => spawnSync("kill", ["-0", "--", `-${group}`]).status !== 0);
+  assert.equal(existsSync(marker), true);
 
   const result = simRun(host, ["--device", "watch-40", "--", "true"]);
   assert.equal(result.status, 0, result.stderr);
@@ -231,11 +260,10 @@ test("a run after SIGKILL shuts down and deletes the simulator that the killed r
   assert.equal(host.devices().length, 3);
   assert.equal(host.booted().length, 0);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
 });
 
-test("refuses to boot when another simulator is already booted", () => {
-  const host = makeHost();
+test("refuses to boot when another simulator is already booted", (t) => {
+  const host = makeHost(t);
   const state = JSON.parse(readFileSync(join(host.dir, "state.json"), "utf8"));
   state.devices.find((device) => device.udid === PHONE).state = "Booted";
   writeFileSync(join(host.dir, "state.json"), JSON.stringify(state));
@@ -244,39 +272,35 @@ test("refuses to boot when another simulator is already booted", () => {
   assert.match(result.stderr, /Another simulator is booted: phone/);
   assert.deepEqual(host.calls(), []);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
 });
 
-test("refuses to boot under memory pressure, low free memory, or high load", () => {
+test("refuses to boot under memory pressure, low free memory, or high load", (t) => {
   for (const env of [{ FAKE_PRESSURE: "4" }, { FAKE_FREE: "9" }, { FAKE_LOAD: "31.50" }]) {
-    const host = makeHost({ env });
+    const host = makeHost(t, { env });
     const result = simRun(host, ["--device", "watch-40", "--", "true"]);
     assert.equal(result.status, EXIT_REFUSED, JSON.stringify(env));
     assert.match(result.stderr, /too busy for a simulator/);
     assert.deepEqual(host.calls(), []);
-    host.cleanup();
   }
 });
 
-test("a failed boot is not tried again, and the simulator gets a shutdown", () => {
-  const host = makeHost({ state: { failBoot: true } });
+test("a failed boot is not tried again, and the simulator gets a shutdown", (t) => {
+  const host = makeHost(t, { state: { failBoot: true } });
   const result = simRun(host, ["--device", "watch-40", "--", "true"]);
   assert.equal(result.status, EXIT_SIMULATOR);
   assert.deepEqual(host.calls(), [`boot ${WATCH_40}`, `shutdown ${WATCH_40}`]);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
 });
 
-test("an unknown simulator name is a usage error without a boot", () => {
-  const host = makeHost();
+test("an unknown simulator name is a usage error without a boot", (t) => {
+  const host = makeHost(t);
   assert.equal(simRun(host, ["--device", "watch-99", "--", "true"]).status, EXIT_USAGE);
   assert.deepEqual(host.calls(), []);
-  host.cleanup();
 });
 
 for (const signal of ["SIGTERM", "SIGINT"]) {
-  test(`${signal} stops the command, shuts down, deletes the temporary simulator, and frees the lock`, async () => {
-    const host = makeHost();
+  test(`${signal} stops the command, shuts down, deletes the temporary simulator, and frees the lock`, async (t) => {
+    const host = makeHost(t);
     const run = simRunAsync(host, ["--temp", "Apple Watch SE 3 (40mm)", "--", "sleep", "60"]);
     await waitFor(() => host.booted().length === 1);
     const lock = JSON.parse(readFileSync(host.holder, "utf8"));
@@ -290,8 +314,8 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
   });
 }
 
-test("of two runs that start together, one boots and the other is refused", async () => {
-  const host = makeHost();
+test("of two runs that start together, one boots and the other is refused", async (t) => {
+  const host = makeHost(t);
   const first = simRunAsync(host, ["--device", "watch-40", "--", "sleep", "60"]);
   const second = simRunAsync(host, ["--device", "watch-49", "--", "sleep", "60"]);
   await waitFor(() => host.booted().length === 1);
@@ -304,19 +328,17 @@ test("of two runs that start together, one boots and the other is refused", asyn
   await Promise.all([first.exit, second.exit]);
   assert.equal(host.booted().length, 0);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
 });
 
-test("--hold keeps the simulator for the given time, then shuts it down", () => {
-  const host = makeHost();
+test("--hold keeps the simulator for the given time, then shuts it down", (t) => {
+  const host = makeHost(t);
   const result = simRun(host, ["--device", "phone", "--hold", "0.2"]);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(host.calls().at(-1), `shutdown ${PHONE}`);
-  host.cleanup();
 });
 
-test("stop ends the run of the lock holder, and shuts down all simulators without a holder", async () => {
-  const host = makeHost();
+test("stop ends the run of the lock holder, and shuts down all simulators without a holder", async (t) => {
+  const host = makeHost(t);
   const run = simRunAsync(host, ["--device", "phone", "--hold", "60"]);
   await waitFor(() => host.booted().length === 1);
   assert.equal(JSON.parse(simRun(host, ["status"]).stdout).lock, "held");
@@ -331,11 +353,10 @@ test("stop ends the run of the lock holder, and shuts down all simulators withou
   assert.equal(host.calls().at(-1), "shutdown all");
   assert.equal(host.booted().length, 0);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
 });
 
-test("--slim applies the profile before the boot, and fails early without simslim", () => {
-  const host = makeHost({ simslim: true });
+test("--slim applies the profile before the boot, and fails early without simslim", (t) => {
+  const host = makeHost(t, { simslim: true });
   const result = simRun(host, ["--device", "watch-40", "--slim", "--", "true"]);
   assert.equal(result.status, 0, result.stderr);
   const calls = host.calls();
@@ -343,9 +364,8 @@ test("--slim applies the profile before the boot, and fails early without simsli
     call.startsWith(`simslim on ${WATCH_40} --no-boot --profile`),
   );
   assert.ok(slim !== -1 && slim < calls.indexOf(`boot ${WATCH_40}`), calls.join("\n"));
-  host.cleanup();
 
-  const bare = makeHost({ env: { PATH: "" } });
+  const bare = makeHost(t, { env: { PATH: "" } });
   bare.env.PATH = `${bare.dir}:/usr/bin:/bin`;
   const refused = spawnSync(
     process.execPath,
@@ -358,11 +378,10 @@ test("--slim applies the profile before the boot, and fails early without simsli
   assert.equal(refused.status, EXIT_USAGE);
   assert.match(refused.stderr, /needs simslim/);
   assert.deepEqual(bare.calls(), []);
-  bare.cleanup();
 });
 
-test("of several runs that start after a killed run, one boots", async () => {
-  const host = makeHost();
+test("of several runs that start after a killed run, one boots", async (t) => {
+  const host = makeHost(t);
   writeFileSync(host.holder, JSON.stringify({ pid: 1, udid: WATCH_49 }));
   const runs = [0, 1, 2, 3, 4].map(() =>
     simRunAsync(host, ["--device", "watch-40", "--", "sleep", "60"]),
@@ -385,5 +404,144 @@ test("of several runs that start after a killed run, one boots", async () => {
   await Promise.all(runs.map((run) => run.exit));
   assert.equal(host.booted().length, 0);
   assert.equal(existsSync(host.holder), false);
-  host.cleanup();
+});
+
+test("recovery deletes only a simulator with the temporary name of the killed run", (t) => {
+  for (const holder of [
+    { pid: 1, udid: PHONE, temporary: true },
+    { pid: 1, udid: PHONE, temporary: true, tempName: "leveret-sim-tmp-1-0a1b2c3d" },
+    { pid: 1, udid: PHONE, temporary: true, tempName: "phone" },
+  ]) {
+    const host = makeHost(t);
+    host.setState((state) => {
+      state.devices.find((device) => device.udid === PHONE).state = "Booted";
+    });
+    writeFileSync(host.holder, JSON.stringify(holder));
+    const result = simRun(host, ["--device", "watch-40", "--", "true"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(host.devices().length, 3, JSON.stringify(holder));
+    assert.equal(host.calls().includes(`delete ${PHONE}`), false);
+    assert.equal(host.calls()[0], `shutdown ${PHONE}`);
+  }
+});
+
+test("a killed run during the creation of a temporary simulator leaves no simulator", async (t) => {
+  const host = makeHost(t, { state: { createDelay: 2000 } });
+  const killed = simRunAsync(host, ["--temp", "Apple Watch SE 3 (40mm)", "--", "true"]);
+  await waitFor(() => host.devices().length === 4);
+  killed.child.kill("SIGKILL");
+  await killed.exit;
+  host.setState((state) => {
+    state.createDelay = 0;
+  });
+  const result = simRun(host, ["--device", "watch-40", "--", "true"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(host.devices().length, 3);
+});
+
+test("a failed shutdown, delete or inventory gives a failure and keeps the holder file", (t) => {
+  const cases = [
+    { args: ["--device", "watch-40"], state: { failShutdown: true }, command: "true" },
+    { args: ["--temp", "Apple Watch SE 3 (40mm)"], state: { failDelete: true }, command: "true" },
+    { args: ["--device", "watch-40"], state: {}, command: "touch $FAKE_DIR/fail-list" },
+  ];
+  for (const { args, state, command } of cases) {
+    const host = makeHost(t, { state });
+    host.env.FAKE_DIR = host.dir;
+    const result = simRun(host, [...args, "--", "sh", "-c", command]);
+    assert.equal(result.status, EXIT_SIMULATOR, `${JSON.stringify(state)} ${result.stderr}`);
+    assert.equal(typeof JSON.parse(readFileSync(host.holder, "utf8")).udid, "string");
+  }
+});
+
+test("a failed cleanup after a killed run stops the new run before a boot", (t) => {
+  const host = makeHost(t, { state: { failShutdown: true } });
+  host.setState((state) => {
+    state.devices.find((device) => device.udid === WATCH_49).state = "Booted";
+  });
+  writeFileSync(host.holder, JSON.stringify({ pid: 1, udid: WATCH_49 }));
+  const result = simRun(host, ["--device", "watch-40", "--", "true"]);
+  assert.equal(result.status, EXIT_SIMULATOR, result.stderr);
+  assert.equal(
+    host.calls().some((call) => call.startsWith("boot ")),
+    false,
+  );
+  assert.equal(JSON.parse(readFileSync(host.holder, "utf8")).udid, WATCH_49);
+});
+
+test("SIGTERM during the boot wait ends the wait and starts no command", async (t) => {
+  const host = makeHost(t, { state: { bootstatusDelay: 20_000 } });
+  const marker = join(host.dir, "started");
+  const run = simRunAsync(host, ["--device", "watch-40", "--", "touch", marker]);
+  await waitFor(() => host.calls().some((call) => call.startsWith("bootstatus ")));
+  const sent = process.hrtime.bigint();
+  run.child.kill("SIGTERM");
+  const result = await run.exit;
+  assert.equal(result.status, 143, result.stderr);
+  assert.ok(process.hrtime.bigint() - sent < 15_000_000_000n, "The run waited for the full boot.");
+  assert.equal(existsSync(marker), false);
+  assert.equal(host.booted().length, 0);
+  assert.equal(existsSync(host.holder), false);
+});
+
+test("a failed probe refuses the boot, and a failed inventory fails status", (t) => {
+  const blind = makeHost(t, { env: { FAKE_SYSCTL_FAIL: "1" } });
+  const refused = simRun(blind, ["--device", "watch-40", "--", "true"]);
+  assert.equal(refused.status, EXIT_REFUSED, refused.stderr);
+  assert.match(refused.stderr, /Cannot read/);
+  assert.deepEqual(blind.calls(), []);
+
+  const host = makeHost(t);
+  writeFileSync(join(host.dir, "fail-list"), "");
+  assert.equal(simRun(host, ["status"]).status, EXIT_SIMULATOR);
+});
+
+test("stop fails when it cannot name a live process of the holder", async (t) => {
+  const host = makeHost(t);
+  const run = simRunAsync(host, ["--device", "phone", "--hold", "60"]);
+  await waitFor(() => host.booted().length === 1);
+  writeFileSync(host.holder, JSON.stringify({ pid: 999_999, started: "Mon Jan  1 00:00:00 2024" }));
+  const result = simRun(host, ["stop"]);
+  assert.equal(result.status, EXIT_SIMULATOR, result.stderr);
+  assert.match(result.stderr, /names no live process/);
+  run.child.kill("SIGTERM");
+  await run.exit;
+  assert.equal(host.booted().length, 0);
+});
+
+test("a simulator name with dollar signs reaches the command unchanged", (t) => {
+  const priced = "DDDDDDDD-0000-0000-0000-000000000005";
+  const host = makeHost(t, {
+    devices: [{ udid: priced, name: "Price $$5 $&", state: "Shutdown", isAvailable: true }],
+  });
+  const out = join(host.dir, "out.txt");
+  const result = simRun(host, [
+    "--device",
+    priced,
+    "--",
+    "sh",
+    "-c",
+    `printf %s "$1" > ${out}`,
+    "sh",
+    "{name}",
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(out, "utf8"), "Price $$5 $&");
+});
+
+test("the tests leave no directory behind", () => {
+  const prefix = "leveret-sim-test-";
+  const before = spawnSync("sh", ["-c", `ls -d ${join(tmpdir(), prefix)}* 2>/dev/null | wc -l`], {
+    encoding: "utf8",
+  });
+  const inner = spawnSync(
+    process.execPath,
+    ["--test", "--test-name-pattern", "SIGTERM stops the command", fileURLToPath(import.meta.url)],
+    { encoding: "utf8" },
+  );
+  assert.equal(inner.status, 0, inner.stdout);
+  const after = spawnSync("sh", ["-c", `ls -d ${join(tmpdir(), prefix)}* 2>/dev/null | wc -l`], {
+    encoding: "utf8",
+  });
+  assert.ok(Number(after.stdout) <= Number(before.stdout), `${before.stdout} then ${after.stdout}`);
 });

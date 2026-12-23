@@ -46,6 +46,38 @@ test("allows the guard, a build, and simctl commands that boot nothing", () => {
   }
 });
 
+test("blocks a boot on more than one line, through xcrun, and through bootstatus", () => {
+  for (const command of [
+    "xcodebuild \\\n  -project apps/ios/Leveret.xcodeproj \\\n  -scheme Leveret \\\n  test > /tmp/test.log 2>&1",
+    "xcrun xcodebuild test -scheme Leveret > /tmp/test.log 2>&1",
+    "xcrun --sdk iphonesimulator xcodebuild test-without-building -scheme Leveret > /tmp/test.log 2>&1",
+    "xcrun simctl bootstatus ABC -b",
+    "xcrun simctl bootstatus ABC --boot",
+    "xcrun simctl bootstatus ABC -bd",
+    "xcrun \\\n  simctl boot ABC",
+    "env FOO=1 xcrun simctl boot ABC",
+    "xcodebuild test -scheme Leveret -destination 'platform=watchOS Simulator,name=Apple Watch SE 3 (40mm)' > /tmp/t.log 2>&1",
+    "bash <<'EOF'\nxcrun simctl boot ABC\nEOF",
+    'cat <<< "notes"\nxcrun simctl boot ABC',
+  ]) {
+    assert.match(denial(command) ?? "", /scripts\/sim-run\.mjs/, command);
+  }
+});
+
+test("allows commands that only name a boot action as data", () => {
+  for (const command of [
+    "xcrun simctl help boot",
+    "xcrun simctl bootstatus ABC",
+    "xcodebuild build -scheme test -destination 'generic/platform=iOS Simulator' > /tmp/build.log 2>&1",
+    "xcodebuild -scheme test -configuration test build > /tmp/build.log 2>&1",
+    "xcodebuild test -scheme LeveretMac -destination 'platform=macOS' > /tmp/test.log 2>&1",
+    "cat > /tmp/notes.md <<'EOF'\nRun xcrun simctl boot ABC by hand.\nxcodebuild test -scheme Leveret\nEOF",
+    "cat <<EOF > /tmp/notes.md\nxcrun simctl boot ABC\nEOF\necho done",
+  ]) {
+    assert.equal(denial(command), undefined, command);
+  }
+});
+
 test("keeps the rule for unbounded xcodebuild output", () => {
   assert.match(denial("xcodebuild -scheme Leveret build") ?? "", /Redirect noisy build output/);
 });
