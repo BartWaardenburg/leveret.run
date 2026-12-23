@@ -59,7 +59,7 @@ export const reviewStyle = `
 .rr-rv-edit .rr-field { gap: 6px; font-size: 12px; font-weight: 500; color: var(--color-label); }
 .rr-rv-edit .rr-input, .rr-rv-edit .rr-select { min-height: 36px; border-radius: 8px; }
 .rr-rv-edit input.rr-input { font-size: 14px; font-weight: 600; }
-.rr-rv-edit .rr-select { box-shadow: 0 1px 2px #1F1D1A1A, 0 0 0 1px #1F1D1A1F; }
+.rr-rv-edit .rr-select { box-shadow: var(--shadow-field); }
 .rr-rv-edit .rr-input:focus-visible, .rr-rv-edit .rr-select:focus-visible { box-shadow: ${FIELD_FOCUS}; }
 .rr-rv-edit textarea.rr-input { min-height: 52px; font-size: 13px; font-weight: 500; line-height: 18px; }
 .rr-rv-edit .rr-form-actions { justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--color-hairline); }
@@ -173,9 +173,10 @@ export const reviewStyle = `
 
 .rr-rv-steps { overflow: clip; }
 .rr-rv-table { width: 100%; border-collapse: collapse; }
-.rr-rv-table th { height: 34px; padding: 0 10px; border-bottom: 0; color: var(--color-label); ${MICRO} }
+.rr-rv-table :where(thead) th { height: 34px; padding: 0 10px; border-bottom: 0; color: var(--color-label); ${MICRO} }
 .rr-rv-table th[data-align="center"] { text-align: center; }
-.rr-rv-table td { height: 30px; padding: 0 10px; border-top: 1px solid var(--color-hairline); border-bottom: 0; font-size: 12px; font-variant-numeric: var(--font-numeric); }
+.rr-rv-table :where(tbody, tfoot) th { text-align: left; }
+.rr-rv-table td, .rr-rv-table :where(tbody, tfoot) th { height: 30px; padding: 0 10px; border-top: 1px solid var(--color-hairline); border-bottom: 0; font-size: 12px; font-variant-numeric: var(--font-numeric); }
 .rr-rv-table th:first-child, .rr-rv-table td:first-child { padding-left: 30px; }
 .rr-rv-table th:last-child, .rr-rv-table td:last-child { padding-right: 18px; }
 .rr-rv-table tbody tr:hover { background: #F7F5F0; }
@@ -185,12 +186,12 @@ export const reviewStyle = `
 .rr-rv-step small { color: var(--color-label); font-size: 11px; }
 .rr-rv-table tr[data-kind="work"] .rr-rv-step-name, .rr-rv-table tr[data-kind="work"] .rr-strong { font-weight: 600; }
 .rr-rv-table tr[data-kind="work"] .rr-strong { color: var(--color-deep-olive); }
-.rr-rv-target { text-align: center; }
+.rr-rv-table .rr-rv-target { text-align: center; }
 .rr-rv-target svg { display: inline-block; vertical-align: middle; }
 .rr-rv-in { font-weight: 600; }
 .rr-rv-off { color: var(--color-muted); }
-.rr-rv-table tfoot td { height: 34px; border-top: 1px solid var(--color-border); background: #FCFBF8; font-size: 12px; font-weight: 500; }
-.rr-rv-table tfoot td:first-child { padding-left: 30px; }
+.rr-rv-table tfoot :is(th, td) { height: 34px; border-top: 1px solid var(--color-border); background: #FCFBF8; font-size: 12px; font-weight: 500; }
+.rr-rv-table tfoot th:first-child { padding-left: 30px; }
 .rr-rv-table tfoot td:last-child { padding-right: 18px; }
 .rr-rv-table tfoot .rr-rv-step-name, .rr-rv-table tfoot .rr-strong { font-weight: 600; }
 .rr-rv-table tfoot .rr-strong { color: var(--color-deep-olive); }

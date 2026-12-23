@@ -3,6 +3,7 @@
  * artboard of the Paper design. Every rule sits
  * under `.rr-fit`, the root of the page, so no other page changes.
  */
+import { CONTROL_EDGE } from "@leveret/tokens/tokens";
 import { screenText } from "../../screenText.ts";
 
 /** The width of the column of the power duration card, in pixels. */
@@ -48,7 +49,7 @@ export const fitnessStyle = `
 .rr-fit-load-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .rr-fit-legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--color-label); font-size: 11px; font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-fit-swatch { display: inline-flex; flex: none; gap: 2px; }
-.rr-fit-legend-item[data-series="load"] .rr-fit-swatch { width: 8px; height: 10px; border-radius: 2px; background: var(--color-line); }
+.rr-fit-legend-item[data-series="load"] .rr-fit-swatch { width: 8px; height: 10px; border-radius: 2px; background: var(--color-line); box-shadow: inset 0 0 0 1px ${CONTROL_EDGE}; }
 .rr-fit-legend-item[data-series="fitness"] .rr-fit-swatch { width: 14px; height: 2.2px; background: var(--color-deep-olive); }
 .rr-fit-legend-item[data-series="fatigue"] .rr-fit-swatch { width: 14px; height: 1.5px; background: var(--color-deep-heather); }
 .rr-fit-swatch > i { display: block; width: 5px; height: 9px; border-radius: 1.5px; background: var(--color-olive); }
@@ -75,28 +76,28 @@ export const fitnessStyle = `
 .rr-fit-legend-type[data-type="unknown"], .rr-fit-type[data-type="unknown"] { color: var(--color-muted); box-shadow: inset 0 0 0 1px var(--color-tick); }
 .rr-fit-empty { margin: 0; padding: 14px 18px; }
 .rr-fit-table { min-width: 720px; }
-.rr-fit-table > * > tr > th { height: 34px; padding: 0 0 0 12px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
-.rr-fit-table > * > tr > td { height: 34px; padding: 0 0 0 12px; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 12px; line-height: 14px; white-space: nowrap; }
-.rr-fit-table > * > tr > th:first-child, .rr-fit-table > * > tr > td:first-child { padding-left: 18px; }
-.rr-fit-table > * > tr > th:last-child, .rr-fit-table > * > tr > td:last-child { padding-right: 18px; }
-.rr-fit-table .rr-num { text-align: right; }
-.rr-fit-table .rr-strong { font-weight: 600; }
+.rr-fit-table > thead > tr > th { height: 34px; padding: 0 0 0 12px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.rr-fit-table > tbody > tr > :is(th, td) { height: 34px; padding: 0 0 0 12px; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 12px; font-weight: 400; line-height: 14px; text-align: left; white-space: nowrap; }
+.rr-fit-table > thead > tr > th:first-child, .rr-fit-table > tbody > tr > :is(th, td):first-child { padding-left: 18px; }
+.rr-fit-table > thead > tr > th:last-child, .rr-fit-table > tbody > tr > :is(th, td):last-child { padding-right: 18px; }
+.rr-fit-table > * > tr > .rr-num { text-align: right; }
+.rr-fit-table > * > tr > .rr-strong { font-weight: 600; }
 .rr-fit-table .rr-fit-soft { color: var(--color-muted); }
 .rr-fit-col-type { width: 96px; }
 .rr-fit-col-effort { width: 84px; }
 .rr-fit-col-cp { width: 72px; }
-.rr-fit-table > * > tr > th.rr-fit-col-range { width: 180px; text-align: center; }
+.rr-fit-table > thead > tr > th.rr-fit-col-range { width: 180px; text-align: center; }
 .rr-fit-col-change { width: 76px; }
-.rr-fit-range-cell { text-align: center; }
+.rr-fit-table > * > tr > .rr-fit-range-cell { text-align: center; }
 .rr-fit-range-cell svg { display: inline-block; vertical-align: middle; }
 .rr-fit-date a { color: var(--color-ink); font-weight: 500; text-decoration: none; font-variant-numeric: var(--font-numeric); }
 .rr-fit-date a:hover { text-decoration: underline; }
-.rr-fit-table tr[data-newest="true"] td { background: var(--color-ground); }
+.rr-fit-table tr[data-newest="true"] :is(th, td) { background: var(--color-ground); }
 .rr-fit-table tr[data-newest="true"] .rr-fit-date a { font-weight: 600; }
-.rr-fit-change { font-weight: 600; }
+.rr-fit-table > * > tr > .rr-fit-change { font-weight: 600; }
 .rr-fit-change[data-tone="up"] { color: var(--color-olive); }
 .rr-fit-change[data-tone="down"] { color: var(--color-label); }
-.rr-fit-table tbody tr:not(.rr-fit-why):hover td { background: #F7F5F0; }
+.rr-fit-table tbody tr:not(.rr-fit-why):hover :is(th, td) { background: #F7F5F0; }
 
 .rr-fit-table > tbody > .rr-fit-why > td { height: auto; padding: 10px 18px; background: var(--color-ground); white-space: normal; }
 .rr-fit-why-body { display: flex; align-items: flex-start; gap: 24px; }

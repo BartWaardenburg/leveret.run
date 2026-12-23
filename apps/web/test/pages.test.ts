@@ -183,8 +183,8 @@ describe("the server render", () => {
       expect(page.body).toContain('data-tone="pr"');
       expect(page.body).toContain("12.35");
       expect(page.body).toContain("1:02:05");
-      expect(page.body).toContain(
-        'aria-label="Run signature: pace above the line, heart rate below"',
+      expect(page.body).toMatch(
+        /aria-label="Signature: pace \d+:\d{2} to \d+:\d{2} per km, heart rate \d+ to \d+ bpm"/u,
       );
       expect(page.body).toContain("Sign out");
     }),

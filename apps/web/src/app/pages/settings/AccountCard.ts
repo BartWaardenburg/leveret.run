@@ -403,7 +403,6 @@ const privacyCard = (
         ? null
         : h.dl.class("rr-set-facts").children(h.div(h.dt("Stored"), h.dd(storedText(counts)))),
       downloadLink(h, "privacy", accountExportHref(userId), EXPORT_FILENAME)
-        .attr("aria-label", "Export data")
         .class("rr-set-export")
         .children(
           h.span.class("rr-set-export-glyph").children(glyph(h, DOWNLOAD_PATHS)),

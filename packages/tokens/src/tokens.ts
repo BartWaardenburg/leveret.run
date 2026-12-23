@@ -222,8 +222,14 @@ export const radii: Readonly<Record<RadiusStep, number>> = {
   full: 9999,
 };
 
+/**
+ * The edge of a field, a switch and a pale chart bar on the web. WCAG 2.2
+ * (1.4.11) asks for 3:1 against the surface, the ground and the paper.
+ */
+export const CONTROL_EDGE = "#8E8578";
+
 /** The levels of elevation on the web. */
-export type ElevationStep = "card" | "control" | "button" | "thumb" | "well" | "knob";
+export type ElevationStep = "card" | "control" | "field" | "button" | "thumb" | "well" | "knob";
 
 /**
  * The shadows of the Paper design file, as CSS `box-shadow` values in ink
@@ -231,7 +237,8 @@ export type ElevationStep = "card" | "control" | "button" | "thumb" | "well" | "
  *
  * - `card` lifts a white card off the ground with a 1 px edge and two soft
  *   shadows.
- * - `control` is the edge of an input, a select, a switch and a quiet button.
+ * - `control` is the edge of a quiet button, a chip and the box around a switch.
+ * - `field` is the edge of an input, a select and a search.
  * - `button` is the edge of a solid deep olive button.
  * - `thumb` is the selected segment of a segmented control.
  * - `well` is the inset edge of the track of a segmented control.
@@ -243,6 +250,7 @@ export type ElevationStep = "card" | "control" | "button" | "thumb" | "well" | "
 export const elevations: Readonly<Record<ElevationStep, string>> = {
   card: "0 0 0 1px #1F1D1A12, 0 1px 1px #1F1D1A08, 0 3px 6px -2px #1F1D1A0D, 0 10px 24px -12px #1F1D1A1F",
   control: "0 1px 2px #1F1D1A1A, 0 0 0 1px #1F1D1A1F",
+  field: `0 1px 2px #1F1D1A1A, 0 0 0 1px ${CONTROL_EDGE}`,
   button: "inset 0 1px 0 #FFFFFF1F, 0 1px 2px #1F1D1A29",
   thumb: "0 1px 2px #1F1D1A1A, 0 0 0 0.5px #1F1D1A14",
   well: "inset 0 0 0 1px #1F1D1A0A",

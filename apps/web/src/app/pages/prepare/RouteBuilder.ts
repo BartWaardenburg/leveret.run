@@ -32,7 +32,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router } from "effect/ui";
+import { Command, Component, Head, Router } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { DownloadGpx } from "../../gpx.ts";
@@ -189,6 +189,10 @@ const isUnsaved = ({ base, builder: { draft }, name, save }: BuilderModel): bool
     ? draft.waypoints.length > 0 || Str.trim(name) !== ""
     : !Equal.equals(draft, base.draft) || name !== base.name;
 };
+
+/** The heading and the title of the page: a new route, or an edit of a saved route. */
+const builderTitle = (base: BuilderModel["base"]): string =>
+  base === null ? "New route" : "Edit route";
 
 /** The model of a builder without a route. */
 const NEW_ROUTE: BuilderModel = {
@@ -953,6 +957,7 @@ export const RouteBuilder = Html.component({
 })
   .make({
     init: ($) => $.set(openedModel($.props.saved)),
+    head: ({ model }) => [Head.title(builderTitle(model.base))],
     update: {
       LostMap: ($) => $.evolve({ mapFailed: true, camera: null }),
       ClickedMap: ($, { lat, lon, view }) => {
@@ -1156,8 +1161,9 @@ export const RouteBuilder = Html.component({
         }),
         h.section
           .class("rr-page", "rr-builder")
-          .attr("aria-label", model.base === null ? "New route" : "Edit route")
+          .attr("aria-label", builderTitle(model.base))
           .children(
+            h.h1.class("rr-visually-hidden").children(builderTitle(model.base)),
             h.div
               .class("rr-builder-main")
               .children(

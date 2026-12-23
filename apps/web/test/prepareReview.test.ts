@@ -134,7 +134,7 @@ layer(appTest("/prepare", api.layer), { buildPerTest: true })("the prepare page"
       yield* play.click(HtmlLocator.role("tab", { name: "Workouts" }));
       yield* play.change(HtmlLocator.label("Work (% CP)"), "140");
       yield* play
-        .expect(HtmlLocator.role("img", { name: "W' balance over the workout" }))
+        .expect(HtmlLocator.role("img", { name: /^W' balance over the workout: floor / }))
         .toHaveAttribute("preserveAspectRatio", "none");
       const chart = HtmlLocator.role("region", { name: "W' balance chart" });
       yield* play

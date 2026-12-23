@@ -29,7 +29,7 @@ import {
   settledCount,
   StravaReport,
 } from "../stravaImport.ts";
-import { ariaFlag, headCell, numberCell, pageHeading } from "../view.ts";
+import { ariaFlag, headCell, numberCell, pageHeading, rowHead } from "../view.ts";
 
 /** The import state of one chosen file. */
 const FileStatus = Schema.Literals(["importing", "imported", "duplicate", "failed"]);
@@ -300,7 +300,7 @@ const stravaTotals = <M>(h: Html.H<M>, name: string, report: StravaReport) => {
       h.thead(h.tr(headCell(h, "Result", false), headCell(h, "Activities", true))),
       h.tbody(
         Arr.map(rows, ([label, count]) =>
-          h.tr.key(label).children(h.td.children(label), numberCell(h, String(count))),
+          h.tr.key(label).children(rowHead(h).children(label), numberCell(h, String(count))),
         ),
       ),
     );
@@ -324,7 +324,7 @@ const stravaFailures = <M>(h: Html.H<M>, { failures }: StravaReport) =>
                 Arr.map(failures, ({ path, reason }, index) =>
                   h.tr
                     .key(`${index} ${path}`)
-                    .children(h.td.children(baseName(path)), h.td.children(reason)),
+                    .children(rowHead(h).children(baseName(path)), h.td.children(reason)),
                 ),
               ),
             ),
@@ -600,7 +600,7 @@ export const ImportPage = Html.component({
                         h.tr
                           .key(row.key)
                           .children(
-                            h.td.style({ fontWeight: "500" }).children(row.name),
+                            rowHead(h).style({ fontWeight: "500" }).children(row.name),
                             statusCell(h, row),
                             h.td.children(
                               row.runId === null

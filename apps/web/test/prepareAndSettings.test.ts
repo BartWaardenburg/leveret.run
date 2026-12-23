@@ -239,7 +239,7 @@ describe("the prepare page", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Reset" }));
         yield* play.expect(verdict).toHaveText("Feasible");
         yield* play
-          .expect(HtmlLocator.role("img", { name: "W' balance over the workout" }))
+          .expect(HtmlLocator.role("img", { name: /^W' balance over the workout: floor / }))
           .toExist();
       }),
     );

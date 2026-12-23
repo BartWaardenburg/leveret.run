@@ -20,7 +20,7 @@ import { Writer } from "../../pageUser.ts";
 import { POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { CHANGED_ELSEWHERE, send, writerOf } from "../../write.ts";
 import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
-import { ariaFlag } from "../../view.ts";
+import { ariaFlag, rowHead } from "../../view.ts";
 import {
   type BoundaryUnit,
   boundaryPct,
@@ -341,7 +341,7 @@ const zoneTable = (
           h.tbody(
             Arr.flatMap(rows, (row, index) => [
               h.tr.key(row.id).children(
-                h.td.children(
+                rowHead(h).children(
                   h.span.class("rr-set-zone-id").children(
                     h.span
                       .class("rr-set-zone-bar")

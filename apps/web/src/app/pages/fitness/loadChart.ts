@@ -4,7 +4,7 @@
  * the CP tests in ink, and the form as bars in a lane below.
  */
 import type { FitnessDailyPoint } from "@leveret/contract/Runs";
-import { fontStack, palette } from "@leveret/tokens/tokens";
+import { CONTROL_EDGE, fontStack, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -31,6 +31,9 @@ const FORM_UNIT = 1.6;
 
 /** The share of a day slot that a bar fills. */
 const BAR_SHARE = 0.69;
+
+/** The edge of a load bar, in screen pixels at each width. The pale fill alone has too little contrast. */
+const BAR_EDGE = 1;
 
 /** The faint ink of the grid lines and of the week lines. */
 const GRID = "rgb(31 29 26 / 13%)";
@@ -245,12 +248,15 @@ export const loadChart = <M>(
           day.load > 0
             ? [
                 h.rect.key(day.date).attrs({
-                  x: String(round(x(index) - barWidth / 2)),
-                  y: String(y(day.load)),
-                  width: String(barWidth),
-                  height: String(round(CHART.loadBase - y(day.load))),
+                  x: String(round(x(index) - barWidth / 2 + BAR_EDGE / 2)),
+                  y: String(round(y(day.load) + BAR_EDGE / 2)),
+                  width: String(round(barWidth - BAR_EDGE)),
+                  height: String(round(Math.max(0, CHART.loadBase - y(day.load) - BAR_EDGE / 2))),
                   rx: String(Math.min(2, barWidth / 2)),
                   fill: tests.has(day.date) ? palette.ink : palette.line,
+                  stroke: tests.has(day.date) ? palette.ink : CONTROL_EDGE,
+                  "stroke-width": String(BAR_EDGE),
+                  "vector-effect": "non-scaling-stroke",
                   "data-test": tests.has(day.date) ? "true" : undefined,
                 }),
               ]

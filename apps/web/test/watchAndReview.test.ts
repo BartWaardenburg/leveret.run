@@ -161,7 +161,7 @@ describe("the review of a workout run", () => {
               Arr.map(Locator.all(strip, Locator.tag("rect")), (rect) => rect.attrs?.["data-kind"]),
             ).toStrictEqual(["warmUp", "work", "coolDown"]);
             const chart = play.root.get(
-              HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
+              HtmlLocator.role("slider", { name: "Samples: Power, Heart rate, Pace" }),
             );
             const boundaries = Arr.flatMap(Locator.all(chart, Locator.tag("line")), (line) => {
               const value = line.attrs?.["data-boundary"];
@@ -212,7 +212,7 @@ describe("the review of a workout run", () => {
             Arr.map(Locator.all(strip, Locator.tag("text")), (text) => Locator.textOf(text)),
           ).toStrictEqual(["WARM-UP 3:20", "1", "COOL-DOWN 3:20"]);
           const chart = play.root.get(
-            HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
+            HtmlLocator.role("slider", { name: "Samples: Power, Heart rate, Pace" }),
           );
           expect(
             Arr.map(
@@ -223,11 +223,12 @@ describe("the review of a workout run", () => {
         }),
       );
 
-      it.effect("selects a range on the chart, with no sliders and no list of earlier runs", () =>
+      it.effect("selects a range on the chart, the only slider, with no list of earlier runs", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           // The Paper review has no start and end sliders under the chart and no earlier runs card.
-          yield* play.expect(HtmlLocator.role("slider")).toBeAbsent();
+          yield* play.expect(Locator.attr("type", "range")).toBeAbsent();
+          expect(play.root.all(HtmlLocator.role("slider"))).toStrictEqual([play.root.get(chart)]);
           yield* play
             .expect(HtmlLocator.role("heading", { name: "Earlier runs of this kind" }))
             .toBeAbsent();
@@ -392,7 +393,7 @@ describe("the review of a workout run", () => {
         const stripEdge = (offsets[0] ?? 0) + (first.x + first.width + second.x) / 2;
 
         const chart = play.root.get(
-          HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
+          HtmlLocator.role("slider", { name: "Samples: Power, Heart rate, Pace" }),
         );
         const lines = Arr.filter(
           Locator.all(chart, Locator.tag("line")),
@@ -413,7 +414,7 @@ describe("the review of a workout run", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play
-          .expect(HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }))
+          .expect(HtmlLocator.role("slider", { name: "Samples: Power, Heart rate, Pace" }))
           .toExist();
         yield* play.expect(HtmlLocator.role("table", { name: "Steps" })).toBeAbsent();
         yield* play

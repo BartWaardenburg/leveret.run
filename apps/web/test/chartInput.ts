@@ -39,7 +39,7 @@ export const chartKey = (key: string, shift = false): KeyDetails => ({
 });
 
 /** The streams chart of a run review. */
-export const chart = HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" });
+export const chart = HtmlLocator.role("slider", { name: "Samples: Power, Heart rate, Pace" });
 
 /** The width of the review chart in its drawing, and on the screen of these tests, in pixels. */
 const CHART_WIDTH = 1296;

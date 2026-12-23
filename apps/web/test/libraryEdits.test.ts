@@ -150,7 +150,7 @@ describe("the rename of a route", () => {
         yield* play.expect(nameField).toBeFocused();
         yield* play.type(nameField, "  Canal loop ");
         yield* play.click(button("Save name"));
-        yield* play.expect(heading("Canal loop", 3)).toExist();
+        yield* play.expect(heading("Canal loop", 2)).toExist();
         yield* play.expect(nameField).toBeAbsent();
         yield* play.expect(button("Rename Canal loop")).toBeFocused();
         expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
@@ -179,7 +179,7 @@ describe("the rename of a route", () => {
         yield* play.type(nameField, "Other");
         yield* play.click(button("Cancel"));
         yield* play.expect(nameField).toBeAbsent();
-        yield* play.expect(heading("River loop", 3)).toExist();
+        yield* play.expect(heading("River loop", 2)).toExist();
         expect(sent(api, "PATCH")).toStrictEqual([]);
       }),
   );
@@ -194,10 +194,10 @@ describe("the rename of a route", () => {
         server.routes = [{ ...sampleRoute, name: "Theirs", changeSeq: 9 }, drawn];
         yield* play.click(button("Save name"));
         yield* play.expect(alert).toHaveText("Changed elsewhere");
-        yield* play.expect(heading("Theirs", 3)).toExist();
+        yield* play.expect(heading("Theirs", 2)).toExist();
         expect(server.routes[0]?.name).toBe("Theirs");
         yield* play.click(button("Save name"));
-        yield* play.expect(heading("Mine", 3)).toExist();
+        yield* play.expect(heading("Mine", 2)).toExist();
       }),
   );
 });
@@ -214,7 +214,7 @@ describe("the focus after a slow answer", () => {
       yield* play.click(button("Save name"));
       yield* play.focus(railLink);
       yield* TestClock.adjust("1 second");
-      yield* play.expect(heading("Canal loop", 3)).toExist();
+      yield* play.expect(heading("Canal loop", 2)).toExist();
       yield* play.expect(railLink).toBeFocused();
     }),
   );
@@ -232,7 +232,7 @@ describe("the focus after a slow answer", () => {
       yield* play.click(button("Rename Dike route"));
       yield* play.type(dikeName, "Dike two");
       yield* TestClock.adjust("1 second");
-      yield* play.expect(heading("Canal loop", 3)).toExist();
+      yield* play.expect(heading("Canal loop", 2)).toExist();
       yield* play.expect(dikeName).toHaveValue("Dike two");
       yield* play.expect(dikeName).toBeFocused();
     }),
@@ -393,9 +393,12 @@ describe("the edit of a drawn route", () => {
         yield* play.click(button("Remove waypoint 3"));
         yield* passWait;
         yield* play.type(routeName, "Mine");
+        expect(play.root.head().title).toBe("Leveret: Edit route");
         server.routes = [sampleRoute];
         yield* play.click(button("Save route"));
         yield* play.expect(alert).toHaveText("Deleted elsewhere");
+        yield* play.expect(HtmlLocator.role("heading", { name: "New route", level: 1 })).toExist();
+        expect(play.root.head().title).toBe("Leveret: New route");
         yield* play.expect(button("Save as new route")).toBeFocused();
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;

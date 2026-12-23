@@ -7,7 +7,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ListRoutes, shownValue, userQueryArgs } from "../../leveret.ts";
 import { AppRoute } from "../../routes.ts";
@@ -59,6 +59,7 @@ export const RouteEditor = Html.component({
 })
   .make({
     init: () => ({ read: false, opened: null }),
+    head: ({ model }) => (model.opened === null ? [Head.title("Edit route")] : []),
     update: {
       ReadRoutes: ($) => {
         const found = routeIn($.queries.routes, $.props.routeId);

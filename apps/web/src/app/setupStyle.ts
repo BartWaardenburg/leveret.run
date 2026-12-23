@@ -8,8 +8,7 @@
  * Every class starts with `rr-set-`, `rr-onb-` or `rr-banner`.
  */
 
-/** The edge of an unchecked switch: a warm grey at 3:1 on white, as WCAG 1.4.11 asks. */
-const TRACK_EDGE = "#8E8578";
+import { CONTROL_EDGE } from "@leveret/tokens/tokens";
 
 /** The dark ochre text of a shoe near its limit, from the shoe catalog of the Paper design. */
 const OCHRE_TEXT = "#7A5A1E";
@@ -18,7 +17,7 @@ const OCHRE_TEXT = "#7A5A1E";
 const QUIET_RING = "0 1px 2px #1F1D1A1A, 0 0 0 1px #1F1D1A1F";
 
 /** The focus ring of a field: the control edge in olive. */
-const FOCUS_RING = "0 0 0 1.5px var(--color-olive), 0 1px 2px #1F1D1A1A";
+const FOCUS_RING = "0 0 0 2px var(--color-olive), 0 1px 2px #1F1D1A1A";
 
 /** The rules of the settings page. */
 const settingsRules = `
@@ -67,7 +66,7 @@ const settingsRules = `
 .rr-set-seg button:hover:not(:disabled) { color: var(--color-ink); }
 .rr-set-seg button[aria-pressed="true"] { background: var(--color-surface); color: var(--color-ink); font-weight: 600; box-shadow: 0 1px 2px #1F1D1A1A; }
 
-.rr-set-switch { position: relative; flex: none; width: 36px; height: 22px; margin: 0; border-radius: 11px; background: var(--color-well); box-shadow: inset 0 0 0 1px ${TRACK_EDGE}; appearance: none; cursor: pointer; transition: background-color 120ms ease; }
+.rr-set-switch { position: relative; flex: none; width: 36px; height: 22px; margin: 0; border-radius: 11px; background: var(--color-well); box-shadow: inset 0 0 0 1px ${CONTROL_EDGE}; appearance: none; cursor: pointer; transition: background-color 120ms ease; }
 .rr-set-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 9px; background: #FFFFFF; box-shadow: var(--shadow-knob); transition: transform 120ms ease; }
 .rr-set-switch:checked { background: var(--color-olive); box-shadow: none; }
 .rr-set-switch:checked::after { transform: translateX(14px); }
@@ -104,8 +103,8 @@ const settingsRules = `
 
 .rr-set-zones { display: flex; flex-direction: column; gap: 14px; margin: 18px 0 0; }
 .rr-set-zone-table { width: 100%; border-collapse: collapse; font-variant-numeric: var(--font-numeric); }
-.rr-set-zone-table th { padding: 0 10px 8px 0; color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; }
-.rr-set-zone-table td { padding: 8px 10px 8px 0; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap; vertical-align: middle; }
+.rr-set-zone-table :where(thead) th { padding: 0 10px 8px 0; color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; }
+.rr-set-zone-table td, .rr-set-zone-table :where(tbody) th { padding: 8px 10px 8px 0; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; vertical-align: middle; }
 .rr-set-zone-table th:first-child, .rr-set-zone-table td:first-child { width: 50px; }
 .rr-set-zone-table th:nth-child(3), .rr-set-zone-table td:nth-child(3) { width: 132px; }
 .rr-set-zone-table .rr-set-num { width: 56px; }
@@ -118,7 +117,7 @@ const settingsRules = `
 .rr-set-zone-from, .rr-set-zone-input { display: inline-grid; place-items: center; width: 54px; height: 30px; flex: none; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 .rr-set-zone-from { background: var(--color-ground); box-shadow: 0 0 0 1px var(--color-border); color: var(--color-label); }
 .rr-set-zone-to { color: var(--color-label); font-size: 12px; font-weight: 400; }
-.rr-set-zone-input { padding: 0 4px; border: 0; background: var(--color-well); color: var(--color-ink); text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.rr-set-zone-input { padding: 0 4px; border: 0; background: var(--color-well); box-shadow: 0 0 0 1px ${CONTROL_EDGE}; color: var(--color-ink); text-align: center; appearance: textfield; -moz-appearance: textfield; }
 .rr-set-zone-input::-webkit-inner-spin-button, .rr-set-zone-input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .rr-set-zone-input:focus-visible { outline: none; background: var(--color-surface); box-shadow: 0 0 0 1.5px var(--color-ink); }
 .rr-set-zone-input[aria-invalid="true"] { background: var(--color-surface); box-shadow: 0 0 0 1.5px var(--color-deep-heather); }
@@ -162,7 +161,7 @@ const settingsRules = `
 .rr-set-pair > * { flex: 1 1 0; min-width: 0; }
 .rr-set-field { display: flex; flex-direction: column; gap: 6px; }
 .rr-set-field-name { color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 16px; }
-.rr-set-well { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--radius-md); background: var(--color-well); color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
+.rr-set-well { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--radius-md); background: var(--color-well); box-shadow: 0 0 0 1px ${CONTROL_EDGE}; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
 .rr-set-well:focus-within { background: var(--color-surface); box-shadow: ${FOCUS_RING}; }
 .rr-set-well input { flex: 1 1 auto; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; font-variant-numeric: var(--font-numeric); appearance: textfield; -moz-appearance: textfield; }
 .rr-set-well input::-webkit-inner-spin-button, .rr-set-well input::-webkit-outer-spin-button { margin: 0; appearance: none; }
@@ -288,8 +287,8 @@ const onboardingRules = `
 .rr-onb-single { justify-items: center; }
 .rr-onb-single .rr-onb-card { width: min(100%, 432px); min-height: 0; }
 .rr-onb-code { display: flex; flex-direction: column; gap: 14px; }
-.rr-onb-code-panel { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 28px 16px 32px; border-radius: 16px; background: var(--color-ground); box-shadow: 0 0 0 1px var(--color-border); }
-.rr-onb-code-panel:focus-within { box-shadow: 0 0 0 1.5px var(--color-olive); }
+.rr-onb-code-panel { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 28px 16px 32px; border-radius: 16px; background: var(--color-ground); box-shadow: 0 0 0 1px ${CONTROL_EDGE}; }
+.rr-onb-code-panel:focus-within { box-shadow: 0 0 0 2px var(--color-olive); }
 .rr-onb-code-label { color: var(--color-label); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 16px; text-transform: uppercase; }
 .rr-onb-code-input { width: 100%; padding: 0; border: 0; background: transparent; color: var(--color-deep-olive); font: inherit; font-size: 56px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; line-height: 68px; text-align: center; }
 .rr-onb-code-input::placeholder { color: var(--color-tick); }
@@ -318,8 +317,8 @@ const onboardingRules = `
 .rr-imp-count { color: var(--color-ink); font-size: 13px; font-weight: 500; font-variant-numeric: var(--font-numeric); white-space: nowrap; }
 .rr-imp-failures { max-height: 320px; overflow-y: auto; }
 .rr-imp-failures .rr-table { width: 100%; }
-.rr-imp-failures .rr-table th { position: sticky; top: 0; z-index: 1; background: var(--color-surface); }
-.rr-imp-failures .rr-table td { height: 36px; white-space: normal; overflow-wrap: anywhere; }
+.rr-imp-failures .rr-table thead th { position: sticky; top: 0; z-index: 1; background: var(--color-surface); }
+.rr-imp-failures .rr-table :is(td, tbody th) { height: 36px; white-space: normal; overflow-wrap: anywhere; }
 .rr-imp-failures .rr-table :is(th, td):first-child { width: 45%; }
 .rr-imp-cp { max-width: 200px; }
 

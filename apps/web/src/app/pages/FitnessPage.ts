@@ -46,6 +46,7 @@ import {
   oldBanner,
   pageHeading,
   readFailure,
+  rowHead,
   unreadableNotice,
   valueText,
 } from "../view.ts";
@@ -552,7 +553,7 @@ const dailyTable = <M>(
           h.tbody(
             Arr.map(recent, (point) =>
               h.tr.key(point.date).children(
-                h.td(point.date),
+                rowHead(h).children(point.date),
                 h.td(
                   valueText(h, {
                     text: numberText(point.load, 1),

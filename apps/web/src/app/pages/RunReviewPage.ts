@@ -121,6 +121,7 @@ import {
   oldBanner,
   pageHeading,
   readFailure,
+  rowHead,
 } from "../view.ts";
 
 /** The width of the plot area of the streams chart, in pixels. */
@@ -510,7 +511,7 @@ const stepColumns = (
 
 /** The name cell of a row: the kind swatch, the name, and the plan below it. */
 const stepNameCell = <M>(h: Html.H<M>, kind: RunStepResult["kind"], name: string, plan: string) =>
-  h.td.children(
+  rowHead(h).children(
     h.span.class("rr-rv-step").children(
       h.span
         .class("rr-rv-step-swatch")
@@ -698,7 +699,7 @@ const lapsTable = <M>(
                 h.tr
                   .key(String(lap.stepIndex))
                   .children(
-                    h.td.children(h.span.class("rr-rv-step-name").children(lap.name)),
+                    rowHead(h).children(h.span.class("rr-rv-step-name").children(lap.name)),
                     numberCell(h, clockText(lap.actualDurationSec)),
                     numberCell(h, distanceNumber(lap.actualDistanceM, unit)),
                     numberCell(h, paceNumber(stepPace(lap), unit)),
@@ -1232,27 +1233,24 @@ const reviewTitle = <M>(
 
 /** The predicted time before and after the run. */
 const effectRow = (h: Html.H<ReviewMessage>, effect: PredictionEffect, unit: DistanceUnit) =>
-  h.section
-    .class("rr-card", "rr-rv-effect")
-    .attr("aria-label", "Prediction")
-    .children(
-      compareTable(h, {
-        label: "Prediction",
-        columns: ["Prediction", "Before", "After", "Change"],
-        strong: [1],
-        rows: [
-          {
-            key: "effect",
-            name: raceName(effect.distanceM, unit),
-            cells: [
-              clockText(effect.beforeSeconds),
-              clockText(effect.afterSeconds),
-              signedClock(Math.round(effect.afterSeconds) - Math.round(effect.beforeSeconds)),
-            ],
-          },
-        ],
-      }),
-    );
+  h.div.class("rr-card", "rr-rv-effect").children(
+    compareTable(h, {
+      label: "Prediction",
+      columns: ["Prediction", "Before", "After", "Change"],
+      strong: [1],
+      rows: [
+        {
+          key: "effect",
+          name: raceName(effect.distanceM, unit),
+          cells: [
+            clockText(effect.beforeSeconds),
+            clockText(effect.afterSeconds),
+            signedClock(Math.round(effect.afterSeconds) - Math.round(effect.beforeSeconds)),
+          ],
+        },
+      ],
+    }),
+  );
 
 /** The label of a run that lacks a stored part. */
 const incompleteLabel = (h: Html.H<ReviewMessage>, { incomplete }: PageState) =>

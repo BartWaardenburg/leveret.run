@@ -90,6 +90,9 @@ export const headCell = <M>(h: Html.H<M>, label: string, numeric: boolean): Cell
     .class(numeric && "rr-num")
     .children(label);
 
+/** The first cell of a table row: the head that names the row for a screen reader. */
+export const rowHead = <M>(h: Html.H<M>): Cell<M, "th"> => h.th.attr("scope", "row");
+
 /** A numeric cell of a data table, aligned to the right. */
 export const numberCell = <M>(
   h: Html.H<M>,

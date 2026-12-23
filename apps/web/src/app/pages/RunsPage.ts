@@ -257,6 +257,32 @@ const loadText = <M>(h: Html.H<M>, load: RunLoad | null) =>
     ? [MISSING]
     : valueText(h, { text: numberText(load.value), estimated: load.estimated });
 
+/** The lowest and the highest usable value of a series, or `null` without one. */
+const seriesRange = (
+  values: ReadonlyArray<number | null>,
+): { readonly low: number; readonly high: number } | null => {
+  const usable = Arr.filter(
+    Arr.map(values, finite),
+    (value): value is number => value !== null && value > 0,
+  );
+  return usable.length === 0 ? null : { low: Math.min(...usable), high: Math.max(...usable) };
+};
+
+/** The name of a run signature: the ranges that the bars draw. */
+const signatureLabel = ({ signature64 }: RunSummary, unit: DistanceUnit): string => {
+  const pace = seriesRange(signature64.paceSecPerKm);
+  const heartRate = seriesRange(signature64.heartRateBpm);
+  const paceText =
+    pace === null
+      ? "no pace"
+      : `pace ${paceNumber(pace.low, unit)} to ${paceNumber(pace.high, unit)} per ${unit}`;
+  const heartRateText =
+    heartRate === null
+      ? "no heart rate"
+      : `heart rate ${numberText(heartRate.low)} to ${numberText(heartRate.high)} bpm`;
+  return `Signature: ${paceText}, ${heartRateText}`;
+};
+
 /**
  * One run as a row of a week card: the day, the title, the family, the run
  * signature, the distance, the time, the pace, the power, the heart rate
@@ -323,7 +349,12 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
         .children(
           RunSignatureView(h, {
             key: run.id,
-            props: { pace: bars.pace, heartRate: bars.heartRate, ...SIGNATURE },
+            props: {
+              pace: bars.pace,
+              heartRate: bars.heartRate,
+              label: signatureLabel(run, unit),
+              ...SIGNATURE,
+            },
           }),
         ),
       numberCell(h, "distance", "Distance", distance, unit, true),

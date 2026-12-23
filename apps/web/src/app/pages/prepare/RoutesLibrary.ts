@@ -697,7 +697,7 @@ const routeCard = (
           h.div
             .class("rr-prep-route-title")
             .children(
-              h.h3(route.name),
+              h.h2(route.name),
               h.p.children(shapeGlyph(h, route.shape), SHAPE_NAMES[route.shape]),
             ),
           h.dl
