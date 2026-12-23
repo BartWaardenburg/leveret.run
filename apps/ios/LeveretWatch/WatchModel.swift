@@ -160,6 +160,7 @@ final class WatchModel {
     private var isUploading = false
     /// The moment from which the watch may send recordings again after the server limited the account.
     @ObservationIgnored private var uploadsResumeAt = Date.distantPast
+    @ObservationIgnored private var isEndingSessions = false
     @ObservationIgnored private let library = WatchFiles.planLibrary()
     /// The number of times that the plan went away. A result for an older number is late, and the model drops it.
     @ObservationIgnored private var planEpoch = 0
@@ -247,12 +248,14 @@ final class WatchModel {
     /// The pairing of a watch without a token.
     private var withoutToken: Pairing { owner == nil ? .unpaired : .sessionEnded }
 
-    /// Loads the prepared runs and sends the recordings when the application comes to the front, at most one
-    /// time per 30 seconds and never during a run.
+    /// Loads the prepared runs, sends the recordings and ends the old sessions when the application comes to the
+    /// front, at most one time per 30 seconds and never during a run.
     ///
     /// The model owns the work, so a view that goes away or an application that leaves the front stops no upload.
     func refreshAtFront(runOnScreen: Bool) {
-        guard pairing == .paired, refreshGate.opens(at: Date().timeIntervalSince1970, runOnScreen: runOnScreen) else { return }
+        guard refreshGate.opens(at: Date().timeIntervalSince1970, runOnScreen: runOnScreen) else { return }
+        Task { await endOldSessions() }
+        guard pairing == .paired else { return }
         Task {
             await refreshRuns()
             await uploadPending()
@@ -728,10 +731,18 @@ final class WatchModel {
 
     /// Forgets the token, the account, the prepared runs, the routes and the queue on the request of the runner.
     /// The recordings stay on disk.
+    ///
+    /// The watch forgets them at once. The server ends the session now, or later when no answer comes.
     func unpair() {
         guard activeRunId == nil else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         unpairedByRunner = true
-        unpairedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        unpairedAtMs = nowMs
+        if let token = TokenStore.read(), let serverURL {
+            var ended = TokenStore.readEnded()
+            ended.add(.init(token: token, serverURL: serverURL, endedAtMs: nowMs))
+            TokenStore.saveEnded(ended)
+        }
         pairingAttempt += 1
         pairingTask?.cancel()
         pairingTask = nil
@@ -747,6 +758,28 @@ final class WatchModel {
         pairing = .unpaired
         fetch = .idle
         reloadUploads()
+        Task { await endOldSessions() }
+    }
+
+    /// Ends on the server the sessions that the runner ended with ``unpair()``, each with its own token.
+    ///
+    /// A token goes away after the answer of the server. Without an answer it stays for the next try.
+    private func endOldSessions() async {
+        guard !isEndingSessions else { return }
+        isEndingSessions = true
+        defer { isEndingSessions = false }
+        var ended = TokenStore.readEnded()
+        guard !ended.isEmpty else { return }
+        ended.prune(nowMs: Int64(Date().timeIntervalSince1970 * 1000), activeToken: TokenStore.read())
+        TokenStore.saveEnded(ended)
+        for session in ended.sessions {
+            let service = WatchService(serverURL: session.serverURL, token: { session.token })
+            guard (try? await service.endSession()) != nil else { continue }
+            // Another unpairing can add a session during the request.
+            var current = TokenStore.readEnded()
+            current.remove(token: session.token)
+            TokenStore.saveEnded(current)
+        }
     }
 
     private static let unpairedKey = "run.leveret.watch.unpairedByRunner"
