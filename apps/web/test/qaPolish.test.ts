@@ -244,7 +244,11 @@ describe("QA polish across web pages", () => {
           const firstLink = Option.getOrUndefined(
             Arr.findFirst(play.root.all(Locator.tag("a")), (node) => {
               const href = node.attrs?.["href"];
-              return typeof href === "string" && Str.startsWith("/runs/")(href);
+              return (
+                typeof href === "string" &&
+                Str.startsWith("/runs/")(href) &&
+                href !== AppRoute.Trash.href()
+              );
             }),
           );
           expect(firstLink?.attrs?.["title"]).toBeDefined();

@@ -67,6 +67,7 @@ const signedIn = (): ApiFake => apiRoutes(signedInRoutes);
 const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/", "tempo.fit"],
   ["/runs", "tempo.fit"],
+  ["/runs/trash", "Days left"],
   ["/prepare", "River loop"],
   ["/plan", "Race power plan"],
   ["/settings", "Power zones"],
@@ -93,6 +94,26 @@ const unreachableApi = Layer.succeed(
 const planRoutes = {
   ...prepareRoutes,
   "/plan": { status: 200, body: { version: 1, plan: samplePlan } },
+  "/trash/runs": {
+    status: 200,
+    body: {
+      version: 1,
+      runs: [
+        {
+          id: "run_deleted",
+          filename: "dike.fit",
+          startedAt: 1_792_049_400_000,
+          localDate: "2026-10-15",
+          timeZone: "UTC",
+          distanceM: 8000,
+          durationSec: 2400,
+          deletedAt: 1_797_000_000_000,
+          purgeAfter: 1_799_592_000_000,
+          daysLeft: 25,
+        },
+      ],
+    },
+  },
 };
 
 /** The comparison of the workout run with an equal earlier session that has these steps. */

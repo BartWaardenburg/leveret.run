@@ -384,3 +384,23 @@ export const signedClock = (seconds: number): string => {
   const whole = Math.round(seconds);
   return whole === 0 ? "0:00" : `${whole > 0 ? "+" : "\u2212"}${clockText(Math.abs(whole))}`;
 };
+
+/** The long name and the short label of each standard distance of the records. */
+const DISTANCES: Readonly<Record<number, { readonly name: string; readonly label: string }>> = {
+  400: { name: "400 m", label: "400 m" },
+  1000: { name: "1 km", label: "1K" },
+  5000: { name: "5 km", label: "5K" },
+  10000: { name: "10 km", label: "10K" },
+  15000: { name: "15 km", label: "15K" },
+  21097: { name: "Half marathon", label: "Half" },
+  42195: { name: "Marathon", label: "Marathon" },
+};
+
+/** The long name and the short label of a standard distance. */
+export const standardDistance = (
+  distanceM: number,
+): { readonly name: string; readonly label: string } =>
+  DISTANCES[distanceM] ?? {
+    name: distanceM < 1000 ? `${distanceM} m` : `${numberText(distanceM / 1000, 1)} km`,
+    label: distanceM < 1000 ? `${distanceM} m` : `${numberText(distanceM / 1000, 1)}K`,
+  };

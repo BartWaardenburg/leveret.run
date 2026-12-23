@@ -9,8 +9,9 @@ export type PrepareTab = typeof PrepareTab.Type;
 /** The routes of the web application. `/*` is the catch-all. */
 export const AppRoute = Route.union({
   Home: Route.make("/"),
-  /** `deleted` says that the runner comes from a run that is now deleted. */
+  /** `deleted` is the run that the runner just deleted: the page offers its restore. */
   Runs: Route.make("/runs", { search: { deleted: Schema.optional(Schema.String) } }),
+  Trash: Route.make("/runs/trash"),
   RunReview: Route.make("/runs/:runId", { params: { runId: Schema.NonEmptyString } }),
   Import: Route.make("/import"),
   Fitness: Route.make("/fitness"),

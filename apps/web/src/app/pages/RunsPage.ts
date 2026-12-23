@@ -49,7 +49,16 @@ import {
   shownSettings,
   shownValue,
 } from "../leveret.ts";
+import { focusWhenLost } from "../focus.ts";
 import { AppRoute } from "../routes.ts";
+import {
+  keptNotice,
+  RESTORED_RUN_REF,
+  restoreRun,
+  restoreRunLayer,
+  TrashNotice,
+  undoNotice,
+} from "../runTrash.ts";
 import {
   type BestEffort,
   bestEfforts,
@@ -109,7 +118,9 @@ const RunsMessage = UiSchema.TaggedEnum({
   ChoseSurface: { value: Schema.String },
   ToggledBests: { on: Schema.Boolean },
   ClearedFilters: {},
-  ShowedDeleted: {},
+  ShowedDeleted: { runId: Schema.String },
+  ClickedUndo: { runId: Schema.String },
+  AnsweredUndo: { notice: TrashNotice },
   ReadClock: { now: Schema.Finite },
 });
 
@@ -545,6 +556,13 @@ const familyTabs = (h: Html.H<RunsMessage>, family: typeof FamilyFilter.Type) =>
       ),
     );
 
+/** The link to the deleted runs. */
+const trashLink = <M>(h: Html.H<M>) =>
+  h.a
+    .class("rr-button", "rr-button-quiet")
+    .attr("href", AppRoute.Trash.href())
+    .children(icon(h, "trash", 14), "Trash");
+
 /** The filter bar of the runs list: the search field, the shoe and surface selects, and the PR switch. */
 const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter, choices: FilterChoices) =>
   h.div
@@ -587,6 +605,7 @@ const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter, choices: FilterChoic
         .class("rr-button", "rr-button-quiet")
         .attr("href", AppRoute.Import.href())
         .children(icon(h, "import", 14), "Import"),
+      trashLink(h),
     );
 
 /** The runs that match the filter, or `null` before the list has loaded. */
@@ -659,6 +678,7 @@ const emptyState = <M>(h: Html.H<M>) =>
             .class("rr-button", "rr-button-quiet")
             .attr("href", AppRoute.Watch.href())
             .children(icon(h, "watch", 18), "Pair Watch"),
+          trashLink(h),
         ),
       ),
       h.ol
@@ -704,12 +724,6 @@ const runsList = (
           ),
   );
 
-/** The message after the delete of a run, or `null`. */
-const deletedNotice = <M>(h: Html.H<M>, deleted: boolean) =>
-  deleted
-    ? h.p.key("deleted").attr("role", "status").class("rr-status").children("Run deleted.")
-    : null;
-
 /**
  * The runs of the user, newest first, in a card per week with one shared
  * column head, as in the Paper design. A family segmented control, a search
@@ -721,8 +735,8 @@ export const RunsPage = Html.component({
   props: Schema.Struct({
     userId: Schema.String,
     shown: Schema.Boolean,
-    /** The runner comes from a run that is now deleted. */
-    deleted: Schema.Boolean,
+    /** The run that the runner just deleted, or `null`. */
+    deleted: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({
     query: Schema.String,
@@ -731,11 +745,11 @@ export const RunsPage = Html.component({
     surface: SurfaceFilter,
     bestsOnly: Schema.Boolean,
     now: Schema.NullOr(Schema.Finite),
-    /** The page tells that a run is deleted. The URL no longer does. */
-    deleted: Schema.Boolean,
+    /** The run that the runner just deleted. The URL no longer names it. */
+    notice: TrashNotice,
   }),
   message: RunsMessage,
-  restore: (model) => ({ ...model, deleted: false }),
+  restore: (model) => ({ ...model, notice: keptNotice(model.notice) }),
   queries: {
     runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
     fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) },
@@ -744,7 +758,8 @@ export const RunsPage = Html.component({
   },
 })
   .make({
-    init: ($) => $.set({ ...NO_FILTER, now: null, deleted: false }).run(ReadClock.make({})),
+    init: ($) =>
+      $.set({ ...NO_FILTER, now: null, notice: TrashNotice.None() }).run(ReadClock.make({})),
     update: {
       UpdatedQuery: ($, { text }) => $.evolve({ query: text }),
       ChoseFamily: ($, { value }) => $.evolve({ family: familyChoice(value) }),
@@ -754,16 +769,26 @@ export const RunsPage = Html.component({
       ClearedFilters: ($) => $.evolve(NO_FILTER),
       ReadClock: ($, { now }) => $.evolve({ now }),
       // Without `deleted` in the URL, a reload or Back does not show the message again.
-      ShowedDeleted: ($) =>
-        $.evolve({ deleted: true }).run(AppNavigation.Runs.replace().pipe(Command.asNoop)),
+      ShowedDeleted: ($, { runId }) =>
+        $.evolve({ notice: () => TrashNotice.Deleted({ runId }) }).run(
+          AppNavigation.Runs.replace().pipe(Command.asNoop),
+        ),
+      ClickedUndo: ($, { runId }) =>
+        $.model.notice._tag === "Restoring"
+          ? $.evolve({})
+          : $.evolve({ notice: () => TrashNotice.Restoring({ runId }) }).run(
+              restoreRun($.props.userId, runId, (notice) => RunsMessage.AnsweredUndo({ notice })),
+            ),
+      AnsweredUndo: ($, { notice }) =>
+        $.evolve({ notice: () => notice }).run(focusWhenLost(RESTORED_RUN_REF)),
     },
-    subscriptions: ({ props }) => [
-      props.shown && clockSubscription((now) => RunsMessage.ReadClock({ now })),
-      props.shown &&
-        props.deleted &&
+    subscriptions: ({ props: { shown, deleted } }) => [
+      shown && clockSubscription((now) => RunsMessage.ReadClock({ now })),
+      shown &&
+        deleted !== null &&
         Subscription.make(
-          "showed-deleted",
-          Stream.sync(() => RunsMessage.ShowedDeleted()),
+          `showed-deleted-${deleted}`,
+          Stream.sync(() => RunsMessage.ShowedDeleted({ runId: deleted })),
         ),
     ],
     head: () => [Head.title("Runs")],
@@ -786,7 +811,11 @@ export const RunsPage = Html.component({
           shown === null ? null : shown.length,
           model,
         ),
-        deletedNotice(h, h.props.deleted || model.deleted),
+        undoNotice(
+          h,
+          h.props.deleted === null ? model.notice : TrashNotice.Deleted({ runId: h.props.deleted }),
+          (runId) => RunsMessage.ClickedUndo({ runId }),
+        ),
         oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.shoes, h.queries.settings]),
         unreadableNotice(h, "run", document?.unreadableIds),
         AsyncResult.match(keptResult(h.queries.runs), {
@@ -802,6 +831,12 @@ export const RunsPage = Html.component({
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(ListRuns.layer, GetFitness.layer, ListShoes.layer, GetSettings.layer),
+      Layer.mergeAll(
+        ListRuns.layer,
+        GetFitness.layer,
+        ListShoes.layer,
+        GetSettings.layer,
+        restoreRunLayer,
+      ),
     ),
   );
