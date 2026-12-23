@@ -131,8 +131,16 @@ export const readRange = (monday: string): DayRange => ({
   to: addDays(monday, 34),
 });
 
-/** The days that the week plan reads while it shows this week. The cards share this one read. */
-export const thisWeekRange = (today: string): DayRange => readRange(mondayOfDay(today));
+/**
+ * The read of the week plan that starts a number of weeks from the week of
+ * today, or none before the day is known. The cards share the read of this week.
+ */
+export const weekArgs = (
+  userId: string,
+  today: string | null,
+  offset: number,
+): (DayRange & { readonly userId: string }) | undefined =>
+  today === null ? undefined : { userId, ...readRange(addDays(mondayOfDay(today), offset * 7)) };
 
 /** The seven days from a Monday. A recorded run with a plan shows on the day of its plan only. */
 export const weekDays = (monday: string, sources: WeekSources): ReadonlyArray<WeekDay> => {

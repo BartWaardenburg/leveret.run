@@ -30,6 +30,7 @@ export const weekStyle = `
 .rr-cal-name:is(a, button:enabled):hover { color: var(--color-deep-olive); text-decoration: underline; }
 .rr-cal-entry[data-state="skipped"] .rr-cal-name { color: var(--color-muted); }
 .rr-cal-route { min-width: 0; color: var(--color-muted); font-size: 12px; overflow-wrap: anywhere; }
+.rr-cal-target { min-width: 0; color: var(--color-ink); font-size: 12px; font-variant-numeric: var(--font-numeric); overflow-wrap: anywhere; }
 .rr-cal-removed { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 6px; color: var(--color-muted); font-size: 13px; overflow-wrap: anywhere; }
 .rr-cal-removed > span { display: grid; gap: 6px; min-width: 0; }
 .rr-cal-tag { color: var(--color-muted); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }

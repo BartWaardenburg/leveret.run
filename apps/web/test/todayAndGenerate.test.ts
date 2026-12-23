@@ -96,7 +96,8 @@ describe("the workouts for today", () => {
         const add = play.root.all(inToday(HtmlLocator.role("button")));
         expect(add).toHaveLength(2);
         yield* play.click(button(`Add ${workoutOf("tempo").name}`));
-        yield* play.expect(today).toBeAbsent();
+        yield* play.expect(inToday(HtmlLocator.role("table", { name: "Steps" }))).toExist();
+        yield* play.expect(button(`Add ${workoutOf("tempo").name}`)).toBeAbsent();
         expect(Arr.map(server.runs, ({ date, status }) => [date, status])).toStrictEqual([
           [TODAY, "planned"],
         ]);
@@ -106,14 +107,15 @@ describe("the workouts for today", () => {
   );
 
   pageTest(
-    "do not show on a day with a planned run",
+    "give their place to the planned run of the day",
     (server) => {
       server.candidates = candidates;
       server.runs = [plannedRun("plan-today", TODAY, "easy")];
     },
     (play, _server, api) =>
       Effect.gen(function* () {
-        yield* play.expect(today).toBeAbsent();
+        yield* play.expect(inToday(HtmlLocator.role("table", { name: "Steps" }))).toExist();
+        yield* play.expect(inToday(button(`Add ${workoutOf("easy").name}`))).toBeAbsent();
         expect(sentTo(api, "/workouts/today")).toHaveLength(0);
       }),
   );
@@ -140,7 +142,8 @@ describe("the workouts for today", () => {
         yield* play.expect(inToday(alert)).toHaveText(/Leveret does not answer\./u);
         server.weekHangs = false;
         yield* play.click(inToday(button("Retry")));
-        yield* play.expect(today).toBeAbsent();
+        yield* play.expect(inToday(HtmlLocator.role("table", { name: "Steps" }))).toExist();
+        yield* play.expect(inToday(alert)).toBeAbsent();
         expect(server.runs).toHaveLength(1);
       }),
   );

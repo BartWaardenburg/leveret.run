@@ -17,7 +17,8 @@ import { blockColor } from "../../miniStrip.ts";
 import { addDays, dateMillis } from "../../plan.ts";
 import { AppRoute } from "../../routes.ts";
 import { FAMILY_NAMES, type RunLoad } from "../../runStats.ts";
-import { distanceNumber } from "../../units.ts";
+import { rangeWithUnit, rowExtent, stepRows, workRow } from "../../stepRows.ts";
+import { distanceNumber, type PowerDisplay } from "../../units.ts";
 import { headCell, numberCell, type ValueText } from "../../view.ts";
 import { plannedBlocks } from "../../workoutCatalogue.ts";
 import { rampOf, type WeekDay, type WeekEntry, type WeekTotals } from "./week.ts";
@@ -54,6 +55,8 @@ interface WeekActions<M> {
 /** What the cards of the week share. */
 export interface WeekContext<M> {
   readonly unit: DistanceUnit;
+  /** How the targets show. */
+  readonly display: PowerDisplay;
   /** `true` while no change is possible. */
   readonly blocked: boolean;
   /** The day that takes the focus after its sheet closed, or `null`. */
@@ -131,6 +134,23 @@ const volumeTable = <M>(h: Html.H<M>, entry: WeekEntry, unit: DistanceUnit) => {
     );
 };
 
+/**
+ * The target of the first work step of a planned run. A done or a skipped run
+ * shows none, because the server resolves the steps with the CP of today.
+ */
+const targetLine = <M>(h: Html.H<M>, entry: WeekEntry, { display, unit }: WeekContext<M>) => {
+  if (entry.state !== "planned" || entry.scheduled === null) {
+    return null;
+  }
+  const { workout, steps } = entry.scheduled;
+  const row = workRow(stepRows(workout, steps, { display, unit }));
+  return row === null || row.target === null
+    ? null
+    : h.div
+        .class("rr-cal-target")
+        .children(Str.trim(`${rowExtent(row)} ${rangeWithUnit(row.target)}`));
+};
+
 /** The name of a run: a link to its review, or the button that opens the plan. */
 const entryName = <M>(h: Html.H<M>, entry: WeekEntry, context: WeekContext<M>) => {
   const { runId, scheduled } = entry;
@@ -195,6 +215,7 @@ const entryCard = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: Wee
           entry.scheduled?.locked === true ? lockMark(h) : null,
         ),
       entry.routeName === null ? null : h.div.class("rr-cal-route").children(entry.routeName),
+      targetLine(h, entry, context),
       entry.state === "skipped" ? h.span.class("rr-cal-tag").children("Skipped") : null,
       h.div
         .class("rr-cal-values")

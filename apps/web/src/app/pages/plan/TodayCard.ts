@@ -1,6 +1,6 @@
 /**
- * The workouts for today on the plan page. The card shows while the day has
- * no run of its own. `Add` plans the workout on today.
+ * Today on the plan page: the planned and the recorded runs of the day, or
+ * the workouts that fit a day without a run. `Add` plans the workout on today.
  */
 import type { TodaySuggestionDocument, WorkoutCandidate } from "@leveret/contract/Generation";
 import {
@@ -17,11 +17,10 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Component, Subscription, UiSchema } from "effect/ui";
+import { Command, Component, Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "../../clock.ts";
-import { runDay } from "../../days.ts";
-import { numberText } from "../../format.ts";
+import { numberText, signedWhole } from "../../format.ts";
 import { focusWhenLost } from "../../focus.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import {
@@ -43,9 +42,13 @@ import {
   ScheduleWrite,
   sendSubmission,
   Submission,
+  targetDisplay,
   todayOf,
   WriteSchedule,
 } from "../../scheduled.ts";
+import { stepRows, stepsLine, type TargetUnits } from "../../stepRows.ts";
+import { type DayRun, runsOfDay } from "../../todayRun.ts";
+import { unitOf } from "../../units.ts";
 import { afterAnswer, keptWrite, newId, writeFailure } from "../../write.ts";
 import {
   cardHeading,
@@ -55,7 +58,8 @@ import {
   oldBanner,
   unreadableNotice,
 } from "../../view.ts";
-import { thisWeekRange } from "./week.ts";
+import { TodayRun } from "./TodayRun.ts";
+import { weekArgs } from "./week.ts";
 
 const TodayMessage = UiSchema.TaggedEnum({
   ReadClock: { now: Schema.Finite },
@@ -105,37 +109,46 @@ type WeekResult = AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>;
 /** The scheduled runs of the read week, or none. */
 const weekRuns = (week: WeekResult): ReadonlyArray<ScheduledRun> => shownValue(week)?.runs ?? [];
 
-/** Tells if the day has a planned, a done or a recorded run. `null` until both lists loaded. */
-const hasRun = (
+/** The planned, the done and the recorded runs of the day. `null` until both lists loaded. */
+const todayRuns = (
   today: string | null,
   week: WeekResult,
   runs: ReturnType<typeof shownRuns>,
-): boolean | null =>
+): ReadonlyArray<DayRun> | null =>
   today === null || runs === null || shownValue(week) === null
     ? null
-    : Arr.some(weekRuns(week), (run) => run.date === today && run.status !== "skipped") ||
-      Arr.some(runs, (run) => runDay(run) === today);
+    : runsOfDay(today, weekRuns(week), runs);
 
-/** Tells if the day has a run, or if a list that tells it did not load. */
+/** Tells if a list that tells the runs of the day did not load. */
 const isHidden = (
-  busy: boolean | null,
+  dayRuns: ReadonlyArray<DayRun> | null,
   week: WeekResult,
   runs: AsyncResult.AsyncResult<unknown, unknown>,
-): boolean =>
-  busy === true || (busy === null && (AsyncResult.isFailure(week) || AsyncResult.isFailure(runs)));
+): boolean => dayRuns === null && (AsyncResult.isFailure(week) || AsyncResult.isFailure(runs));
+
+/** Why a workout fits the day, per rule of ADR 0011. A rule without a name shows no reason. */
+const REASONS: Readonly<Record<string, string>> = {
+  T1: "No CP",
+  "race-week": "Race week",
+  T2: "Recovery day",
+  T4: "Long run of the week",
+  T5: "Hard run of the phase",
+  T6: "Fits any day",
+};
 
 /** What the `Add` buttons show. */
 interface AddState {
   readonly blocked: boolean;
   readonly added: Added;
+  readonly units: TargetUnits;
 }
 
-/** One workout: its family and name over its strip, the time, the load and the button. */
+/** One workout: its family, name and reason over its steps, the time, the load and the button. */
 const candidateRow = (
   h: Html.H<TodayMessage>,
-  { source, workout, totals }: WorkoutCandidate,
+  { source, workout, steps, rule, totals }: WorkoutCandidate,
   index: number,
-  { blocked, added }: AddState,
+  { blocked, added, units }: AddState,
 ) => {
   const isAdded = added._tag === "Waiting" && Equal.equals(added.source, source);
   return h.tr.key(String(index)).children(
@@ -144,8 +157,15 @@ const candidateRow = (
       .children(
         h.div
           .class("rr-today-name")
-          .children(familyBadge(h, workout.family), h.span.children(workout.name)),
+          .children(
+            familyBadge(h, workout.family),
+            h.span.children(workout.name),
+            REASONS[rule] === undefined
+              ? null
+              : h.span.class("rr-today-reason").children(REASONS[rule]),
+          ),
         miniStrip(h, workout),
+        h.p.class("rr-today-steps").children(stepsLine(stepRows(workout, steps, units))),
       ),
     numberCell(h, totals.seconds === undefined ? "" : numberText(totals.seconds / 60), true),
     numberCell(h, totals.load === undefined ? "" : numberText(totals.load), true),
@@ -187,6 +207,21 @@ const candidatesTable = (
         ),
     );
 
+/** The form of the runner and the load that the week has left, when the server knows them. */
+const dayFacts = (h: Html.H<TodayMessage>, { form, weekLoadLeft }: TodaySuggestionDocument) =>
+  form === undefined && weekLoadLeft === undefined
+    ? null
+    : h.dl
+        .class("rr-today-facts")
+        .children(
+          form === undefined
+            ? null
+            : h.div.key("form").children(h.dt("Form"), h.dd(signedWhole(form))),
+          weekLoadLeft === undefined
+            ? null
+            : h.div.key("left").children(h.dt("Week load left"), h.dd(numberText(weekLoadLeft))),
+        );
+
 /** The write that did not succeed, with its retry. */
 const failedAdd = (h: Html.H<TodayMessage>, write: ScheduleWrite) => {
   const failure = writeFailure(write);
@@ -216,27 +251,38 @@ const failedAdd = (h: Html.H<TodayMessage>, write: ScheduleWrite) => {
         );
 };
 
-/** The workouts, `Rest` without one, or the state of their read. */
+/** The facts of the day and its workouts, `Rest` without one, or the state of their read. */
 const todayContent = (
   h: Html.H<TodayMessage>,
   today: AsyncResult.AsyncResult<TodaySuggestionDocument, unknown>,
-  { blocked, added }: AddState,
-) => {
+  { blocked, added, units }: AddState,
+): ReadonlyArray<View.Content<TodayMessage> | null> => {
   const document = shownValue(today);
   if (document !== null) {
-    return document.candidates.length === 0
-      ? // The run that cannot be read can be on this day, so the day is no rest day.
-        document.unreadableIds === undefined
-        ? h.p.class("rr-muted", "rr-today-rest").children("Rest")
-        : null
-      : candidatesTable(h, document.candidates, { blocked: blocked || isOld(today), added });
+    return [
+      oldBanner(h, [today]),
+      unreadableNotice(h, "run", document.unreadableIds),
+      dayFacts(h, document),
+      document.candidates.length === 0
+        ? // The run that cannot be read can be on this day, so the day is no rest day.
+          document.unreadableIds === undefined
+          ? h.p.class("rr-muted", "rr-today-rest").children("Rest")
+          : null
+        : candidatesTable(h, document.candidates, {
+            blocked: blocked || isOld(today),
+            added,
+            units,
+          }),
+    ];
   }
-  return AsyncResult.isFailure(today)
-    ? OfflineBanner(h, { key: "today", props: { loss: "list" } })
-    : h.div
-        .class("rr-plan-gap")
-        .attr("aria-busy", "true")
-        .children(h.i.class("rr-skeleton"), h.i.class("rr-skeleton"));
+  return [
+    AsyncResult.isFailure(today)
+      ? OfflineBanner(h, { key: "today", props: { loss: "list" } })
+      : h.div
+          .class("rr-plan-gap")
+          .attr("aria-busy", "true")
+          .children(h.i.class("rr-skeleton"), h.i.class("rr-skeleton")),
+  ];
 };
 
 const answeredWith = (submissionId: number, answer: typeof ScheduleAnswer.Type): TodayMessage =>
@@ -284,16 +330,14 @@ export const TodayCard = Html.component({
     runs: { query: ListRuns, args: userQueryArgs },
     week: {
       query: ListScheduledRuns,
-      args: ({ props, model, queries }) => {
-        const today = todayOf(model.now, queries.settings);
-        return today === null ? undefined : { userId: props.userId, ...thisWeekRange(today) };
-      },
+      args: ({ props, model, queries }) =>
+        weekArgs(props.userId, todayOf(model.now, queries.settings), 0),
     },
     today: {
       query: GetTodaySuggestion,
       args: ({ props, model, queries }) => {
         const date = todayOf(model.now, queries.settings);
-        return date === null || hasRun(date, queries.week, shownRuns(queries.runs)) !== false
+        return date === null || todayRuns(date, queries.week, shownRuns(queries.runs))?.length !== 0
           ? undefined
           : { userId: props.userId, date };
       },
@@ -380,10 +424,15 @@ export const TodayCard = Html.component({
     view: (h, { now, write, added }) => {
       const { settings, runs, week, today } = h.queries;
       const date = todayOf(now, settings);
-      const busy = hasRun(date, week, shownRuns(runs));
+      const dayRuns = todayRuns(date, week, shownRuns(runs));
+      const units = {
+        display: targetDisplay(settings, week),
+        unit: unitOf(settings),
+      };
       const state = {
         blocked: isAddBlocked({ write, added }, date) || Arr.some([week, runs], isOld),
         added,
+        units,
       };
       return h.div
         .ref(PLACE_REF)
@@ -395,16 +444,21 @@ export const TodayCard = Html.component({
         })
         .children(
           // The week card shows a week that did not load.
-          write._tag === "Idle" && isHidden(busy, week, runs)
+          write._tag === "Idle" && isHidden(dayRuns, week, runs)
             ? null
             : h.section
                 .class("rr-card", "rr-today")
                 .attr("aria-label", "Today")
                 .children(
                   cardHeading(h, "Today"),
-                  oldBanner(h, [today]),
-                  unreadableNotice(h, "run", shownValue(today)?.unreadableIds),
-                  todayContent(h, today, state),
+                  dayRuns === null || dayRuns.length === 0
+                    ? todayContent(h, today, state)
+                    : Arr.map(dayRuns, (run) =>
+                        TodayRun(h, {
+                          key: run.key,
+                          props: { userId: h.props.userId, run, ...units },
+                        }),
+                      ),
                   failedAdd(h, write),
                 ),
           unsavedChanges(h, h.props.shown && (write._tag === "Sending" || write._tag === "Failed")),

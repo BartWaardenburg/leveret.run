@@ -45,6 +45,7 @@ import {
   ScheduleAnswer,
   ScheduleWrite,
   sendSubmission,
+  targetDisplay,
   type Submission,
   todayOf,
   WriteSchedule,
@@ -70,6 +71,7 @@ import {
   budgetOf,
   mondayOfDay,
   readRange,
+  weekArgs,
   weekDays,
   weekNumberOf,
   type WeekSources,
@@ -655,12 +657,8 @@ export const WeekTable = Html.component({
     routes: { query: ListRoutes, args: userQueryArgs },
     week: {
       query: ListScheduledRuns,
-      args: ({ props, model, queries }) => {
-        const today = todayOf(model.now, queries.settings);
-        return today === null
-          ? undefined
-          : { userId: props.userId, ...readRange(firstMonday(today, model.offset)) };
-      },
+      args: ({ props, model, queries }) =>
+        weekArgs(props.userId, todayOf(model.now, queries.settings), model.offset),
       // The runs of other weeks would show the days of this week as rest days.
       dropPrevious: true,
     },
@@ -865,6 +863,7 @@ export const WeekTable = Html.component({
             ? noWeek(h, AsyncResult.isFailure(week))
             : weekBody(h, shown, model.offset, h.props.weeks, {
                 unit: unitOf(settings),
+                display: targetDisplay(settings, week),
                 blocked,
                 focusDate: model.focusDate,
                 linkBlocked: blocked || isOld(runs),
