@@ -165,13 +165,30 @@ extension RunStepResult {
         }
     }
 
-    /// The share of the work time inside the target, from 0 to 1, weighted by the step duration.
-    /// Returns `nil` when no work step has a share.
+    /// The share of the work time inside the target, from 0 to 1, with the rule of ``StepScore``.
     public static func inTargetShare(_ results: [RunStepResult]) -> Double? {
-        let scored = results.filter { $0.isRep && $0.inTargetPct != nil && $0.actualDurationSec > 0 }
-        let total = scored.reduce(0) { $0 + Double($1.actualDurationSec) }
+        StepScore.share(of: results.map {
+            StepScore(isRep: $0.isRep, durationSec: $0.actualDurationSec, inTargetPct: $0.inTargetPct)
+        })
+    }
+}
+
+/// What one step gives to the share in target of its run.
+///
+/// Only the reps count, and each rep weighs by its time. A run of one step with a target counts that step, also when
+/// it is no rep. `countedSteps` in `apps/web/src/app/pages/review/steps.ts` uses the same rule, and
+/// `packages/contract/vectors/run-in-target.json` holds the shared cases.
+struct StepScore {
+    let isRep: Bool
+    let durationSec: Int
+    /// The share of the step in its target in percent, or `nil` for a step without a target or a reading.
+    let inTargetPct: Double?
+
+    /// The share of a run from 0 to 1, or `nil` when no step counts.
+    static func share(of steps: [StepScore]) -> Double? {
+        let counted = steps.filter { ($0.isRep || steps.count == 1) && $0.inTargetPct != nil && $0.durationSec > 0 }
+        let total = counted.reduce(0) { $0 + Double($1.durationSec) }
         guard total > 0 else { return nil }
-        let inside = scored.reduce(0) { $0 + Double($1.actualDurationSec) * ($1.inTargetPct ?? 0) / 100 }
-        return inside / total
+        return counted.reduce(0) { $0 + Double($1.durationSec) * ($1.inTargetPct ?? 0) } / total / 100
     }
 }

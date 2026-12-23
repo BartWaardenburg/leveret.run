@@ -39,7 +39,15 @@ import {
   withPowerUnit,
 } from "../../units.ts";
 import { oldBanner } from "../../view.ts";
-import { reviewSteps, sharedRange, stepAt, stepRange, stepShares, weightedMean } from "./steps.ts";
+import {
+  countedSteps,
+  reviewSteps,
+  sharedRange,
+  stepAt,
+  stepRange,
+  stepShares,
+  weightedMean,
+} from "./steps.ts";
 
 /** A planned power range, in watts or as the display counts it. */
 const Range = Schema.Struct({ min: Schema.Finite, max: Schema.Finite });
@@ -187,7 +195,7 @@ export const reviewReadouts = (
   const work = Arr.filter(steps, isRep);
   const target = sharedRange(work);
   const peak = peakHeartRate(detail, steps);
-  const split = stepShares(detail, work);
+  const split = stepShares(detail, countedSteps(steps));
   const shares = split.in === null ? null : { ...split, in: split.in };
   return {
     startedAt: runClock(run),

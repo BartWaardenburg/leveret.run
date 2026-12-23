@@ -167,7 +167,7 @@ describe("trimmed run steps", () => {
       return step?.inTargetPct;
     };
     expect(shareOf({ plannedMinHeartRateBpm: 140, plannedMaxHeartRateBpm: 160 })).toBe(51);
-    expect(shareOf({ plannedMinPaceSecPerKm: 240, plannedMaxPaceSecPerKm: 260 })).toBe(26);
+    expect(shareOf({ plannedMinPaceSecPerKm: 240, plannedMaxPaceSecPerKm: 260 })).toBe(26.3);
     expect(shareOf({})).toBeNull();
   });
 });

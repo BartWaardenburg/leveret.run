@@ -7,7 +7,7 @@
 import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { finite } from "../../format.ts";
+import { finite, isRep } from "../../format.ts";
 import { type PowerDisplay, powerIn } from "../../units.ts";
 import { meanOf, MIN_RANGE_SEC, spanOf } from "../../rangeInspector.ts";
 
@@ -85,6 +85,15 @@ export const sharedRange = (steps: ReadonlyArray<RunStepResult>): PowerRange | n
         : null,
   });
 };
+
+/**
+ * The steps that count for the share in target of a run: the reps, or the
+ * only step of a run of one step, also when it is no rep. `StepScore` in
+ * `swift/LeveretCore` uses the same rule, and `run-in-target.json` in
+ * `packages/contract/vectors` holds the shared cases.
+ */
+export const countedSteps = (steps: ReadonlyArray<RunStepResult>): ReadonlyArray<RunStepResult> =>
+  steps.length === 1 ? steps : Arr.filter(steps, isRep);
 
 /** The time-weighted mean of a value over `steps`, or `null` when no step has it. */
 export const weightedMean = (
@@ -193,7 +202,7 @@ const clippedInTargetPct = (
     (value): value is number => value !== null,
   );
   const inside = Arr.filter(valid, (value) => value >= target.min && value <= target.max);
-  return valid.length === 0 ? null : Math.round((inside.length / valid.length) * 100);
+  return valid.length === 0 ? null : Math.round((inside.length / valid.length) * 1000) / 10;
 };
 
 /** The index of the first row at or after a second, or the number of rows. */
