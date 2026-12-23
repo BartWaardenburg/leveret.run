@@ -47,6 +47,8 @@ private func facts(
     let declined = facts(declined: true)
     #expect(WatchPairingPlan.decide(declined) == .none)
     #expect(WatchPairingPlan.canHandOff(declined))
+    let paired = status(owner: "u1", needsCredential: false)
+    #expect(WatchPairingPlan.decide(facts(status: paired, expiresAtMs: now + day, declined: true)) == .none)
 }
 
 @Test func aPairingThatEndsWithin7DaysGetsARenewal() {
@@ -55,9 +57,32 @@ private func facts(
     #expect(WatchPairingPlan.decide(facts(status: paired, expiresAtMs: now + 8 * day)) == .none)
 }
 
+@Test func aWatchThatAsksWaitsUntilThePhoneKnowsWhyItsSessionEnded() {
+    let asks = status(owner: nil, needsCredential: true)
+    #expect(WatchPairingPlan.decide(facts(status: asks, expiresAtMs: now - day)) == .none)
+    #expect(WatchPairingPlan.decide(facts(status: asks, expiresAtMs: now + day)) == .none)
+}
+
+@Test func aSessionThatIsGoneAfterItsEndIsAnExpiry() {
+    #expect(WatchPairingPlan.hasEnded(expiresAtMs: now, nowMs: now))
+    // The clock of the phone can be some minutes behind the clock of the server.
+    #expect(WatchPairingPlan.hasEnded(expiresAtMs: now + 4 * 60_000, nowMs: now))
+    #expect(!WatchPairingPlan.hasEnded(expiresAtMs: now + 6 * 60_000, nowMs: now))
+    #expect(!WatchPairingPlan.hasEnded(expiresAtMs: nil, nowMs: now))
+}
+
 @Test func aWatchOfAnotherOwnerGetsNoRenewal() {
     let other = status(owner: "u2", needsCredential: false)
     #expect(WatchPairingPlan.decide(facts(status: other, expiresAtMs: now + day)) == .none)
+}
+
+@Test func onlyANewUnpairingOnTheWatchWithdrawsAHandoff() {
+    let unpaired = status(owner: nil, needsCredential: false)
+    #expect(WatchPairingPlan.isWithdrawn(by: unpaired, watchWasUnpaired: false))
+    #expect(!WatchPairingPlan.isWithdrawn(by: unpaired, watchWasUnpaired: true))
+    #expect(!WatchPairingPlan.isWithdrawn(by: nil, watchWasUnpaired: false))
+    #expect(!WatchPairingPlan.isWithdrawn(by: status(owner: nil, needsCredential: true), watchWasUnpaired: false))
+    #expect(!WatchPairingPlan.isWithdrawn(by: status(owner: "u1", needsCredential: false), watchWasUnpaired: false))
 }
 
 @Test func aHandoffWithoutAnswerTurnsStaleAfter15Minutes() {

@@ -2561,6 +2561,7 @@
           "scope": "full",
           "createdAt": 1797843600000,
           "lastSeenAt": 1797843600000,
+          "expiresAt": 1800435600000,
           "current": true
         }
       ]

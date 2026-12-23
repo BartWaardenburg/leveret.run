@@ -53,6 +53,8 @@ public protocol WatchLinkSession: AnyObject {
     func updateContext(_ payload: Data) throws(WatchLinkError)
     /// Queues a message. The system delivers it in order, also after a restart.
     func sendQueued(_ payload: Data)
+    /// Cancels each queued message that did not arrive yet and that `matches` accepts.
+    func cancelQueued(where matches: (Data) -> Bool)
     /// Sends a live message. It fails when the other side is not reachable.
     func sendLive(_ payload: Data) async throws(WatchLinkError)
     /// Sends a file with its metadata. Progress and the end come as events.
@@ -117,7 +119,8 @@ public final class FakeWatchLinkSession: WatchLinkSession {
     public private(set) var startedTransfers: [String] = []
     public private(set) var cancelledTransfers: [String] = []
 
-    private var held: [() -> Void] = []
+    /// The deliveries that wait, with the payload of a queued message.
+    private var held: [(message: Data?, work: () -> Void)] = []
     private var pendingTransfers: [String: () -> Void] = [:]
 
     init(side: String, inbox: URL) {
@@ -139,7 +142,11 @@ public final class FakeWatchLinkSession: WatchLinkSession {
 
     public func sendQueued(_ payload: Data) {
         sentQueued.append(payload)
-        deliver { [weak peer] in peer?.receive(.queued(payload)) }
+        deliver(message: payload) { [weak peer] in peer?.receive(.queued(payload)) }
+    }
+
+    public func cancelQueued(where matches: (Data) -> Bool) {
+        held.removeAll { $0.message.map(matches) == true }
     }
 
     public func sendLive(_ payload: Data) async throws(WatchLinkError) {
@@ -178,7 +185,7 @@ public final class FakeWatchLinkSession: WatchLinkSession {
     public func release() {
         let work = held
         held = []
-        for item in work { item() }
+        for item in work { item.work() }
     }
 
     /// Delivers the queued message at `index` of ``sentQueued`` one more time, as the system can after a restart.
@@ -199,9 +206,9 @@ public final class FakeWatchLinkSession: WatchLinkSession {
         continuation.yield(event)
     }
 
-    private func deliver(_ work: @escaping () -> Void) {
+    private func deliver(message: Data? = nil, _ work: @escaping () -> Void) {
         if holdsDelivery {
-            held.append(work)
+            held.append((message, work))
         } else {
             work()
         }

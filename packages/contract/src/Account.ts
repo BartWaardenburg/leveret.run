@@ -42,6 +42,8 @@ export const AccountSession = Schema.Struct({
   scope: SessionScope,
   createdAt: EpochMillis,
   lastSeenAt: EpochMillis,
+  /** The end of the session. An older server does not send it. */
+  expiresAt: Schema.optionalKey(EpochMillis),
   current: Schema.Boolean,
 }).annotate({ identifier: "AccountSession" });
 

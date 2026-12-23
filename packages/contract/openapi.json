@@ -7812,6 +7812,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "expiresAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "current": {
             "type": "boolean"
           }

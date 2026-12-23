@@ -84,9 +84,13 @@ const paths = (m, pal) => m.parts.map((p) => `<path d="${p.shape.d}" fill="${pal
 const svg = (size, body, { attrs = '', extra = '' } = {}) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" fill="none"${attrs}>\n  <title>Leveret</title>${extra}\n  ${body}\n</svg>\n`;
 
-// The app icon: the master on a deep olive square, scaled so that its longest side is 72% of the tile.
-// iOS and watchOS apply their own mask, so the tile stays square.
-const appIcon = (m, fill = 0.72) => {
+// The ground of the Leveret Heath map, which `pnpm tokens:write` writes from the design tokens.
+const MAP_STYLE = path.join(__dirname, '../../apps/ios/Leveret/Resources/leveret-map-style.json');
+const HEATH = JSON.parse(fs.readFileSync(MAP_STYLE, 'utf8')).layers.find((l) => l.id === 'background').paint['background-color'];
+
+// The app icon: the master on a square ground, scaled so that its longest side is `fill` of the tile.
+// iOS and watchOS apply their own mask, so the tile stays square. Without a ground, iOS draws its own.
+const appIcon = (m, pal, ground, fill) => {
   const S = 1024;
   const b = m.bbox;
   const bw = b.x1 - b.x0;
@@ -94,8 +98,9 @@ const appIcon = (m, fill = 0.72) => {
   const k = (S * fill) / Math.max(bw, bh);
   const tx = (S - bw * k) / 2 - b.x0 * k;
   const ty = (S - bh * k) / 2 - b.y0 * k;
-  const body = paths(m, DARK).replaceAll('\n  ', '\n    ');
-  return svg(S, `<rect width="${S}" height="${S}" fill="${OLIVE}"/>\n  <g transform="translate(${f(tx)} ${f(ty)}) scale(${f(k * 1000) / 1000})">\n    ${body}\n  </g>`);
+  const body = paths(m, pal).replaceAll('\n  ', '\n    ');
+  const tile = ground ? `<rect width="${S}" height="${S}" fill="${ground}"/>\n  ` : '';
+  return svg(S, `${tile}<g transform="translate(${f(tx)} ${f(ty)}) scale(${f(k * 1000) / 1000})">\n    ${body}\n  </g>`);
 };
 
 const FAVICON_STYLE = `\n  <style>svg{--a:${LIGHT[0]};--b:${LIGHT[1]};--c:${LIGHT[2]}}@media(prefers-color-scheme:dark){svg{--a:${DARK[0]};--b:${DARK[1]};--c:${DARK[2]}}}</style>`;
@@ -107,4 +112,10 @@ out('leveret-mark-mono.svg', svg(64, paths(MASTER, ONE), { attrs: ` color="${OLI
 out('leveret-mark-small.svg', svg(24, paths(SMALL, LIGHT)));
 out('leveret-mark-16.svg', svg(16, paths(MICRO, LIGHT)));
 out('favicon.svg', svg(16, paths(MICRO, ['var(--a)', 'var(--b)', 'var(--c)']), { extra: FAVICON_STYLE }));
-out('app-icon.svg', appIcon(MASTER));
+// iOS tints the light parts of the tinted icon, so its palette is grey.
+const GREY = ['#FFFFFF', '#D6D6D6', '#ADADAD'];
+out('app-icon.svg', appIcon(MASTER, LIGHT, HEATH, 0.66));
+out('app-icon-dark.svg', appIcon(MASTER, DARK, null, 0.66));
+out('app-icon-tinted.svg', appIcon(MASTER, GREY, null, 0.66));
+// The watch masks the icon to a circle, so the mark is smaller.
+out('app-icon-watch.svg', appIcon(MASTER, LIGHT, HEATH, 0.56));

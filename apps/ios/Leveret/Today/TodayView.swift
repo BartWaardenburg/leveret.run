@@ -22,10 +22,14 @@ struct TodayView: View {
                 }
                 PlanBannerView()
                 if model.isTodayOpen { TodayWorkoutCard { selectTab(.plan) } }
+                switch model.todayState {
+                // The card of the next run or of the suggested workouts tells about these days.
+                case .planned, .open: EmptyView()
+                case .done: DayCard(title: "Planned run done") { selectTab(.plan) }
+                case .recorded: DayCard(title: "No run planned") { selectTab(.plan) }
+                }
                 if let next = model.nextRun {
                     NextRunCard(run: next, onPlan: { planning = next }, onPair: { showsPairing = true })
-                } else if !model.isTodayOpen {
-                    RestDayCard { selectTab(.plan) }
                 }
                 if let proposal = model.cpProposal, let fit = model.cpFit {
                     CpConsentCard(proposal: proposal, fit: fit)
@@ -76,15 +80,16 @@ struct TodayView: View {
     }
 }
 
-/// A day without a workout, with a link to the plan.
-private struct RestDayCard: View {
+/// The state of a day without an open workout, with a link to the plan.
+private struct DayCard: View {
+    let title: String
     let onOpenPlan: () -> Void
 
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Rest day")
+            Text(title)
                 .displayFont(24)
                 .foregroundStyle(Tokens.Colour.ink)
             // The unreadable run can be the one of today.
@@ -114,7 +119,7 @@ private struct TodayWorkoutCard: View {
 
     @ViewBuilder private var content: some View {
         if model.suggestionRequest == nil {
-            if model.scheduleState == .unread, model.canReachPlan { card { loading } } else { RestDayCard(onOpenPlan: onOpenPlan) }
+            if model.scheduleState == .unread, model.canReachPlan { card { loading } } else { DayCard(title: "Rest day", onOpenPlan: onOpenPlan) }
         } else {
             switch model.suggestions {
             case .idle, .loading: card { loading }
@@ -126,7 +131,7 @@ private struct TodayWorkoutCard: View {
                     GlassPill("Retry", systemImage: "arrow.clockwise") { Task { await model.loadSuggestions() } }
                 }
             case let .loaded(answer):
-                if answer.candidates.isEmpty { RestDayCard(onOpenPlan: onOpenPlan) } else {
+                if answer.candidates.isEmpty { DayCard(title: "Rest day", onOpenPlan: onOpenPlan) } else {
                     card {
                         UnreadableNotice(.run, answer.unreadableIds)
                         table(answer)
@@ -227,6 +232,7 @@ private struct NextRunCard: View {
                     .foregroundStyle(Tokens.Colour.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if model.lacksPowerTargets(run) { NoPowerTargets() }
             WorkoutTotals(totals: run.totals)
             Divider().overlay(Tokens.Colour.line)
             AdaptiveRow(spacing: 12) {
@@ -240,7 +246,7 @@ private struct NextRunCard: View {
 
     /// The target of the first work step, for example `285-300 W`, or `nil` for a run without a work target.
     private var workTarget: String? {
-        run.steps.lazy.filter { $0.kind == .work }.compactMap { $0.target.text(unit: model.units) }.first
+        run.steps.lazy.filter { $0.kind == .work }.compactMap { $0.target.text(unit: model.units, power: model.planPowerScale) }.first
     }
 
     @ViewBuilder private var watchState: some View {
@@ -301,7 +307,7 @@ private struct VolumeCard: View {
             ForEach(days) { day in
                 VStack(spacing: 4) {
                     Text(day.load?.value == 0 ? " " : loadText(day.load))
-                        .scaledFont(10)
+                        .scaledFont(11)
                         .foregroundStyle(Tokens.Colour.muted)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(day.km > 0 ? Tokens.Colour.olive : Tokens.Colour.line.opacity(0.6))
@@ -347,9 +353,12 @@ private struct LastRunCard: View {
             NavigationLink(value: run.id) {
                 AdaptiveRow(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(run.displayTitle)
-                            .scaledFont(17, weight: .semibold)
-                            .foregroundStyle(Tokens.Colour.ink)
+                        AdaptiveRow(spacing: 8) {
+                            Text(run.displayTitle)
+                                .scaledFont(17, weight: .semibold)
+                                .foregroundStyle(Tokens.Colour.ink)
+                            if run.isRace == true { RaceBadge() }
+                        }
                         FactLine(
                             DayText.relative(run.day, today: model.today),
                             model.units.text(meters: run.distanceM),
@@ -368,10 +377,10 @@ private struct LastRunCard: View {
                                 .scaledFont(12)
                                 .foregroundStyle(Tokens.Colour.muted)
                         } else if let power = run.averagePowerW {
-                            Text(RunFormat.whole(power))
+                            Text(model.powerScale(of: run).number(power))
                                 .scaledFont(24, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.deepOlive)
-                            Text("avg W")
+                            Text("avg \(model.powerScale(of: run).unit)")
                                 .scaledFont(12)
                                 .foregroundStyle(Tokens.Colour.muted)
                         }
@@ -480,10 +489,6 @@ private struct SessionExpiredCard: View {
             Text("Session expired")
                 .scaledFont(17, weight: .semibold)
                 .foregroundStyle(Tokens.Colour.ink)
-            Text("Sign in again to sync. Leveret keeps the data on this iPhone.")
-                .scaledFont(15)
-                .foregroundStyle(Tokens.Colour.muted)
-                .fixedSize(horizontal: false, vertical: true)
             GlassPill("Sign in", systemImage: "person.badge.key", prominent: true, action: onSignIn)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -274,6 +274,7 @@ import Testing
             await model.applyPlanBuild()
             model.closePlanBuild()
             model.disconnect()
+            model.startDemo()
             let (plan, runs) = (model.trainingPlan, model.schedule)
             try await Task.sleep(for: .milliseconds(200))
             #expect(model.mode == .demo && model.trainingPlan == plan && model.schedule == runs)
@@ -434,6 +435,7 @@ import Testing
         try await withPhone { phone, _ in
             let model = phone.model
             await model.start()
+            model.startDemo()
             let runs = try #require(model.schedule?.runs.filter { $0.origin == .plan && $0.status == .planned })
             let open = try #require(runs.first { !$0.isLocked })
             let locked = try #require(runs.first { $0.isLocked })

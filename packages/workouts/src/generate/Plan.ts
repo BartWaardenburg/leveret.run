@@ -224,6 +224,8 @@ export const raceRefusal = (
 /** One week with its place in the plan. */
 interface WeekPlan extends CalendarWeek, WeekAdaptation {
   readonly number: number;
+  /** The part of its load for the days outside a vacation. */
+  readonly planShare: number;
 }
 
 /** What a week asks for. */
@@ -329,7 +331,8 @@ const openDays = ({ basis, input, state }: PlanWork, week: WeekPlan): ReadonlyAr
       day >= input.today &&
       day < input.raceDay - REST_BEFORE_RACE_DAYS &&
       !state.marks.taken.has(day) &&
-      !state.marks.closed.has(day),
+      !state.marks.closed.has(day) &&
+      !state.marks.vacation.has(day),
   );
 
 /** The first free slot of a week: `long`, `long2` and so on, or `q1`, `q2` and so on. */
@@ -660,7 +663,15 @@ const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
     isStarted(work, week) && stored !== null ? Math.min(possible, stored.budget) : possible;
   const days = openDays(work, week);
   const unknownShare = unknownLoadShare(input.kept, week.start, week.start + DAYS_PER_WEEK - 1);
-  const loadLeft = Math.max(0, Math.min(budget - fixedSum, addable) - budget * unknownShare);
+  // The runs on the days of a vacation first use the share of the vacation, which the plan does not have.
+  const vacationLoad = sum(
+    Arr.filter(fixed, (_, weekday) => state.marks.vacation.has(week.start + weekday)),
+  );
+  const counted = fixedSum - Math.min(vacationLoad, budget * (1 - week.planShare));
+  const loadLeft = Math.max(
+    0,
+    Math.min(budget * week.planShare - counted, addable) - budget * unknownShare,
+  );
   // A week that already started gets the load of the run days that it still has.
   const share = week.start < input.today ? Math.min(1, days.length / runDays.weekdays.length) : 1;
   return {
@@ -712,6 +723,7 @@ const hasItsPlace = (
 ): boolean =>
   !marks.taken.has(day) &&
   !marks.closed.has(day) &&
+  !marks.vacation.has(day) &&
   (!isHardSlot(slot) ||
     (canHoldHard(marks, day) &&
       isPastBreaks([...runDays, ...Arr.map(open, (run) => run.day)], illnesses, day))) &&
@@ -950,6 +962,20 @@ const buildWeek = (
     };
   });
 
+/**
+ * The part of the load of a week that its plan can have. The capacity of a
+ * vacation is what the runner does without the plan, so it does not make the
+ * runs before and after the vacation longer.
+ */
+const planShareOf = (adaptations: ReadonlyArray<Adaptation>, monday: number): number => {
+  const { factor } = adaptationOfWeek(adaptations, monday);
+  const planned = adaptationOfWeek(
+    Arr.map(adaptations, (each) => (each.kind === "vacation" ? { ...each, capacityPct: 0 } : each)),
+    monday,
+  );
+  return factor > 0 ? planned.factor / factor : 1;
+};
+
 /** Each week of the plan, from its first Monday, with its adaptations. */
 const weeksOf = (
   input: PlanInput,
@@ -958,6 +984,7 @@ const weeksOf = (
   Arr.map(planCalendar(input.firstMonday, input.raceDay, input.raceDistanceM), (week, index) => ({
     ...week,
     ...adaptationOfWeek(adaptations, week.start),
+    planShare: planShareOf(adaptations, week.start),
     number: index + 1,
   }));
 

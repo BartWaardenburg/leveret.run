@@ -10,6 +10,8 @@ import UIKit
 protocol PhoneBridgeActions: AnyObject {
     /// The prepared runs or the settings of the account changed, so the watch gets a new context.
     func accountDocumentsChanged()
+    /// The phone read the sessions of the account, so the end of the watch session can be another one.
+    func watchSessionsRead()
     /// The session changed: a sign-in, a sign-out or the demo.
     func sessionChanged()
     /// Asks for Apple Health access, then queries the running workouts.
@@ -27,8 +29,12 @@ struct PhoneWatchLinkState: Equatable, Sendable {
     var status: WatchLinkStatus?
     /// The handoff that waits for the answer of the watch, or `nil`.
     var pendingHandoff: PendingWatchHandoff?
-    /// `true` after the runner unpaired the watch on this iPhone. The phone then pairs only after the button.
-    var autoPairDeclined = false
+    /// The watch sessions that the phone must still revoke on the server.
+    var unrevokedIds: Set<String> = []
+    /// The time when the runner ended a pairing, or `nil` after a newer pairing. Until then the phone gives no
+    /// credential by itself.
+    var autoPairDeclinedAtMs: Int64?
+    var autoPairDeclined: Bool { autoPairDeclinedAtMs != nil }
     /// `true` while the phone runs the pairing requests.
     var isPairing = false
     /// The result of the last handoff for the pairing screen, or `nil`.
@@ -39,6 +45,9 @@ struct PhoneWatchLinkState: Equatable, Sendable {
 struct WatchHandoffRecord: Codable, Hashable, Sendable {
     var pendingHandoff: PendingWatchHandoff?
     var autoPairDeclined: Bool
+    /// The time of the decline, or `nil` in a record of an older build.
+    var autoPairDeclinedAtMs: Int64?
+    var unrevokedIds: Set<String>?
 }
 
 /// The Apple Health state of this iPhone.

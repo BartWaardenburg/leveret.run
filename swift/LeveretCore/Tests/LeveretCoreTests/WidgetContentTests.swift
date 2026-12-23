@@ -40,7 +40,7 @@ private let separatorDots: [Character] = [0x00B7, 0x2022].compactMap(UnicodeScal
 @Test func theGoalPredictionOfTheServerIsTheLastRow() throws {
     var values = SharedSnapshot.Fitness(cpWatts: 305, goal: SharedSnapshot.GoalPrediction(distanceM: 21_097.5, seconds: 6121.53))
     let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values), today: "2026-12-22"))
-    #expect(content.goal == WidgetContent.Row(label: "Half marathon", value: "1:42:02"))
+    #expect(content.goal == WidgetContent.Row(label: "Half", value: "1:42:02"))
     #expect(content.accessibilityLabel.hasSuffix("Half marathon prediction 1:42:02."))
     values.goal = nil
     #expect(try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values), today: "2026-12-22")).goal == nil)

@@ -53,6 +53,22 @@ public enum PlanEntry: Hashable, Sendable, Identifiable {
         if case let .scheduled(run, _) = self { run } else { nil }
     }
 
+    /// What a tap on the row opens.
+    public enum Target: Hashable, Sendable {
+        case workout(ScheduledRun)
+        /// The reviews of the recorded runs, at least one.
+        case reviews([RecordedRun])
+        case catalogue
+    }
+
+    public var target: Target {
+        switch self {
+        case let .scheduled(run, _): .workout(run)
+        case let .open(_, runs) where !runs.isEmpty: .reviews(runs)
+        case .open, .rest: .catalogue
+        }
+    }
+
     /// The distance for the row: done, else planned. A skipped workout and an unknown distance give `nil`.
     public var km: Double? {
         switch self {
@@ -307,12 +323,9 @@ public enum PlanWeek {
 
     /// Returns the planned runs from `today`, oldest first.
     ///
-    /// An imported file has no link to its plan. So the run of today is left out when ``link(in:)`` finds a clear pair
-    /// of a recorded run and that workout. Another recorded run hides nothing.
-    public static func upcoming(_ runs: [ScheduledRun], recorded: [RecordedRun], today: String) -> [ScheduledRun] {
-        let done = days([today], scheduled: runs, recorded: recorded, loads: nil).first.flatMap(link(in:))?.id
-        return runs.filter { $0.status == .planned && $0.date >= today && $0.id != done }
-            .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+    /// Only the status from the server makes a planned run done. A recorded run without a link hides nothing.
+    public static func upcoming(_ runs: [ScheduledRun], today: String) -> [ScheduledRun] {
+        runs.filter { $0.status == .planned && $0.date >= today }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
     /// Returns the volume of the `count` days that end on `endDate`, oldest first.

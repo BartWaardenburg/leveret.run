@@ -90,3 +90,11 @@ public struct BearerTokenMiddleware: ClientMiddleware {
         return try await next(request, body, baseURL)
     }
 }
+
+/// Tells if the client stopped the request that gave `error`, so the error says nothing about the server or the network.
+///
+/// The generated client puts the error of the transport inside its own error.
+public func isStoppedRequest(_ error: any Error) -> Bool {
+    let cause = (error as? ClientError)?.underlyingError ?? error
+    return cause is CancellationError || (cause as? URLError)?.code == .cancelled
+}

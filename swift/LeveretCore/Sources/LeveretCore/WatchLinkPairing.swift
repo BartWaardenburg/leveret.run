@@ -13,10 +13,13 @@ public struct PendingWatchHandoff: Codable, Hashable, Sendable {
     public var expiresAtMs: Int64
     /// The device identifier of the watch session that this handoff renews, or `nil` for a new pairing.
     public var replacesDeviceId: String?
+    /// `true` when the runner had unpaired the watch before the handoff started, or when the phone did not know.
+    /// `nil` in a record of an older build.
+    public var watchWasUnpaired: Bool?
 
     public init(
         handoffId: String, deviceId: String, deviceLabel: String, startedAtMs: Int64, expiresAtMs: Int64,
-        replacesDeviceId: String? = nil
+        replacesDeviceId: String? = nil, watchWasUnpaired: Bool? = nil
     ) {
         self.handoffId = handoffId
         self.deviceId = deviceId
@@ -24,6 +27,7 @@ public struct PendingWatchHandoff: Codable, Hashable, Sendable {
         self.startedAtMs = startedAtMs
         self.expiresAtMs = expiresAtMs
         self.replacesDeviceId = replacesDeviceId
+        self.watchWasUnpaired = watchWasUnpaired
     }
 }
 
@@ -40,7 +44,7 @@ public struct WatchPairingFacts: Hashable, Sendable {
     public var status: WatchLinkStatus?
     /// The end of the pairing that the phone knows, or `nil` when the phone has no paired watch.
     public var pairedWatchExpiresAtMs: Int64?
-    /// `true` after the runner unpaired the watch on this phone.
+    /// `true` after the runner ended a pairing, until the next pairing.
     public var autoPairDeclined: Bool
     public var hasPendingHandoff: Bool
     public var nowMs: Int64
@@ -80,13 +84,20 @@ public enum WatchPairingPlan {
     /// A handoff without an answer after this time gets revoked.
     public static let handoffTimeoutMs: Int64 = 15 * 60 * 1000
 
-    /// The automatic decision. The phone pairs only a watch that asks for a credential, and only when
-    /// the runner did not unpair on this phone.
+    /// The largest difference between the clocks of the phone and the server that the end of a pairing allows.
+    static let clockToleranceMs: Int64 = 5 * 60 * 1000
+
+    /// `true` when a pairing with this end is over. An end that the phone does not know gives `false`.
+    public static func hasEnded(expiresAtMs: Int64?, nowMs: Int64) -> Bool {
+        expiresAtMs.map { $0 - nowMs <= clockToleranceMs } ?? false
+    }
+
+    /// The automatic decision. The phone pairs only a watch that asks for a credential. After the runner ended a
+    /// pairing, the phone gives no credential by itself, also not as a renewal: the last status can be of the
+    /// watch that the runner revoked.
     public static func decide(_ facts: WatchPairingFacts) -> WatchPairingDecision {
-        guard canHandOff(facts), let status = facts.status, let userId = facts.phoneUserId else { return .none }
-        guard let expiresAtMs = facts.pairedWatchExpiresAtMs else {
-            return status.needsCredential && !facts.autoPairDeclined ? .pair : .none
-        }
+        guard canHandOff(facts), !facts.autoPairDeclined, let status = facts.status, let userId = facts.phoneUserId else { return .none }
+        guard let expiresAtMs = facts.pairedWatchExpiresAtMs else { return status.needsCredential ? .pair : .none }
         guard status.ownerId == userId, !status.needsCredential else { return .none }
         return expiresAtMs - facts.nowMs < renewalWindowMs ? .renew : .none
     }
@@ -95,6 +106,13 @@ public enum WatchPairingPlan {
     public static func canHandOff(_ facts: WatchPairingFacts) -> Bool {
         guard facts.isLive, let userId = facts.phoneUserId, !userId.isEmpty else { return false }
         return facts.isActivated && facts.hasCounterpart && !facts.hasPendingHandoff
+    }
+
+    /// `true` when the runner unpaired the watch on the watch after the start of a handoff, so its credential must not arrive.
+    ///
+    /// The runner can also pair an unpaired watch with the button. That watch keeps its status until it has the credential.
+    public static func isWithdrawn(by status: WatchLinkStatus?, watchWasUnpaired: Bool) -> Bool {
+        status?.isUnpairedByRunner == true && !watchWasUnpaired
     }
 
     /// `true` when the watch did not answer `pending` within 15 minutes.

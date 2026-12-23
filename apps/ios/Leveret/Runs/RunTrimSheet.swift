@@ -69,6 +69,7 @@ struct RunTrimSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Tokens.Colour.canvas.ignoresSafeArea())
+            .showsFormErrors()
             .navigationTitle("Trim run")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -84,6 +85,7 @@ struct RunTrimSheet: View {
             .onAppear { range = window }
         }
         .presentationDetents([.large])
+        .interactiveDismissDisabled(isSending || range != window)
     }
 
     private var startBinding: Binding<Int> {
@@ -102,6 +104,7 @@ struct RunTrimSheet: View {
 
     private func send(_ action: @escaping @MainActor () async -> Bool) {
         isSending = true
+        model.errorMessage = nil
         Task {
             if await action() {
                 dismiss()

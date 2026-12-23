@@ -20,7 +20,7 @@ final class PhoneWatchLink {
     /// The shortest time between two automatic pairing attempts.
     private static let autoPairCooldown: TimeInterval = 10 * 60
 
-    private let session = WCWatchLinkSession()
+    private let session: any WatchLinkSession
     private let relay: PhoneRelayEngine
     private weak var model: LeveretPhoneModel?
     private var eventTask: Task<Void, Never>?
@@ -35,7 +35,8 @@ final class PhoneWatchLink {
     /// The hash and the file of each route transfer of this session that did not end, by transfer identifier.
     private var routeTransfers: [String: (hash: String, url: URL)] = [:]
 
-    init() {
+    init(session: any WatchLinkSession = WCWatchLinkSession()) {
+        self.session = session
         relay = PhoneRelayEngine(session: session)
     }
 
@@ -61,6 +62,7 @@ final class PhoneWatchLink {
     func sceneBecameActive() {
         Task {
             await revokeStaleHandoff()
+            await sendRevokes()
             sendContext()
             evaluatePairing()
             await retryRelay()
@@ -87,6 +89,11 @@ final class PhoneWatchLink {
         Task { await retryRelay() }
     }
 
+    func watchSessionsRead() {
+        evaluatePairing()
+        Task { await sendRevokes() }
+    }
+
     /// Pairs the watch with the button of the pairing screen. The button clears the decline flag.
     func pairFromButton() async -> String? {
         guard let model else { return "Leveret is not ready" }
@@ -94,7 +101,7 @@ final class PhoneWatchLink {
         guard model.canPairWatchFromPhone else {
             return "Open Leveret on Apple Watch and keep it near this iPhone."
         }
-        return await runHandoff(replacing: model.watch?.deviceId)
+        return await runHandoff(replacing: model.replaceableWatchId)
     }
 
     // MARK: Events
@@ -111,6 +118,7 @@ final class PhoneWatchLink {
                 model.setWatchStatus(status)
                 reportRoutes(status)
                 sendRoutes()
+                await withdrawHandoff(after: status)
                 evaluatePairing()
             }
         case let .queued(data):
@@ -229,7 +237,7 @@ final class PhoneWatchLink {
         guard decision != .none else { return }
         if let last = lastAutoPairAttempt, Date().timeIntervalSince(last) < Self.autoPairCooldown { return }
         lastAutoPairAttempt = Date()
-        let replacing = decision == .renew ? model.watch?.deviceId : nil
+        let replacing = decision == .renew ? model.replaceableWatchId : nil
         Task { _ = await runHandoff(replacing: replacing) }
     }
 
@@ -243,6 +251,8 @@ final class PhoneWatchLink {
         guard !model.watchLink.isPairing, model.watchLink.pendingHandoff == nil else { return "A pairing is already running." }
         let server = api.baseURL
         let label = model.watchLink.status?.deviceLabel ?? "Apple Watch"
+        let startedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let watchWasUnpaired = model.watchLink.status?.isUnpairedByRunner ?? true
         model.setWatchPairing(true, message: nil)
 
         let code: WatchPairingCode
@@ -251,7 +261,7 @@ final class PhoneWatchLink {
         } catch {
             return finishPairing("Cannot reach Leveret")
         }
-        let claimed: WatchLink
+        let claimed: ClaimedWatch
         do {
             claimed = try await api.claimWatch(code: code.code)
         } catch {
@@ -268,17 +278,28 @@ final class PhoneWatchLink {
             }
             if attempt < 4 { try? await Task.sleep(for: .seconds(1)) }
         }
-        guard let token, owner == userId, model.session?.token == current.token else {
+        guard model.session?.token == current.token else {
+            // The present session belongs to another sign-in, so it cannot revoke the watch session.
+            _ = try? await api.revokeSession(id: claimed.deviceId)
+            return finishPairing("The pairing did not finish. Try again.")
+        }
+        guard let token, owner == userId else {
             await revoke(claimed.deviceId)
             return finishPairing("The pairing did not finish. Try again.")
         }
+        guard !WatchPairingPlan.isWithdrawn(by: model.watchLink.status, watchWasUnpaired: watchWasUnpaired) else {
+            model.setAutoPairDeclined(true)
+            await revoke(claimed.deviceId)
+            return finishPairing(Self.unpairedText)
+        }
         let pending = PendingWatchHandoff(
             handoffId: UUID().uuidString, deviceId: claimed.deviceId, deviceLabel: claimed.deviceLabel,
-            startedAtMs: Int64(Date().timeIntervalSince1970 * 1000), expiresAtMs: claimed.expiresAt, replacesDeviceId: replacing
+            startedAtMs: startedAtMs, expiresAtMs: claimed.expiresAt, replacesDeviceId: replacing,
+            watchWasUnpaired: watchWasUnpaired
         )
         let handoff = WatchCredentialHandoff(
             handoffId: pending.handoffId, sessionToken: token, userId: userId, deviceId: claimed.deviceId,
-            apiBaseURL: server.absoluteString, expiresAtMs: claimed.expiresAt
+            apiBaseURL: server.absoluteString, expiresAtMs: claimed.expiresAt, startedAtMs: startedAtMs
         )
         guard let payload = WatchLinkEnvelope.encode(.credential(handoff)) else {
             await revoke(claimed.deviceId)
@@ -291,9 +312,46 @@ final class PhoneWatchLink {
         return nil
     }
 
-    /// Revokes a watch session on the server. A failure leaves the session until it expires.
+    private static let unpairedText = "Unpaired on Apple Watch"
+
+    /// Stops a handoff whose watch the runner unpaired on the watch. A credential that arrived already gets revoked too.
+    private func withdrawHandoff(after status: WatchLinkStatus) async {
+        guard let model, let pending = model.watchLink.pendingHandoff,
+              WatchPairingPlan.isWithdrawn(by: status, watchWasUnpaired: pending.watchWasUnpaired ?? false)
+        else { return }
+        cancelCredential(of: pending)
+        model.setAutoPairDeclined(true)
+        model.setPendingHandoff(nil)
+        model.setWatchPairing(false, message: Self.unpairedText)
+        await revoke(pending.deviceId)
+    }
+
+    /// Removes the credential of `pending` from the queue when it did not leave this iPhone yet.
+    private func cancelCredential(of pending: PendingWatchHandoff) {
+        session.cancelQueued { payload in
+            guard case let .credential(handoff) = WatchLinkEnvelope.decode(payload) else { return false }
+            return handoff.handoffId == pending.handoffId
+        }
+    }
+
+    /// Revokes a watch session on the server. After a failure the phone tries again later.
     private func revoke(_ deviceId: String) async {
-        _ = try? await model?.api?.revokeSession(id: deviceId)
+        model?.setWaitsForRevoke(deviceId, true)
+        await sendRevokes()
+    }
+
+    /// Revokes each watch session that waits for it. A session that the server does not know is gone.
+    private func sendRevokes() async {
+        guard let model, let api = model.api, let token = model.session?.token else { return }
+        for id in model.watchLink.unrevokedIds.sorted() {
+            do {
+                _ = try await api.revokeSession(id: id)
+            } catch {
+                guard error == .notFound else { continue }
+            }
+            guard model.session?.token == token else { return }
+            model.setWaitsForRevoke(id, false)
+        }
     }
 
     private func finishPairing(_ message: String) -> String {
@@ -325,6 +383,7 @@ final class PhoneWatchLink {
         guard let model, let pending = model.watchLink.pendingHandoff,
               WatchPairingPlan.isStale(pending, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
         else { return }
+        cancelCredential(of: pending)
         await revoke(pending.deviceId)
         model.setPendingHandoff(nil)
         model.setWatchPairing(false, message: "Apple Watch did not answer. Try again.")
@@ -387,7 +446,7 @@ final class PhoneWatchLink {
 
     /// Keeps the application running in the background while `work` runs.
     private func withBackgroundTime(_ work: () async -> Void) async {
-        let task = BackgroundTask()
+        let task = BackgroundTask(name: "Leveret watch relay")
         task.begin()
         await work()
         task.end()
@@ -451,23 +510,5 @@ final class PhoneWatchLink {
             runId: offer.runId, title: offer.title, deviceLabel: offer.deviceLabel, distanceM: offer.distanceM,
             durationSec: offer.durationSec, phase: phase, transferFraction: fraction
         )
-    }
-}
-
-/// One `UIApplication` background task.
-@MainActor
-private final class BackgroundTask {
-    private var identifier = UIBackgroundTaskIdentifier.invalid
-
-    func begin() {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "Leveret watch relay") { [weak self] in
-            self?.end()
-        }
-    }
-
-    func end() {
-        guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
-        identifier = .invalid
     }
 }

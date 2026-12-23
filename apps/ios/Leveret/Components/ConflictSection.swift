@@ -12,11 +12,14 @@ struct ConflictSection: View {
         var id: String { name }
     }
 
+    /// The identifier of the first row, for `revealsConflict(_:)`.
+    static let anchor = "conflict"
+
     let rows: [Row]
 
     var body: some View {
         Section {
-            ProblemLabel(PhoneAPIError.conflict.message)
+            ProblemLabel(PhoneAPIError.conflict.message).id(Self.anchor)
             let values = rows.filter { !$0.isText }
             if !values.isEmpty {
                 CompareGrid {

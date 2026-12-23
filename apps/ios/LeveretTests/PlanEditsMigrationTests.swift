@@ -67,7 +67,7 @@ import Testing
             phone.model.signOut()
             server.release("POST /scheduled-runs/batch")
             await start.value
-            #expect(phone.model.mode == .demo)
+            #expect(phone.model.mode == .signedOut)
             #expect(!FileManager.default.fileExists(atPath: phone.cacheFolder.path))
         }
     }

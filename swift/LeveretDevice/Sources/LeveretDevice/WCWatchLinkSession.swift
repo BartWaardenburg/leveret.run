@@ -51,6 +51,12 @@ public final class WCWatchLinkSession: NSObject, WatchLinkSession {
         session.transferUserInfo([WatchLinkEnvelope.payloadKey: payload])
     }
 
+    public func cancelQueued(where matches: (Data) -> Bool) {
+        for transfer in session?.outstandingUserInfoTransfers ?? [] where Self.payload(transfer.userInfo).map(matches) == true {
+            transfer.cancel()
+        }
+    }
+
     public func sendLive(_ payload: Data) async throws(WatchLinkError) {
         guard let session, session.activationState == .activated else { throw .notActivated }
         guard session.isReachable else { throw .notReachable }

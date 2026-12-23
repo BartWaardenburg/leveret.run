@@ -120,26 +120,18 @@ private func scheduled(
         scheduled("later", "2026-12-20"), scheduled("today", "2026-12-17"), scheduled("skip", "2026-12-18", .skipped),
         scheduled("done", "2026-12-19", .done), scheduled("old", "2026-12-16"),
     ]
-    #expect(PlanWeek.upcoming(runs, recorded: [], today: "2026-12-17").map(\.id) == ["today", "later"])
-    let ran = [RecordedRun(id: "r", date: "2026-12-17", km: 5)]
-    #expect(PlanWeek.upcoming(runs, recorded: ran, today: "2026-12-17").map(\.id) == ["later"])
+    #expect(PlanWeek.upcoming(runs, today: "2026-12-17").map(\.id) == ["today", "later"])
 }
 
-@Test func aRecordedRunHidesOnlyTheWorkoutOfAClearPair() {
+@Test func onlyTheServerMakesAPlannedRunDone() throws {
     let today = "2026-12-17"
     let evening = scheduled("evening", today)
-    func upcoming(_ runs: [ScheduledRun], _ recorded: [RecordedRun]) -> [String] {
-        PlanWeek.upcoming(runs, recorded: recorded, today: today).map(\.id)
-    }
-    let free = RecordedRun(id: "free", date: today, km: 5)
-    let morning = scheduled("morning", today, .done, runId: "r")
-    #expect(upcoming([morning, evening], [RecordedRun(id: "r", date: today, km: 5)]) == ["evening"])
-    // The plan of this recording is on a day that the phone does not hold.
-    #expect(upcoming([evening], [RecordedRun(id: "far", date: today, km: 5, scheduledRunId: "other")]) == ["evening"])
-    #expect(upcoming([evening], [free]).isEmpty)
-    #expect(upcoming([morning, evening], [RecordedRun(id: "r", date: today, km: 5), free]).isEmpty)
-    #expect(upcoming([evening], [free, RecordedRun(id: "free-2", date: today, km: 3)]) == ["evening"])
-    #expect(upcoming([evening, scheduled("night", today)], [free]) == ["evening", "night"])
+    let free = RecordedRun(id: "free", date: today, km: 0.3)
+    // Plan offers the link of the pair, and the workout stays open until the server has it.
+    let day = try #require(PlanWeek.days([today], scheduled: [evening], recorded: [free], loads: nil).first)
+    #expect(PlanWeek.link(in: day)?.id == "evening")
+    #expect(PlanWeek.upcoming([evening], today: today).map(\.id) == ["evening"])
+    #expect(PlanWeek.upcoming([scheduled("evening", today, .done, runId: "free")], today: today).isEmpty)
 }
 
 @Test func aLateAnswerKeepsTheHigherRevision() {
@@ -267,4 +259,10 @@ private func answered(_ from: String, _ to: String, _ runs: [ScheduledRun], unre
     #expect(stored.runs == [newer] && stored.unreadable.isEmpty)
     deleted.merge([], deletedIds: ["a"])
     #expect(deleted.runs.isEmpty && deleted.unreadable.isEmpty)
+}
+
+@Test func aTapOnAFreeRunOpensItsReview() {
+    let free = RecordedRun(id: "r1", date: "2026-12-21", km: 10)
+    #expect(PlanEntry.open(date: "2026-12-21", runs: [free]).target == .reviews([free]))
+    #expect(PlanEntry.rest(date: "2026-12-21").target == .catalogue)
 }

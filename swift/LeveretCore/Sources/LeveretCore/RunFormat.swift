@@ -74,18 +74,20 @@ public enum RunFormat {
         return change == 0 ? duration(seconds: 0) : signedDuration(seconds: change)
     }
 
-    /// Returns `value` without its decimals, for example `149` for 149.8.
+    /// Returns `value` as the nearest whole number, for example `150` for 149.8.
     public static func whole(_ value: Double) -> String {
-        fixed(value.rounded(.towardZero), digits: 0)
+        fixed(value, digits: 0)
     }
 
     /// Returns `value` with exactly `digits` decimals and a dot as the separator, or `-` for a value that is not
     /// finite or too large to show.
+    ///
+    /// A half goes away from zero, as `toFixed` of the web does it, so both show the same number.
     public static func fixed(_ value: Double, digits: Int) -> String {
         let places = max(0, digits)
         let factor = pow(10, Double(places))
         guard abs(value) * factor <= greatestValue else { return "-" }
-        let scaled = Int64((abs(value) * factor).rounded())
+        let scaled = nearest(abs(value), times: factor)
         let sign = value < 0 && scaled != 0 ? "-" : ""
         guard places > 0 else { return sign + String(scaled) }
         let whole = scaled / Int64(factor)
@@ -99,6 +101,15 @@ public enum RunFormat {
     /// Use ``fixed(_:digits:)`` for data such as GPX, because a parser needs the ASCII minus sign.
     public static func shown(_ value: Double, digits: Int) -> String {
         fixed(value, digits: digits).replacingOccurrences(of: "-", with: "\u{2212}")
+    }
+
+    /// Returns the whole number that is nearest to `value * factor`, from the exact product.
+    ///
+    /// The product in a `Double` rounds 1.45 * 10 up to 14.5, but the stored value is below 1.45.
+    private static func nearest(_ value: Double, times factor: Double) -> Int64 {
+        let below = (value * factor).rounded(.down)
+        let pastHalf = (-(below + 0.5)).addingProduct(value, factor)
+        return Int64(below) + (pastHalf >= 0 ? 1 : 0)
     }
 
     private static func pad(_ value: Int) -> String {

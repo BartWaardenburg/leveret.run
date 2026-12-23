@@ -698,6 +698,7 @@ export const makePasskeyAuthService = (
           scope: row.scope,
           createdAt: row.createdAt,
           lastSeenAt: row.createdAt,
+          expiresAt: row.expiresAt,
           current: row.tokenHash === currentTokenHash,
         }));
       }),

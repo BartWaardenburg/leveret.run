@@ -48,6 +48,13 @@ final class SharedSnapshotPublisher {
         pending?.cancel()
         pending = nil
         pendingSince = nil
+        switch model.mode {
+        // The snapshot of the last launch stays until the phone knows its session.
+        case .starting: return
+        // Without an account and without the demo there is no value to show.
+        case .signedOut: return clear()
+        case .demo, .live: break
+        }
         guard let store else { return }
         do {
             let changed = try store.save(Self.snapshot(from: model, now: Date()))
@@ -106,7 +113,7 @@ final class SharedSnapshotPublisher {
             distanceUnit: model.settings.distanceUnit,
             fitness: SharedSnapshot.Fitness(
                 cpWatts: model.shownCp?.watts,
-                wPrimeJoules: model.cpFit?.wPrimeJoules,
+                wPrimeJoules: model.settings.cpMode == .manual ? nil : model.cpFit?.wPrimeJoules,
                 fitness: lastDay?.fitness,
                 fatigue: lastDay?.fatigue,
                 form: lastDay?.form,

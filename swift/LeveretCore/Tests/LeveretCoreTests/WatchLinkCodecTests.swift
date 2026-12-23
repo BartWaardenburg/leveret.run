@@ -59,7 +59,7 @@ private let everyMessage: [WatchLinkMessage] = [
     .context(WatchLinkContext(accountId: "u1", generatedAtMs: 1, preparedRunsJSON: preparedRuns(2), settings: settings)),
     .credential(WatchCredentialHandoff(
         handoffId: "h1", sessionToken: "secret", userId: "u1", deviceId: "d1", apiBaseURL: "https://leveret.run/api",
-        expiresAtMs: 99
+        expiresAtMs: 99, startedAtMs: 98
     )),
     .status(WatchLinkStatus(
         ownerId: "u1", needsCredential: false, heldRunIds: ["run-1"], heldGeneratedAtMs: 5, pendingUploads: 2,

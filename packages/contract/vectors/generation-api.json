@@ -4,7 +4,7 @@
     "response": {
       "version": 1,
       "date": "2026-12-23",
-      "rulesVersion": "rules-v3",
+      "rulesVersion": "rules-v4",
       "candidates": [
         {
           "source": {
@@ -84,7 +84,7 @@
     "response": {
       "version": 1,
       "date": "2026-12-23",
-      "rulesVersion": "rules-v3",
+      "rulesVersion": "rules-v4",
       "form": -2.9,
       "weekLoadLeft": 212.3,
       "candidates": [
@@ -283,9 +283,9 @@
     "request": {},
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v3",
+      "rulesVersion": "rules-v4",
       "applied": false,
-      "applyToken": "aae9d097c62fb52797ace4be07acdea0d9b049f845d6c6d37b9eb9d9e4cc94dc",
+      "applyToken": "0b449f5f580684a4a96823d64c1920f481b1e28f88f1cb717dfc61fa329c80a7",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -441,7 +441,7 @@
         "revision": 2,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v3",
+          "rulesVersion": "rules-v4",
           "revision": 1,
           "stale": false
         }
@@ -450,13 +450,13 @@
   },
   "applyPlan": {
     "request": {
-      "applyToken": "aae9d097c62fb52797ace4be07acdea0d9b049f845d6c6d37b9eb9d9e4cc94dc"
+      "applyToken": "0b449f5f580684a4a96823d64c1920f481b1e28f88f1cb717dfc61fa329c80a7"
     },
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v3",
+      "rulesVersion": "rules-v4",
       "applied": true,
-      "applyToken": "aae9d097c62fb52797ace4be07acdea0d9b049f845d6c6d37b9eb9d9e4cc94dc",
+      "applyToken": "0b449f5f580684a4a96823d64c1920f481b1e28f88f1cb717dfc61fa329c80a7",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -612,7 +612,7 @@
         "revision": 2,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v3",
+          "rulesVersion": "rules-v4",
           "revision": 1,
           "stale": false
         }
@@ -650,8 +650,8 @@
       ],
       "adaptations": [
         {
-          "id": "trip",
-          "kind": "vacation",
+          "id": "cold",
+          "kind": "illness",
           "startDate": "2026-12-24",
           "endDate": "2026-12-27",
           "capacityPct": 70
@@ -691,8 +691,8 @@
         ],
         "adaptations": [
           {
-            "id": "trip",
-            "kind": "vacation",
+            "id": "cold",
+            "kind": "illness",
             "startDate": "2026-12-24",
             "endDate": "2026-12-27",
             "capacityPct": 70
@@ -703,7 +703,7 @@
         "revision": 3,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v3",
+          "rulesVersion": "rules-v4",
           "revision": 1,
           "stale": true
         }
@@ -791,9 +791,9 @@
     "request": {},
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v3",
+      "rulesVersion": "rules-v4",
       "applied": false,
-      "applyToken": "8e56533c74ef91b4389e43761dcf37d5bb5b494ecf8333dbddd865085a5002c7",
+      "applyToken": "098184a3b1c2316fddba3635a11e67b8f6b0538dfbb8709f55085765acd2947c",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -941,7 +941,7 @@
             "weekNumber": 2,
             "startDate": "2026-12-28",
             "phase": "race",
-            "loadBudget": 45,
+            "loadBudget": 37,
             "longRunKm": 0,
             "isDeload": false,
             "isBRace": false
@@ -949,8 +949,8 @@
         ],
         "adaptations": [
           {
-            "id": "trip",
-            "kind": "vacation",
+            "id": "cold",
+            "kind": "illness",
             "startDate": "2026-12-24",
             "endDate": "2026-12-27",
             "capacityPct": 70
@@ -961,7 +961,7 @@
         "revision": 4,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v3",
+          "rulesVersion": "rules-v4",
           "revision": 2,
           "stale": false
         }
@@ -1001,8 +1001,8 @@
         ],
         "adaptations": [
           {
-            "id": "trip",
-            "kind": "vacation",
+            "id": "cold",
+            "kind": "illness",
             "startDate": "2026-12-24",
             "endDate": "2026-12-27",
             "capacityPct": 70
@@ -1013,7 +1013,7 @@
         "revision": 3,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v3",
+          "rulesVersion": "rules-v4",
           "revision": 1,
           "stale": true
         }

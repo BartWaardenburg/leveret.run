@@ -183,6 +183,29 @@ struct Readout: View {
     }
 }
 
+/// Rows of readouts in aligned columns. At the accessibility sizes each readout has its own line.
+struct ReadoutGrid: View {
+    let rows: [[Readout]]
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(rows.joined().enumerated()), id: \.offset) { $0.element }
+            }
+        } else {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { $0.element.frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The badge of a run family in its full colour, at a fixed width so a column of badges lines up.
 ///
 /// The width scales with the text size, so the longest family name, `Steady hard`, fits at each size.
@@ -202,11 +225,26 @@ struct FamilyPill: View {
     }
 }
 
+/// The ink badge of a race, beside the badge of its family.
+struct RaceBadge: View {
+    var body: some View {
+        Text("Race")
+            .scaledFont(12, weight: .semibold)
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(Tokens.Colour.canvas)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 10)
+            .background(Capsule().fill(Tokens.Colour.ink))
+    }
+}
+
 /// A title or a date with the family badge at the end of the line.
 ///
 /// The badge moves under the text when both do not fit on one line, so the text never breaks inside a word.
 struct FamilyLine<Leading: View>: View {
     let family: RecordingFamily?
+    var isRace = false
     @ViewBuilder let leading: Leading
 
     var body: some View {
@@ -214,13 +252,20 @@ struct FamilyLine<Leading: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 leading.lineLimit(1)
                 Spacer(minLength: 8)
-                FamilyPill(family: family)
+                badges
             }
             VStack(alignment: .leading, spacing: 6) {
                 leading.fixedSize(horizontal: false, vertical: true)
-                FamilyPill(family: family)
+                badges
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var badges: some View {
+        HStack(spacing: 6) {
+            if isRace { RaceBadge() }
+            FamilyPill(family: family)
         }
     }
 }
@@ -305,10 +350,10 @@ extension RecordingFamily {
 }
 
 extension PreparedStepTarget {
-    /// The target as text, for example `330-350 W` or `4:05-4:15 /km`, or `nil` without a target.
-    func text(unit: DistanceUnitChoice) -> String? {
+    /// The target as text, for example `330-350 W`, `98-102% CP` or `4:05-4:15 /km`, or `nil` without a target.
+    func text(unit: DistanceUnitChoice, power: PowerScale) -> String? {
         switch self {
-        case let .power(low, high): "\(RunFormat.whole(low))-\(RunFormat.whole(high)) W"
+        case let .power(low, high): power.text(power.range(low, high))
         case let .pace(low, high): "\(RunFormat.pace(secondsPerKm: low, unit: unit))-\(unit.paceText(secondsPerKm: high))"
         case let .heartRate(low, high): "\(RunFormat.whole(low))-\(RunFormat.whole(high)) bpm"
         case .none: nil
@@ -390,4 +435,21 @@ enum TextWidth {
     static func of(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular) -> CGFloat {
         (text as NSString).size(withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)]).width
     }
+}
+
+/// A label that leaves its icon out at the accessibility sizes, so a long word stays whole on its line.
+struct IconWhenRoomyLabelStyle: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        if typeSize.isAccessibilitySize {
+            configuration.title
+        } else {
+            Label { configuration.title } icon: { configuration.icon }
+        }
+    }
+}
+
+extension LabelStyle where Self == IconWhenRoomyLabelStyle {
+    static var iconWhenRoomy: IconWhenRoomyLabelStyle { IconWhenRoomyLabelStyle() }
 }

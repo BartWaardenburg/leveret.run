@@ -146,7 +146,7 @@ enum DemoSeed {
             AccountSession(id: "demo-session-web", label: "Safari on Mac", scope: .full, createdAt: ms - 12 * day, lastSeenAt: ms - 2 * day, current: false),
         ]
         if let watch {
-            sessions.append(AccountSession(id: watch.deviceId, label: watch.deviceLabel, scope: .watch, createdAt: ms - 30 * day, lastSeenAt: ms - day / 2, current: false))
+            sessions.append(AccountSession(id: watch.deviceId, label: watch.deviceLabel, scope: .watch, createdAt: ms - 30 * day, lastSeenAt: ms - day / 2, expiresAt: watch.expiresAt, current: false))
         }
         return sessions
     }

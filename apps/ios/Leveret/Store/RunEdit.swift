@@ -117,6 +117,9 @@ struct NewItemIds {
         return id
     }
 
+    /// `true` when `id` belongs to an item whose answer did not arrive. The server can have that item.
+    func isOpen(_ id: String) -> Bool { ids.values.contains(id) }
+
     /// Ends the attempts for `content`. The next item with this content is another item.
     mutating func finish(_ content: some Hashable) { ids[content] = nil }
 

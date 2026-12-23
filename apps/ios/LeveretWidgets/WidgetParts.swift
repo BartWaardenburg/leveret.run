@@ -16,7 +16,7 @@ struct OpenLeveretView: View {
                 .scaledFont(15, weight: .semibold)
                 .foregroundStyle(Tokens.Colour.ink)
                 .lineLimit(2)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

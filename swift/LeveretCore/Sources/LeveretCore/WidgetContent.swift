@@ -39,7 +39,7 @@ public enum WidgetContent {
         public let wPrime: Row
         /// The form as a signed whole number, for example `−7`.
         public let form: Row
-        /// The goal distance with the predicted time, for example `Half marathon` and `1:42:02`, or `nil` without a goal.
+        /// The short goal distance with the predicted time, for example `Half` and `1:42:02`, or `nil` without a goal.
         public let goal: Row?
         public let isDemo: Bool
         /// The text that VoiceOver reads for the full widget.
@@ -71,9 +71,12 @@ public enum WidgetContent {
         spoken.append("Form \(form.map(\.spoken) ?? "not known").")
         let goal = values?.goal.flatMap { goal -> Row? in
             guard let meters = bounded(goal.distanceM), let seconds = bounded(goal.seconds) else { return nil }
-            return Row(label: RaceDistance.name(meters: meters, unit: snapshot.distanceUnit), value: RunFormat.duration(seconds: seconds))
+            let name = RaceDistance.name(meters: meters, unit: snapshot.distanceUnit)
+            let time = RunFormat.duration(seconds: seconds)
+            spoken.append("\(name) prediction \(time).")
+            // The row is too narrow for the full name.
+            return Row(label: name == "Half marathon" ? "Half" : name, value: time)
         }
-        if let goal { spoken.append("\(goal.label) prediction \(goal.value).") }
         if snapshot.source == .demo { spoken.append("\(demoLabel) values.") }
 
         return Fitness(

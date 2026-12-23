@@ -18,9 +18,21 @@ enum PhoneAPIError: Error, Equatable, Sendable {
     case rateLimited
     /// The server or the network failed. A retry can help.
     case unavailable(String)
+    /// The phone stopped the request, so it says nothing about the server or the network.
+    case cancelled
 
     /// `true` when the server can have the write of the request.
-    var isUncertain: Bool { if case .unavailable = self { true } else { false } }
+    var isUncertain: Bool {
+        switch self {
+        case .unavailable, .cancelled: true
+        case .unauthorized, .notFound, .rejected, .refused, .conflict, .rateLimited: false
+        }
+    }
+
+    /// Maps the error of a request without an answer.
+    init(withoutAnswer error: any Error) {
+        self = isStoppedRequest(error) ? .cancelled : .unavailable(error.localizedDescription)
+    }
 
     /// A short text for the sync log and the error banner.
     var message: String {
@@ -32,6 +44,7 @@ enum PhoneAPIError: Error, Equatable, Sendable {
         case .conflict: "Changed on another device"
         case .rateLimited: "Too many requests"
         case let .unavailable(text): text
+        case .cancelled: "Stopped"
         }
     }
 }
@@ -133,7 +146,7 @@ struct PhoneAPI: Sendable {
     }
 
     /// `POST /auth/watch/claim` with the code that the watch shows.
-    func claimWatch(code: String) async throws(PhoneAPIError) -> WatchLink {
+    func claimWatch(code: String) async throws(PhoneAPIError) -> ClaimedWatch {
         let output: Operations.Auth_watchClaim.Output
         do {
             output = try await client.auth_watchClaim(.init(body: .json(.init(code: code))))
@@ -143,7 +156,7 @@ struct PhoneAPI: Sendable {
         switch output {
         case let .ok(response):
             guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
-            return WatchLink(deviceId: body.deviceId, deviceLabel: body.deviceLabel, expiresAt: body.expiresAt)
+            return ClaimedWatch(deviceId: body.deviceId, deviceLabel: body.deviceLabel, expiresAt: body.expiresAt)
         case let .badRequest(response):
             guard case let .json(body) = response.body else { throw .rejected("Code not valid") }
             throw .rejected(body.message)
@@ -264,6 +277,27 @@ struct PhoneAPI: Sendable {
         return body.route
     }
 
+    /// `PATCH /routes/:id` or `PATCH /stretches/:id` with a name. An item with another change number than `baseChangeSeq` conflicts.
+    func rename(_ item: NamedItem, to name: String, baseChangeSeq: Int) async throws(PhoneAPIError) -> NamedItem {
+        let patch = NamePatch(name: name, baseChangeSeq: baseChangeSeq)
+        switch item {
+        case let .route(route):
+            let body: RouteBody = try await request("PATCH", "/routes/\(try Self.segment(route.id))", body: patch)
+            return .route(body.route)
+        case let .stretch(stretch):
+            let body: StretchBody = try await request("PATCH", "/stretches/\(try Self.segment(stretch.id))", body: patch)
+            // This answer does not name the attempts that the server could not read.
+            var renamed = body.stretch
+            renamed.isIncomplete = stretch.isIncomplete
+            return .stretch(renamed)
+        }
+    }
+
+    /// `DELETE /stretches/:id`. A stretch with another change number than `baseChangeSeq` conflicts.
+    func deleteStretch(id: String, baseChangeSeq: Int) async throws(PhoneAPIError) {
+        let _: DeletedStretchBody = try await request("DELETE", "/stretches/\(try Self.segment(id))?baseChangeSeq=\(baseChangeSeq)")
+    }
+
     /// `GET /stretches`. The stretches of `incompleteIds` carry the mark ``StretchRecord/isIncomplete``.
     func stretches() async throws(PhoneAPIError) -> ListAnswer<StretchRecord> {
         let body: StretchesBody = try await request("GET", "/stretches")
@@ -356,7 +390,7 @@ struct PhoneAPI: Sendable {
         var urlRequest = try authorized("GET", path)
         urlRequest.setValue("*/*", forHTTPHeaderField: "Accept")
         let answer: FileTransfer.Answer
-        do { answer = try await transfer.run(urlRequest, session: session, to: part) } catch { throw .unavailable(error.localizedDescription) }
+        do { answer = try await transfer.run(urlRequest, session: session, to: part) } catch { throw PhoneAPIError(withoutAnswer: error) }
         try Self.check(answer.status, body: Data())
         switch item {
         case .recording:
@@ -434,6 +468,9 @@ struct PhoneAPI: Sendable {
     private struct ShoeBody: Decodable { var shoe: ShoeRecord }
     private struct RouteBody: Decodable { var route: RouteRecord }
     private struct RoutesBody: Decodable { var routes: [RouteRecord]; var unreadableIds: [String]? }
+    private struct NamePatch: Encodable { var name: String; var baseChangeSeq: Int }
+    private struct StretchBody: Decodable { var stretch: StretchRecord }
+    private struct DeletedStretchBody: Decodable { var deletedStretchId: String }
     private struct StretchesBody: Decodable { var stretches: [StretchRecord]; var unreadableIds, incompleteIds: [String]? }
     private struct SettingsBody: Decodable { var settings: SettingsRecord }
     private struct ErrorBody: Decodable { var message: String?; var reason: String? }
@@ -464,7 +501,7 @@ struct PhoneAPI: Sendable {
         do {
             (data, response) = try await session.data(for: urlRequest)
         } catch {
-            throw .unavailable(error.localizedDescription)
+            throw PhoneAPIError(withoutAnswer: error)
         }
         guard let http = response as? HTTPURLResponse else { throw .unavailable("Not an HTTP response") }
         try Self.check(http.statusCode, body: data)
@@ -509,8 +546,8 @@ struct PhoneAPI: Sendable {
     }
 
     /// Maps a thrown error of the generated client. The client returns each documented status as an output,
-    /// so a thrown error is a network failure or a body that does not decode.
+    /// so a thrown error is a network failure, a stopped request or a body that does not decode.
     private static func classify(_ error: any Error) -> PhoneAPIError {
-        .unavailable(error.localizedDescription)
+        PhoneAPIError(withoutAnswer: error)
     }
 }

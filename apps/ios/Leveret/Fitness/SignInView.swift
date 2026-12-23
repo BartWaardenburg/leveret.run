@@ -1,7 +1,9 @@
 import LeveretCore
 import SwiftUI
 
-/// The sign-in screen of Paper P1-02, frames 01 and 02.
+/// The sign-in screen. The app shows it without a session, and in a sheet after the server refused the session.
+///
+/// Without a session it also offers the demo.
 ///
 /// "Sign in" asks for a passkey of this iPhone without a sheet when it has none. Then the screen offers a
 /// passkey of another device. "Create account" registers a new passkey, which makes a new account.
@@ -10,6 +12,7 @@ import SwiftUI
 struct SignInView: View {
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPresented) private var isPresented
     @State private var isWorking = false
     @State private var noLocalPasskey = false
     @State private var notice: String?
@@ -19,30 +22,42 @@ struct SignInView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                LeveretLogo()
-                    .frame(width: logoSize, height: logoSize)
-                    .accessibilityHidden(true)
-                Text("Sign in")
+            VStack(spacing: 24) {
+                Text("Welcome to Leveret")
                     .displayFont(34)
                     .foregroundStyle(Tokens.Colour.ink)
-                if let notice {
-                    Text(notice)
-                        .scaledFont(15)
-                        .foregroundStyle(Tokens.Colour.deepHeather)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let warning = model.storageWarning { StorageWarningRow(text: warning).leveretCard() }
+                VStack(spacing: 16) {
+                    LeveretLogo()
+                        .frame(width: logoSize, height: logoSize)
+                        .accessibilityHidden(true)
+                    Text("Sign in")
+                        .displayFont(24)
+                        .foregroundStyle(Tokens.Colour.ink)
+                    if PhoneCredentials.device.defaultServerURL != nil { passkeyActions }
+                    if let notice {
+                        ProblemLabel(notice).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if PhoneCredentials.device.defaultServerURL != nil {
-                    passkeyActions
-                }
-                if PhoneCredentials.device.allowsManualSignIn {
-                    manualForm
+                .frame(maxWidth: .infinity)
+                .leveretCard()
+                if PhoneCredentials.device.allowsManualSignIn { manualForm }
+                if model.mode == .signedOut {
+                    Button("View the demo") { model.startDemo() }
+                        .scaledFont(15, weight: .semibold)
+                        .tint(Tokens.Colour.deepOlive)
+                        .frame(minHeight: PhoneLayout.touchTarget)
+                        .disabled(isWorking)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(PhoneLayout.gutter)
+            .padding(.top, 24)
         }
         .leveretScreen()
+        .showsFormErrors(nil)
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -57,11 +72,11 @@ struct SignInView: View {
                     run { await model.signInWithPasskey(immediateOnly: false) }
                 }
             } else {
-                FilledCapsuleButton(title: isWorking ? "Signing in" : "Sign in", systemImage: "person.badge.key") {
+                FilledCapsuleButton(title: isWorking ? "Signing in" : "Sign in with passkey", systemImage: "person.badge.key") {
                     run { await model.signInWithPasskey(immediateOnly: true) }
                 }
             }
-            Button("Create account") {
+            Button("Create account with passkey") {
                 run { await model.createAccountWithPasskey() }
             }
             .scaledFont(15, weight: .semibold)
@@ -81,23 +96,32 @@ struct SignInView: View {
                 .textContentType(.URL)
             Divider()
             SecureField("Sign-in code", text: $token)
-            Button(isWorking ? "Connecting" : "Connect") {
-                Task {
-                    isWorking = true
-                    if await model.connect(server: server, token: token) {
-                        token = ""
-                        dismiss()
-                    }
-                    isWorking = false
-                }
-            }
-            .scaledFont(15, weight: .semibold)
-            .tint(Tokens.Colour.deepOlive)
-            .frame(minHeight: 44)
-            .disabled(isWorking || PhoneCredentials.validURL(server) == nil || token.isEmpty)
+                .submitLabel(.go)
+                .onSubmit(connect)
+            Button(isWorking ? "Connecting" : "Connect", action: connect)
+                .scaledFont(15, weight: .semibold)
+                .tint(Tokens.Colour.deepOlive)
+                .frame(minHeight: 44)
+                .disabled(!canConnect)
         }
         .scaledFont(16)
         .leveretCard()
+    }
+
+    private var canConnect: Bool { !isWorking && PhoneCredentials.validURL(server) != nil && !token.isEmpty }
+
+    /// Signs in with the code of the form. The key of the keyboard does the same as the button.
+    private func connect() {
+        guard canConnect else { return }
+        Task {
+            isWorking = true
+            model.errorMessage = nil
+            if await model.connect(server: server, token: token) {
+                token = ""
+                if isPresented { dismiss() }
+            }
+            isWorking = false
+        }
     }
 
     /// Runs one passkey flow and shows its outcome.
@@ -109,7 +133,7 @@ struct SignInView: View {
             switch outcome {
             case .signedIn:
                 notice = nil
-                dismiss()
+                if isPresented { dismiss() }
             case .noLocalPasskey:
                 notice = nil
                 noLocalPasskey = true

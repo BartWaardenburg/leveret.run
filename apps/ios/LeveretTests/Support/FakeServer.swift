@@ -40,6 +40,8 @@ struct FakeAccount {
     var planRefusal: PlanRefusal?
     var prediction = PredictionDocument(refusal: .noCp)
     var candidates: [WorkoutCandidate] = []
+    /// The active sessions of the account.
+    var sessions: [AccountSession] = []
 
     /// The difference between the scheduled runs and the runs of the rules. A generation touches only its own runs without a lock.
     var planChange: (added: [ScheduledRun], changed: [(before: ScheduledRun, after: ScheduledRun)], removed: [ScheduledRun]) {
@@ -340,6 +342,7 @@ final class FakeServer: HTTPSending {
             return try json(TrainingPlanDocument(plan: account.plan))
         case "GET /workouts": return try list("workouts", account.workouts, account)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
+        case "GET /account/sessions": return try json(AccountSessionsDocument(sessions: account.sessions))
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
         case "GET /account/export/archives": return try json(ExportArchives(archives: account.archives))
         case "GET /map/manifest":
@@ -405,6 +408,34 @@ final class FakeServer: HTTPSending {
             let write = try JSONDecoder().decode(Batch.Write.self, from: request.body)
             guard case let .stored(run) = Self.apply(.init(type: "put", id: id, run: write), to: &account) else { return (Data("{}".utf8), 409) }
             return try json(["run": run])
+        case ("PATCH", "routes"):
+            guard let index = account.routes.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            let edit = try JSONDecoder().decode(NameBody.self, from: request.body)
+            if edit.name != account.routes[index].name {
+                guard edit.baseChangeSeq == account.routes[index].changeSeq else { return (Data("{}".utf8), 409) }
+                account.routes[index].name = edit.name
+                account.routes[index].changeSeq += 1
+            }
+            return try json(["route": account.routes[index]])
+        case ("PATCH", "stretches"):
+            guard let index = account.stretches.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            let edit = try JSONDecoder().decode(NameBody.self, from: request.body)
+            if edit.name != account.stretches[index].name {
+                guard edit.baseChangeSeq == account.stretches[index].changeSeq else { return (Data("{}".utf8), 409) }
+                account.stretches[index].name = edit.name
+                account.stretches[index].changeSeq += 1
+            }
+            return try json(["stretch": account.stretches[index]])
+        case ("DELETE", "account"):
+            let id = String(request.path.split(separator: "/").last ?? "")
+            guard account.sessions.contains(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            account.sessions.removeAll { $0.id == id }
+            return (Data(#"{"version":1,"revokedSessionId":"\#(id)"}"#.utf8), 200)
+        case ("DELETE", "stretches"):
+            guard let stored = account.stretches.first(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            guard request.query["baseChangeSeq"] == "\(stored.changeSeq)" else { return (Data("{}".utf8), 409) }
+            account.stretches.removeAll { $0.id == id }
+            return (Data(#"{"version":1,"deletedStretchId":"\#(id)","changeSeq":2}"#.utf8), 200)
         case ("DELETE", "routes"):
             guard account.routes.contains(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
             account.routes.removeAll { $0.id == id }
@@ -472,6 +503,7 @@ final class FakeServer: HTTPSending {
     }
 
     private struct GenerateBody: Decodable { let applyToken: String? }
+    private struct NameBody: Decodable { let name: String; let baseChangeSeq: Int }
     private struct TrimBody: Decodable { let startSec, endSec: Int; let baseChangeSeq: Int? }
     private struct RunBody: Decodable {
         let title, note: String?

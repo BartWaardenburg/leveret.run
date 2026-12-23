@@ -36,6 +36,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var averageCadenceSpm: Double?
     var elevationGainM: Double?
     var strydCpWatts: Double?
+    /// The critical power of the day of the run on the scale of its power source, or `nil` without one.
+    var cpWatts: Double?
     var family: RecordingFamily?
     var title: String?
     var shoeId: String?
@@ -101,6 +103,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         (run.title, run.family, run.shoeId, run.effort, run.note, run.surface) = (nil, nil, nil, nil, nil, nil)
         (run.isRace, run.raceMark) = (nil, nil)
         run.scheduledRunId = nil
+        // A new critical power changes the scale of the powers and not the powers.
+        run.cpWatts = nil
         run.changeSeq = 0
         run.isIncomplete = nil
         return run
@@ -441,6 +445,22 @@ struct StretchAttemptRecord: Codable, Hashable, Sendable, Identifiable {
     var elapsedSeconds: Double
 }
 
+/// How far the server is with the search for the attempts of a stretch, from `StretchMatching`.
+enum StretchMatching: String, Codable, Hashable, Sendable {
+    /// The stretch has no GPS line, so the server cannot search.
+    case none
+    case pending, done
+
+    /// The words for a search that has not found all attempts, or `nil` after the search.
+    var notice: String? {
+        switch self {
+        case .none: "No GPS line"
+        case .pending: "Searching runs"
+        case .done: nil
+        }
+    }
+}
+
 /// A personal stretch, from `PersonalStretch`.
 struct StretchRecord: Codable, Hashable, Sendable, Identifiable {
     var id: String
@@ -453,16 +473,80 @@ struct StretchRecord: Codable, Hashable, Sendable, Identifiable {
     var changeSeq: Int
     /// `true` for a stretch with an attempt that the server could not read. The phone sets it from the list of stretches.
     var isIncomplete: Bool?
+    /// An older server does not send it.
+    var matching: StretchMatching?
 
     var bestSeconds: Double? { attempts.map(\.elapsedSeconds).filter { $0 > 0 }.min() }
+
+    var newestFirst: [StretchAttemptRecord] { attempts.sorted { ($0.date, $0.id) > ($1.date, $1.id) } }
+
+    /// The attempts of the last 90 days. The window ends at the newest attempt.
+    var recentAttempts: [StretchAttemptRecord] {
+        guard let newest = attempts.map(\.date).max(), let from = IsoDay.adding(-90, to: newest) else { return [] }
+        return newestFirst.filter { $0.date >= from }
+    }
+
+    /// The mean time of the recent attempts.
+    var averageSeconds: Double? {
+        let recent = recentAttempts
+        return recent.isEmpty ? nil : recent.reduce(0) { $0 + $1.elapsedSeconds } / Double(recent.count)
+    }
+}
+
+/// An item that the runner can give another name.
+enum NamedItem: Hashable, Sendable, Identifiable {
+    case route(RouteRecord)
+    case stretch(StretchRecord)
+
+    var id: String {
+        switch self {
+        case let .route(route): route.id
+        case let .stretch(stretch): stretch.id
+        }
+    }
+
+    var name: String {
+        switch self {
+        case let .route(route): route.name
+        case let .stretch(stretch): stretch.name
+        }
+    }
+
+    var changeSeq: Int {
+        switch self {
+        case let .route(route): route.changeSeq
+        case let .stretch(stretch): stretch.changeSeq
+        }
+    }
+
+    func renamed(_ name: String) -> NamedItem {
+        switch self {
+        case var .route(route):
+            route.name = name
+            return .route(route)
+        case var .stretch(stretch):
+            stretch.name = name
+            return .stretch(stretch)
+        }
+    }
 }
 
 /// The paired watch after `POST /auth/watch/claim`.
 struct WatchLink: Codable, Hashable, Sendable {
     var deviceId: String
     var deviceLabel: String
+    /// The end of the pairing in milliseconds since 1970, or `nil` for a pairing that this phone did not make.
+    var expiresAt: Int64?
+}
+
+/// The answer of the server to a claimed pairing code.
+struct ClaimedWatch: Hashable, Sendable {
+    var deviceId: String
+    var deviceLabel: String
     /// The end of the pairing in milliseconds since 1970.
     var expiresAt: Int64
+
+    var link: WatchLink { WatchLink(deviceId: deviceId, deviceLabel: deviceLabel, expiresAt: expiresAt) }
 }
 
 /// One entry of the sync log in the Sync and Data center.

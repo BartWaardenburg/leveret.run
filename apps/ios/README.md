@@ -43,6 +43,14 @@ To check that the committed project matches `project.yml`, run this command from
 apps/ios/scripts/generate-project.sh && git diff --exit-code apps/ios/Leveret.xcodeproj apps/ios/Config
 ```
 
+## App icon
+
+The logo files in `design/logo-final` are the source of the icons of the phone and the watch. After a change to the logo or to the map ground of the design tokens, draw the icons again and commit them:
+
+```sh
+apps/ios/scripts/generate-app-icon.sh
+```
+
 ## Swift packages
 
 MapLibre Native is one binary XCFramework of about 170 MB with a pinned checksum. The first resolve downloads it from GitHub. SwiftPM then keeps it in `~/Library/Caches/org.swift.swiftpm/artifacts/`, so later resolves do not download it again.

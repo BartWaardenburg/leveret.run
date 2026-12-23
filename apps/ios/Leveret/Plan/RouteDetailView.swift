@@ -3,13 +3,14 @@ import SwiftUI
 
 /// One route: the map, the waytype and surface shares, the stretches on the route, and the route actions.
 struct RouteDetailView: View {
-    private static let stretchLabels = ["Length m", "Grade %", "Attempts", "PR"]
-
     let routeId: String
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var renaming: NamedItem?
     @State private var confirmsDelete = false
+    /// The new route of `Reverse` or `Out and back`, which the screen opens.
+    @State private var variantId: String?
 
     var body: some View {
         if let route = model.routes.first(where: { $0.id == routeId }) {
@@ -30,23 +31,20 @@ struct RouteDetailView: View {
                 }
                 .leveretCard()
 
-                VStack(alignment: .leading, spacing: 14) {
-                    ShareBar(title: "Waytype", shares: route.waytypeBreakdown)
-                    ShareBar(title: "Surface", shares: route.surfaceBreakdown)
+                let shares = [("Waytype", route.waytypeBreakdown), ("Surface", route.surfaceBreakdown)].filter { !$0.1.isEmpty }
+                if !shares.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(shares, id: \.0) { ShareBar(title: $0.0, shares: $0.1) }
+                    }
+                    .leveretCard()
                 }
-                .leveretCard()
 
                 let stretches = model.stretches.filter { $0.routeId == route.id }
                 if !stretches.isEmpty || model.unreadableCount(.stretches) > 0 {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Stretches", trailing: "\(stretches.count)")
                         UnreadableNotice(.stretch, model.unreadableCount(.stretches))
-                        if !stretches.isEmpty {
-                            ColumnGroup {
-                                EqualColumnHeaders(labels: Self.stretchLabels)
-                                stretchRows(stretches)
-                            }
-                        }
+                        if !stretches.isEmpty { StretchTable(stretches: stretches) }
                     }
                     .leveretCard()
                 }
@@ -55,12 +53,10 @@ struct RouteDetailView: View {
 
                 GlassEffectContainer(spacing: 10) {
                     AdaptiveRow(spacing: 10) {
-                        GlassPill("Reverse", systemImage: "arrow.left.arrow.right") {
-                            Task { await model.saveVariant(of: route, outAndBack: false) }
-                        }
-                        GlassPill("Out and back", systemImage: "arrow.uturn.left") {
-                            Task { await model.saveVariant(of: route, outAndBack: true) }
-                        }
+                        GlassPill("Reverse", systemImage: "arrow.left.arrow.right") { save(route, outAndBack: false) }
+                            .disabled(model.isSavingRoute)
+                        GlassPill("Out and back", systemImage: "arrow.uturn.left") { save(route, outAndBack: true) }
+                            .disabled(model.isSavingRoute)
                         if let file = gpxFile(route) {
                             ShareLink(item: file) {
                                 Label("GPX", systemImage: "square.and.arrow.up").scaledFont(15, weight: .semibold).frame(minHeight: 30)
@@ -78,28 +74,36 @@ struct RouteDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Reverse", systemImage: "arrow.left.arrow.right") {
-                        Task { await model.saveVariant(of: route, outAndBack: false) }
+                    Button("Rename", systemImage: "pencil") { renaming = .route(route) }
+                    Group {
+                        Button("Reverse", systemImage: "arrow.left.arrow.right") { save(route, outAndBack: false) }
+                        Button("Out and back", systemImage: "arrow.uturn.left") { save(route, outAndBack: true) }
                     }
-                    Button("Make out-and-back", systemImage: "arrow.uturn.left") {
-                        Task { await model.saveVariant(of: route, outAndBack: true) }
-                    }
+                    .disabled(model.isSavingRoute)
                     if let file = gpxFile(route) {
                         ShareLink(item: file) { Label("Export GPX", systemImage: "square.and.arrow.up") }
                     }
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Label("Route actions", systemImage: "ellipsis")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
-                .accessibilityLabel("Route actions")
+                .confirmationDialog("Delete \(route.name)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                    Button("Delete route", role: .destructive) {
+                        Task { if await model.deleteRoute(id: route.id) { dismiss() } }
+                    }
+                }
             }
         }
-        .confirmationDialog("Delete \(route.name)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-            Button("Delete route", role: .destructive) {
-                Task { if await model.deleteRoute(id: route.id) { dismiss() } }
-            }
-        }
+        .sheet(item: $renaming) { RenameSheet($0) }
+        .navigationDestination(item: $variantId) { RouteDetailView(routeId: $0) }
+    }
+
+    private func save(_ route: RouteRecord, outAndBack: Bool) {
+        Task { if let saved = await model.saveVariant(of: route, outAndBack: outAndBack) { variantId = saved.id } }
     }
 
     /// The map pack of this route: its size on this iPhone, or the estimate with a download action.
@@ -132,41 +136,6 @@ struct RouteDetailView: View {
             }
         }
         .leveretCard()
-    }
-
-    /// The rows of the stretches. The ideal width of a name is zero, so a long name wraps and does not stack the columns.
-    @ViewBuilder
-    private func stretchRows(_ stretches: [StretchRecord]) -> some View {
-        ForEach(stretches) { stretch in
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(stretch.name).scaledFont(15, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
-                        .frame(width: 64, height: 20)
-                }
-                if stretch.isIncomplete == true { Text("Incomplete").scaledFont(13).foregroundStyle(Tokens.Colour.muted) }
-                EqualColumns(texts: [
-                    RunFormat.whole(stretch.distanceM),
-                    RunFormat.shown(stretch.avgGradePct, digits: 1),
-                    "\(stretch.attempts.count)",
-                    stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
-                ], labels: Self.stretchLabels) { index, text in
-                    Text(text)
-                        .scaledFont(15, weight: index == 3 ? .semibold : .regular)
-                        .foregroundStyle(index == 3 ? Tokens.Colour.ink : Tokens.Colour.muted)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(stretchLabel(stretch))
-        }
-    }
-
-    /// The stretch for VoiceOver, with the units that the column headers show.
-    private func stretchLabel(_ stretch: StretchRecord) -> String {
-        let best = stretch.bestSeconds.map { "PR \(RunFormat.duration(seconds: $0))" } ?? "no PR"
-        return "\(stretch.name), \(RunFormat.whole(stretch.distanceM)) meters, \(RunFormat.shown(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)" + (stretch.isIncomplete == true ? ", incomplete" : "")
     }
 
     /// The size of the pack on this iPhone, or the estimate of a download.

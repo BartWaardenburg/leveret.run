@@ -12,6 +12,8 @@ struct AdaptPlanSheet: View {
     @State private var end = Date()
     @State private var capacity: Double = PlanAdaptationModel.defaultCapacityPct(.vacation)
     @State private var isSending = false
+    /// The values that the form shows before the runner changes one.
+    @State private var untouched: PlanAdaptation?
 
     var body: some View {
         let adaptation = draft
@@ -47,19 +49,17 @@ struct AdaptPlanSheet: View {
                             .accessibilityLabel("Capacity")
                             .accessibilityValue("\(RunFormat.whole(capacity)) percent")
                     }
-                } footer: {
-                    Text("The share of your normal training that stays possible on these days.")
                 }
                 PlanAccessSection()
                 Section {
                     if model.planLoadState != .loaded {
-                        Text("Load the plan to see the changed weeks.")
+                        Text("Plan not loaded")
                             .foregroundStyle(Tokens.Colour.muted)
                     } else if before.isEmpty {
-                        Text("No training block on the server yet. The change is stored with the plan.")
+                        Text("No training block")
                             .foregroundStyle(Tokens.Colour.muted)
                     } else if changes.isEmpty {
-                        Text("These days are outside the training block.")
+                        Text("No changed weeks")
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     if model.planLoadState == .loaded, !changes.isEmpty { WeekChangeTable(changes: changes) }
@@ -72,6 +72,7 @@ struct AdaptPlanSheet: View {
             .safeAreaInset(edge: .bottom) {
                 Button {
                     isSending = true
+                    model.errorMessage = nil
                     Task {
                         if await model.applyAdaptation(adaptation) { dismiss() }
                         isSending = false
@@ -88,6 +89,7 @@ struct AdaptPlanSheet: View {
                 .padding(PhoneLayout.gutter)
                 .background(.bar)
             }
+            .showsFormErrors()
             .navigationTitle("Adapt plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -100,8 +102,10 @@ struct AdaptPlanSheet: View {
             }
             .onAppear {
                 end = start.addingTimeInterval(Double(PlanAdaptationModel.defaultDays(kind) - 1) * 86400)
+                untouched = draft
             }
         }
+        .interactiveDismissDisabled(isSending || (untouched != nil && adaptation != untouched))
     }
 
     private var startDay: String { IsoDay.string(from: start) }
@@ -186,6 +190,7 @@ private struct WeekChangeTable: View {
                 if change.becomesDeload { note("Becomes a deload week", systemImage: "arrow.down.right") }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 4)
     }
 

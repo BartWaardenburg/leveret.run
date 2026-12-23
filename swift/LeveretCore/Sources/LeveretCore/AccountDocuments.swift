@@ -27,15 +27,18 @@ public struct AccountSession: Codable, Hashable, Sendable, Identifiable {
     public var createdAt: Int64
     /// The last request time in milliseconds since 1970.
     public var lastSeenAt: Int64
+    /// The end of the session in milliseconds since 1970, or `nil` from an older server.
+    public var expiresAt: Int64?
     /// `true` for the session of this device. The server refuses to revoke it.
     public var current: Bool
 
-    public init(id: String, label: String, scope: SessionScope, createdAt: Int64, lastSeenAt: Int64, current: Bool) {
+    public init(id: String, label: String, scope: SessionScope, createdAt: Int64, lastSeenAt: Int64, expiresAt: Int64? = nil, current: Bool) {
         self.id = id
         self.label = label
         self.scope = scope
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
+        self.expiresAt = expiresAt
         self.current = current
     }
 }
@@ -44,6 +47,11 @@ public struct AccountSession: Codable, Hashable, Sendable, Identifiable {
 public struct AccountSessionsDocument: Codable, Hashable, Sendable {
     public var version: Int
     public var sessions: [AccountSession]
+
+    public init(version: Int = 1, sessions: [AccountSession]) {
+        self.version = version
+        self.sessions = sessions
+    }
 }
 
 /// The response of `DELETE /account/sessions/:sessionId`, from `RevokeSessionResponse`.

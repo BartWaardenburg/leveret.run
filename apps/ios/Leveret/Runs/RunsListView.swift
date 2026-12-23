@@ -37,13 +37,13 @@ struct RunsListView: View {
             ForEach(weeks, id: \.start) { week in
                 Section {
                     if layout == .columns {
-                        RunColumnsRow(unit: unit)
+                        RunColumnsRow(unit: unit, powerUnit: powerUnit)
                             .listRowBackground(Tokens.Colour.surface)
                             .listRowSeparator(.hidden, edges: .bottom)
                     }
                     ForEach(week.runs) { run in
                         NavigationLink(value: run.id) {
-                            RunRow(run: run, unit: unit)
+                            RunRow(run: run, unit: unit, scale: model.powerScale(of: run), powerUnit: powerUnit)
                                 .environment(\.fittedRowLayout, layout)
                                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
                         }
@@ -74,6 +74,7 @@ struct RunsListView: View {
         .refreshable { await model.refresh() }
         .navigationTitle("Runs")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) { SyncBadge() }.sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showsImporter = true } label: { Label("Import FIT", systemImage: "plus") }
             }
@@ -86,13 +87,16 @@ struct RunsListView: View {
         .runReviewDestination()
     }
 
+    /// The unit in the head of the power column: percent when a run has a critical power for it, else watts.
+    private var powerUnit: String { model.runs.map { model.powerScale(of: $0).unit }.first { $0 != PowerScale.watts.unit } ?? PowerScale.watts.unit }
+
     /// The layout of all rows and of their column headers, so a header never stands above stacked values.
     private var rowLayout: PhoneTypeScale.RowLayout {
         // Digits have one width, so texts with the same pattern have the same width.
-        let patterns = Set(model.runs.flatMap { RunRow.values($0, unit: model.units) }.map { text in
+        let patterns = Set(model.runs.flatMap { RunRow.values($0, unit: model.units, scale: model.powerScale(of: $0), powerUnit: powerUnit) }.map { text in
             String(text.map { $0.isNumber ? "0" : $0 })
         })
-        let labels = RunRow.labels(model.units).map { TextWidth.of($0, size: valueSize * 0.8, weight: .medium) }
+        let labels = RunRow.labels(model.units, powerUnit: powerUnit).map { TextWidth.of($0, size: valueSize * 0.8, weight: .medium) }
         let values = patterns.map { TextWidth.of($0, size: valueSize, weight: .medium) }
         let available = rowWidth > 0 ? rowWidth - RunSignatureLayout.width - RunSignatureLayout.spacing : .infinity
         return PhoneTypeScale.listLayout(
@@ -169,9 +173,10 @@ private struct WeekHeader: View {
 /// The column headers above the runs of a week.
 private struct RunColumnsRow: View {
     let unit: DistanceUnitChoice
+    let powerUnit: String
 
     var body: some View {
-        EqualColumnHeaders(labels: RunRow.labels(unit))
+        EqualColumnHeaders(labels: RunRow.labels(unit, powerUnit: powerUnit))
             .padding(.trailing, RunSignatureLayout.width + RunSignatureLayout.spacing)
     }
 }
@@ -186,29 +191,33 @@ private enum RunSignatureLayout {
 private struct RunRow: View {
     let run: RunRecord
     let unit: DistanceUnitChoice
+    let scale: PowerScale
+    /// The unit in the head of the power column.
+    let powerUnit: String
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    static func labels(_ unit: DistanceUnitChoice) -> [String] {
-        [unit.columnName, "Time", "W"]
+    static func labels(_ unit: DistanceUnitChoice, powerUnit: String) -> [String] {
+        [unit.columnName, "Time", powerUnit]
     }
 
-    static func values(_ run: RunRecord, unit: DistanceUnitChoice) -> [String] {
+    /// The numbers of a run. A power in another unit than the head of its column carries its unit.
+    static func values(_ run: RunRecord, unit: DistanceUnitChoice, scale: PowerScale, powerUnit: String) -> [String] {
         [
             RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2),
             RunFormat.duration(seconds: Double(run.durationSec)),
-            run.averagePowerW.map { RunFormat.whole($0) } ?? "-",
+            run.averagePowerW.map { scale.unit == powerUnit ? scale.number($0) : scale.text(scale.number($0)) } ?? "-",
         ]
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            FamilyLine(family: run.family) { title }
+            FamilyLine(family: run.family, isRace: run.isRace == true) { title }
             FactLine([DayText.start(run)] + (run.isIncomplete == true ? ["Incomplete"] : []))
                 .scaledFont(13)
                 .foregroundStyle(Tokens.Colour.muted)
             HStack(alignment: .center, spacing: RunSignatureLayout.spacing) {
-                EqualColumns(texts: Self.values(run, unit: unit), labels: Self.labels(unit)) { _, text in
+                EqualColumns(texts: Self.values(run, unit: unit, scale: scale, powerUnit: powerUnit), labels: Self.labels(unit, powerUnit: powerUnit)) { _, text in
                     Text(text)
                         .scaledFont(15, weight: .medium)
                         .foregroundStyle(Tokens.Colour.ink)
@@ -236,10 +245,11 @@ private struct RunRow: View {
         [
             DayText.start(run),
             run.displayTitle,
+            run.isRace == true ? "Race" : nil,
             run.family?.title,
             "\(RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2)) \(unit.spokenName)",
             RunFormat.duration(seconds: Double(run.durationSec)),
-            run.averagePowerW.map { "\(RunFormat.whole($0)) watts" },
+            run.averagePowerW.map { "\(scale.number($0)) \(scale.spokenUnit)" },
             run.isIncomplete == true ? "Incomplete" : nil,
         ].compactMap { $0 }.joined(separator: ", ")
     }
