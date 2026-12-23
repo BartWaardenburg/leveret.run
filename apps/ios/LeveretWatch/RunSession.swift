@@ -11,9 +11,12 @@ struct WatchHapticPlayer: HapticPlayer {
     func play(_ pattern: HapticPattern) {
         let type: WKHapticType
         switch pattern {
-        case .stepChange: type = .directionUp
+        case .stepChange: type = .start
+        case .pause: type = .stop
         case .workoutEnd: type = .success
         case .failure: type = .failure
+        case .overTarget: type = .directionUp
+        case .underTarget: type = .directionDown
         }
         Task { @MainActor in WKInterfaceDevice.current().play(type) }
     }
@@ -50,11 +53,19 @@ final class RunSession {
         case running
         case paused(PauseReason)
         case ending
-        /// The run ended. `queued` is `false` when the upload queue refused the recording.
-        case ended(queued: Bool, healthSaved: Bool)
+        /// The run ended. See ``savedRecording`` for its recording.
+        case ended(healthSaved: Bool)
         /// The runner cancelled or discarded the run. The watch keeps no recording.
         case closed
         case failed(String)
+    }
+
+    /// `true` when no sample comes any more.
+    var isOver: Bool {
+        switch phase {
+        case .ended, .closed, .failed: return true
+        case .ready, .starting, .running, .paused, .ending: return false
+        }
     }
 
     /// The state of one sensor check on the pre-run screen.
@@ -66,44 +77,63 @@ final class RunSession {
 
     /// The result of a press at a course marker in race mode, shown for 2 seconds.
     enum MarkerFlash: Equatable {
-        /// The course distance snapped to the marker of `kilometer`.
-        case snapped(kilometer: Int)
+        /// The course distance snapped to the marker with this number of kilometers or miles.
+        case snapped(marker: Int)
         /// No marker was near enough.
         case noMarker
     }
 
-    /// The seconds that the completed-step card stays on the live screen.
+    /// The change from one step of a workout to the next, for the full-screen signal.
+    struct StepChange: Equatable {
+        /// The numbers of the step that ended.
+        let ended: WatchStepSummary
+        /// The place of the new step in the plan.
+        let nextIndex: Int
+    }
+
+    /// The seconds that the card of a lap or of the last step stays on the live screen.
     static let completedCardSeconds = 4.0
+    /// The seconds that the step signal fills the screen.
+    static let stepSignalSeconds = 3.0
 
     /// The plan of the run. The start removes the power targets that are on the scale of the other power source.
     private(set) var plan: RunPlan
     let settings: WatchRunSettings
-    /// The race goal in race mode, otherwise `nil`.
-    let race: RaceGoal?
+    /// The race goal in race mode, otherwise `nil`. It is fixed from the start of the run.
+    private(set) var race: RaceGoal?
+    /// The units of the screens. They are fixed from the start of the run.
+    private(set) var display: WatchDisplay
     let location = LocationTracker()
 
     private(set) var phase: Phase
     private(set) var recorder: WatchRunRecorder
     /// The moving seconds of the run.
     private(set) var elapsed: Double = 0
-    private(set) var heartRate: Double?
+    /// The heart rate on the live screen, or `nil` without a fresh reading.
+    private(set) var liveHeartRate: Double?
     private(set) var podState: PodState = .searching
     /// The measured distance in meters.
     private(set) var distance: Double = 0
     /// The power on the live screen: the rolling average over the smoothing window of the settings.
     private(set) var livePower: Double?
-    /// The step that ended last, while its card shows on the live screen.
+    /// The lap or the last step that ended, while its card shows on the live screen.
     private(set) var completedCard: WatchStepSummary?
+    /// The step change that fills the screen, or `nil`.
+    private(set) var stepSignal: StepChange?
+    /// `true` when a crash would lose samples of this run, because the disk refuses the journal.
+    private(set) var isUnprotected = false
     private(set) var markerFlash: MarkerFlash?
     /// The offset in meters between the course distance and the measured distance, set by a marker snap.
     private(set) var courseOffsetM: Double = 0
-    private(set) var splitter = KilometerSplitter()
+    private(set) var splitter: DistanceSplitter
     /// `true` when the heart rate sensor is ready: the workout session is prepared or running.
     private(set) var heartRateReady = false
-    /// The speed of the last sample in meters per second, or `nil` without a reading.
+    /// The speed of the last second in meters per second, or `nil` without a fresh reading.
     private(set) var speed: Double?
+    /// The average pace over the last 10 seconds in seconds per kilometer, or `nil` without a fresh reading.
+    private(set) var livePace: Double?
     /// The average power of the samples with a power reading, or `nil` without a reading.
-    var averagePower: Double? { powerCount > 0 ? powerSum / Double(powerCount) : nil }
+    var averagePower: Double? { recorder.averagePowerW }
     /// The seconds since the last power reading of the locked pod, while that gap is longer than 3 seconds.
     /// `nil` while the pod sends power, and in a run with watch power.
     private(set) var podGapSeconds: Double?
@@ -117,9 +147,10 @@ final class RunSession {
     private(set) var follower: RouteFollower?
 
     private let model: WatchModel
+    private let store: WatchSettingsStore
     /// The queue of the account that was paired when the run started.
     private let queue: UploadQueue?
-    private var journal: RunJournal?
+    private var journal: RunJournalWriter?
     private let haptics: any HapticPlayer
     private let pod = PodPowerSource()
     private let healthStore = HKHealthStore()
@@ -129,16 +160,21 @@ final class RunSession {
     private var tasks: [Task<Void, Never>] = []
     private var clockTask: Task<Void, Never>?
     private var cardTask: Task<Void, Never>?
+    private var signalTask: Task<Void, Never>?
     private var flashTask: Task<Void, Never>?
     private var isArming = false
+    /// `true` from a press of the lap button until a sample with that press is in the recording.
     private var buttonPressed = false
+    private var presses = PressGuard()
 
     /// The wall-clock start of the run on this watch, for the auto-pause.
     private var wallStart: Date?
     /// The moving time of the run. It runs only while the run runs.
     private var clock = MovingClock()
-    private var smoothing: RollingPowerAverage
+    private var smoothing: RollingAverage
+    private var speedSmoothing = RollingAverage(window: .tenSeconds)
     private var autoPause = AutoPauseDetector()
+    private var targetAlerts = TargetAlerts()
     /// `true` when the run pauses by itself when the runner stands still.
     let autoPauseEnabled: Bool
 
@@ -153,8 +189,6 @@ final class RunSession {
     /// The last cumulative distance of the workout builder, or `nil` before the first value of a recovered session.
     private var lastWatchDistance: Double? = 0
 
-    private var powerSum: Double = 0
-    private var powerCount = 0
     /// The gaps in the power of the locked pod, on moving time.
     private var powerGaps = PowerGapTracker(limit: 3)
     /// The start of the open power gap that the journal holds, so the journal gets each open gap once.
@@ -163,8 +197,7 @@ final class RunSession {
     private var lastBatteryRead: Date?
     private var podPower: PowerSample?
     private var podStride: StrideSample?
-    private var watchPower: Double?
-    private var watchSpeed: Double?
+    private var sensors = WatchSensors()
 
     /// The seconds between two looks for a route file that is not on the watch yet.
     private static let routeRetrySeconds = 30.0
@@ -173,17 +206,20 @@ final class RunSession {
 
     /// Creates an armed run. The pod starts to search at once.
     init(
-        plan: RunPlan, model: WatchModel, settings: WatchRunSettings, race: RaceGoal?,
-        haptics: any HapticPlayer = WatchHapticPlayer()
+        plan: RunPlan, model: WatchModel, store: WatchSettingsStore, haptics: any HapticPlayer = WatchHapticPlayer()
     ) {
+        let settings = store.settings
         self.plan = plan
         self.settings = settings
-        self.race = plan.kind == .race ? race : nil
+        self.store = store
+        race = plan.kind == .race ? store.race.goal : nil
+        display = store.display(recording: settings.powerSource.resolveForRun(podConnected: false))
+        splitter = DistanceSplitter(unit: store.display.unit)
         self.model = model
         queue = model.queue
         self.haptics = haptics
         phase = .ready
-        smoothing = RollingPowerAverage(window: settings.powerSmoothing)
+        smoothing = RollingAverage(window: settings.powerSmoothing)
         podDistance = PodDistanceIntegrator(calibration: settings.podCalibration)
         autoPauseEnabled = Self.autoPauses(plan, settings: settings)
         recorder = WatchRunRecorder(
@@ -205,33 +241,36 @@ final class RunSession {
     init(
         resuming run: InterruptedRun,
         model: WatchModel,
-        settings: WatchRunSettings,
-        race: RaceGoal?,
+        store: WatchSettingsStore,
         haptics: any HapticPlayer = WatchHapticPlayer()
     ) throws(RunJournalError) {
-        let resumed = try RunJournal.resume(run)
+        let settings = store.settings
+        let resumed = try RunJournal.resume(run, unit: store.display.unit)
         let plan = RunPlan(interrupted: run, hidesNames: model.hidesNames)
         self.plan = plan
         // The journal holds the steps after the check of the start.
         self.settings = settings
-        self.race = plan.kind == .race ? race : nil
+        self.store = store
+        let race = plan.kind == .race ? store.race.goal : nil
+        self.race = race
+        display = store.display(recording: resumed.recorder.identity.powerSource)
+        splitter = resumed.splitter
         self.model = model
         queue = model.queue
         self.haptics = haptics
         phase = .starting
-        smoothing = RollingPowerAverage(window: settings.powerSmoothing)
+        smoothing = RollingAverage(window: settings.powerSmoothing)
         podDistance = PodDistanceIntegrator(calibration: settings.podCalibration)
         autoPauseEnabled = Self.autoPauses(plan, settings: settings)
         recorder = resumed.recorder
-        journal = resumed.journal
+        journal = RunJournalWriter(resumed.journal)
         clock = MovingClock(base: resumed.movingSeconds)
         elapsed = clock.base
         if let last = resumed.lastSample {
             distanceBase = last.distanceM
             distance = last.distanceM
         }
-        splitter = resumed.splitter
-        courseOffsetM = self.race == nil ? 0 : resumed.courseOffsetM
+        courseOffsetM = race == nil ? 0 : resumed.courseOffsetM
         // A journal of an older build has no distance source: the pod distance then needs pod power.
         distanceSource = resumed.distanceSource
             ?? (settings.distanceSource == .pod && resumed.recorder.identity.powerSource == .pod ? .pod : .watch)
@@ -264,6 +303,30 @@ final class RunSession {
 
     /// The distance on the course in race mode: the measured distance plus the marker offset.
     var courseDistance: Double { max(distance + courseOffsetM, 0) }
+
+    /// The value that the live screen shows as its main number: of the target, or the power without a target.
+    var mainMeasure: StepMeasure { activeStep?.target.measure ?? .power }
+
+    /// The live value of `measure` in the unit of a target, or `nil` without a fresh reading.
+    func liveValue(of measure: StepMeasure) -> Double? {
+        switch measure {
+        case .power: return livePower
+        case .heartRate: return liveHeartRate
+        case .pace: return livePace
+        }
+    }
+
+    /// The goal time on the pre-run screen. The runner can still change it there.
+    var goalSec: Double? { phase == .ready ? store.race.choice.goalSec : race?.goalSec }
+
+    /// The state of the recording of this run in the upload queue.
+    var recordingState: WatchModel.RecordingState { model.recordingState(of: recorder.identity.runId) }
+
+    /// The state of the recording after the end, or `nil` when the run gave no recording.
+    var savedRecording: WatchModel.RecordingState? { finished == nil || queue == nil ? nil : recordingState }
+
+    /// The settings for the goal screen of the pre-run screen.
+    var goalStore: WatchSettingsStore { store }
 
     /// The race projection at this moment, or `nil` outside race mode.
     var projection: RaceProjection? {
@@ -317,12 +380,14 @@ final class RunSession {
         isArming = true
         defer { isArming = false }
         readBattery()
+        if let queue { isUnprotected = !RunJournal.hasSpace(in: queue.journalDirectory) }
         location.start()
         do {
             try await requestAuthorization()
             guard phase == .ready, session == nil else { return }
             let session = try makeSession()
             session.prepare()
+            Task { await StartRunIntent.donateNextAction() }
         } catch {
             // The start asks again and shows the error.
         }
@@ -332,6 +397,7 @@ final class RunSession {
     func start() async {
         guard phase == .ready else { return }
         phase = .starting
+        acceptPress()
         location.start()
         let session: HKWorkoutSession
         do {
@@ -354,6 +420,9 @@ final class RunSession {
         let podConnected = podCheck == .locked
         let powerSource = settings.powerSource.resolveForRun(podConnected: podConnected)
         distanceSource = settings.distanceSource == .pod && podConnected ? .pod : .watch
+        race = race == nil ? nil : store.race.goal
+        display = store.display(recording: powerSource)
+        splitter = DistanceSplitter(unit: display.unit)
         plan = plan.with(steps: plan.targetCheck(recording: powerSource).steps)
         let old = recorder.identity
         recorder = WatchRunRecorder(
@@ -378,15 +447,15 @@ final class RunSession {
         }
         model.runStarted(runId: recorder.identity.runId)
         if let queue {
-            journal = try? RunJournal.start(
-                directory: queue.journalDirectory,
-                identity: recorder.identity,
-                steps: plan.steps,
-                name: plan.name,
-                distanceSource: distanceSource,
-                route: plan.route
-            )
+            let (identity, steps, name, route, source) = (recorder.identity, plan.steps, plan.name, plan.route, distanceSource)
+            journal = RunJournalWriter {
+                try RunJournal.start(
+                    directory: queue.journalDirectory, identity: identity, steps: steps, name: name,
+                    distanceSource: source, route: route
+                )
+            }
         }
+        isUnprotected = journal?.isSaving != true
         if settings.waterLockAtStart {
             WKInterfaceDevice.current().enableWaterLock()
         }
@@ -396,9 +465,12 @@ final class RunSession {
         readBattery()
         wallStart = start
         clock.start(at: start)
+        // A second press of the start button must not end the first step.
+        acceptPress()
         phase = .running
         tick()
         startClock()
+        Task { await StartRunIntent.donateNextAction() }
     }
 
     /// Continues an interrupted run: takes over the workout session that the system kept, or starts a new one.
@@ -439,6 +511,7 @@ final class RunSession {
         phase = .running
         tick()
         startClock()
+        Task { await StartRunIntent.donateNextAction() }
     }
 
     /// Closes an armed run without a recording.
@@ -450,21 +523,40 @@ final class RunSession {
         phase = .closed
     }
 
-    /// Ends the active step on the next sample, when the step ends with the button.
+    /// `true` while a press of the lap button has an effect: in a run without steps, and until the last step ended.
+    var canLap: Bool { race == nil && (plan.steps.isEmpty || recorder.state.status != .completed) }
+
+    /// Ends the active step on the next sample, also before its time or its distance is over. In a run without
+    /// steps it ends the lap. A second press inside 1 second does not count, and the step machine ignores a press
+    /// directly after an automatic end (``StepStateMachine/lateButtonSeconds``). While the step signal shows, a press
+    /// only closes it.
     func lap() {
-        guard phase == .running else { return }
+        guard phase == .running, acceptPress() else { return }
+        guard stepSignal == nil else {
+            closeStepSignal()
+            return
+        }
+        guard canLap else {
+            haptics.play(.failure)
+            return
+        }
         buttonPressed = true
     }
 
-    /// Snaps the course distance to the nearest kilometer marker in race mode, and flashes the result.
+    /// Returns `true` when a press at this moment is not the second half of a double press.
+    @discardableResult
+    private func acceptPress() -> Bool { presses.accepts(at: ProcessInfo.processInfo.systemUptime) }
+
+    /// Snaps the course distance to the nearest kilometer or mile marker in race mode, and flashes the result.
     func snapMarker() {
         guard race != nil, phase == .running else { return }
-        if let offset = CourseMarkerSnap.snap(measuredM: distance, offsetM: courseOffsetM) {
+        let spacing = display.unit.meters
+        if let offset = CourseMarkerSnap.snap(measuredM: distance, offsetM: courseOffsetM, markerSpacingM: spacing) {
             courseOffsetM = offset
-            try? journal?.appendCourseOffset(offset)
-            let kilometer = Int((courseDistance / CourseMarkerSnap.markerSpacingM).rounded())
+            journal?.appendCourseOffset(offset)
+            let marker = Int((courseDistance / spacing).rounded())
             haptics.play(.stepChange)
-            flash(.snapped(kilometer: kilometer))
+            flash(.snapped(marker: marker))
         } else {
             haptics.play(.failure)
             flash(.noMarker)
@@ -473,12 +565,12 @@ final class RunSession {
 
     /// The primary action of a running run, for the Action button and the double tap.
     ///
-    /// In race mode it snaps to a course marker. In a run with steps it ends the active step.
+    /// In race mode it snaps to a course marker. In each other run it is ``lap()``.
     func primaryAction() {
         guard phase == .running else { return }
         if race != nil {
             snapMarker()
-        } else if !plan.steps.isEmpty {
+        } else {
             lap()
         }
     }
@@ -489,14 +581,16 @@ final class RunSession {
         clock.stop(at: Date())
         elapsed = clock.base
         phase = .paused(reason)
+        closeStepSignal()
         session?.pause()
-        haptics.play(.stepChange)
+        haptics.play(.pause)
     }
 
     /// Continues a paused run.
     func resume() {
         guard case .paused = phase else { return }
         autoPause.reset()
+        targetAlerts.interrupt()
         follower?.resume()
         clock.start(at: Date())
         phase = .running
@@ -524,7 +618,7 @@ final class RunSession {
         } catch {
             healthSaved = false
         }
-        phase = .ended(queued: queued, healthSaved: healthSaved)
+        phase = .ended(healthSaved: healthSaved)
         clearSession()
     }
 
@@ -574,13 +668,14 @@ final class RunSession {
     /// Moves the place on the route, after the recorder and the journal took the sample.
     ///
     /// `cuePlays` is `true` when a step haptic plays in this tick. The off-route haptic then waits for the next one.
-    private func followRoute(_ location: CLLocation?, at now: Date, cuePlays: Bool) {
+    /// Returns `true` when the off-route haptic plays.
+    private func followRoute(_ location: CLLocation?, at now: Date, cuePlays: Bool) -> Bool {
         guard follower != nil else {
             if plan.route != nil, let location {
                 let point = GeoPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
                 routeTrace.append(RunPosition(elapsedSec: elapsed, point: point, accuracyM: location.horizontalAccuracy))
             }
-            return
+            return false
         }
         let fix = location.map {
             RouteFix(
@@ -588,9 +683,10 @@ final class RunSession {
                 accuracyM: $0.horizontalAccuracy, courseDegrees: self.location.course(at: now)
             )
         }
-        guard follower?.update(fix: fix, now: now.timeIntervalSince1970) == true, !cuePlays else { return }
+        guard follower?.update(fix: fix, now: now.timeIntervalSince1970) == true, !cuePlays else { return false }
         haptics.play(.failure)
         follower?.alertPlayed(at: now.timeIntervalSince1970)
+        return true
     }
 
     private func listenToPod() {
@@ -654,7 +750,7 @@ final class RunSession {
     }
 
     /// Writes the recording to the upload queue and removes the journal. Returns `false` when the
-    /// queue refused the recording. The journal then stays, so the next launch can try again.
+    /// queue refused the recording. The model then keeps the recording and tries again.
     private func queueRecording() -> Bool {
         let run: FinishedWatchRun
         do {
@@ -665,15 +761,9 @@ final class RunSession {
         finished = run
         totals = RunTotals.of(run.recording)
         guard let queue else { return false }
-        do {
-            try queue.enqueue(runId: run.recording.header.runId, sha256: run.sha256, recording: run.data)
-        } catch {
-            return false
-        }
-        journal?.discard()
+        let queued = model.queueRecording(run, in: queue, journal: journal)
         journal = nil
-        model.recordingQueued()
-        return true
+        return queued
     }
 
     /// Stops the pod, the GPS, the battery monitoring and every task of the session.
@@ -689,6 +779,7 @@ final class RunSession {
         cardTask?.cancel()
         cardTask = nil
         completedCard = nil
+        closeStepSignal()
         flashTask?.cancel()
         flashTask = nil
         markerFlash = nil
@@ -728,7 +819,7 @@ final class RunSession {
             to: PodReading(speedMps: rawPodSpeed, distanceM: nil, powerW: podPowerFresh ? podPower?.watts : nil)
         )
         let podSpeed = podReading.speedMps
-        checkAutoPause(at: now, speed: podSpeed ?? location.speed(at: now) ?? watchSpeed)
+        checkAutoPause(at: now, speed: podSpeed ?? location.speed(at: now) ?? sensors.speed.value(at: now.timeIntervalSince1970))
 
         guard phase == .running || phase == .ending, clock.isRunning else { return }
         elapsed = clock.seconds(at: now)
@@ -738,18 +829,19 @@ final class RunSession {
             readBattery()
         }
 
+        let time = now.timeIntervalSince1970
         let power: Double?
         switch recorder.identity.powerSource {
         case .pod: power = podReading.powerW
-        case .watch: power = watchPower
+        case .watch: power = sensors.power.value(at: time)
         }
         let fix = location.fix(at: now)
         let sample = WatchRunSample(
             elapsedSec: elapsed,
             distanceM: distance,
             powerW: power,
-            heartRateBpm: heartRate,
-            speedMps: podSpeed ?? watchSpeed,
+            heartRateBpm: sensors.heartRate.value(at: time),
+            speedMps: podSpeed ?? sensors.speed.value(at: time),
             cadenceSpm: stride.map { Double($0.cadence) },
             altitudeM: fix.flatMap { $0.verticalAccuracy >= 0 ? $0.altitude : nil },
             lat: fix?.coordinate.latitude,
@@ -759,32 +851,88 @@ final class RunSession {
         )
         let countBefore = recorder.sampleCount
         let events = recorder.record(sample)
-        try? journal?.append(sample)
-        speed = sample.speedMps
-        if recorder.sampleCount > countBefore, let power = recorder.lastPowerW {
-            powerSum += power
-            powerCount += 1
+        journal?.append(sample)
+        isUnprotected = journal?.isSaving != true
+        updateLiveReadings(at: now, podSpeed: podSpeed)
+        if recorder.sampleCount > countBefore {
+            // The recorder drops a second sample of one second, and a press in that sample must reach the next one.
+            buttonPressed = false
         }
-        buttonPressed = false
-        let smoothed = smoothing.add(second: Int(elapsed.rounded(.down)), watts: recorder.lastPowerW)
-        livePower = podGapSeconds == nil ? smoothed : nil
+        let smoothed = smoothing.add(second: Int(elapsed.rounded(.down)), value: recorder.lastPowerW)
+        livePower = hasFreshPower(at: now) ? smoothed : nil
         splitter.record(elapsedSec: elapsed, distanceM: race == nil ? distance : courseDistance, powerW: power)
         let cue = RunCue.cue(for: events)
         if let cue { play(cue) }
-        followRoute(fix, at: now, cuePlays: cue != nil)
+        let isOffRouteAlert = followRoute(fix, at: now, cuePlays: cue != nil)
+        checkTarget(isBlocked: cue != nil || isOffRouteAlert)
     }
 
-    /// Plays the haptic of a step change and shows the card of the step that ended.
+    /// Plays a haptic for a value that stays outside the target of the step. See ``TargetAlerts``.
+    private func checkTarget(isBlocked: Bool) {
+        guard settings.targetAlerts else { return }
+        let alert = targetAlerts.update(
+            zone: activeStep?.target.zone(of: liveValue(of: mainMeasure)) ?? .none,
+            stepSeconds: elapsed - recorder.state.stepStartElapsedSec,
+            at: elapsed,
+            isBlocked: isBlocked
+        )
+        switch alert {
+        case .over: haptics.play(.overTarget)
+        case .under: haptics.play(.underTarget)
+        case nil: break
+        }
+    }
+
+    /// Updates the heart rate and the pace of the live screen. An old reading of a sensor gives no value.
+    private func updateLiveReadings(at now: Date, podSpeed: Double?) {
+        let time = now.timeIntervalSince1970
+        liveHeartRate = sensors.heartRate.value(at: time)
+        speed = podSpeed ?? sensors.speed.value(at: time)
+        let average = speedSmoothing.add(second: Int(elapsed.rounded(.down)), value: speed)
+        livePace = speed == nil ? nil : average.flatMap { $0 > 0.5 ? 1000 / $0 : nil }
+    }
+
+    /// `false` when the locked power source sent nothing for too long.
+    private func hasFreshPower(at now: Date) -> Bool {
+        switch recorder.identity.powerSource {
+        case .pod: return podGapSeconds == nil
+        case .watch: return sensors.power.value(at: now.timeIntervalSince1970) != nil
+        }
+    }
+
+    /// Plays the haptic of a step change or a lap, and shows it: the signal of a new step fills the screen, and the
+    /// card of a lap or of the last step covers the lower rows.
     private func play(_ cue: RunCue) {
+        let ended = recorder.completedSteps.last
         switch cue {
-        case .stepStarted:
+        case let .stepStarted(index, _):
             haptics.play(.stepChange)
+            if let ended, plan.steps.indices.contains(index) {
+                showStepSignal(StepChange(ended: ended, nextIndex: index))
+                return
+            }
         case .workoutCompleted:
             haptics.play(.workoutEnd)
+            closeStepSignal()
         }
-        if let summary = recorder.completedSteps.last {
-            showCompletedCard(summary)
+        if let ended { showCompletedCard(ended) }
+    }
+
+    private func showStepSignal(_ change: StepChange) {
+        stepSignal = change
+        signalTask?.cancel()
+        signalTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.stepSignalSeconds))
+            guard !Task.isCancelled else { return }
+            self?.stepSignal = nil
         }
+    }
+
+    /// Goes back to the live screen before the signal ends by itself.
+    func closeStepSignal() {
+        signalTask?.cancel()
+        signalTask = nil
+        stepSignal = nil
     }
 
     /// Keeps the newest pod power reading, and adds it to the gap tracker of a run with pod power.
@@ -802,7 +950,7 @@ final class RunSession {
             return
         }
         guard let gap = powerGaps.record(at: clock.seconds(at: reading.timestamp)) else { return }
-        try? journal?.appendPowerGap(start: gap.start, end: gap.start + gap.length)
+        journal?.appendPowerGap(start: gap.start, end: gap.start + gap.length)
     }
 
     /// Updates the live power gap of the locked pod. The journal gets each gap once when it opens.
@@ -814,7 +962,7 @@ final class RunSession {
         podGapSeconds = powerGaps.openGap(at: elapsed)
         guard podGapSeconds != nil, journaledOpenGap != powerGaps.lastReading else { return }
         journaledOpenGap = powerGaps.lastReading
-        try? journal?.appendPowerGap(start: powerGaps.lastReading, end: nil)
+        journal?.appendPowerGap(start: powerGaps.lastReading, end: nil)
     }
 
     /// Closes the open power gap at the end of the run, so the summary shows the full gap.
@@ -870,7 +1018,7 @@ final class RunSession {
         }
     }
 
-    /// Shows the card of the step that ended, over the lower rows of the live screen.
+    /// Shows the card of the lap or the last step that ended, over the lower rows of the live screen.
     private func showCompletedCard(_ summary: WatchStepSummary) {
         completedCard = summary
         cardTask?.cancel()
@@ -892,18 +1040,19 @@ final class RunSession {
     }
 
     private func receive(_ update: WorkoutUpdate) {
+        let time = Date().timeIntervalSince1970
         switch update {
         case let .heartRate(value):
-            heartRate = value
+            sensors.heartRate.add(value, at: time)
         case let .watchPower(value):
-            watchPower = value
+            sensors.power.add(value, at: time)
         case let .distance(value):
             if let last = lastWatchDistance {
                 pendingWatchMeters += max(0, value - last)
             }
             lastWatchDistance = value
         case let .speed(value):
-            watchSpeed = value
+            sensors.speed.add(value, at: time)
         case let .sessionState(state):
             switch state {
             case .prepared, .running:
@@ -960,9 +1109,27 @@ enum WorkoutRecovery {
         return await task?.value
     }
 
+    /// Ends the session of a launch without an interrupted run, for example after a crash on the pre-run screen.
+    ///
+    /// The system keeps that session, and then each press of the Action button goes to a run that does not exist.
+    /// When `isIdle` is `false` after the recovery, a new run started, and the system ends the old session itself.
+    static func endUnusedSession(isIdle: () -> Bool) async {
+        guard let session = await take(), isIdle() else { return }
+        if session.startDate == nil {
+            session.associatedWorkoutBuilder().discardWorkout()
+            session.end()
+        } else {
+            await finish(session)
+        }
+    }
+
     /// Ends the recovered session and saves its workout to Apple Health. Without a recovered session it does nothing.
     static func finishRecoveredSession() async {
         guard let session = await take() else { return }
+        await finish(session)
+    }
+
+    private static func finish(_ session: HKWorkoutSession) async {
         let builder = session.associatedWorkoutBuilder()
         session.end()
         _ = try? await builder.endCollection(at: Date())

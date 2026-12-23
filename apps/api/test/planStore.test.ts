@@ -578,7 +578,7 @@ describe("the prepared runs of the watch", () => {
     }),
   );
 
-  it.effect("keeps a run without a power target when the runner has no critical power", () =>
+  it.effect("sends each run without its power targets when the runner has no critical power", () =>
     Effect.gen(function* () {
       const sql = yield* openPlanStore;
       const easy = repeatWorkout("w-easy", 1);
@@ -591,9 +591,23 @@ describe("the prepared runs of the watch", () => {
         "no-target",
         runRequest(TODAY, null, { source: { type: "saved", workoutId: "w-easy" } }),
       );
-      const set = yield* preparedRunSet(yield* getPreparedSource(sql, NOW), NOW);
-      expect(Arr.map(set.runs, (run) => run.scheduledRunId)).toEqual(["no-target"]);
+      const source = yield* getPreparedSource(sql, NOW);
+      const set = yield* preparedRunSet(source, NOW);
       expect(set).not.toHaveProperty("cpWatts");
+      const [withoutCp] = Arr.filter(set.runs, (run) => run.scheduledRunId === "needs-cp");
+      const [withoutTarget] = Arr.filter(set.runs, (run) => run.scheduledRunId === "no-target");
+      expect(withoutCp?.powerTargetsOff).toBe(true);
+      expect(Arr.map(withoutCp?.steps ?? [], ({ end, target }) => ({ end, target }))).toEqual(
+        Arr.flatMap(Arr.range(1, 5), () => [
+          { end: { type: "time", seconds: 240 }, target: { type: "none" } },
+          { end: { type: "time", seconds: 120 }, target: { type: "none" } },
+        ]),
+      );
+      expect(withoutTarget?.name).toBeDefined();
+      expect(withoutTarget).not.toHaveProperty("powerTargetsOff");
+      // Version 1 cannot tell that the targets are off, so it keeps leaving the run out.
+      const first = yield* preparedRunsV1(source);
+      expect(Arr.map(first.runs, (run) => run.id)).toEqual(["sr.no-target.1"]);
     }),
   );
 });

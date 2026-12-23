@@ -353,6 +353,288 @@
           }
         }
       ]
+    },
+    {
+      "name": "button-ends-any-step",
+      "run": {
+        "version": 1,
+        "id": "vec-lap",
+        "name": "Lap ends any step",
+        "date": "2026-12-16",
+        "steps": [
+          {
+            "name": "Warm-up",
+            "kind": "warmUp",
+            "end": { "type": "time", "seconds": 10 },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Rep",
+            "kind": "work",
+            "end": { "type": "distance", "meters": 100 },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Float",
+            "kind": "recovery",
+            "end": { "type": "button" },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Drill",
+            "kind": "work",
+            "end": { "type": "time", "seconds": 5 },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Cool-down",
+            "kind": "coolDown",
+            "end": { "type": "time", "seconds": 5 },
+            "target": { "type": "none" }
+          }
+        ]
+      },
+      "ticks": [
+        {
+          "sample": { "elapsedSec": 0, "distanceM": 0, "powerW": null, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 10 },
+            "events": [
+              { "type": "StepStarted", "stepIndex": 0, "stepName": "Warm-up", "elapsedSec": 0 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 4, "distanceM": 12, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "none",
+            "remaining": { "type": "meters", "value": 100 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 0, "stepName": "Warm-up", "elapsedSec": 4 },
+              { "type": "StepStarted", "stepIndex": 1, "stepName": "Rep", "elapsedSec": 4 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 8, "distanceM": 24, "powerW": null, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "none",
+            "remaining": { "type": "meters", "value": 88 },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 9, "distanceM": 27, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 2,
+            "zoneStatus": "none",
+            "remaining": { "type": "open" },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 1, "stepName": "Rep", "elapsedSec": 9 },
+              { "type": "StepStarted", "stepIndex": 2, "stepName": "Float", "elapsedSec": 9 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 12, "distanceM": 36, "powerW": null, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 2,
+            "zoneStatus": "none",
+            "remaining": { "type": "open" },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 14, "distanceM": 42, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 3,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 5 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 2, "stepName": "Float", "elapsedSec": 14 },
+              { "type": "StepStarted", "stepIndex": 3, "stepName": "Drill", "elapsedSec": 14 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 19, "distanceM": 57, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 4,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 5 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 3, "stepName": "Drill", "elapsedSec": 19 },
+              { "type": "StepStarted", "stepIndex": 4, "stepName": "Cool-down", "elapsedSec": 19 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 22, "distanceM": 66, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "completed",
+            "activeStepIndex": null,
+            "zoneStatus": "none",
+            "remaining": null,
+            "events": [
+              {
+                "type": "StepCompleted",
+                "stepIndex": 4,
+                "stepName": "Cool-down",
+                "elapsedSec": 22
+              },
+              { "type": "WorkoutCompleted", "elapsedSec": 22 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "press-after-automatic-end",
+      "run": {
+        "version": 1,
+        "id": "vec-late-press",
+        "name": "Press after an automatic end",
+        "date": "2026-12-23",
+        "steps": [
+          {
+            "name": "Rep",
+            "kind": "work",
+            "end": { "type": "time", "seconds": 60 },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Easy",
+            "kind": "recovery",
+            "end": { "type": "time", "seconds": 120 },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Stride",
+            "kind": "work",
+            "end": { "type": "distance", "meters": 100 },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Float",
+            "kind": "recovery",
+            "end": { "type": "time", "seconds": 60 },
+            "target": { "type": "none" }
+          },
+          {
+            "name": "Cool-down",
+            "kind": "coolDown",
+            "end": { "type": "time", "seconds": 300 },
+            "target": { "type": "none" }
+          }
+        ]
+      },
+      "ticks": [
+        {
+          "sample": { "elapsedSec": 0, "distanceM": 0, "powerW": null, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 60 },
+            "events": [
+              { "type": "StepStarted", "stepIndex": 0, "stepName": "Rep", "elapsedSec": 0 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 60, "distanceM": 240, "powerW": null, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 120 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 0, "stepName": "Rep", "elapsedSec": 60 },
+              { "type": "StepStarted", "stepIndex": 1, "stepName": "Easy", "elapsedSec": 60 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 61, "distanceM": 243, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 119 },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 62, "distanceM": 246, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 118 },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 63, "distanceM": 249, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 2,
+            "zoneStatus": "none",
+            "remaining": { "type": "meters", "value": 100 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 1, "stepName": "Easy", "elapsedSec": 63 },
+              { "type": "StepStarted", "stepIndex": 2, "stepName": "Stride", "elapsedSec": 63 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 64, "distanceM": 252, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 3,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 60 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 2, "stepName": "Stride", "elapsedSec": 64 },
+              { "type": "StepStarted", "stepIndex": 3, "stepName": "Float", "elapsedSec": 64 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 124, "distanceM": 412, "powerW": null, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 4,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 300 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 3, "stepName": "Float", "elapsedSec": 124 },
+              { "type": "StepStarted", "stepIndex": 4, "stepName": "Cool-down", "elapsedSec": 124 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 126, "distanceM": 417, "powerW": null, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 4,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 298 },
+            "events": []
+          }
+        }
+      ]
     }
   ]
 }

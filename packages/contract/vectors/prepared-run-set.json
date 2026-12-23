@@ -4,6 +4,8 @@
   "today": "2026-12-23",
   "cpWatts": 280,
   "cpSource": "pod",
+  "display": { "changeSeq": 12, "distanceUnit": "mi", "powerDisplay": "percent_cp" },
+  "halfMarathonGoalSec": 5880,
   "runs": [
     {
       "id": "sr.week-52-wed.3",

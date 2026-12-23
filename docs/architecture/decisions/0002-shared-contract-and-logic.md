@@ -46,7 +46,7 @@ Spike D1-0 (measured, 2026-12-22) gave this result:
 
 The rules that follow:
 
-- `OPEN_DOCUMENT_SCHEMAS` in `PreparedRunV2.ts` names the open schemas: `PreparedRunSet`, `PreparedRunV2` and `WatchRoute`.
+- `OPEN_DOCUMENT_SCHEMAS` in `PreparedRunV2.ts` names the open schemas: `PreparedRunSet`, `PreparedRunV2`, `WatchRoute` and `WatchDisplaySettings`.
 - A new document uses an absent key for an absent value, and never `null`.
 - An older document keeps its `null` values, because the installed clients read them. `DocumentTransform.ts` writes them in a form that the Swift generator reads:
   - `anyOf: [X, null]` becomes `type: [X, "null"]`.

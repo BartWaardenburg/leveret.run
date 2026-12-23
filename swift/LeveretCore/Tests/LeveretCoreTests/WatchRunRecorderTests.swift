@@ -69,21 +69,74 @@ private func feed(
     #expect(rep.actualDistanceM == 20)
 }
 
-@Test func lapButtonEndsAButtonStepAndNotATimeStep() throws {
+@Test func aLapEndsATimedStepEarlyAndTheRecordingShowsIt() throws {
     var recorder = WatchRunRecorder(identity: identity, steps: intervalSteps)
-    let early = feed(&recorder, seconds: 2, pressAt: [1])
-    #expect(!early.contains { if case .stepCompleted = $0 { return true } else { return false } })
-    #expect(recorder.activeStep?.name == "Warm-up")
+    let events = feed(&recorder, seconds: 4, pressAt: [1, 3])
+    #expect(events.contains(.stepCompleted(stepIndex: 0, stepName: "Warm-up", elapsedSec: 1)))
+    #expect(events.contains(.stepCompleted(stepIndex: 1, stepName: "Rep 1", elapsedSec: 3)))
+    #expect(recorder.activeStep?.name == "Cool-down")
 
-    var fresh = WatchRunRecorder(identity: identity, steps: intervalSteps)
-    let events = feed(&fresh, seconds: 13, pressAt: [12])
+    let steps = try recorder.finish().recording.header.stepEvents
+    #expect(steps.map(\.endedAtSec) == [1, 3, 4])
+    // The plan stays in the recording next to the real end, so a review sees that the step ended early.
+    #expect(steps[0].plannedDurationSec == 3)
+    #expect(steps[1].plannedDistanceM == 20)
+}
+
+@Test func aLapEndsTheLastStepOfTheWorkout() {
+    var recorder = WatchRunRecorder(identity: identity, steps: intervalSteps)
+    let events = feed(&recorder, seconds: 13, pressAt: [12])
     #expect(events.contains(.stepCompleted(stepIndex: 2, stepName: "Cool-down", elapsedSec: 12)))
     #expect(events.contains(.workoutCompleted(elapsedSec: 12)))
-    #expect(fresh.state.status == .completed)
-    #expect(fresh.activeStep == nil)
-    #expect(fresh.completedSteps.map(\.name) == ["Warm-up", "Rep 1", "Cool-down"])
-    #expect(fresh.completedSteps[2].startedAtSec == 8)
-    #expect(fresh.completedSteps[2].endedAtSec == 12)
+    #expect(recorder.state.status == .completed)
+    #expect(recorder.activeStep == nil)
+    #expect(recorder.completedSteps.map(\.name) == ["Warm-up", "Rep 1", "Cool-down"])
+    #expect(recorder.completedSteps[2].startedAtSec == 8)
+    #expect(recorder.completedSteps[2].endedAtSec == 12)
+}
+
+@Test func lapsInAnOpenRunBecomeStepEvents() throws {
+    var recorder = WatchRunRecorder(identity: identity, steps: [])
+    let events = feed(&recorder, seconds: 60, pressAt: [20, 50])
+    #expect(events == [
+        .stepCompleted(stepIndex: 0, stepName: "Lap 1", elapsedSec: 20),
+        .stepStarted(stepIndex: 1, stepName: "Lap 2", elapsedSec: 20),
+        .stepCompleted(stepIndex: 1, stepName: "Lap 2", elapsedSec: 50),
+        .stepStarted(stepIndex: 2, stepName: "Lap 3", elapsedSec: 50),
+    ])
+    #expect(recorder.openLap == WatchOpenLap(number: 3, startedAtSec: 50, startDistanceM: 200))
+    #expect(recorder.activeStep == nil)
+
+    let finished = try recorder.finish()
+    #expect(finished.steps.map(\.name) == ["Lap 1", "Lap 2", "Lap 3"])
+    #expect(finished.steps.map(\.actualDistanceM) == [80, 120, 36])
+    #expect(finished.recording.header.stepEvents.map(\.endedAtSec) == [20, 50, 60])
+    #expect(finished.recording.header.stepEvents.allSatisfy { $0.target == .none && $0.plannedDurationSec == nil })
+    #expect(finished.recording.header.stepEvents.map(\.isLap) == [true, true, true])
+    #expect(try RecordingCodec.decode(finished.data).header.stepEvents.map(\.isLap) == [true, true, true])
+}
+
+/// The key is absent from a step of a plan, so a recording of a workout keeps its bytes.
+@Test func aStepOfAPlanIsNoLap() throws {
+    var recorder = WatchRunRecorder(identity: identity, steps: intervalSteps)
+    _ = feed(&recorder, seconds: 13, pressAt: [12])
+    let finished = try recorder.finish()
+    #expect(finished.recording.header.stepEvents.allSatisfy { $0.isLap == nil })
+    #expect(finished.data.range(of: Data("isLap".utf8)) == nil)
+}
+
+@Test func anOpenRunWithoutALapHasNoStepEvents() throws {
+    var recorder = WatchRunRecorder(identity: identity, steps: [])
+    _ = feed(&recorder, seconds: 60)
+    #expect(recorder.openLap == nil)
+    let finished = try recorder.finish()
+    #expect(finished.recording.header.stepEvents.isEmpty)
+}
+
+@Test func theLapPaceStartsAtTheLastPress() {
+    let lap = WatchOpenLap(number: 2, startedAtSec: 100, startDistanceM: 400)
+    #expect(lap.paceSecPerKm(elapsedSec: 110, distanceM: 440) == nil)
+    #expect(lap.paceSecPerKm(elapsedSec: 130, distanceM: 500) == 300)
 }
 
 @Test func averagesSkipDroppedPowerAndHeartRateSamples() throws {
@@ -216,4 +269,20 @@ private func feed(
     var recorder = WatchRunRecorder(identity: zoned, steps: [])
     _ = feed(&recorder, seconds: 3)
     #expect(try RecordingCodec.decode(recorder.finish().data).header.timeZone == "Europe/Amsterdam")
+}
+
+/// The runner presses Lap at the end of a rep, just after the rep ended by itself. The easy step must keep its time.
+@Test func aPressJustAfterAnAutomaticEndDoesNotEndTheNextStep() throws {
+    var recorder = WatchRunRecorder(
+        identity: WatchRunIdentity(runId: "r", preparedRunId: nil, family: nil, powerSource: .watch, device: "Watch", startedAt: 1),
+        steps: [
+            PreparedStep(name: "Rep", kind: .work, end: .time(seconds: 60), target: .none),
+            PreparedStep(name: "Easy", kind: .recovery, end: .time(seconds: 120), target: .none),
+            PreparedStep(name: "Cool-down", kind: .coolDown, end: .time(seconds: 60), target: .none),
+        ]
+    )
+    for second in 0...240 {
+        recorder.record(WatchRunSample(elapsedSec: Double(second), distanceM: Double(second) * 4, buttonPressed: second == 61))
+    }
+    #expect(recorder.completedSteps.map(\.endedAtSec) == [60, 180, 240])
 }

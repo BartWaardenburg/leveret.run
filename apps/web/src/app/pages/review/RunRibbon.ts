@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { clockText, finite, numberText } from "../../format.ts";
+import { clockText, finite, isRep, numberText } from "../../format.ts";
 import { runPowerDisplay } from "../../criticalPower.ts";
 import { GetRun, GetSettings, shownSettings, shownValue } from "../../leveret.ts";
 import { FAMILY_NAMES, isEstimatedLoad, POWER_SOURCE_NAMES } from "../../runStats.ts";
@@ -41,7 +41,7 @@ export const planText = (
   steps: ReadonlyArray<RunStepResult>,
   display: PowerDisplay,
 ): string | null => {
-  const work = Arr.filter(steps, (step) => step.kind === "work");
+  const work = Arr.filter(steps, isRep);
   const first = Arr.head(work);
   if (Option.isNone(first)) {
     return null;

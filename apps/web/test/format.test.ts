@@ -189,6 +189,7 @@ describe("the structure line of a workout", () => {
       ]),
     ).toBe("2 reps");
     expect(structureText([])).toBeNull();
+    expect(structureText([{ ...step("work", { metres: 400 }), isLap: true }])).toBeNull();
   });
 });
 

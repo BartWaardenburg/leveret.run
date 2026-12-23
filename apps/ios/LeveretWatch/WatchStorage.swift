@@ -36,6 +36,11 @@ enum TokenStore {
         return true
     }
 
+    /// Removes the token of an ended session. The account stays, because its recordings can still wait on the watch.
+    static func deleteToken() {
+        remove(.session)
+    }
+
     /// Removes the stored pairing.
     static func delete() {
         remove(.session)

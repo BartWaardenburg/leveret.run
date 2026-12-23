@@ -5,10 +5,11 @@ import SwiftUI
 struct RouteMetrics: Equatable {
     /// The pace, such as `4:52`.
     let pace: String
-    /// The power in watts.
     let power: String
     /// The distance of the run in meters.
     let distanceM: Double
+    /// The units of the page.
+    let display: WatchDisplay
 }
 
 /// The part of the route that fits the width of the map while the runner is on the route.
@@ -49,16 +50,17 @@ struct RouteView: View {
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     private var isOff: Bool { guidance.status == .offRoute && guidance.hasSignal }
+    private var distanceUnit: String { metrics.display.unit.symbol }
 
     var body: some View {
         GeometryReader { geometry in
             let unit = geometry.size.width / WatchTypeScale.referenceWidth
             ZStack(alignment: .top) {
-                RouteMap(line: line, guidance: guidance, zoom: zoom, isDimmed: isDimmed)
+                RouteMap(line: line, guidance: guidance, zoom: zoom, distanceUnit: metrics.display.unit, isDimmed: isDimmed)
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     if isOff {
-                        OffRouteBanner(distanceM: guidance.offRouteM, unit: unit, isDimmed: isDimmed)
+                        OffRouteBanner(distanceM: guidance.offRouteM, display: metrics.display, unit: unit, isDimmed: isDimmed)
                     } else {
                         header(unit: unit)
                     }
@@ -95,11 +97,11 @@ struct RouteView: View {
             // The system draws the clock at the end of this row, with a symbol before it when the iPhone is away.
             .padding(.trailing, 70 * unit)
             HStack(alignment: .firstTextBaseline, spacing: 4 * unit) {
-                Text(WatchFormat.kilometers(guidance.distanceLeftM, decimals: 1))
+                Text(metrics.display.distanceText(guidance.distanceLeftM, decimals: 1))
                     .watchFont(.hero, size: 32)
                     .foregroundStyle(Color.white.dimmed(isDimmed))
                     .contentTransition(.identity)
-                Text("km left")
+                Text("\(distanceUnit) left")
                     .watchFont(.text(.semibold), size: 12, role: .live)
                     .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed))
             }
@@ -132,23 +134,23 @@ struct RouteView: View {
     /// The pace, the power and the distance. Off the route, the last column shows the distance left on the route.
     private func footer(unit: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            MetricCell(label: "Pace", labelUnit: "/km", value: metrics.pace, unit: nil, size: 18, labelSize: 9, role: .live)
+            MetricCell(label: "Pace", labelUnit: metrics.display.unit.paceSymbol, value: metrics.pace, unit: nil, size: 18, labelSize: 9, role: .live)
                 .frame(width: 57 * unit)
             divider
-            MetricCell(label: "Power", labelUnit: "W", value: metrics.power, unit: nil, size: 18, labelSize: 9, role: .live)
+            MetricCell(label: "Power", labelUnit: metrics.display.shortPowerUnit, value: metrics.power, unit: nil, size: 18, labelSize: 9, role: .live)
                 .padding(.leading, 7 * unit)
                 .frame(width: 57 * unit)
             divider
             Group {
                 if isOff {
                     MetricCell(
-                        label: "Left", labelUnit: "km", value: WatchFormat.kilometers(guidance.distanceLeftM, decimals: 1),
+                        label: "Left", labelUnit: distanceUnit, value: metrics.display.distanceText(guidance.distanceLeftM, decimals: 1),
                         unit: nil, size: 18, labelSize: 9, role: .live
                     )
                 } else {
                     MetricCell(
-                        label: "Dist", labelUnit: "km", value: WatchFormat.kilometers(metrics.distanceM, decimals: 1),
-                        unit: "/ \(WatchFormat.kilometers(line.lengthM, decimals: 1))", size: 18, labelSize: 9, role: .live
+                        label: "Dist", labelUnit: distanceUnit, value: metrics.display.distanceText(metrics.distanceM, decimals: 1),
+                        unit: "/ \(metrics.display.distanceText(line.lengthM, decimals: 1))", size: 18, labelSize: 9, role: .live
                     )
                 }
             }
@@ -178,6 +180,7 @@ struct RouteView: View {
 /// The amber block of a runner off the route, with the distance to the nearest point of the route.
 private struct OffRouteBanner: View {
     let distanceM: Double
+    let display: WatchDisplay
     let unit: CGFloat
     let isDimmed: Bool
 
@@ -197,7 +200,7 @@ private struct OffRouteBanner: View {
                 Text(number)
                     .watchFont(.hero, size: 29)
                     .contentTransition(.identity)
-                Text(isFar ? "km" : "m")
+                Text(isFar ? display.unit.symbol : "m")
                     .watchFont(.text(.bold), size: 14, role: .live)
             }
             .foregroundStyle(ink)
@@ -221,7 +224,7 @@ private struct OffRouteBanner: View {
     private var isFar: Bool { distanceM >= 1000 }
 
     private var number: String {
-        isFar ? WatchFormat.kilometers(distanceM, decimals: 1) : WatchNumber.text(distanceM)
+        isFar ? display.distanceText(distanceM, decimals: 1) : WatchNumber.text(distanceM)
     }
 }
 
@@ -252,11 +255,14 @@ private struct RouteMap: View {
     let line: RouteLine
     let guidance: RouteGuidance
     let zoom: RouteZoom
+    let distanceUnit: DistanceUnitChoice
     let isDimmed: Bool
 
     var body: some View {
         Canvas { context, size in
-            var drawing = RouteDrawing(context: context, size: size, line: line, guidance: guidance, isDimmed: isDimmed)
+            var drawing = RouteDrawing(
+                context: context, size: size, line: line, guidance: guidance, distanceUnit: distanceUnit, isDimmed: isDimmed
+            )
             drawing.draw(zoom: zoom)
         }
     }
@@ -268,6 +274,7 @@ private struct RouteDrawing {
     let size: CGSize
     let line: RouteLine
     let guidance: RouteGuidance
+    let distanceUnit: DistanceUnitChoice
     let isDimmed: Bool
 
     private var unit: CGFloat { size.width / WatchTypeScale.referenceWidth }
@@ -294,7 +301,7 @@ private struct RouteDrawing {
             stroke(ahead, RouteColour.ahead, 5)
             let runner = guidance.position.map { point($0, map) }
             let ends = guidance.position == nil || zoom.spanM == nil ? endMarks(map) : nil
-            kilometers(map, taken: [runner, ends?.start, ends?.finish].compactMap(\.self))
+            distanceMarks(map, taken: [runner, ends?.start, ends?.finish].compactMap(\.self))
             if let ends { draw(ends) }
         }
         guard let position = guidance.position else { return }
@@ -373,11 +380,11 @@ private struct RouteDrawing {
 
     /// A dot and a label at each whole kilometer. A wide map skips kilometers, so two labels never touch.
     /// A mark near a place in `taken`, such as the runner, has no label.
-    private func kilometers(_ map: RouteMapTransform, taken: [CGPoint]) {
-        let spacing = 1000 / map.metersPerPoint / unit
+    private func distanceMarks(_ map: RouteMapTransform, taken: [CGPoint]) {
+        let spacing = distanceUnit.meters / map.metersPerPoint / unit
         guard let step = [1, 2, 5, 10, 20].first(where: { Double($0) * spacing >= 48 }) else { return }
-        for kilometer in stride(from: step, to: Int(min(line.lengthM / 1000, 1000).rounded(.up)), by: step) {
-            let distance = Double(kilometer) * 1000
+        for mark in stride(from: step, to: Int(min(line.lengthM / distanceUnit.meters, 1000).rounded(.up)), by: step) {
+            let distance = Double(mark) * distanceUnit.meters
             let place = point(line.point(at: distance), map)
             guard CGRect(origin: .zero, size: size).contains(place) else { continue }
             context.fill(circle(place, radius: 1.6), with: .color(Color(hex: 0x0A0D0A)))
@@ -390,7 +397,7 @@ private struct RouteDrawing {
             let normal = CGPoint(x: -(end.y - start.y) / length * side, y: (end.x - start.x) / length * side)
             let anchor: UnitPoint = normal.x > 0.4 ? .leading : normal.x < -0.4 ? .trailing : normal.y > 0 ? .top : .bottom
             context.draw(
-                Text("KM \(kilometer)")
+                Text("\(distanceUnit.symbol.uppercased()) \(mark)")
                     .font(.system(size: 7.6 * unit, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed)),
                 at: CGPoint(x: place.x + normal.x * 6 * unit, y: place.y + normal.y * 6 * unit), anchor: anchor
@@ -448,15 +455,18 @@ private struct RouteDrawing {
     }
 
     /// The scale of the map: a bar of a round length with its label, above the bottom row at the left.
+    /// A bar below one kilometer or one mile is in meters.
     private func scaleBar(metersPerPoint: Double) {
         let longest = 44 * unit * metersPerPoint
-        guard let length = [10_000.0, 5000, 2000, 1000, 500, 200, 100, 50].first(where: { $0 <= longest }) else { return }
+        let whole = [10.0, 5, 2, 1].map { $0 * distanceUnit.meters }
+        guard let length = (whole + [500, 200, 100, 50]).first(where: { $0 <= longest }) else { return }
         let colour = Tokens.Watch.label.opacity(0.8).dimmed(isDimmed)
         let start = CGPoint(x: 13 * unit, y: size.height * 0.755)
         var bar = Path()
         bar.addLines([start, CGPoint(x: start.x + length / metersPerPoint, y: start.y)])
         context.stroke(bar, with: .color(colour), lineWidth: 1.5 * unit)
-        let text = length >= 1000 ? "\(WatchNumber.text(length / 1000)) KM" : "\(WatchNumber.text(length)) M"
+        let text = length >= distanceUnit.meters
+            ? "\(WatchNumber.text(length / distanceUnit.meters)) \(distanceUnit.symbol.uppercased())" : "\(WatchNumber.text(length)) M"
         context.draw(
             Text(text).font(.system(size: 7.6 * unit, weight: .semibold, design: .monospaced)).foregroundStyle(colour),
             at: CGPoint(x: start.x, y: start.y - 3 * unit), anchor: .bottomLeading

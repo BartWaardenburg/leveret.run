@@ -84,7 +84,7 @@ private func offers(_ candidate: RelayCandidate, paired: Bool = true, counterpar
 @Test func theQueueGivesTheTimeOfARecording() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("relay-queue-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
-    let queue = try UploadQueue(directory: folder)
+    let queue = UploadQueue(directory: folder)
     let data = Data("recording".utf8)
     let queued = try queue.enqueue(runId: "run-9", sha256: SHA256.hex(data), recording: data)
     let time = try #require(queue.queuedAtMs(of: queued))

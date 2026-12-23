@@ -43,16 +43,17 @@ public struct UploadQueueSummary: Hashable, Sendable {
     /// `true` when the queue of the paired account is empty.
     public var isSynced: Bool { waitingCount == 0 }
 
-    /// The value of the uploads row in the settings: `3 waiting` or `All synced`.
+    /// The value of the uploads row in the settings: `3 waiting`, `2 runs need account` or `All synced`.
     public var settingsValue: String {
-        isSynced ? "All synced" : "\(waitingCount) waiting"
+        isSynced ? accountText ?? "All synced" : "\(waitingCount) waiting"
     }
 
     /// The header of the upload queue screen, such as `3 waiting, 1.2 MB, last try 14:05`.
     ///
-    /// The last try shows only after the first upload pass. An empty queue gives `All synced`.
+    /// The last try shows only after the first upload pass. An empty queue gives `All synced`,
+    /// or the line for the recordings of other accounts.
     public func header(timeZone: TimeZone = .current) -> String {
-        guard !isSynced else { return "All synced" }
+        guard !isSynced else { return settingsValue }
         var parts = headerFields
         if let lastAttempt {
             parts.append("last try \(Self.clock(lastAttempt, timeZone: timeZone))")
@@ -62,9 +63,9 @@ public struct UploadQueueSummary: Hashable, Sendable {
 
     /// The count and the size of the header as separate fields, such as `3 waiting` and `1.2 MB`.
     ///
-    /// An empty queue gives the single field `All synced`.
+    /// An empty queue gives the single field `All synced`, or no field while recordings of other accounts wait.
     public var headerFields: [String] {
-        isSynced ? ["All synced"] : ["\(waitingCount) waiting", Self.megabytes(byteCount)]
+        isSynced ? (otherAccountCount == 0 ? ["All synced"] : []) : ["\(waitingCount) waiting", Self.megabytes(byteCount)]
     }
 
     /// The last upload pass, such as `Last try 14:05`, or `nil` for an empty queue or before the first pass.
@@ -79,6 +80,24 @@ public struct UploadQueueSummary: Hashable, Sendable {
         case 0: return nil
         case 1: return "1 run needs account"
         default: return "\(otherAccountCount) runs need account"
+        }
+    }
+
+    /// The state of a watch whose session ended, such as `Signed out, 2 runs wait`.
+    public var sessionEndedText: String {
+        switch waitingCount {
+        case 0: return "Signed out"
+        case 1: return "Signed out, 1 run waits"
+        default: return "Signed out, \(waitingCount) runs wait"
+        }
+    }
+
+    /// What an unpairing does to the waiting recordings, or `nil` when no recording waits.
+    public var unpairText: String? {
+        switch waitingCount {
+        case 0: return nil
+        case 1: return "1 run waits. It stays on this watch until you pair the same account again."
+        default: return "\(waitingCount) runs wait. They stay on this watch until you pair the same account again."
         }
     }
 
@@ -97,10 +116,10 @@ public struct UploadQueueSummary: Hashable, Sendable {
 }
 
 extension UploadQueue {
-    /// Counts the recordings in the queues of other accounts under `root`.
+    /// Counts the runs of other accounts under `root`: the recordings in their queues, and the runs that stopped
+    /// without a finish and hold a sample.
     ///
-    /// The count reads the file names only. It does not repair or move a file, so it never changes the
-    /// queue of another account. Without `owner`, the count includes every queue under `root`.
+    /// The count does not repair or move a file, so it never changes the queue of another account. Without `owner`, the count includes every queue under `root`.
     public static func otherAccountRecordingCount(root: URL, excludingOwner owner: String?) -> Int {
         let excluded = owner.map { "owner-\(SHA256.hex(Data($0.utf8)))" }
         let manager = FileManager.default
@@ -109,7 +128,11 @@ extension UploadQueue {
         for name in names where name.hasPrefix("owner-") && name != excluded {
             let directory = root.appendingPathComponent(name, isDirectory: true)
             let files = (try? manager.contentsOfDirectory(atPath: directory.path)) ?? []
-            count += files.filter { $0.hasSuffix(".\(dataExtension)") && !$0.hasPrefix(".") }.count
+            let queued = files.filter { $0.hasSuffix(".\(dataExtension)") && !$0.hasPrefix(".") }
+                .map { String($0.dropLast(dataExtension.count + 1)) }
+            let journals = directory.appendingPathComponent(journalDirectoryName, isDirectory: true)
+            // A crash between the enqueue and the removal of the journal leaves both files of one run.
+            count += Set(queued).union(RunJournal.runIdsWithSamples(in: journals)).count
         }
         return count
     }

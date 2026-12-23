@@ -30,7 +30,13 @@ import {
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
-import { advanceGoalRuns, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
+import {
+  advanceGoalRuns,
+  incrementChangeSeq,
+  migrateStore,
+  readableRow,
+  readTimeZone,
+} from "./store.ts";
 
 const NullableString = Schema.NullOr(Schema.String);
 
@@ -96,6 +102,26 @@ const decodeGeneration = (json: string): Effect.Effect<GenerationRecord, UserSto
     return rulesVersion === GENERATION_RULES_VERSION
       ? yield* decodeRow(GenerationJsonSchema, "readPlan.generation", json)
       : yield* decodeRow(OtherGenerationJsonSchema, "readPlan.generation", json);
+  });
+
+/**
+ * Reads only the goal race, or `null` without one. A goal that does not decode
+ * counts as none, so a damaged plan never hides the runs of the watch.
+ */
+export const readGoalRace = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<GoalRace | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+    const first = Arr.head(yield* sql.exec("SELECT goal_race FROM training_plan WHERE id = 1"));
+    const text = Option.isNone(first) ? null : (first.value["goal_race"] ?? null);
+    return text === null
+      ? null
+      : Option.getOrNull(
+          yield* readableRow({ goal_race: text }, (row) =>
+            decodeRow(GoalRaceJsonSchema, "readGoalRace", row["goal_race"]),
+          ),
+        );
   });
 
 /** Reads the stored plan, or `null` when none is saved. */

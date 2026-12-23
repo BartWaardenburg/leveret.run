@@ -18,6 +18,16 @@ import Testing
     #expect(WatchTypeScale.clamp(scaled: 26, base: 24, role: .live) == 26)
 }
 
+@Test func aLiveScreenCanLowerTheGrowthOfItsText() {
+    let size = { (role: WatchTextRole, limit: Double) in
+        WatchTypeScale.pointSize(base: 20, scaled: 50, role: role, screenWidth: 205, limit: limit)
+    }
+    #expect(size(.live, 1.25) == 25 && size(.live, 1.12) == 20 * 1.12 && size(.live, 1) == 20)
+    #expect(size(.hero, 1.25) == 20 * 1.12 && size(.hero, 1) == 20)
+    #expect(size(.content, 1) == 44)
+    #expect(WatchTypeScale.liveLimits == WatchTypeScale.liveLimits.sorted(by: >))
+}
+
 @Test func aSizeThatIsNotANumberKeepsTheBase() {
     #expect(WatchTypeScale.clamp(scaled: .nan, base: 18, role: .content) == 18)
     #expect(WatchTypeScale.clamp(scaled: .infinity, base: 18, role: .hero) == 18)
@@ -72,3 +82,50 @@ import Testing
     #expect(PodConnectionState.scanning.batteryText == nil)
     #expect(PodConnectionState.none.title == "No pod")
 }
+
+#if canImport(CoreText)
+import CoreText
+import Foundation
+
+/// The width in points of `text` in the system font with tabular figures. The system font of the watch is narrower.
+private func width(_ text: String, size: Double, weight: Double, type: CTFontUIFontType = .system) -> Double {
+    guard let base = CTFontCreateUIFontForLanguage(type, size, nil) else { return .infinity }
+    let descriptor = CTFontDescriptorCreateWithAttributes([
+        kCTFontFamilyNameAttribute: CTFontCopyFamilyName(base),
+        kCTFontTraitsAttribute: [kCTFontWeightTrait: weight],
+        kCTFontFeatureSettingsAttribute: [[kCTFontFeatureTypeIdentifierKey: 6, kCTFontFeatureSelectorIdentifierKey: 0]],
+    ] as CFDictionary)
+    let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    let key = NSAttributedString.Key(kCTFontAttributeName as String)
+    return CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [key: font])), nil, nil, nil)
+}
+
+/// The main numbers with their unit, and the numbers next to them that a live screen can show.
+private let mainTexts = [
+    ("98", "%"), ("294", "W"), ("1048", "W"), ("185", "bpm"), ("4:38", ""), ("9:59", ""), ("10:45", ""), ("59:59", ""), ("--:--", ""),
+]
+private let sideTexts = ["0:45", "12:40", "59:59", "1:59:59", "986", "3000", "42195", "1.23", "12.40", "26.22"]
+
+@Test(arguments: [162.0, 176, 184, 187, 198, 205, 208, 211], [1.0, 2.5])
+func aPairOfTheMainRowAlwaysFits(screenWidth: Double, textSize: Double) {
+    // The margins of the live screen, and the smallest space between the two numbers.
+    let space = screenWidth - 12 - 4
+    let unitSize = WatchTypeScale.pointSize(base: 16, scaled: 16 * textSize, role: .live, screenWidth: screenWidth)
+    for (main, unit) in mainTexts {
+        let unitWidth = unit.isEmpty ? 0 : width(unit, size: unitSize, weight: 0.3, type: .userFixedPitch) + 2
+        for side in sideTexts {
+            let fits = WatchTypeScale.mainRowSizes.filter { sizes in
+                let mainSize = WatchTypeScale.pointSize(base: sizes.main, scaled: sizes.main * textSize, role: .hero, screenWidth: screenWidth)
+                let sideSize = WatchTypeScale.pointSize(base: sizes.side, scaled: sizes.side * textSize, role: .live, screenWidth: screenWidth)
+                return width(main, size: mainSize, weight: 0.56) + unitWidth + width(side, size: sideSize, weight: 0.4) <= space
+            }
+            #expect(!fits.isEmpty, "\(main) \(unit) next to \(side)")
+        }
+    }
+}
+
+@Test func theMainNumberStaysTheLargerOne() {
+    #expect(WatchTypeScale.mainRowSizes.allSatisfy { $0.main > $0.side * 1.5 })
+    #expect(zip(WatchTypeScale.mainRowSizes, WatchTypeScale.mainRowSizes.dropFirst()).allSatisfy { $0.main >= $1.main && $0.side >= $1.side })
+}
+#endif

@@ -47,6 +47,15 @@ public enum WatchTypeScale {
     /// The text size step from which three or more comparison columns stack: `xxLarge`.
     public static let manyColumnStackStep = 5
 
+    /// The sizes of the main number of the live screen and the time or distance left next to it, the largest pair first.
+    ///
+    /// The live screen takes the first pair that fits its width, so no digit drops. The number at the side gets
+    /// smaller first, and the main number stays the larger one. The last pair fits the longest numbers on each
+    /// case at each text size.
+    public static let mainRowSizes: [(main: Double, side: Double)] = [
+        (62, 26), (56, 26), (50, 26), (50, 22), (46, 22), (42, 20), (38, 18), (34, 16), (30, 16), (26, 14),
+    ]
+
     /// The size of `base` for the `scaled` size that Dynamic Type gives, kept in the range of `role`.
     public static func clamp(scaled: Double, base: Double, role: WatchTextRole) -> Double {
         guard base > 0, scaled.isFinite else { return max(base, 0) }
@@ -60,10 +69,19 @@ public enum WatchTypeScale {
     }
 
     /// The final point size of a text with `base` size, for the `scaled` Dynamic Type size and the screen width.
-    public static func pointSize(base: Double, scaled: Double, role: WatchTextRole, screenWidth: Double) -> Double {
+    ///
+    /// A live screen can lower the largest factor with `limit`, from ``liveLimits``. Content ignores it.
+    public static func pointSize(
+        base: Double, scaled: Double, role: WatchTextRole, screenWidth: Double, limit: Double = liveLimits[0]
+    ) -> Double {
         let clamped = clamp(scaled: scaled, base: base, role: role)
-        return role.followsScreenWidth ? clamped * widthFactor(screenWidth: screenWidth) : clamped
+        guard role.followsScreenWidth else { return clamped }
+        return min(clamped, max(base, 0) * limit) * widthFactor(screenWidth: screenWidth)
     }
+
+    /// The limits for the growth of the text on a live screen, the largest first. The screen takes the first one
+    /// that fits its height, so a large text size never pushes the last row off the screen.
+    public static let liveLimits = [1.25, 1.12, 1.0, 0.9]
 
     /// `true` when `columnCount` columns of compared values stack at the text size `step`.
     ///

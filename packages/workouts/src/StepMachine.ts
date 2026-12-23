@@ -12,6 +12,8 @@ import type { PreparedStep, StepTarget } from "@leveret/contract/PreparedRun";
  *
  * `elapsedSec` is monotonic moving seconds, and `buttonPressed` is edge-triggered
  * (true only on the tick when the runner pressed the lap/advance button, not held).
+ * A press ends the active step, also a step that ends by time or by distance. A press
+ * in the first `LATE_BUTTON_SECONDS` after an automatic end does nothing.
  */
 export interface StepSample {
   readonly elapsedSec: number;
@@ -54,6 +56,8 @@ export interface StepMachineState {
   readonly activeStepIndex: number | null;
   readonly stepStartElapsedSec: number;
   readonly stepStartDistanceM: number;
+  /** Moment at which the step before the active step reached its own end. It is `null` after a press. */
+  readonly autoEndElapsedSec: number | null;
   readonly zoneStatus: TargetZoneStatus;
   readonly remaining: StepRemaining | null;
 }
@@ -64,10 +68,17 @@ export interface StepTransitionResult {
   readonly events: ReadonlyArray<StepEvent>;
 }
 
+/**
+ * Seconds after an automatic step end in which a press does nothing. The runner pressed
+ * for the step that just ended, so the press must not end the new step.
+ */
+const LATE_BUTTON_SECONDS = 2;
+
 interface StepCursor {
   stepIndex: number;
   stepStartElapsedSec: number;
   stepStartDistanceM: number;
+  autoEndElapsedSec: number | null;
   buttonConsumed: boolean;
 }
 
@@ -77,6 +88,7 @@ export const createStepMachineState = (steps: ReadonlyArray<PreparedStep>): Step
   activeStepIndex: null,
   stepStartElapsedSec: 0,
   stepStartDistanceM: 0,
+  autoEndElapsedSec: null,
   zoneStatus: "none",
   remaining: null,
 });
@@ -89,6 +101,7 @@ const completedState = (
   activeStepIndex: null,
   stepStartElapsedSec,
   stepStartDistanceM,
+  autoEndElapsedSec: null,
   zoneStatus: "none",
   remaining: null,
 });
@@ -132,31 +145,40 @@ const computeRemaining = (
   }
 };
 
-const tryCompleteStep = (step: PreparedStep, cursor: StepCursor, sample: StepSample): boolean => {
+/** Tells if the step reached its own end. A step that ends on the button has none. */
+const reachedEnd = (step: PreparedStep, cursor: StepCursor, sample: StepSample): boolean => {
   switch (step.end.type) {
     case "time":
-      if (!(sample.elapsedSec - cursor.stepStartElapsedSec >= step.end.seconds)) {
-        return false;
-      }
-      cursor.stepStartElapsedSec += step.end.seconds;
-      cursor.stepStartDistanceM = sample.distanceM;
-      return true;
+      return sample.elapsedSec - cursor.stepStartElapsedSec >= step.end.seconds;
     case "distance":
-      if (!(sample.distanceM - cursor.stepStartDistanceM >= step.end.meters)) {
-        return false;
-      }
-      cursor.stepStartDistanceM += step.end.meters;
-      cursor.stepStartElapsedSec = sample.elapsedSec;
-      return true;
+      return sample.distanceM - cursor.stepStartDistanceM >= step.end.meters;
     case "button":
-      if (!sample.buttonPressed || cursor.buttonConsumed) {
-        return false;
-      }
-      cursor.buttonConsumed = true;
-      cursor.stepStartElapsedSec = sample.elapsedSec;
-      cursor.stepStartDistanceM = sample.distanceM;
-      return true;
+      return false;
   }
+};
+
+/**
+ * Ends the step at its own end, or at a press of the button. A press counts
+ * for the step that was active at the press: when that step reaches its own
+ * end on the same sample, the press does not end the next step too. The same
+ * holds for a press on the first samples after such an end.
+ */
+const tryCompleteStep = (step: PreparedStep, cursor: StepCursor, sample: StepSample): boolean => {
+  const ended = reachedEnd(step, cursor, sample);
+  if (!ended && (!sample.buttonPressed || cursor.buttonConsumed)) {
+    return false;
+  }
+  cursor.buttonConsumed = true;
+  cursor.autoEndElapsedSec = ended ? sample.elapsedSec : null;
+  cursor.stepStartElapsedSec =
+    ended && step.end.type === "time"
+      ? cursor.stepStartElapsedSec + step.end.seconds
+      : sample.elapsedSec;
+  cursor.stepStartDistanceM =
+    ended && step.end.type === "distance"
+      ? cursor.stepStartDistanceM + step.end.meters
+      : sample.distanceM;
+  return true;
 };
 
 const openCursor = (
@@ -181,6 +203,7 @@ const openCursor = (
       stepIndex: 0,
       stepStartElapsedSec: sample.elapsedSec,
       stepStartDistanceM: sample.distanceM,
+      autoEndElapsedSec: null,
       buttonConsumed: false,
     };
   }
@@ -191,7 +214,10 @@ const openCursor = (
     stepIndex: state.activeStepIndex,
     stepStartElapsedSec: state.stepStartElapsedSec,
     stepStartDistanceM: state.stepStartDistanceM,
-    buttonConsumed: false,
+    autoEndElapsedSec: state.autoEndElapsedSec,
+    buttonConsumed:
+      state.autoEndElapsedSec !== null &&
+      sample.elapsedSec - state.autoEndElapsedSec <= LATE_BUTTON_SECONDS,
   };
 };
 
@@ -266,6 +292,7 @@ export const advanceStepMachine = (
       activeStepIndex: cursor.stepIndex,
       stepStartElapsedSec: cursor.stepStartElapsedSec,
       stepStartDistanceM: cursor.stepStartDistanceM,
+      autoEndElapsedSec: cursor.autoEndElapsedSec,
       zoneStatus: evaluateZoneStatus(activeStep.target, sample.powerW),
       remaining: computeRemaining(
         activeStep,

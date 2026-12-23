@@ -3,7 +3,7 @@
  * one day.
  */
 import type { PreparedRun } from "@leveret/contract/PreparedRun";
-import type { Workout } from "@leveret/contract/Workout";
+import type { Workout, WorkoutStep } from "@leveret/contract/Workout";
 import { compileWorkout } from "@leveret/workouts/Compiler";
 import type { WorkoutCompileError } from "@leveret/workouts/Errors";
 import { flattenSteps } from "@leveret/workouts/Steps";
@@ -13,7 +13,8 @@ import * as Effect from "effect/Effect";
 /** The critical power of a compile that needs none, and of the check of a saved workout. */
 export const REFERENCE_CP_WATTS = 250;
 
-const needsCp = (workout: Workout): boolean =>
+/** Tells if a target of the workout is in percent of critical power. */
+export const needsCp = (workout: Workout): boolean =>
   Arr.some(flattenSteps(workout.elements), (step) => step.target.type === "percentCp");
 
 /**
@@ -35,3 +36,16 @@ export const compileForRunner = (
         runId: options.runId,
         scheduledAt: options.date,
       });
+
+const withoutPercentCp = (step: WorkoutStep): WorkoutStep =>
+  step.target.type === "percentCp" ? { ...step, target: { type: "none" } } : step;
+
+/** The workout without its targets in percent of critical power. Each step keeps its end and its other targets. */
+export const withoutPowerTargets = (workout: Workout): Workout => ({
+  ...workout,
+  elements: Arr.map(workout.elements, (element) =>
+    element.type === "step"
+      ? withoutPercentCp(element)
+      : { ...element, steps: Arr.map(element.steps, withoutPercentCp) },
+  ),
+});

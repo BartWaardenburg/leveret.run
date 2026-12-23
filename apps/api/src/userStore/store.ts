@@ -155,6 +155,7 @@ const RawStepResultRow = Schema.Struct({
   step_index: Schema.Finite,
   name: Schema.String,
   kind: StepKind,
+  is_lap: Schema.Finite,
   started_at_sec: Schema.Finite,
   ended_at_sec: Schema.Finite,
   actual_duration_sec: Schema.Finite,
@@ -692,16 +693,17 @@ const insertRunChildren = <R>(
     for (const step of input.stepResults ?? []) {
       yield* sql.exec(
         `INSERT OR REPLACE INTO run_step_results (
-          run_id, step_index, name, kind, started_at_sec, ended_at_sec,
+          run_id, step_index, name, kind, is_lap, started_at_sec, ended_at_sec,
           actual_duration_sec, actual_distance_m, average_power_w,
           average_heart_rate_bpm, average_speed_mps, planned_duration_sec,
           planned_distance_m, planned_min_power_w, planned_max_power_w, in_target_pct
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.id,
           step.stepIndex,
           step.name,
           step.kind,
+          step.isLap === true ? 1 : 0,
           step.startedAtSec,
           step.endedAtSec,
           step.actualDurationSec,
@@ -1000,6 +1002,7 @@ const toStepResult = (row: typeof RawStepResultRow.Type): RunStepResult => ({
   stepIndex: row.step_index,
   name: row.name,
   kind: row.kind,
+  ...(row.is_lap === 1 ? { isLap: true } : {}),
   startedAtSec: row.started_at_sec,
   endedAtSec: row.ended_at_sec,
   actualDurationSec: row.actual_duration_sec,

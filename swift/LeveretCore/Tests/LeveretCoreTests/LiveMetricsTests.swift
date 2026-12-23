@@ -8,11 +8,11 @@ import Testing
     (PowerSmoothingWindow.thirtySeconds, 215.0),
 ])
 func theRollingAverageCoversTheSecondsOfItsWindow(window: PowerSmoothingWindow, expected: Double) {
-    var average = RollingPowerAverage(window: window)
+    var average = RollingAverage(window: window)
     var last: Double?
     // 200 W for 25 seconds, then 290 W for 5 seconds.
     for second in 0..<30 {
-        last = average.add(second: second, watts: second < 25 ? 200 : 290)
+        last = average.add(second: second, value: second < 25 ? 200 : 290)
     }
     #expect(last == expected)
 }
@@ -22,19 +22,19 @@ func theRollingAverageCoversTheSecondsOfItsWindow(window: PowerSmoothingWindow, 
 }
 
 @Test func aSecondWithoutAReadingDoesNotPullTheAverageDown() {
-    var average = RollingPowerAverage(window: .threeSeconds)
-    average.add(second: 0, watts: 300)
-    average.add(second: 1, watts: nil)
-    #expect(average.add(second: 2, watts: .nan) == 300)
-    #expect(average.add(second: 3, watts: 240) == 240)
-    #expect(average.add(second: 6, watts: nil) == nil)
+    var average = RollingAverage(window: .threeSeconds)
+    average.add(second: 0, value: 300)
+    average.add(second: 1, value: nil)
+    #expect(average.add(second: 2, value: .nan) == 300)
+    #expect(average.add(second: 3, value: 240) == 240)
+    #expect(average.add(second: 6, value: nil) == nil)
 }
 
 @Test func theRollingAverageIgnoresASecondThatIsNotLater() {
-    var average = RollingPowerAverage(window: .threeSeconds)
-    average.add(second: 5, watts: 200)
-    #expect(average.add(second: 5, watts: 400) == 200)
-    #expect(average.add(second: 4, watts: 400) == 200)
+    var average = RollingAverage(window: .threeSeconds)
+    average.add(second: 5, value: 200)
+    #expect(average.add(second: 5, value: 400) == 200)
+    #expect(average.add(second: 4, value: 400) == 200)
 }
 
 @Test func thePodDistanceUsesTheCalibrationAndSkipsALongDrop() {
@@ -97,14 +97,14 @@ func autoPauseAppliesToTheFamiliesAndStructureOfItsMode(
 }
 
 @Test func theSplitterClosesEachKilometerAtTheInterpolatedCrossing() throws {
-    var splitter = KilometerSplitter()
+    var splitter = DistanceSplitter()
     // 4 m/s for 250 seconds, then 5 m/s.
     var distance = 0.0
     for second in 0...500 {
         splitter.record(elapsedSec: Double(second), distanceM: distance, powerW: second <= 250 ? 280 : 300)
         distance += second < 250 ? 4 : 5
     }
-    #expect(splitter.splits.map(\.kilometer) == [1, 2])
+    #expect(splitter.splits.map(\.number) == [1, 2])
     let first = try #require(splitter.splits.first)
     #expect(abs(first.durationSec - 250) < 1e-9)
     #expect(first.averagePowerW == 280)
@@ -114,8 +114,17 @@ func autoPauseAppliesToTheFamiliesAndStructureOfItsMode(
     #expect(abs(lapPace - 200) < 1e-9)
 }
 
+@Test func aSplitterForMilesClosesEachMile() {
+    var splitter = DistanceSplitter(unit: .mi)
+    for second in 0...900 {
+        splitter.record(elapsedSec: Double(second), distanceM: Double(second) * 4, powerW: nil)
+    }
+    #expect(splitter.splits.map(\.number) == [1, 2])
+    #expect(splitter.splits.allSatisfy { abs($0.durationSec - 402.336) < 1e-6 })
+}
+
 @Test func theLapPaceWaitsForFiftyMeters() {
-    var splitter = KilometerSplitter()
+    var splitter = DistanceSplitter()
     splitter.record(elapsedSec: 0, distanceM: 0, powerW: nil)
     splitter.record(elapsedSec: 10, distanceM: 40, powerW: nil)
     #expect(splitter.lapPaceSecPerKm == nil)
@@ -131,6 +140,7 @@ func autoPauseAppliesToTheFamiliesAndStructureOfItsMode(
     #expect(settings.autoPause == WatchRunSettings.standard.autoPause)
     #expect(settings.distanceSource == .pod)
     #expect(settings.waterLockAtStart)
+    #expect(settings.targetAlerts)
 
     var changed = settings
     changed.podCalibration = 0.95

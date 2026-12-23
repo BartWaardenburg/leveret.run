@@ -6,6 +6,8 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
     public var stepIndex: Int
     public var name: String
     public var kind: PreparedStepKind
+    /// `true` for a lap of a run without a plan. An older server does not send it.
+    public var isLap: Bool?
     public var startedAtSec: Int
     public var endedAtSec: Int
     public var actualDurationSec: Int
@@ -32,6 +34,7 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
         stepIndex: Int,
         name: String,
         kind: PreparedStepKind,
+        isLap: Bool? = nil,
         startedAtSec: Int,
         endedAtSec: Int,
         actualDurationSec: Int,
@@ -52,6 +55,7 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
         self.stepIndex = stepIndex
         self.name = name
         self.kind = kind
+        self.isLap = isLap
         self.startedAtSec = startedAtSec
         self.endedAtSec = endedAtSec
         self.actualDurationSec = actualDurationSec
@@ -69,6 +73,9 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
         self.plannedMaxPaceSecPerKm = plannedMaxPaceSecPerKm
         self.inTargetPct = inTargetPct
     }
+
+    /// `true` for a work step of a plan. The kind of a lap is also `work`, and a lap is no rep.
+    public var isRep: Bool { kind == .work && isLap != true }
 
     /// The planned power range, or `nil` when the step had no power target.
     public var plannedPowerRange: ClosedRange<Double>? {
@@ -95,7 +102,7 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
     ///
     /// A run without work steps has no shared target.
     public static func sharedWorkTarget(_ steps: [RunStepResult]) -> PreparedStepTarget? {
-        let work = steps.filter { $0.kind == .work }
+        let work = steps.filter(\.isRep)
         guard let first = work.first?.target else { return nil }
         return work.allSatisfy({ $0.target == first }) ? first : nil
     }
@@ -156,7 +163,7 @@ extension RunStepResult {
     /// The share of the work time inside the target, from 0 to 1, weighted by the step duration.
     /// Returns `nil` when no work step has a share.
     public static func inTargetShare(_ results: [RunStepResult]) -> Double? {
-        let scored = results.filter { $0.kind == .work && $0.inTargetPct != nil && $0.actualDurationSec > 0 }
+        let scored = results.filter { $0.isRep && $0.inTargetPct != nil && $0.actualDurationSec > 0 }
         let total = scored.reduce(0) { $0 + Double($1.actualDurationSec) }
         guard total > 0 else { return nil }
         let inside = scored.reduce(0) { $0 + Double($1.actualDurationSec) * ($1.inTargetPct ?? 0) / 100 }

@@ -35,10 +35,15 @@ struct UploadQueueView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                if model.pairing == .sessionEnded {
+                    Text("Signed out")
+                        .watchFont(.text(.semibold), size: 15)
+                        .foregroundStyle(Tokens.Watch.label)
+                }
                 ForEach(model.uploads, id: \.runId) { entry in
                     UploadQueueRow(entry: entry, state: model.uploadStates[entry.runId] ?? .waiting)
                 }
-                if !model.uploads.isEmpty {
+                if !model.uploads.isEmpty, model.isPaired {
                     Button("Retry all") {
                         Task { await model.retryAll() }
                     }
@@ -49,6 +54,7 @@ struct UploadQueueView: View {
             }
             .padding(.horizontal, 4)
         }
+        .coversClockRow()
         .navigationTitle("Uploads")
     }
 

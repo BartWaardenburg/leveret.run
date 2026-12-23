@@ -2,12 +2,18 @@ import Foundation
 
 /// A short haptic pattern of the watch.
 public enum HapticPattern: Hashable, Sendable {
-    /// A new step started.
+    /// A new step or lap started, or the run continues after a pause.
     case stepChange
+    /// The run paused.
+    case pause
     /// The workout ended.
     case workoutEnd
     /// An action failed, for example an upload.
     case failure
+    /// The value of the step is over its target.
+    case overTarget
+    /// The value of the step is under its target.
+    case underTarget
 }
 
 /// Plays haptic patterns, for example the Taptic Engine of the watch.

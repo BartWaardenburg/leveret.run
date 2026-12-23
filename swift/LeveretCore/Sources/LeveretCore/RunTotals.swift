@@ -10,8 +10,9 @@ public struct RunTotals: Hashable, Sendable {
     public let averagePowerW: Double?
     public let averageHeartRateBpm: Double?
     public let averageCadenceSpm: Double?
-    /// The share of the power readings in steps with a power target that were in the target, from 0 to 1.
-    /// `nil` when the run has no step with a power target or no reading in such a step.
+    /// The share of the readings in steps with a target that were in the target, from 0 to 1. Each step counts the
+    /// readings of its own measure: power, heart rate or pace.
+    /// `nil` when the run has no step with a target or no reading in such a step.
     public let inTargetShare: Double?
 
     public init(
@@ -40,12 +41,14 @@ public struct RunTotals: Hashable, Sendable {
         var inTarget = 0
         var withReading = 0
         for event in recording.header.stepEvents {
-            guard case let .power(minWatts, maxWatts) = event.target else { continue }
+            let target = PreparedStepTarget(event.target)
+            guard let measure = target.measure else { continue }
             for (index, second) in samples.elapsedSec.enumerated()
                 where second >= event.startedAtSec && second < event.endedAtSec {
-                guard samples.powerW.indices.contains(index), let power = samples.powerW[index] else { continue }
+                let zone = target.zone(of: reading(measure, at: index, in: samples))
+                guard zone != .none else { continue }
                 withReading += 1
-                if power >= minWatts && power <= maxWatts { inTarget += 1 }
+                if zone == .inTarget { inTarget += 1 }
             }
         }
         return RunTotals(
@@ -57,6 +60,18 @@ public struct RunTotals: Hashable, Sendable {
             averageCadenceSpm: average(samples.cadenceSpm),
             inTargetShare: withReading > 0 ? Double(inTarget) / Double(withReading) : nil
         )
+    }
+
+    private static func reading(_ measure: StepMeasure, at index: Int, in samples: RecordingSampleColumns) -> Double? {
+        let column: [Double?]
+        switch measure {
+        case .power: column = samples.powerW
+        case .heartRate: column = samples.heartRateBpm
+        case .pace: column = samples.speedMps
+        }
+        guard column.indices.contains(index), let value = column[index] else { return nil }
+        guard measure == .pace else { return value }
+        return value > 0 ? 1000 / value : nil
     }
 
     private static func average(_ values: [Double?]) -> Double? {
@@ -73,20 +88,33 @@ extension WatchStepSummary {
         return Double(endedAtSec - startedAtSec) / actualDistanceM * 1000
     }
 
-    /// The zone of the average power against the power target, or ``TargetZoneStatus/none``
-    /// for a step without a power target or without a power reading.
-    public var powerZone: TargetZoneStatus {
-        target.powerZone(actualAvgPowerW)
+    /// The average of the value that the target is about, in the unit of the target. A step without a target gives its power.
+    public var measuredAverage: Double? { average(of: target.measure ?? .power) }
+
+    /// The average of the step in watts, beats per minute or seconds per kilometer, or `nil` without readings.
+    public func average(of measure: StepMeasure) -> Double? {
+        switch measure {
+        case .power: return actualAvgPowerW
+        case .heartRate: return actualAvgHrBpm
+        case .pace: return averagePaceSecPerKm
+        }
     }
+
+    /// The zone of ``measuredAverage`` against the target, or ``TargetZoneStatus/none`` without a target or a reading.
+    public var zone: TargetZoneStatus { target.zone(of: measuredAverage) }
 }
 
 extension PreparedStepTarget {
-    /// The zone of `power` against a power target, or ``TargetZoneStatus/none`` for another target
-    /// or a missing reading. The step state machine uses the same bounds for the raw power.
-    public func powerZone(_ power: Double?) -> TargetZoneStatus {
-        guard case let .power(minWatts, maxWatts) = self, let power, power.isFinite else { return .none }
-        if power < minWatts { return .under }
-        if power > maxWatts { return .over }
-        return .inTarget
+    init(_ target: RecordingStepTarget) {
+        switch target {
+        case let .power(minWatts, maxWatts):
+            self = .power(minWatts: minWatts, maxWatts: maxWatts)
+        case let .pace(minSecondsPerKilometer, maxSecondsPerKilometer):
+            self = .pace(minSecondsPerKilometer: minSecondsPerKilometer, maxSecondsPerKilometer: maxSecondsPerKilometer)
+        case let .heartRate(minBeatsPerMinute, maxBeatsPerMinute):
+            self = .heartRate(minBeatsPerMinute: minBeatsPerMinute, maxBeatsPerMinute: maxBeatsPerMinute)
+        case .none:
+            self = .none
+        }
     }
 }

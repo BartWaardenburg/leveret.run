@@ -37,7 +37,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func aJournalAfterACrashRecoversTheSameRecordingIntoTheQueue() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let journalDirectory = root.appendingPathComponent("journal")
 
     var recorder = WatchRunRecorder(identity: identity, steps: steps)
@@ -63,7 +63,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func recoverySkipsALineThatACrashCutShort() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let journalDirectory = root.appendingPathComponent("journal")
 
     var recorder = WatchRunRecorder(identity: identity, steps: steps)
@@ -85,7 +85,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func recoveryOfARecordingThatIsAlreadyQueuedIsIdempotent() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let journalDirectory = root.appendingPathComponent("journal")
 
     var recorder = WatchRunRecorder(identity: identity, steps: steps)
@@ -105,7 +105,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func aJournalWithoutSamplesIsRemovedAndAJournalWithoutHeaderStays() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let journalDirectory = root.appendingPathComponent("journal")
 
     _ = try RunJournal.start(directory: journalDirectory, identity: identity, steps: steps)
@@ -127,4 +127,40 @@ private func sample(_ second: Int) -> WatchRunSample {
     try journal.append(sample(0))
     journal.discard()
     #expect(!FileManager.default.fileExists(atPath: journal.url.path))
+}
+
+/// An older build wrote a press during a timed step, and that press ended nothing. Its journal must keep its steps.
+@Test func aPressOfAnOlderJournalEndsOnlyAButtonStep() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
+    let journalDirectory = root.appendingPathComponent("journal")
+    var journal: RunJournal? = try RunJournal.start(directory: journalDirectory, identity: identity, steps: steps)
+    let url = try #require(journal?.url)
+    journal = nil
+    let handle = try FileHandle(forWritingTo: url)
+    try handle.seekToEnd()
+    for second in 0..<12 {
+        let line = "{\"buttonPressed\":\(second == 1 || second == 10),\"distanceM\":\(second * 4),\"elapsedSec\":\(second)}\n"
+        try handle.write(contentsOf: Data(line.utf8))
+    }
+    try handle.close()
+
+    #expect(RunJournal.recover(in: journalDirectory, into: queue) == [.queued(runId: identity.runId)])
+    let events = try RecordingCodec.decode(try queue.recording(runId: identity.runId)).header.stepEvents
+    #expect(events.map(\.endedAtSec) == [3, 8, 10])
+}
+
+@Test func aLapSurvivesACrash() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let journalDirectory = root.appendingPathComponent("journal")
+    let journal = try RunJournal.start(directory: journalDirectory, identity: identity, steps: steps)
+    for second in 0..<3 {
+        try journal.append(WatchRunSample(elapsedSec: Double(second), distanceM: Double(second) * 4, buttonPressed: second == 1))
+    }
+    let run = try #require(RunJournal.interrupted(in: journalDirectory).first)
+    let resumed = try RunJournal.resume(run)
+    #expect(resumed.recorder.completedSteps.map(\.endedAtSec) == [1])
+    #expect(resumed.recorder.activeStep?.name == "Rep 1")
 }

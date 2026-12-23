@@ -42,6 +42,8 @@ public struct PreparedStep: Hashable, Sendable, Codable {
 ///
 /// `elapsedSec` is monotonic moving seconds, and `buttonPressed` is edge-triggered
 /// (true only on the tick when the runner pressed the lap/advance button, not held).
+/// A press ends the active step, also a step that ends by time or by distance. A press in the first
+/// `StepStateMachine.lateButtonSeconds` after an automatic end does nothing.
 public struct StepSample: Hashable, Sendable, Codable {
     public let elapsedSec: Double
     public let distanceM: Double
@@ -91,6 +93,8 @@ public struct StepMachineState: Hashable, Sendable {
     public let activeStepIndex: Int?
     public let stepStartElapsedSec: Double
     public let stepStartDistanceM: Double
+    /// Moment at which the step before the active step reached its own end. It is nil after a press.
+    public internal(set) var autoEndElapsedSec: Double?
     public let zoneStatus: TargetZoneStatus
     public let remaining: StepRemaining?
 
@@ -99,6 +103,7 @@ public struct StepMachineState: Hashable, Sendable {
         activeStepIndex: Int?,
         stepStartElapsedSec: Double,
         stepStartDistanceM: Double,
+        autoEndElapsedSec: Double? = nil,
         zoneStatus: TargetZoneStatus,
         remaining: StepRemaining?
     ) {
@@ -106,6 +111,7 @@ public struct StepMachineState: Hashable, Sendable {
         self.activeStepIndex = activeStepIndex
         self.stepStartElapsedSec = stepStartElapsedSec
         self.stepStartDistanceM = stepStartDistanceM
+        self.autoEndElapsedSec = autoEndElapsedSec
         self.zoneStatus = zoneStatus
         self.remaining = remaining
     }
@@ -124,6 +130,10 @@ public struct StepTransitionResult: Hashable, Sendable {
 
 /// Pure deterministic step state machine matching `packages/workouts/src/StepMachine.ts`.
 public enum StepStateMachine {
+    /// Seconds after an automatic step end in which a press does nothing. The runner pressed for the step
+    /// that just ended, so the press must not end the new step.
+    public static let lateButtonSeconds = 2.0
+
     /// Creates the initial state for a list of prepared steps.
     public static func initialState(for steps: [PreparedStep]) -> StepMachineState {
         StepMachineState(
@@ -150,6 +160,7 @@ public enum StepStateMachine {
         var stepIndex: Int
         var stepStartElapsedSec: Double
         var stepStartDistanceM: Double
+        var autoEndElapsedSec = state.autoEndElapsedSec
 
         if state.status == .idle {
             guard let firstStep = steps.first else {
@@ -189,39 +200,30 @@ public enum StepStateMachine {
             stepStartDistanceM = state.stepStartDistanceM
         }
 
-        var buttonConsumed = false
+        // A press counts for the step that was active at the press: when that step reaches its own end on
+        // the same sample, the press does not end the next step too.
+        // The same holds for a press on the first samples after such an end.
+        var buttonConsumed = autoEndElapsedSec.map { sample.elapsedSec - $0 <= lateButtonSeconds } ?? false
 
-        while stepIndex < steps.count {
+        stepLoop: while stepIndex < steps.count {
             let step = steps[stepIndex]
-            var completed = false
 
             switch step.end {
-            case let .time(seconds):
-                let elapsedInStep = sample.elapsedSec - stepStartElapsedSec
-                if elapsedInStep >= seconds {
-                    completed = true
-                    stepStartElapsedSec += seconds
-                    stepStartDistanceM = sample.distanceM
-                }
-            case let .distance(meters):
-                let distanceInStep = sample.distanceM - stepStartDistanceM
-                if distanceInStep >= meters {
-                    completed = true
-                    stepStartDistanceM += meters
-                    stepStartElapsedSec = sample.elapsedSec
-                }
-            case .button:
-                if sample.buttonPressed && !buttonConsumed {
-                    completed = true
-                    buttonConsumed = true
-                    stepStartElapsedSec = sample.elapsedSec
-                    stepStartDistanceM = sample.distanceM
-                }
+            case let .time(seconds) where sample.elapsedSec - stepStartElapsedSec >= seconds:
+                stepStartElapsedSec += seconds
+                stepStartDistanceM = sample.distanceM
+                autoEndElapsedSec = sample.elapsedSec
+            case let .distance(meters) where sample.distanceM - stepStartDistanceM >= meters:
+                stepStartDistanceM += meters
+                stepStartElapsedSec = sample.elapsedSec
+                autoEndElapsedSec = sample.elapsedSec
+            case .time, .distance, .button:
+                guard sample.buttonPressed, !buttonConsumed else { break stepLoop }
+                stepStartElapsedSec = sample.elapsedSec
+                stepStartDistanceM = sample.distanceM
+                autoEndElapsedSec = nil
             }
-
-            if !completed {
-                break
-            }
+            buttonConsumed = true
 
             events.append(.stepCompleted(stepIndex: stepIndex, stepName: step.name, elapsedSec: sample.elapsedSec))
             stepIndex += 1
@@ -266,6 +268,7 @@ public enum StepStateMachine {
                 activeStepIndex: stepIndex,
                 stepStartElapsedSec: stepStartElapsedSec,
                 stepStartDistanceM: stepStartDistanceM,
+                autoEndElapsedSec: autoEndElapsedSec,
                 zoneStatus: evaluateZoneStatus(target: activeStep.target, powerW: sample.powerW),
                 remaining: computeRemaining(
                     step: activeStep,

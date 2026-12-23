@@ -87,7 +87,9 @@ struct RunReviewView: View {
                         }
                     }
                     .leveretCard()
-                    if steps.contains(where: { $0.kind == .work }) {
+                    if steps.contains(where: { $0.isLap == true }) {
+                        LapBreakdown(laps: steps, scale: scale)
+                    } else if steps.contains(where: \.isRep) {
                         RepBreakdown(steps: steps, scale: scale)
                     }
                 } else if isLoading {
@@ -229,7 +231,7 @@ struct RunReviewView: View {
 
     /// The mean power of the work steps, weighted by their time.
     private func repPower(_ steps: [RunStepResult]) -> Double? {
-        let work = steps.filter { $0.kind == .work && $0.averagePowerW != nil && $0.actualDurationSec > 0 }
+        let work = steps.filter { $0.isRep && $0.averagePowerW != nil && $0.actualDurationSec > 0 }
         let seconds = work.reduce(0) { $0 + Double($1.actualDurationSec) }
         guard seconds > 0 else { return nil }
         return work.reduce(0) { $0 + ($1.averagePowerW ?? 0) * Double($1.actualDurationSec) } / seconds
@@ -434,7 +436,7 @@ private struct ReviewChart: View {
         let end = max(samples.last?.minute ?? 1, 1)
         Chart {
             ForEach(steps) { step in
-                if step.kind == .work {
+                if step.isRep {
                     RectangleMark(
                         xStart: .value("Start", Double(step.startedAtSec) / 60), xEnd: .value("End", Double(step.endedAtSec) / 60),
                         yStart: .value("Bottom", 0.0), yEnd: .value("Top", 1.0)
@@ -577,6 +579,32 @@ private struct ReviewChart: View {
     }
 }
 
+/// The laps of a run without a plan: the time, the pace and the mean power of each lap.
+private struct LapBreakdown: View {
+    let laps: [RunStepResult]
+    let scale: PowerScale
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    var body: some View {
+        let columns = ["Time", "Pace \(model.units.paceSymbol)", scale.unit]
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "Laps")
+            CompareGrid {
+                CompareHeader(name: "Lap", columns: columns)
+                ForEach(laps) { lap in
+                    let pace = lap.averageSpeedMps.flatMap { $0 > 0 ? RunFormat.pace(secondsPerKm: 1000 / $0, unit: model.units) : nil }
+                    CompareRow(name: lap.name, columns: columns, values: [
+                        RunFormat.duration(seconds: Double(lap.actualDurationSec)), pace ?? "-",
+                        lap.averagePowerW.map { RunFormat.fixed(scale.value($0), digits: 0) } ?? "-",
+                    ], strongColumn: 1)
+                }
+            }
+        }
+        .leveretCard()
+    }
+}
+
 /// The rep splits: the mean power, the share in the target and the mean heart rate of each work step.
 private struct RepBreakdown: View {
     /// The measure of the target. Its column comes first.
@@ -588,7 +616,7 @@ private struct RepBreakdown: View {
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
-        let rows = steps.filter { $0.kind == .work }
+        let rows = steps.filter(\.isRep)
         let measure = Self.measure(rows)
         let columns = columns(measure)
         VStack(alignment: .leading, spacing: 10) {

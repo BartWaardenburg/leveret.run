@@ -3676,6 +3676,8 @@ extension Components {
             public var name: Swift.String
             /// - Remark: Generated from `#/components/schemas/RunStepResult/kind`.
             public var kind: Components.Schemas.StepKind
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/isLap`.
+            public var isLap: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/RunStepResult/startedAtSec`.
             public var startedAtSec: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RunStepResult/endedAtSec`.
@@ -3714,6 +3716,7 @@ extension Components {
             ///   - stepIndex:
             ///   - name:
             ///   - kind:
+            ///   - isLap:
             ///   - startedAtSec:
             ///   - endedAtSec:
             ///   - actualDurationSec:
@@ -3734,6 +3737,7 @@ extension Components {
                 stepIndex: Swift.Int,
                 name: Swift.String,
                 kind: Components.Schemas.StepKind,
+                isLap: Swift.Bool? = nil,
                 startedAtSec: Swift.Int,
                 endedAtSec: Swift.Int,
                 actualDurationSec: Swift.Int,
@@ -3754,6 +3758,7 @@ extension Components {
                 self.stepIndex = stepIndex
                 self.name = name
                 self.kind = kind
+                self.isLap = isLap
                 self.startedAtSec = startedAtSec
                 self.endedAtSec = endedAtSec
                 self.actualDurationSec = actualDurationSec
@@ -3775,6 +3780,7 @@ extension Components {
                 case stepIndex
                 case name
                 case kind
+                case isLap
                 case startedAtSec
                 case endedAtSec
                 case actualDurationSec
@@ -3805,6 +3811,10 @@ extension Components {
                 self.kind = try container.decode(
                     Components.Schemas.StepKind.self,
                     forKey: .kind
+                )
+                self.isLap = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .isLap
                 )
                 self.startedAtSec = try container.decode(
                     Swift.Int.self,
@@ -3874,6 +3884,7 @@ extension Components {
                     "stepIndex",
                     "name",
                     "kind",
+                    "isLap",
                     "startedAtSec",
                     "endedAtSec",
                     "actualDurationSec",
@@ -12152,6 +12163,10 @@ extension Components {
             public var cpWatts: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/PreparedRunSet/cpSource`.
             public var cpSource: Components.Schemas.PowerSource?
+            /// - Remark: Generated from `#/components/schemas/PreparedRunSet/display`.
+            public var display: Components.Schemas.WatchDisplaySettings?
+            /// - Remark: Generated from `#/components/schemas/PreparedRunSet/halfMarathonGoalSec`.
+            public var halfMarathonGoalSec: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/PreparedRunSet/runs`.
             public var runs: [Components.Schemas.PreparedRunV2]
             /// - Remark: Generated from `#/components/schemas/PreparedRunSet/routes`.
@@ -12166,6 +12181,8 @@ extension Components {
             ///   - today:
             ///   - cpWatts:
             ///   - cpSource:
+            ///   - display:
+            ///   - halfMarathonGoalSec:
             ///   - runs:
             ///   - routes:
             ///   - unreadableIds:
@@ -12175,6 +12192,8 @@ extension Components {
                 today: Swift.String,
                 cpWatts: Swift.Double? = nil,
                 cpSource: Components.Schemas.PowerSource? = nil,
+                display: Components.Schemas.WatchDisplaySettings? = nil,
+                halfMarathonGoalSec: Swift.Int? = nil,
                 runs: [Components.Schemas.PreparedRunV2],
                 routes: [Components.Schemas.WatchRoute],
                 unreadableIds: [Swift.String]? = nil
@@ -12184,6 +12203,8 @@ extension Components {
                 self.today = today
                 self.cpWatts = cpWatts
                 self.cpSource = cpSource
+                self.display = display
+                self.halfMarathonGoalSec = halfMarathonGoalSec
                 self.runs = runs
                 self.routes = routes
                 self.unreadableIds = unreadableIds
@@ -12194,6 +12215,8 @@ extension Components {
                 case today
                 case cpWatts
                 case cpSource
+                case display
+                case halfMarathonGoalSec
                 case runs
                 case routes
                 case unreadableIds
@@ -12254,6 +12277,8 @@ extension Components {
             public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/PreparedRunV2/steps`.
             public var steps: [Components.Schemas.PreparedStep]
+            /// - Remark: Generated from `#/components/schemas/PreparedRunV2/powerTargetsOff`.
+            public var powerTargetsOff: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/PreparedRunV2/routeId`.
             public var routeId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PreparedRunV2/routeHash`.
@@ -12271,6 +12296,7 @@ extension Components {
             ///   - date:
             ///   - family:
             ///   - steps:
+            ///   - powerTargetsOff:
             ///   - routeId:
             ///   - routeHash:
             ///   - plannedSeconds:
@@ -12282,6 +12308,7 @@ extension Components {
                 date: Swift.String,
                 family: Components.Schemas.WorkoutFamily? = nil,
                 steps: [Components.Schemas.PreparedStep],
+                powerTargetsOff: Swift.Bool? = nil,
                 routeId: Swift.String? = nil,
                 routeHash: Swift.String? = nil,
                 plannedSeconds: Swift.Double? = nil,
@@ -12293,6 +12320,7 @@ extension Components {
                 self.date = date
                 self.family = family
                 self.steps = steps
+                self.powerTargetsOff = powerTargetsOff
                 self.routeId = routeId
                 self.routeHash = routeHash
                 self.plannedSeconds = plannedSeconds
@@ -12305,10 +12333,40 @@ extension Components {
                 case date
                 case family
                 case steps
+                case powerTargetsOff
                 case routeId
                 case routeHash
                 case plannedSeconds
                 case plannedDistanceM
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchDisplaySettings`.
+        public struct WatchDisplaySettings: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchDisplaySettings/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/WatchDisplaySettings/distanceUnit`.
+            public var distanceUnit: Components.Schemas.DistanceUnit
+            /// - Remark: Generated from `#/components/schemas/WatchDisplaySettings/powerDisplay`.
+            public var powerDisplay: Components.Schemas.PowerDisplay
+            /// Creates a new `WatchDisplaySettings`.
+            ///
+            /// - Parameters:
+            ///   - changeSeq:
+            ///   - distanceUnit:
+            ///   - powerDisplay:
+            public init(
+                changeSeq: Swift.Int,
+                distanceUnit: Components.Schemas.DistanceUnit,
+                powerDisplay: Components.Schemas.PowerDisplay
+            ) {
+                self.changeSeq = changeSeq
+                self.distanceUnit = distanceUnit
+                self.powerDisplay = powerDisplay
+            }
+            public enum CodingKeys: String, CodingKey {
+                case changeSeq
+                case distanceUnit
+                case powerDisplay
             }
         }
         /// - Remark: Generated from `#/components/schemas/RunDetailDocument`.
