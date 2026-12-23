@@ -165,6 +165,26 @@ describe("the size of a body", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps the auth limit for case, slash, encoded, and parameter path variants", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi();
+      for (const path of [
+        "/AUTH/passkey/register/options",
+        "//auth/passkey/register/options",
+        "/auth//passkey/register/options",
+        "/%61uth/passkey/register/options",
+        "/auth/passkey/register/options;a=1",
+        "/auth/passkey/register/options/",
+      ]) {
+        expect(yield* statusOf(api, path, post("203.0.113.9", large(70_000))), path).toBe(413);
+      }
+      // Encoded slash and semicolon segment variants are rejected by the router before reading the body.
+      for (const path of ["/auth%2fpasskey/register/options", "/auth;/passkey/register/options"]) {
+        expect(yield* statusOf(api, path, post("203.0.113.9", large(70_000))), path).toBe(404);
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("is checked while the body arrives, also without a length", () =>
     Effect.gen(function* () {
       const api = yield* openSessionApi();

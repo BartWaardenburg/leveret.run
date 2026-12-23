@@ -3,6 +3,8 @@
  * Worker hold a whole body in memory, so each of them refuses a larger one
  * with 413 before it reads the rest.
  */
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
 const KIB = 1024;
@@ -21,12 +23,48 @@ export const MAX_DOCUMENT_BODY_BYTES = 8 * MIB;
  */
 export const MAX_UPLOAD_BODY_BYTES = 40 * MIB;
 
-/** The limit in bytes for `path`, the path of the API without a query. */
-export const maxBodyBytes = (path: string): number => {
-  if (Str.startsWith("/auth/")(path)) {
-    return MAX_AUTH_BODY_BYTES;
-  }
-  return Str.startsWith("/imports/")(path) || Str.endsWith("/recording")(path)
-    ? MAX_UPLOAD_BODY_BYTES
-    : MAX_DOCUMENT_BODY_BYTES;
+const decodePath = Option.liftThrowable(decodeURIComponent);
+
+const UPLOAD_RECORDING_PATH = /^\/runs\/[^/]+\/recording$/u;
+
+/**
+ * Canonicalizes an API request path for limit and route checks. It strips
+ * query and fragment parts, percent-decodes once, drops semicolon path
+ * parameters, resolves dot segments, collapses duplicate and trailing slashes,
+ * and lowercases the result. Malformed percent-encoding returns `Option.none()`.
+ */
+export const canonicalApiPath = (path: string): Option.Option<string> => {
+  const [withoutQuery] = Str.split(/[?#]/u)(path);
+  return Option.map(decodePath(withoutQuery), (decoded) => {
+    const segments: Array<string> = [];
+    for (const rawSegment of Str.split("/")(Str.toLowerCase(decoded))) {
+      const [segment] = Str.split(";")(rawSegment);
+      if (segment === "" || segment === ".") {
+        continue;
+      }
+      if (segment === "..") {
+        segments.pop();
+        continue;
+      }
+      segments.push(segment);
+    }
+    return `/${Arr.join(segments, "/")}`;
+  });
 };
+
+/**
+ * The limit in bytes for `path`, the request path of the API with or without a
+ * query. Malformed percent-encoding fails closed to `MAX_AUTH_BODY_BYTES`.
+ */
+export const maxBodyBytes = (path: string): number =>
+  Option.match(canonicalApiPath(path), {
+    onNone: () => MAX_AUTH_BODY_BYTES,
+    onSome: (canonical) => {
+      if (canonical === "/auth" || Str.startsWith("/auth/")(canonical)) {
+        return MAX_AUTH_BODY_BYTES;
+      }
+      return Str.startsWith("/imports/")(canonical) || UPLOAD_RECORDING_PATH.test(canonical)
+        ? MAX_UPLOAD_BODY_BYTES
+        : MAX_DOCUMENT_BODY_BYTES;
+    },
+  });

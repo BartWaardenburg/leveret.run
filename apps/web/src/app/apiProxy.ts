@@ -11,10 +11,12 @@ import * as HttpServerError from "effect/http/HttpServerError";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
-import { maxBodyBytes } from "@leveret/contract/BodyLimit";
+import * as Str from "effect/String";
+import { canonicalApiPath, maxBodyBytes } from "@leveret/contract/BodyLimit";
 import { PAGE_USER_HEADER, PAGE_USER_PARAMETER } from "./pageUser.ts";
 
 /** The path prefix under which the browser reaches the API. */
@@ -86,8 +88,9 @@ const isCrossOrigin = (request: HttpServerRequest.HttpServerRequest): boolean =>
   return origin !== undefined && origin !== new URL(request.originalUrl).origin;
 };
 
-/** The parts of a request URL, which has no origin. */
-const partsOf = (url: string): URL => new URL(url, "http://proxy.invalid");
+/** The parts of a request URL, which has no origin. Leading slashes collapse so `//host` stays a path. */
+const partsOf = (url: string): URL =>
+  new URL(Str.replace(/^[/\\]+/u, "/")(url), "http://proxy.invalid");
 
 /** The path and the query for the API, without the user of the page. */
 const forwardedUrl = (url: string): string => {
@@ -116,7 +119,7 @@ const apiRequest = (
   const bytes = Effect.provideService(
     request.arrayBuffer,
     HttpIncomingMessage.MaxBodySize,
-    ByteSize.fromInputUnsafe(maxBodyBytes(partsOf(url).pathname)),
+    ByteSize.fromInputUnsafe(maxBodyBytes(url)),
   );
   return Effect.map(bytes, (body) =>
     body.byteLength === 0
@@ -146,10 +149,15 @@ const withoutSessionToken = (
 
 /** The browser answer for one API answer. */
 const browserResponse = (
-  path: string,
+  url: string,
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, SessionAnswerMalformed> =>
-  SESSION_TOKEN_PATHS.includes(path) && response.status >= 200 && response.status < 300
+  Option.match(canonicalApiPath(url), {
+    onNone: () => false,
+    onSome: (path) => SESSION_TOKEN_PATHS.includes(path),
+  }) &&
+  response.status >= 200 &&
+  response.status < 300
     ? withoutSessionToken(response)
     : Effect.succeed(HttpServerResponse.fromClientResponse(response));
 
@@ -250,9 +258,7 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
                     ? otherUserAnswer
                     : apiRequest(request, method).pipe(
                         Effect.flatMap(client.execute),
-                        Effect.flatMap((response) =>
-                          browserResponse(partsOf(request.url).pathname, response),
-                        ),
+                        Effect.flatMap((response) => browserResponse(request.url, response)),
                       ),
                 ).pipe(
                   Effect.catchIf(isBodyTooLarge, () =>
