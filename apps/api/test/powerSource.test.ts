@@ -313,7 +313,7 @@ describe("the migration of the power source and the critical power of a run", ()
       ]);
       const old = yield* openVersion13(current);
       yield* old.exec("UPDATE runs SET change_seq = 0");
-      expect(yield* migrateStore(old)).toEqual({ previousVersion: 13, currentVersion: 16 });
+      expect(yield* migrateStore(old)).toEqual({ previousVersion: 13, currentVersion: 17 });
       const rows = (sql: UserStoreSql) => sql.exec("SELECT * FROM runs ORDER BY id");
       const withoutNumber = (sql: UserStoreSql) =>
         Effect.map(
@@ -347,13 +347,14 @@ describe("the migration of the power source and the critical power of a run", ()
   );
 
   it("is the last migration", () => {
-    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(16);
+    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(17);
   });
 });
 
-/** Takes the changes of version 16 from a store, so an older version can follow. */
-const dropVersion16 = (sql: UserStoreSql) =>
+/** Takes the changes of versions 16 and 17 from a store, so an older version can follow. */
+const dropVersions16And17 = (sql: UserStoreSql) =>
   Effect.gen(function* () {
+    yield* sql.exec("ALTER TABLE run_step_results DROP COLUMN is_lap");
     yield* sql.exec("DROP TABLE stretch_matches");
     yield* sql.exec("DROP TABLE run_boxes");
     yield* sql.exec("DROP INDEX idx_stretch_attempts_run_id");
@@ -472,7 +473,7 @@ describe("the critical power of a run", () => {
       expect(expected).toEqual([null, 270, 270, 300, 300, 310]);
       yield* current.exec("ALTER TABLE runs DROP COLUMN cp_watts");
       yield* current.exec("DROP TABLE removed_scheduled_runs");
-      yield* dropVersion16(current);
+      yield* dropVersions16And17(current);
       yield* current.exec("UPDATE store_meta SET value = 14 WHERE key = 'schema_version'");
       const loads = yield* current.exec("SELECT id, load, load_basis FROM runs ORDER BY id");
       const [number] = yield* current.exec("SELECT value FROM store_meta WHERE key = 'change_seq'");

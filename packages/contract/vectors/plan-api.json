@@ -2879,6 +2879,7 @@
       "generatedAt": 1797843600000,
       "today": "2026-12-21",
       "cpWatts": 300,
+      "display": { "changeSeq": 1, "distanceUnit": "km", "powerDisplay": "watts" },
       "runs": [
         {
           "id": "sr.s-3.1",

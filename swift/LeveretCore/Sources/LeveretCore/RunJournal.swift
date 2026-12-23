@@ -20,7 +20,7 @@ public enum RunJournalRecovery: Equatable, Sendable {
 
 /// A run that stopped without a finish, for example after a crash of the application.
 ///
-/// The watch shows it at the next launch. The runner resumes it with ``RunJournal/resume(_:)``,
+/// The watch shows it at the next launch. The runner resumes it with ``RunJournal/resume(_:unit:)``,
 /// or saves it as is with ``RunJournal/save(_:into:)``.
 public struct InterruptedRun: Hashable, Sendable {
     /// The journal file of the run.
@@ -107,8 +107,8 @@ public struct ResumedRun {
     public let recorder: WatchRunRecorder
     /// The last sample in the journal, or `nil` for a journal without a sample.
     public let lastSample: WatchRunSample?
-    /// The kilometer splitter after the replay of the samples in the journal, on the course distance.
-    public let splitter: KilometerSplitter
+    /// The splitter after the replay of the samples in the journal, on the course distance.
+    public let splitter: DistanceSplitter
     /// The last course marker offset in the journal in meters, or 0 without a marker.
     public let courseOffsetM: Double
     /// The distance source that the run locked at its start, or `nil` for a journal of an older build.
@@ -148,8 +148,15 @@ public final class RunJournal {
     /// The journal flushes the file to storage after this number of samples.
     private static let syncInterval = 10
 
+    /// The free space that a long run needs for its journal and its recording, with a margin.
+    public static let neededBytes = 8_000_000
+
     public let url: URL
-    private let handle: FileHandle
+    private var handle: FileHandle
+    /// The length of the file up to the end of its last complete line.
+    private var length: UInt64
+    /// `true` after a refused write. The next write then opens the file again.
+    private var isBroken = false
     private var unsyncedLines = 0
 
     private struct Header: Codable {
@@ -205,7 +212,7 @@ public final class RunJournal {
     }
 
     /// One line after the header, in the order of the file.
-    private enum Entry {
+    enum Entry {
         case sample(WatchRunSample)
         case courseOffset(Double)
         case powerGap(start: Double, end: Double?)
@@ -223,9 +230,10 @@ public final class RunJournal {
         }
     }
 
-    private init(url: URL, handle: FileHandle) {
+    init(url: URL, handle: FileHandle) throws {
         self.url = url
         self.handle = handle
+        length = try handle.offset()
     }
 
     deinit {
@@ -251,37 +259,35 @@ public final class RunJournal {
             let handle = try FileHandle(forWritingTo: url)
             try handle.seekToEnd()
             try handle.synchronize()
-            return RunJournal(url: url, handle: handle)
+            return try RunJournal(url: url, handle: handle)
         } catch {
             throw .storage(operation: "start", message: error.localizedDescription)
         }
     }
 
+    /// Returns `true` when `directory` has `bytes` of free space and takes a file, so a run can keep a journal there.
+    public static func hasSpace(in directory: URL, for bytes: Int = neededBytes) -> Bool {
+        let probe = directory.appendingPathComponent("space.probe", isDirectory: false)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let free = try FileManager.default.attributesOfFileSystem(forPath: directory.path)[.systemFreeSize] as? NSNumber
+            if let free, free.int64Value < Int64(bytes) { return false }
+            try Data([0]).write(to: probe)
+            try FileManager.default.removeItem(at: probe)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Appends one sample to the journal.
     public func append(_ sample: WatchRunSample) throws(RunJournalError) {
-        let line = try Self.encodeLine(sample)
-        do {
-            try handle.write(contentsOf: line)
-            unsyncedLines += 1
-            if unsyncedLines >= Self.syncInterval {
-                try handle.synchronize()
-                unsyncedLines = 0
-            }
-        } catch {
-            throw .storage(operation: "append", message: error.localizedDescription)
-        }
+        try append([.sample(sample)])
     }
 
     /// Appends the course marker offset of a race after a marker snap, so a resume restores it.
     public func appendCourseOffset(_ offsetM: Double) throws(RunJournalError) {
-        let line = try Self.encodeLine(CourseOffsetLine(courseOffsetM: offsetM))
-        do {
-            try handle.write(contentsOf: line)
-            try handle.synchronize()
-            unsyncedLines = 0
-        } catch {
-            throw .storage(operation: "appendCourseOffset", message: error.localizedDescription)
-        }
+        try append([.courseOffset(offsetM)])
     }
 
     /// Appends a power gap of the locked pod in moving seconds, so a resume restores it.
@@ -289,14 +295,52 @@ public final class RunJournal {
     /// The run appends the gap without an end when the gap opens, and again with its end when the
     /// next reading closes it.
     public func appendPowerGap(start: Double, end: Double?) throws(RunJournalError) {
-        let line = try Self.encodeLine(PowerGapLine(powerGapStartSec: start, powerGapEndSec: end))
-        do {
-            try handle.write(contentsOf: line)
-            try handle.synchronize()
-            unsyncedLines = 0
-        } catch {
-            throw .storage(operation: "appendPowerGap", message: error.localizedDescription)
+        try append([.powerGap(start: start, end: end)])
+    }
+
+    /// Appends all of `entries` or none of them.
+    ///
+    /// A full disk can refuse a part of a write. The journal then removes that part, so the next line does not
+    /// continue a line that the disk cut short.
+    func append(_ entries: [Entry]) throws(RunJournalError) {
+        var lines = Data()
+        var syncs = false
+        for entry in entries {
+            switch entry {
+            case let .sample(sample):
+                lines.append(try Self.encodeLine(sample))
+            case let .courseOffset(offset):
+                lines.append(try Self.encodeLine(CourseOffsetLine(courseOffsetM: offset)))
+                syncs = true
+            case let .powerGap(start, end):
+                lines.append(try Self.encodeLine(PowerGapLine(powerGapStartSec: start, powerGapEndSec: end)))
+                syncs = true
+            }
         }
+        do {
+            if isBroken { try reopen() }
+            try handle.write(contentsOf: lines)
+            unsyncedLines += entries.count
+            if syncs || unsyncedLines >= Self.syncInterval {
+                try handle.synchronize()
+                unsyncedLines = 0
+            }
+            length += UInt64(lines.count)
+        } catch {
+            isBroken = true
+            try? handle.truncate(atOffset: length)
+            throw .storage(operation: "append", message: error.localizedDescription)
+        }
+    }
+
+    /// Opens the file again after a refused write, at the end of its last complete line.
+    private func reopen() throws {
+        let next = try FileHandle(forWritingTo: url)
+        try next.truncate(atOffset: length)
+        try next.seek(toOffset: length)
+        try? handle.close()
+        handle = next
+        isBroken = false
     }
 
     /// Closes and removes the journal, after the recording is safe in the upload queue.
@@ -357,21 +401,21 @@ public final class RunJournal {
     }
 
     /// Opens the journal of `run` again for the next samples, and replays its samples into a new
-    /// recorder and a new kilometer splitter.
+    /// recorder and a new splitter for splits of one `unit`.
     ///
     /// A crash can stop the write of the last line. When the last line is complete and only its
     /// newline is missing, the resume adds the newline and keeps the line. When the last line is
     /// cut short, the resume removes it. The next sample then starts on a new line.
-    public static func resume(_ run: InterruptedRun) throws(RunJournalError) -> ResumedRun {
+    public static func resume(_ run: InterruptedRun, unit: DistanceUnitChoice = .km) throws(RunJournalError) -> ResumedRun {
         guard let contents = read(run.url) else {
             throw .storage(operation: "resume", message: "The journal has no header.")
         }
-        let handle: FileHandle
+        let journal: RunJournal
         do {
             let data = try Data(contentsOf: run.url)
             let tailStart = data.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? data.startIndex
             let tail = data[tailStart...]
-            handle = try FileHandle(forWritingTo: run.url)
+            let handle = try FileHandle(forWritingTo: run.url)
             if tail.isEmpty || isCompleteLine(Data(tail)) {
                 try handle.seekToEnd()
                 if !tail.isEmpty {
@@ -382,11 +426,12 @@ public final class RunJournal {
                 try handle.seekToEnd()
             }
             try handle.synchronize()
+            journal = try RunJournal(url: run.url, handle: handle)
         } catch {
             throw .storage(operation: "resume", message: error.localizedDescription)
         }
         var recorder = WatchRunRecorder(identity: contents.header.identity, steps: contents.header.steps)
-        var splitter = KilometerSplitter()
+        var splitter = DistanceSplitter(unit: unit)
         var courseOffsetM = 0.0
         var powerGaps: [PowerGap] = []
         var openPowerGapStart: Double?
@@ -409,7 +454,7 @@ public final class RunJournal {
             }
         }
         return ResumedRun(
-            journal: RunJournal(url: run.url, handle: handle),
+            journal: journal,
             recorder: recorder,
             lastSample: contents.samples.last,
             splitter: splitter,
@@ -424,6 +469,16 @@ public final class RunJournal {
                 )
             }
         )
+    }
+
+    /// The run identifiers of the journals in `directory` that hold a line after their header.
+    static func runIdsWithSamples(in directory: URL) -> [String] {
+        journalURLs(in: directory).compactMap { url in
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  let header = data.firstIndex(of: UInt8(ascii: "\n")), header < data.index(before: data.endIndex)
+            else { return nil }
+            return url.deletingPathExtension().lastPathComponent
+        }
     }
 
     private static func journalURLs(in directory: URL) -> [URL] {

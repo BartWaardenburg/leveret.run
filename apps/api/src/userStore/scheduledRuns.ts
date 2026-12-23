@@ -30,6 +30,7 @@ import { effectiveCpWatts, manualCpInUse } from "../plan/effectiveCp.ts";
 import { addDays, isCalendarDate, localDateOf } from "../time/localDate.ts";
 import { readActiveSource } from "./activeSource.ts";
 import { encodeJsonField, getSettings } from "./entities.ts";
+import { readGoalRace } from "./plan.ts";
 import {
   decodeRow,
   type ApplyScheduledRunsResult,
@@ -871,6 +872,7 @@ export const getPreparedSource = <R>(
   sql.transaction(
     Effect.gen(function* () {
       const context = yield* getPlanContext(sql, nowMs);
+      const { changeSeq, distanceUnit, powerDisplay } = yield* getSettings(sql);
       const listed = yield* listScheduledRuns(sql, {
         from: context.today,
         to: addDays(context.today, PREPARED_DAYS_AHEAD),
@@ -885,6 +887,8 @@ export const getPreparedSource = <R>(
       const routes = yield* Effect.forEach(routeIds, (routeId) => readRouteLine(sql, routeId));
       return {
         context,
+        display: { changeSeq, distanceUnit, powerDisplay },
+        goalRace: yield* readGoalRace(sql),
         runs,
         unreadableIds: listed.unreadableIds,
         routes: Arr.filter(routes, (route) => route !== null),

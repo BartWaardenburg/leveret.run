@@ -53,6 +53,8 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
     public var autoPause: AutoPauseMode
     /// `true` when the watch turns on Water Lock at the start of a run.
     public var waterLockAtStart: Bool
+    /// `true` when the watch plays a haptic for a value outside the target. See ``TargetAlerts``.
+    public var targetAlerts: Bool
 
     /// The settings of a new watch.
     public static let standard = WatchRunSettings(
@@ -70,7 +72,8 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
         podCalibration: Double,
         distanceSource: DistanceSourceLock,
         autoPause: AutoPauseMode,
-        waterLockAtStart: Bool
+        waterLockAtStart: Bool,
+        targetAlerts: Bool = true
     ) {
         self.powerSmoothing = powerSmoothing
         self.powerSource = powerSource
@@ -78,10 +81,11 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
         self.distanceSource = distanceSource
         self.autoPause = autoPause
         self.waterLockAtStart = waterLockAtStart
+        self.targetAlerts = targetAlerts
     }
 
     private enum CodingKeys: String, CodingKey {
-        case powerSmoothing, powerSource, podCalibration, distanceSource, autoPause, waterLockAtStart
+        case powerSmoothing, powerSource, podCalibration, distanceSource, autoPause, waterLockAtStart, targetAlerts
     }
 
     /// Decodes stored settings. A missing or unknown value takes the value of ``standard``.
@@ -98,6 +102,7 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
             ?? standard.distanceSource
         autoPause = (try? container.decode(AutoPauseMode.self, forKey: .autoPause)) ?? standard.autoPause
         waterLockAtStart = (try? container.decode(Bool.self, forKey: .waterLockAtStart)) ?? standard.waterLockAtStart
+        targetAlerts = (try? container.decode(Bool.self, forKey: .targetAlerts)) ?? standard.targetAlerts
     }
 
     /// The calibration factor of the pod.
@@ -111,5 +116,6 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
         try container.encode(distanceSource, forKey: .distanceSource)
         try container.encode(autoPause, forKey: .autoPause)
         try container.encode(waterLockAtStart, forKey: .waterLockAtStart)
+        try container.encode(targetAlerts, forKey: .targetAlerts)
     }
 }

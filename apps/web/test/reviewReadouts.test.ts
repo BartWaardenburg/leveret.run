@@ -111,6 +111,14 @@ describe("the readouts of a run review", () => {
     expect(reviewReadouts({ ...workoutDetail, stepResults: scored }, scored).inTargetPct).toBe(75);
   });
 
+  it("reads no reps and no plan from the laps of a run without a plan", () => {
+    const laps = Arr.makeBy(2, (index) => ({ ...rep(index, 100, null, null), isLap: true }));
+    const readouts = reviewReadouts({ ...workoutDetail, stepResults: laps }, laps);
+    expect(readouts.reps).toStrictEqual([]);
+    expect(readouts.workPowerW).toBeNull();
+    expect(planText(laps, IN_WATTS)).toBeNull();
+  });
+
   it("reads the reps of an earlier run on the timeline of its trim", () => {
     const reps = Arr.makeBy(3, (index) => rep(index, 100, 285, 300));
     const trimmed: RunDetailDocument = {

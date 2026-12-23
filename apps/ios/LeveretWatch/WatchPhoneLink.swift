@@ -35,6 +35,7 @@ final class WatchPhoneLink {
         self.model = model
         self.settings = settings
         model.linkStateDidChange = { [weak self] in self?.modelChanged() }
+        model.documentAccepted = { [weak settings] in settings?.applyDocument($0) }
         relay.receiptApplied = { [weak model] receipt, removed in model?.relayReceipt(receipt, removed: removed) }
         session.activate()
         let events = session.events
@@ -113,7 +114,7 @@ final class WatchPhoneLink {
         guard let model else { return }
         relay.setOwner(model.ownerId, queue: model.queue)
         relay.titles = model.preparedRunTitles
-        if model.ownerId == nil { settings?.clearAccount() }
+        settings?.follow(owner: model.ownerId)
         sendStatus()
     }
 

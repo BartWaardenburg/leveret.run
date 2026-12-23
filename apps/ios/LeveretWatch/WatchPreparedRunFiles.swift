@@ -11,6 +11,7 @@ enum WatchPreparedRunFiles {
     /// The new prepared runs with the state of the files.
     struct Update: Sendable {
         let runs: [RunPlan]
+        let values: WatchDocumentValues
         let change: WatchPlanLibrary.Change
     }
 
@@ -27,7 +28,8 @@ enum WatchPreparedRunFiles {
         let runs = RunPlan.runs(of: document)
         guard let plan = plan(document, runs: runs, kept: kept) else { return nil }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        return await library.acceptAnswer(plan, request: request, nowMs: nowMs, epoch: epoch).map { Update(runs: runs, change: $0) }
+        return await library.acceptAnswer(plan, request: request, nowMs: nowMs, epoch: epoch)
+            .map { Update(runs: runs, values: WatchDocumentValues(document), change: $0) }
     }
 
     /// Stores the prepared runs of a context of the iPhone.
@@ -40,7 +42,8 @@ enum WatchPreparedRunFiles {
         guard let document = RunSet.decode(json, today: today, keepingRoutesOf: held) else { return nil }
         let runs = RunPlan.runs(of: document)
         guard let plan = plan(document, runs: runs, kept: kept) else { return nil }
-        return await library.acceptContext(plan, contextMs: contextMs, epoch: epoch).map { Update(runs: runs, change: $0) }
+        return await library.acceptContext(plan, contextMs: contextMs, epoch: epoch)
+            .map { Update(runs: runs, values: WatchDocumentValues(document), change: $0) }
     }
 
     private static func plan(_ document: RunSet, runs: [RunPlan], kept: Set<WatchRouteFile>) -> WatchPlanLibrary.Plan? {
@@ -51,6 +54,19 @@ enum WatchPreparedRunFiles {
             WatchRouteDocument(id: $0.id, hash: $0.hash, name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline)
         }
         return WatchPlanLibrary.Plan(json: json, serverMs: document.serverMs, routes: routes, routeFiles: kept.union(runs.compactMap(\.route)))
+    }
+}
+
+extension WatchDocumentValues {
+    init(_ document: Components.Schemas.PreparedRunSet) {
+        self.init(
+            displaySeq: document.display.map { Int($0.changeSeq) },
+            distanceUnit: document.display.flatMap { DistanceUnitChoice(rawValue: $0.distanceUnit.rawValue) },
+            powerDisplay: document.display?.powerDisplay.rawValue,
+            cpWatts: document.cpWatts,
+            cpSource: document.cpSource.flatMap { RecordingPowerSource(rawValue: $0.rawValue) },
+            halfMarathonGoalSec: document.halfMarathonGoalSec.map(Double.init)
+        )
     }
 }
 

@@ -81,6 +81,36 @@ describe("the steps of a recorded run", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("tell a lap of a run without a plan from a work step", () =>
+    Effect.gen(function* () {
+      const api = yield* openPlanApiWith({});
+      const upload = yield* recordingUpload("run-1", "sr.none.1", STARTED_AT, 250, [
+        {
+          stepIndex: 0,
+          name: "Lap 1",
+          kind: "work",
+          isLap: true,
+          startedAtSec: 0,
+          endedAtSec: 30,
+          target: { type: "none" },
+        },
+        {
+          stepIndex: 1,
+          name: "Rep 1",
+          kind: "work",
+          startedAtSec: 30,
+          endedAtSec: 60,
+          target: { type: "none" },
+        },
+      ]);
+      const { status } = yield* api.call("watch-token", "PUT", "/runs/run-1/recording", upload);
+      expect(status).toBe(200);
+      const { body } = yield* api.call(FULL, "GET", "/runs/run-1");
+      expect(Arr.map(stepsOf(body), (step) => step["isLap"])).toEqual([true, undefined]);
+      expect(Arr.map(stepsOf(body), (step) => "isLap" in step)).toEqual([true, false]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("have no such target when the recording does not read", () =>
     Effect.gen(function* () {
       const { call, objects } = yield* open;

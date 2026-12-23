@@ -18,6 +18,7 @@ import * as Str from "effect/String";
 import {
   clockText,
   finite,
+  isRep,
   numberText,
   paceSecPerKm,
   rowDayText,
@@ -183,7 +184,7 @@ export const reviewReadouts = (
   steps: ReadonlyArray<RunStepResult>,
 ): Readouts => {
   const run = detail.run;
-  const work = Arr.filter(steps, (step) => step.kind === "work");
+  const work = Arr.filter(steps, isRep);
   const target = sharedRange(work);
   const peak = peakHeartRate(detail, steps);
   const split = stepShares(detail, work);

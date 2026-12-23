@@ -14,7 +14,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func enqueueWritesTheRecordingAndTheEntryFile() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
 
     let entry = try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
     #expect(entry.sequence == 1)
@@ -28,11 +28,11 @@ private let recordingB = Data("recording B".utf8)
 @Test func aNewQueueReloadsPendingEntriesInOrder() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let first = try UploadQueue(directory: directory)
+    let first = UploadQueue(directory: directory)
     try first.enqueue(runId: "run-b", sha256: SHA256.hex(recordingB), recording: recordingB)
     try first.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
 
-    let reopened = try UploadQueue(directory: directory)
+    let reopened = UploadQueue(directory: directory)
     let pending = try reopened.pending()
     #expect(pending.map(\.runId) == ["run-b", "run-a"])
     #expect(pending.map(\.sequence) == [1, 2])
@@ -42,7 +42,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func anEntryWithoutItsRecordingGoesToQuarantineAndAnOrphanRecordingIsRecovered() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
     try FileManager.default.removeItem(at: directory.appendingPathComponent("run-a.lvrr"))
     // A recording file without an entry file is the state after a crash between the two writes.
@@ -58,7 +58,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func aCorruptEntryGoesToQuarantineAndDoesNotHideOrBlockOtherRuns() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
     try recordingB.write(to: directory.appendingPathComponent("run-bad.lvrr"))
     try Data("{not json".utf8).write(to: directory.appendingPathComponent("run-bad.json"))
@@ -74,7 +74,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func aCorruptEntryForTheSameRunIsReplacedOnEnqueue() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     try recordingA.write(to: directory.appendingPathComponent("run-a.lvrr"))
     try Data("[]".utf8).write(to: directory.appendingPathComponent("run-a.json"))
 
@@ -104,7 +104,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func aReceiptForAnotherRunOrHashKeepsTheEntry() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     let sha = SHA256.hex(recordingA)
     let entry = try queue.enqueue(runId: "run-a", sha256: sha, recording: recordingA)
 
@@ -120,7 +120,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func enqueueOfTheSameRecordingTwiceIsIdempotent() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     let sha = SHA256.hex(recordingA)
     let first = try queue.enqueue(runId: "run-a", sha256: sha, recording: recordingA)
     let second = try queue.enqueue(runId: "run-a", sha256: sha, recording: recordingA)
@@ -131,7 +131,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func aDifferentRecordingForAQueuedRunIsAConflict() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     let sha = SHA256.hex(recordingA)
     try queue.enqueue(runId: "run-a", sha256: sha, recording: recordingA)
 
@@ -144,7 +144,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func enqueueRejectsADeclaredHashThatDoesNotMatch() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     let wrong = SHA256.hex(recordingB)
     #expect(throws: UploadQueueError.hashMismatch(declared: wrong, actual: SHA256.hex(recordingA))) {
         try queue.enqueue(runId: "run-a", sha256: wrong, recording: recordingA)
@@ -158,7 +158,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func acknowledgeRemovesTheEntryOnlyForTheUploadedHash() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     let sha = SHA256.hex(recordingA)
     try queue.enqueue(runId: "run-a", sha256: sha, recording: recordingA)
 
@@ -178,7 +178,7 @@ private let recordingB = Data("recording B".utf8)
 @Test func recordingDetectsAChangedFile() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
     try recordingB.write(to: directory.appendingPathComponent("run-a.lvrr"))
     #expect(throws: UploadQueueError.corrupt("run-a")) { try queue.recording(runId: "run-a") }
@@ -188,7 +188,7 @@ private let recordingB = Data("recording B".utf8)
 func enqueueRejectsUnsafeRunIds(runId: String) throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     #expect(throws: UploadQueueError.invalidRunId(runId)) {
         try queue.enqueue(runId: runId, sha256: SHA256.hex(recordingA), recording: recordingA)
     }
@@ -199,4 +199,24 @@ func enqueueRejectsUnsafeRunIds(runId: String) throws {
 @Test func acceptsTheRunIdsThatTheWatchMakes() {
     #expect(UploadQueue.isSafe(runId: "0195b6e0-7c00-7000-8000-000000000001"))
     #expect(UploadQueue.isSafe(runId: "run_2026-12-16.1"))
+}
+
+@Test func aQueueOpensWithoutItsFolderAndTakesARecordingWhenTheDiskAllowsIt() throws {
+    let base = makeDirectory()
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: base) }
+    // A file in the place of the root refuses each folder in it, as a full disk does.
+    let root = base.appendingPathComponent("queues", isDirectory: false)
+    try Data().write(to: root)
+
+    let queue = try UploadQueue.forOwner("runner", root: root)
+    #expect(throws: UploadQueueError.self) {
+        try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
+    }
+    #expect(!RunJournal.hasSpace(in: queue.journalDirectory))
+
+    try FileManager.default.removeItem(at: root)
+    #expect(try queue.pending().isEmpty)
+    try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
+    #expect(try queue.pending().map(\.runId) == ["run-a"])
 }

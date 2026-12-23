@@ -106,7 +106,10 @@ Each step writes with a condition, so a replay is safe.
 
 - Both documents hold the planned runs from today to 6 days later. The day is the calendar day in the time zone of the settings.
 - The identifier of a prepared run is `sr.<scheduledRunId>.<revision>`. An edit or a move gives a new identifier.
-- A run without a power target needs no critical power. A run with one is absent until the critical power is known.
+- A run without a power target needs no critical power.
+- Without a critical power, `GET /prepared-runs` sends a run with a relative power target too. Each target in % of CP becomes `none`, and the run has `powerTargetsOff: true`. A target in watts, a heart rate target and a pace target stay. `GET /runs/next` cannot tell this, so it leaves the run out.
+- `GET /prepared-runs` gives `display`: the distance unit and the power display of the settings, with the `changeSeq` of the settings.
+- `GET /prepared-runs` gives `halfMarathonGoalSec` when the goal race of the plan is a half marathon from today on. The value is the middle of the target time of the plan.
 - `GET /prepared-runs` gives `cpWatts` and its power source `cpSource`, from the same read as the targets. `cpSource` is absent when the server does not know it. `GET /runs/next` has no source.
 - `GET /prepared-runs` names each scheduled run that the server cannot read in `unreadableIds`, with its `scheduledRunId`. `GET /runs/next` leaves the run out without a name, because its schema is closed.
 - A route line has at most 1 500 points. Its hash is the first 16 characters of the SHA-256 of the line.
@@ -135,8 +138,16 @@ Each step writes with a condition, so a replay is safe.
 - The watch removes a route file that no prepared run names, but not the route of the active run or of an interrupted run.
 - The watch compares the date of each run with its own calendar day, so the labels are right after midnight without a connection. A run of an earlier day goes to the end of the list.
 - A context with a higher `changeSeq` replaces the account settings. A context with an equal `changeSeq` replaces them only when a value changed and the context is not older, because a new fitted critical power does not raise `changeSeq`.
+- The display settings of the document and of the context can differ. The higher `changeSeq` wins.
+- The live screens and the summary follow the distance unit and the power display. The recording stays in meters and watts. A percentage of the critical power needs a run on the power source of that critical power, else the watch shows watts.
+- `halfMarathonGoalSec` sets the goal of the half marathon mode. The runner can set another time on the watch, and that time holds until the goal of the account changes. Without a goal, the watch shows the finish time and no gap.
 - A context for another account, or with an empty account, removes the prepared runs, the routes and the account settings from the watch. This rule needs an earlier context for the account of the watch, so a watch that paired with a code keeps its runs. The token and the upload queue stay, so each recording still goes to its owner. For an interrupted run, see [0005](0005-watch-recorder-and-sensors.md).
 - A new credential for the same account keeps this state. Only a context for the account shows the prepared runs again.
+- The watch loads the prepared runs and sends its recordings when it comes to the front, at most one time per 30 seconds and never during a run. The open home screen does this again each minute, because a list on watchOS has no pull to refresh.
+- When the server refuses the token (401), the watch removes the token, the prepared runs and the routes. It keeps the account of the token, so the watch still records, and the recordings wait. The home screen shows `Signed out` with the number of waiting recordings, and `Pair Watch`. A refusal of an older token does not end a newer session.
+- Each account has its own upload queue, and an upload uses only the token of that account. So a pairing with another account sends no recording of the first account. The watch counts those recordings and keeps them. Only a receipt of the server removes a recording from a queue.
+- The runner can unpair on the watch. The question names the recordings that wait. The watch then asks the phone for no credential, because the phone would pair it again at once. The token cannot end its own session on the server, so the session stays in the list of devices until the runner removes it there.
+- The summary after a run shows the way of the recording: waiting, uploading, sent, or the reason of a refusal.
 - The recording header holds the time zone of the watch at the start of the run.
 
 ### Edits and conflicts

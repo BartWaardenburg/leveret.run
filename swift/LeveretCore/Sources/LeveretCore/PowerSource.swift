@@ -91,29 +91,46 @@ public struct LoadValue: Codable, Hashable, Sendable, ExpressibleByIntegerLitera
 public struct PowerTargetCheck: Hashable, Sendable {
     /// The steps of the plan. A power target on the wrong scale is gone, and the step keeps its name, its kind and its end.
     public let steps: [PreparedStep]
-    /// The source of the critical power behind the targets that are gone, or `nil` when the steps keep their targets.
-    public let droppedScale: RecordingPowerSource?
+    /// The reason that the power targets are gone, or `nil` when the steps keep their targets.
+    public let reason: Reason?
+
+    /// The reason that a run has no power targets.
+    public enum Reason: Hashable, Sendable {
+        /// The targets are on the scale of this source, and the run records the other one.
+        case scale(RecordingPowerSource)
+        /// The runner has no critical power, so the server could not make the targets.
+        case noCriticalPower
+    }
 
     /// Checks the power targets of `steps` for a run that records the power of `recording`.
     ///
     /// The server makes the power targets from the critical power in use, which belongs to `criticalPowerSource`.
     /// The pod and the watch do not give the same watts, so a target on the scale of the other source is wrong.
-    /// An unknown source changes nothing.
-    public init(steps: [PreparedStep], recording: RecordingPowerSource, criticalPowerSource: RecordingPowerSource?) {
+    /// An unknown source changes nothing. `serverDroppedTargets` is `true` for a run that the server sent without
+    /// its targets, because the runner has no critical power.
+    public init(
+        steps: [PreparedStep], recording: RecordingPowerSource, criticalPowerSource: RecordingPowerSource?,
+        serverDroppedTargets: Bool = false
+    ) {
         guard let criticalPowerSource, criticalPowerSource != recording, steps.contains(where: \.hasPowerTarget) else {
             self.steps = steps
-            droppedScale = nil
+            reason = serverDroppedTargets ? .noCriticalPower : nil
             return
         }
         self.steps = steps.map { step in
             step.hasPowerTarget ? PreparedStep(name: step.name, kind: step.kind, end: step.end, target: .none) : step
         }
-        droppedScale = criticalPowerSource
+        reason = .scale(criticalPowerSource)
     }
 
     /// The line on the pre-run screen, such as `Power targets off: pod CP`, or `nil` when the steps keep their targets.
     public var warning: String? {
-        droppedScale.map { "Power targets off: \($0 == .pod ? "pod" : "watch") CP" }
+        switch reason {
+        case .scale(.pod): return "Power targets off: pod CP"
+        case .scale(.watch): return "Power targets off: watch CP"
+        case .noCriticalPower: return "Power targets off: no CP"
+        case nil: return nil
+        }
     }
 }
 

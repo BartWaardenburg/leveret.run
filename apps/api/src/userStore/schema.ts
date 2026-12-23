@@ -9,6 +9,7 @@ import type {
   PredictionRefusal,
   PredictionTarget,
 } from "@leveret/contract/Prediction";
+import type { WatchDisplaySettings } from "@leveret/contract/PreparedRunV2";
 import type { BestEffortRecord, DistanceRecords } from "@leveret/contract/Records";
 import type { CreateRouteRequest, SavedRoute, UpdateRouteRequest } from "@leveret/contract/Routes";
 import type {
@@ -429,6 +430,9 @@ export interface PlannedRouteLine {
 /** The planned runs of the next days with their routes, for the watch. */
 export interface PreparedSource {
   readonly context: PlanContext;
+  readonly display: WatchDisplaySettings;
+  /** The goal race of the plan, or `null` without one or when it does not decode. */
+  readonly goalRace: GoalRace | null;
   readonly runs: ReadonlyArray<StoredScheduledRun>;
   /** The scheduled runs of these days whose rows do not decode. */
   readonly unreadableIds: ReadonlyArray<string>;
@@ -513,7 +517,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 16;
+export const LATEST_SCHEMA_VERSION = 17;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -548,6 +552,7 @@ export const LATEST_SCHEMA_VERSION = 16;
  * of each run, and the pairs of a run and a stretch that wait for the search for attempts. A stretch of
  * an older store has no line, because its attempts do not tell where in the run they are. A later
  * version of the search needs a migration that puts each pair in `stretch_matches` again.
+ * Version 17 adds the lap mark to `run_step_results`. A step of an older store is a step of a plan.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -984,5 +989,9 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       ) STRICT`,
       `CREATE INDEX idx_stretch_matches_stretch_id ON stretch_matches (stretch_id)`,
     ],
+  },
+  {
+    version: 17,
+    statements: [`ALTER TABLE run_step_results ADD COLUMN is_lap INTEGER NOT NULL DEFAULT 0`],
   },
 ];

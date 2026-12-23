@@ -26,6 +26,11 @@ export const RecordingStepEvent = Schema.Struct({
   stepIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   name: Schema.NonEmptyString,
   kind: StepKind,
+  /**
+   * `true` for a lap of a run without a plan. The kind of a lap is `work`, so a reader that does not
+   * know this key still accepts it. Absent for a step of a plan.
+   */
+  isLap: Schema.optionalKey(Schema.Boolean),
   startedAtSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   endedAtSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   target: StepTarget,
