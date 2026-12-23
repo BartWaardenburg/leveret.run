@@ -7,7 +7,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { EXTENSION_STEP_MS } from "./sessionLife.ts";
+import { EXTENSION_STEP_MS, PASSKEY_CHECK_LIFE_MS } from "./sessionLife.ts";
 
 export type AccountsParam = string | number | null;
 type AccountsRow = Readonly<Record<string, unknown>>;
@@ -349,6 +349,19 @@ export const completeLoginBatch = (
 const OPEN_FULL_SESSION = `token_hash = ? AND scope = 'full' AND revoked_at IS NULL AND expires_at > ?`;
 
 /**
+ * The condition of an open full session with a valid passkey check. A sensitive
+ * write repeats it, because another request can end the check before the write.
+ */
+const CHECKED_SESSION = `${OPEN_FULL_SESSION} AND passkey_checked_at >= ?`;
+
+/** The parameters of `CHECKED_SESSION`. */
+const checkedSessionParams = (tokenHash: string, nowMs: number) => [
+  tokenHash,
+  nowMs,
+  nowMs - PASSKEY_CHECK_LIFE_MS,
+];
+
+/**
  * Atomically stores the use of the passkey, logs the check, and stores its time
  * in the session. A session that ended before the write gets no check and no
  * event. A late write never moves the time back. Gives `false` and stores
@@ -422,8 +435,9 @@ export const listAccountPasskeys = (
 
 /**
  * Adds a passkey to the account of an open session, with one security event.
- * Gives `duplicate` when a passkey of any account has the identifier, and
- * `signed-out` when the session ended before the write. Both store nothing.
+ * Gives `duplicate` when a passkey of any account has the identifier,
+ * `signed-out` when the session ended before the write, and `unchecked` when its
+ * passkey check ended before the write. These three store nothing.
  */
 export const addPasskeyBatch = (
   sql: AccountsSql,
@@ -438,13 +452,13 @@ export const addPasskeyBatch = (
     readonly securityEventId: string;
     readonly nowMs: number;
   },
-): Effect.Effect<AccountPasskey | "duplicate" | "signed-out", AccountsStoreError> =>
+): Effect.Effect<AccountPasskey | "duplicate" | "signed-out" | "unchecked", AccountsStoreError> =>
   Effect.gen(function* () {
     const transportsJson = yield* encodeTransports("addPasskeyBatch", input.transports);
-    const source = `FROM sessions WHERE ${OPEN_FULL_SESSION}
+    const source = `FROM sessions WHERE ${CHECKED_SESSION}
       AND NOT EXISTS (SELECT 1 FROM passkeys p WHERE p.id = ?)`;
-    const sourceParams = [input.tokenHash, input.nowMs, input.passkeyId];
-    const [, added = [], known = []] = yield* sql.batch([
+    const sourceParams = [...checkedSessionParams(input.tokenHash, input.nowMs), input.passkeyId];
+    const [, added = [], known = [], open = []] = yield* sql.batch([
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
               SELECT ?, user_id, 'passkey_added', ?, ? ${source}`,
@@ -466,12 +480,19 @@ export const addPasskeyBatch = (
         ],
       },
       { sql: "SELECT 1 FROM passkeys WHERE id = ?", params: [input.passkeyId] },
+      {
+        sql: `SELECT 1 FROM sessions WHERE ${OPEN_FULL_SESSION}`,
+        params: [input.tokenHash, input.nowMs],
+      },
     ]);
     const stored = Arr.head(added);
     if (Option.isSome(stored)) {
       return yield* decodeAccountPasskey("addPasskeyBatch", stored.value);
     }
-    return known.length > 0 ? "duplicate" : "signed-out";
+    if (known.length > 0) {
+      return "duplicate";
+    }
+    return open.length > 0 ? "unchecked" : "signed-out";
   });
 
 /**
@@ -517,7 +538,8 @@ export const renamePasskeyBatch = (
  * Removes a passkey of a user, with one security event. The count of the
  * passkeys is part of the statements, so two removals at the same time cannot
  * take the last one. The other sessions of the user lose their passkey check, so
- * a lost device cannot add a passkey after the removal of its own.
+ * a lost device cannot add a passkey after the removal of its own. Gives
+ * `unchecked` when the check of the asking session ended before the write.
  */
 export const removePasskeyBatch = (
   sql: AccountsSql,
@@ -529,35 +551,42 @@ export const removePasskeyBatch = (
     readonly securityEventId: string;
     readonly nowMs: number;
   },
-): Effect.Effect<"removed" | "last" | "missing", AccountsStoreError> =>
+): Effect.Effect<"removed" | "last" | "missing" | "unchecked", AccountsStoreError> =>
   Effect.gen(function* () {
     const removable = `id = ? AND user_id = ?
-      AND (SELECT count(*) FROM passkeys o WHERE o.user_id = passkeys.user_id) > 1`;
-    const [, , removed = [], left = []] = yield* sql.batch([
+      AND (SELECT count(*) FROM passkeys o WHERE o.user_id = passkeys.user_id) > 1
+      AND EXISTS (SELECT 1 FROM sessions WHERE ${CHECKED_SESSION})`;
+    const checkedParams = checkedSessionParams(input.tokenHash, input.nowMs);
+    const removableParams = [input.passkeyId, input.userId, ...checkedParams];
+    const [, , removed = [], left = [], checked = []] = yield* sql.batch([
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
               SELECT ?, user_id, 'passkey_removed', ?, device_label FROM passkeys WHERE ${removable}`,
-        params: [input.securityEventId, input.nowMs, input.passkeyId, input.userId],
+        params: [input.securityEventId, input.nowMs, ...removableParams],
       },
       {
         sql: `UPDATE sessions SET passkey_checked_at = NULL
               WHERE user_id = ? AND token_hash <> ?
                 AND EXISTS (SELECT 1 FROM passkeys WHERE ${removable})`,
-        params: [input.userId, input.tokenHash, input.passkeyId, input.userId],
+        params: [input.userId, input.tokenHash, ...removableParams],
       },
       {
         sql: `DELETE FROM passkeys WHERE ${removable} RETURNING id`,
-        params: [input.passkeyId, input.userId],
+        params: removableParams,
       },
       {
         sql: "SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?",
         params: [input.passkeyId, input.userId],
       },
+      { sql: `SELECT 1 FROM sessions WHERE ${CHECKED_SESSION}`, params: checkedParams },
     ]);
     if (removed.length > 0) {
       return "removed";
     }
-    return left.length > 0 ? "last" : "missing";
+    if (left.length === 0) {
+      return "missing";
+    }
+    return checked.length > 0 ? "last" : "unchecked";
   });
 
 const PasskeyDescriptorRow = Schema.Struct({

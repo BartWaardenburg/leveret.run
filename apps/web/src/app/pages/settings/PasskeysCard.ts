@@ -4,7 +4,7 @@
  * recent passkey check. The last passkey stays, because no other sign-in
  * method exists.
  */
-import type { AccountPasskey } from "@leveret/contract/Auth";
+import type { AccountPasskey, AccountPasskeysDocument } from "@leveret/contract/Auth";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -49,6 +49,14 @@ const IDLE: Step = { _tag: "Idle" };
 /** Tells if a request is on its way, so no other action can start. */
 const isBusy = (step: Step): boolean =>
   step._tag === "Adding" || step._tag === "SavingName" || step._tag === "Removing";
+
+/**
+ * Tells if no other action can start: a request is on its way, or the form of a
+ * passkey in the list holds a name. Another action would drop that name. A
+ * passkey that left the list has no form, so its name holds nothing back.
+ */
+const isLocked = (step: Step, passkeys: ReadonlyArray<AccountPasskey>): boolean =>
+  isBusy(step) || (step._tag === "Naming" && Arr.some(passkeys, ({ id }) => id === step.id));
 
 /** The step after a request that changed nothing. An open form and an open question stay open. */
 const afterRefusal = (step: Step): Step => {
@@ -172,6 +180,11 @@ class RemovePasskey extends Command.Service<RemovePasskey>()("leveret/RemovePass
   ).pipe(Layer.provide([LeveretClient.layer, PasskeyCheck.layer]));
 }
 
+/** The passkeys that the card shows. */
+const listed = (
+  result: AsyncResult.AsyncResult<AccountPasskeysDocument, unknown>,
+): ReadonlyArray<AccountPasskey> => shownValue(result)?.passkeys ?? [];
+
 /** The key glyph of a passkey row, on a 20 px grid. */
 const KEY_PATHS: ReadonlyArray<string> = [
   "M7 4a3.5 3.5 0 1 1 0 7a3.5 3.5 0 0 1 0-7z",
@@ -197,6 +210,7 @@ const labelForm = (
             .ref(LABEL_FIELD)
             .attrs({ id: "passkey-label", type: "text", autocomplete: "off", maxlength: "64" })
             .value(text)
+            .disabled(busy)
             .on("input", ({ value }) => PasskeysMessage.TypedLabel({ text: value })),
         ),
       ),
@@ -276,11 +290,12 @@ const passkeyRow = (
   step: Step,
   isLast: boolean,
   old: boolean,
+  locked: boolean,
 ) => {
   const { id, label } = passkey;
   const isOpen = (...tags: ReadonlyArray<Step["_tag"]>): boolean =>
     "id" in step && step.id === id && Arr.contains(tags, step._tag);
-  const isOff = old || isBusy(step);
+  const isOff = old || locked;
   return h.li
     .key(id)
     .class("rr-set-passkey")
@@ -348,7 +363,7 @@ export const PasskeysCard = Html.component({
     init: () => ({ step: IDLE, notice: "", failure: null }),
     update: {
       ClickedAdd: ($) =>
-        isBusy($.model.step)
+        isLocked($.model.step, listed($.queries.passkeys))
           ? $.evolve({})
           : $.set({ step: { _tag: "Adding" }, notice: "", failure: null }).run(
               AddPasskey.make({ writer: writerOf($.props.userId) }),
@@ -357,14 +372,12 @@ export const PasskeysCard = Html.component({
         $.set({ step: IDLE, notice: `${label} added`, failure: null }).run(
           focusWhenLost(ADD_BUTTON),
         ),
-      ClickedRename: ($, { id, label }) => {
-        const { step } = $.model;
-        return isBusy(step) || (step._tag === "Naming" && step.id === id)
+      ClickedRename: ($, { id, label }) =>
+        isLocked($.model.step, listed($.queries.passkeys))
           ? $.evolve({})
           : $.set({ step: { _tag: "Naming", id, text: label }, notice: "", failure: null }).run(
               HtmlCommand.focus(LABEL_FIELD, () => Component.noop),
-            );
-      },
+            ),
       TypedLabel: ($, { text }) => {
         const { step } = $.model;
         return step._tag === "Naming"
@@ -382,7 +395,7 @@ export const PasskeysCard = Html.component({
             HtmlCommand.focus(LABEL_FIELD, () => Component.noop),
           );
         }
-        const passkeys = shownValue($.queries.passkeys)?.passkeys ?? [];
+        const passkeys = listed($.queries.passkeys);
         if (Arr.some(passkeys, (passkey) => passkey.id === step.id && passkey.label === label)) {
           return $.set({ step: IDLE, notice: "", failure: null }).run(
             HtmlCommand.focus(renameButton(step.id), () => Component.noop),
@@ -406,7 +419,7 @@ export const PasskeysCard = Html.component({
           : $.evolve({});
       },
       ClickedRemove: ($, { id }) =>
-        isBusy($.model.step)
+        isLocked($.model.step, listed($.queries.passkeys))
           ? $.evolve({})
           : $.set({ step: { _tag: "Asking", id }, notice: "", failure: null }).run(
               HtmlCommand.focus(KEEP_BUTTON, () => Component.noop),
@@ -449,7 +462,8 @@ export const PasskeysCard = Html.component({
         ),
     },
     view: (h, { step, notice, failure }) => {
-      const passkeys = shownValue(h.queries.passkeys)?.passkeys ?? [];
+      const passkeys = listed(h.queries.passkeys);
+      const locked = isLocked(step, passkeys);
       const old = isOld(h.queries.passkeys);
       return h.section
         .class("rr-set-card")
@@ -483,7 +497,7 @@ export const PasskeysCard = Html.component({
                 .attr("aria-label", "Passkeys")
                 .children(
                   Arr.map(value.passkeys, (passkey) =>
-                    passkeyRow(h, passkey, step, value.passkeys.length === 1, old),
+                    passkeyRow(h, passkey, step, value.passkeys.length === 1, old, locked),
                   ),
                 ),
           }),
@@ -496,7 +510,7 @@ export const PasskeysCard = Html.component({
               .ref(ADD_BUTTON)
               .attr("type", "button")
               .class("rr-set-btn")
-              .disabled(isBusy(step))
+              .disabled(locked)
               .on("click", PasskeysMessage.ClickedAdd())
               .children(step._tag === "Adding" ? "Adding" : "Add passkey"),
           ),

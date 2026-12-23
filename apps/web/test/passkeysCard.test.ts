@@ -13,7 +13,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { FocusProbe } from "../src/app/focus.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiRoutes, type ApiFake, prepareRoutes, samplePasskeys } from "./apiFake.ts";
+import { apiRoutes, type ApiFake, pending, prepareRoutes, samplePasskeys } from "./apiFake.ts";
 
 class FakeAssertion {
   readonly clientDataJSON = new ArrayBuffer(1);
@@ -365,6 +365,69 @@ describe("the passkeys card", () => {
     );
   });
 
+  const draft = apiRoutes(base);
+  layer(appTest(draft), { buildPerTest: true })("with an open name", (it) => {
+    it.effect("starts no other action until the save or the cancel", () =>
+      Effect.gen(function* () {
+        const play = yield* openAccount;
+        yield* play.click(button("Rename Security key"));
+        yield* play.type(label, "Home key");
+        const others = [
+          add,
+          button("Rename MacBook Pro"),
+          button("Remove MacBook Pro"),
+          button("Remove Security key"),
+        ];
+        for (const other of others) {
+          yield* play.expect(other).toBeDisabled();
+        }
+        expect(HtmlLocator.value(play.root.get(label))).toBe("Home key");
+        yield* play.click(button("Cancel"));
+        for (const other of others) {
+          yield* play.expect(other).toBeDisabled(false);
+        }
+        yield* play.expect(button("Rename Security key")).toBeFocused();
+      }),
+    );
+  });
+
+  const slow = apiRoutes({ ...base, "PATCH /account/passkeys/passkey_key": pending });
+  layer(appTest(slow), { buildPerTest: true })("during a save", (it) => {
+    it.effect("takes no change of the name", () =>
+      Effect.gen(function* () {
+        const play = yield* openAccount;
+        yield* play.click(button("Rename Security key"));
+        yield* play.type(label, "Home key");
+        yield* play.expect(label).toBeDisabled(false);
+        yield* play.click(button("Save label"));
+        yield* play.expect(button("Saving")).toBeDisabled();
+        yield* play.expect(label).toBeDisabled();
+        expect(HtmlLocator.value(play.root.get(label))).toBe("Home key");
+      }),
+    );
+  });
+
+  const gone = apiRoutes({
+    ...base,
+    "GET /account/passkeys": [listOf(laptop, key), listOf(laptop, phone)],
+    "PATCH /account/passkeys/passkey_key": refusal(404, "NotFoundError", "Passkey not found."),
+  });
+  layer(appTest(gone), { buildPerTest: true })("with a removal of the open name", (it) => {
+    it.effect("offers the actions of the other passkeys again", () =>
+      Effect.gen(function* () {
+        const play = yield* openAccount;
+        yield* play.click(button("Rename Security key"));
+        yield* play.type(label, "Home key");
+        yield* play.click(button("Save label"));
+        yield* play.expect(label).toBeAbsent();
+        yield* play.expect(alert).toExist();
+        yield* play.expect(add).toBeDisabled(false);
+        yield* play.expect(button("Rename MacBook Pro")).toBeDisabled(false);
+        yield* play.expect(button("Remove Passkey 3")).toBeDisabled(false);
+      }),
+    );
+  });
+
   const down = apiRoutes({
     ...base,
     "PATCH /account/passkeys/passkey_key": refusal(500, "InternalError", "Failed."),
@@ -378,6 +441,8 @@ describe("the passkeys card", () => {
         yield* play.click(button("Save label"));
         yield* play.expect(alert).toHaveText("Leveret does not answer.");
         expect(HtmlLocator.value(play.root.get(label))).toBe("Home key");
+        yield* play.expect(label).toBeDisabled(false);
+        yield* play.expect(label).toBeFocused();
         yield* play.expect(button("Save label")).toBeDisabled(false);
       }),
     );

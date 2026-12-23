@@ -16,6 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { sha256HexString } from "../../src/auth/crypto.ts";
 import { makePasskeyAuthService, type PasskeyAuthService } from "../../src/auth/service.ts";
 import type { AccountsSql } from "../../src/auth/store.ts";
+import { API_ROUTER_CONFIG } from "../../src/http/router.ts";
 import { makeApiRoutes } from "../../src/http/routes.ts";
 import type { TestPasskey } from "./passkey.ts";
 import { accountBackendParts, insertPasskey, makeAccountsSql, openAccountsDb } from "./accounts.ts";
@@ -117,7 +118,11 @@ export const openSessionApi = (
         ...makeSqliteBackend(makeMemorySql(userDb), undefined, accountBackendParts(sql)),
         auth,
       }).pipe(Layer.provide(HttpServer.layerServices)),
-      { disableLogger: true, middleware: Effect.provideService(Clock.Clock, clock) },
+      {
+        disableLogger: true,
+        routerConfig: API_ROUTER_CONFIG,
+        middleware: Effect.provideService(Clock.Clock, clock),
+      },
     );
     yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
 

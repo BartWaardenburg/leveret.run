@@ -30,6 +30,22 @@ describe("maxBodyBytes", () => {
     }
   });
 
+  it("applies the auth limit to the passkeys of an account, and not to a similar path", () => {
+    for (const path of [
+      "/account/passkeys",
+      "/account/passkeys/",
+      "/account/passkeys/options",
+      "/account/passkeys/credential-1",
+      "/ACCOUNT//passkeys;v=1/options?foo=1",
+      "/account%2fpasskeys",
+    ]) {
+      expect(maxBodyBytes(path), path).toBe(MAX_AUTH_BODY_BYTES);
+    }
+    for (const path of ["/account", "/account/passkeys-old", "/account/mcp-tokens"]) {
+      expect(maxBodyBytes(path), path).toBe(MAX_DOCUMENT_BODY_BYTES);
+    }
+  });
+
   it("fails closed to the auth limit on malformed percent-encoding", () => {
     for (const path of [
       "/auth%ZZ/passkey/register/options",

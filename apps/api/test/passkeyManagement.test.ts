@@ -2,11 +2,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import type { AccountsSql } from "../src/auth/store.ts";
-import { type Gesture, makePasskey, type TestPasskey } from "./support/passkey.ts";
+import { type Gesture, makePasskey, makePasskeyOf, type TestPasskey } from "./support/passkey.ts";
 import {
   DAY_MS,
   openSessionApi,
@@ -373,6 +374,30 @@ describe("a new passkey of a signed-in user", () => {
   );
 });
 
+describe("a passkey with a long identifier", () => {
+  // 1023 bytes is the limit of the WebAuthn standard.
+  for (const [bytes, length] of [
+    [96, 128],
+    [1023, 1364],
+  ] as const) {
+    it.effect(`of ${bytes} bytes gets an add, a new name and a removal`, () =>
+      Effect.gen(function* () {
+        const { api, passkey } = yield* openChecked();
+        const long = yield* makePasskeyOf(bytes);
+        expect(long.id).toHaveLength(length);
+        const added = yield* finishAdd(api, "token", yield* askAdd(api, "token"), long);
+        expect(added.status).toBe(200);
+        const renamed = yield* rename(api, "token", long.id, "Key");
+        expect(renamed.status).toBe(200);
+        expect(yield* jsonOf(renamed)).toMatchObject({ passkey: { id: long.id, label: "Key" } });
+        const removed = yield* remove(api, "token", long.id);
+        expect(yield* jsonOf(removed)).toStrictEqual({ version: 1, removedPasskeyId: long.id });
+        expect(yield* storedIds(api)).toStrictEqual([passkey.id]);
+      }).pipe(Effect.scoped),
+    );
+  }
+});
+
 describe("the name of a passkey", () => {
   it.effect("changes without a check, and gives one event", () =>
     Effect.gen(function* () {
@@ -486,7 +511,8 @@ describe("the removal of a passkey", () => {
         [remove(api, "token", passkey.id), remove(api, "token", second.id)],
         { concurrency: 2 },
       );
-      expect(Arr.map(answers, ({ status }) => status)).toStrictEqual([200, 409]);
+      const statuses = Arr.map(answers, ({ status }) => status);
+      expect(Arr.sort(statuses, Order.Number)).toStrictEqual([200, 409]);
       expect(yield* storedIds(api)).toHaveLength(1);
     }).pipe(Effect.scoped),
   );
@@ -548,6 +574,31 @@ describe("the removal of a passkey", () => {
       });
       expect(yield* outcomeOf(answer)).toStrictEqual(REFUSED);
       expect(yield* api.checkedAt("token")).toBe(START_MS);
+      expect(yield* eventsOf(api)).toStrictEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stops an add and a removal of another session before their write", () =>
+    Effect.gen(function* () {
+      const { api, passkey } = yield* openChecked({
+        sql: (sql): AccountsSql => ({
+          ...sql,
+          batch: (statements) =>
+            Effect.andThen(
+              sql.execute("UPDATE sessions SET passkey_checked_at = NULL"),
+              sql.batch(statements),
+            ),
+        }),
+      });
+      const second = yield* makePasskey;
+      yield* api.addPasskey(second);
+      const asked = yield* askAdd(api, "token");
+      const added = yield* finishAdd(api, "token", asked, yield* makePasskey);
+      expect(yield* outcomeOf(added)).toStrictEqual(REQUIRED);
+
+      yield* api.addSession("phone", "full", FULL_END, { passkeyCheckedAt: START_MS });
+      expect(yield* outcomeOf(yield* remove(api, "phone", second.id))).toStrictEqual(REQUIRED);
+      expect(new Set(yield* storedIds(api))).toStrictEqual(new Set([passkey.id, second.id]));
       expect(yield* eventsOf(api)).toStrictEqual([]);
     }).pipe(Effect.scoped),
   );

@@ -9,6 +9,7 @@ import {
   ConflictError,
   type InternalError,
   NotFoundError,
+  PasskeyCheckRequired,
   TooManyRequestsError,
   Unauthorized,
 } from "@leveret/contract/Errors";
@@ -264,7 +265,7 @@ export interface PasskeyAuthService {
     readonly response: Readonly<Record<string, unknown>>;
   }) => Effect.Effect<
     AccountPasskey,
-    BadRequestError | ConflictError | Unauthorized | InternalError
+    BadRequestError | ConflictError | PasskeyCheckRequired | Unauthorized | InternalError
   >;
   readonly renamePasskey: (input: {
     readonly userId: string;
@@ -276,7 +277,7 @@ export interface PasskeyAuthService {
     readonly userId: string;
     readonly tokenHash: string;
     readonly passkeyId: string;
-  }) => Effect.Effect<void, NotFoundError | ConflictError | InternalError>;
+  }) => Effect.Effect<void, NotFoundError | ConflictError | PasskeyCheckRequired | InternalError>;
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
   readonly createWatchCode: (
     deviceLabel: string | undefined,
@@ -342,6 +343,9 @@ const numberedLabel = (passkeys: ReadonlyArray<AccountPasskey>): string => {
   }
   return `Passkey ${number}`;
 };
+
+const endedCheck = (): PasskeyCheckRequired =>
+  new PasskeyCheckRequired({ message: "This action needs a new passkey check." });
 
 const refusedPasskey = (): BadRequestError =>
   new BadRequestError({ message: "The passkey was not accepted." });
@@ -883,6 +887,9 @@ export const makePasskeyAuthService = (
         if (added === "signed-out") {
           return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
         }
+        if (added === "unchecked") {
+          return yield* endedCheck();
+        }
         return added;
       }),
 
@@ -911,6 +918,9 @@ export const makePasskeyAuthService = (
         }).pipe(orInternal("auth.removePasskey"));
         if (end === "missing") {
           return yield* new NotFoundError({ message: "Passkey not found." });
+        }
+        if (end === "unchecked") {
+          return yield* endedCheck();
         }
         if (end === "last") {
           return yield* new ConflictError({

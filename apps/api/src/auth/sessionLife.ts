@@ -20,7 +20,7 @@ export const sessionEnd = (scope: SessionScope, createdAt: number, nowMs: number
   Math.min(nowMs + IDLE_LIFE_MS[scope], createdAt + MAX_LIFE_MS);
 
 /** The time for which a passkey check opens the sensitive actions of its session. */
-const PASSKEY_CHECK_LIFE_MS = 10 * 60 * 1000;
+export const PASSKEY_CHECK_LIFE_MS = 10 * 60 * 1000;
 
 /** Tells if a passkey check still counts at `atMs`. A session without a check has `null`. */
 export const isPasskeyCheckValid = (checkedAt: number | null, atMs: number): boolean =>
