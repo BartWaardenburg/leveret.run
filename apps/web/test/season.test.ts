@@ -10,7 +10,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiRoutes, session } from "./apiFake.ts";
+import { apiRoutes, sampleSettings, session } from "./apiFake.ts";
 import { routeDetail, routeRun, seasonRoutes } from "./seasonFake.ts";
 
 /** A failed read of the API. */
@@ -256,12 +256,10 @@ describe("the season on the test host", () => {
   layer(appTest("/fitness", apiRoutes({ ...seasonRoutes, "/fitness": strydOnlyFitness }).layer), {
     buildPerTest: true,
   })("the fitness page with only Stryd CP", (it) => {
-    it.effect("shows the empty Leveret fit above the CP history", () =>
+    it.effect("shows the start CP above the CP history", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play
-          .expect(HtmlLocator.role("heading", { name: "Critical power not fitted yet" }))
-          .toExist();
+        yield* play.expect(HtmlLocator.role("region", { name: "Start CP" })).toExist();
         yield* play.expect(CP_TABLE).toExist();
         expect(cpTypes(play.root.get(CP_TABLE))).toHaveLength(11);
         yield* play
@@ -279,12 +277,10 @@ describe("the season on the test host", () => {
     it.effect("says that CP is not fitted and shows the efforts that the fit needs", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("region", { name: "Start CP" })).toExist();
         yield* play
-          .expect(HtmlLocator.role("heading", { name: "Critical power not fitted yet" }))
-          .toExist();
-        yield* play
-          .expect(HtmlLocator.role("group", { name: "Efforts in 90 days" }))
-          .toHaveText(/3m.*12m.*20m/u);
+          .expect(HtmlLocator.role("table", { name: "Efforts in 90 days" }))
+          .toHaveText(/3 min.*5 min.*12 min/u);
         yield* play
           .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
           .toHaveText("CPNot fittedLast 7 days0.0 kmRuns0Last testThu 3 Dec");
@@ -299,6 +295,8 @@ describe("the season on the test host", () => {
         "/auth/session": session,
         "/runs": { status: 200, body: { version: 1, runs: [] } },
         "/fitness": noFitness,
+        "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
+        "/account/sessions": { status: 200, body: { version: 1, sessions: [] } },
       }).layer,
     ),
     { buildPerTest: true },
@@ -312,7 +310,11 @@ describe("the season on the test host", () => {
         const steps = play.root.get(HtmlLocator.role("list", { name: "Getting started" }));
         expect(
           Arr.map(Locator.all(steps, Locator.tag("li")), (step) => Locator.textOf(step)),
-        ).toStrictEqual(["1Import your runs", "2Pair your Watch", "3Run your first workout"]);
+        ).toStrictEqual([
+          "1Import or record a runImport FIT files",
+          "2Pair your WatchPair Watch",
+          "3Set critical powerSchedule CP testEnter start CP",
+        ]);
         const empty = play.root.get(Locator.attr("data-state", "empty"));
         expect(Locator.all(empty, Locator.tag("p"))).toStrictEqual([]);
         yield* play.expect(HtmlLocator.role("search", { name: "Filter runs" })).toBeAbsent();

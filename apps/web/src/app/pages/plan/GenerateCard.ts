@@ -306,14 +306,14 @@ const difference = <M>(
           runsTable(h, "Removed", response.removed),
         );
 
-/** The reason of a refusal. A missing CP links to the settings. */
+/** The reason of a refusal. A missing CP links to its start on the Fitness page. */
 const refusalText = (h: Html.H<GenerateMessage>, reason: keyof typeof REFUSALS) =>
   h.p
     .attr("role", "alert")
     .class("rr-alert")
     .children(
       reason === "no-cp"
-        ? h.a.attr("href", AppRoute.Settings.href()).children(REFUSALS["no-cp"])
+        ? h.a.attr("href", AppRoute.Fitness.href()).children(REFUSALS["no-cp"])
         : REFUSALS[reason],
     );
 

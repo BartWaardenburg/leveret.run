@@ -109,7 +109,7 @@ export const gapView = <M>(h: Html.H<M>, gap: PredictionGap | null): PredictionV
     case "failed":
       return OfflineBanner(h, { key: "prediction", props: { loss: "prediction" } });
     case "no-cp":
-      return h.a.class("rr-plan-gap").attr("href", AppRoute.Settings.href()).children("No CP");
+      return h.a.class("rr-plan-gap").attr("href", AppRoute.Fitness.href()).children("No CP");
     case "too-few-runs":
       return h.p.class("rr-plan-gap", "rr-muted").children("Needs 3 runs with power");
   }

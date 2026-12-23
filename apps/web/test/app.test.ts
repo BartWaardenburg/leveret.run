@@ -18,6 +18,7 @@ import {
   bodiesOf,
   posted,
   sampleRun,
+  sampleSettings,
   sent,
   session,
   signedInRoutes,
@@ -115,6 +116,7 @@ describe("the app on the test host", () => {
 
   const flakyApi = apiRoutes({
     ...signedInRoutes,
+    "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
     "/auth/session": [{ status: 500, body: { message: "Down." } }, session],
   });
 
@@ -502,6 +504,7 @@ describe("the app on the test host", () => {
 
   const failedSignOutApi = apiRoutes({
     ...signedInRoutes,
+    "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
     "/auth/logout": [
       { status: 502, body: { message: "Bad gateway" } },
       { status: 200, body: { ok: true } },

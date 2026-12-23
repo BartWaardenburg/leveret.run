@@ -170,7 +170,7 @@ export const daysBetween = (from: string, to: string): number | null => {
 };
 
 /** The `YYYY-MM-DD` date of epoch milliseconds in UTC. */
-const isoDateOf = (epochMs: number): string =>
+export const isoDateOf = (epochMs: number): string =>
   DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs));
 
 /** The time to a race: whole weeks, or days in the last week. */

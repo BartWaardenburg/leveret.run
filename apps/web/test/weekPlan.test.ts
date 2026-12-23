@@ -212,12 +212,12 @@ describe("the week card", () => {
     },
   });
   layer(appTest(noCp), { buildPerTest: true })("without a critical power", (it) => {
-    it.effect("shows a dash for the planned load and links to the settings", () =>
+    it.effect("shows a dash for the planned load and links to the start CP", () =>
       Effect.gen(function* () {
         const play = yield* openPlan;
         yield* play
           .expect(Locator.inside(card, HtmlLocator.role("link", { name: "No CP" })))
-          .toHaveAttribute("href", "/settings");
+          .toHaveAttribute("href", "/fitness");
         expect(numbersOf(play, "2026-12-24")).toStrictEqual(["km", "Load", "10.0", "-"]);
       }),
     );

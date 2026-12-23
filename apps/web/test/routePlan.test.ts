@@ -13,6 +13,7 @@ import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
 import { routeFit, secondsAt } from "../src/app/routeFit.ts";
 import { firstFreeDay } from "../src/app/pages/plan/week.ts";
+import { addDays } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
   type Answer,
@@ -121,6 +122,14 @@ describe("firstFreeDay", () => {
     expect(firstFreeDay(TODAY, [planned], [])).toBe(tomorrow);
     expect(firstFreeDay(TODAY, [planned], [recorded])).toBe("2026-12-24");
     expect(firstFreeDay(TODAY, [{ ...planned, status: "skipped" }], [])).toBe(TODAY);
+  });
+
+  it("is null when each day of the next 4 weeks has a run", () => {
+    const planned = Arr.makeBy(28, (offset) =>
+      plannedRun(`run-${offset}`, addDays(TODAY, offset), "easy"),
+    );
+    expect(firstFreeDay(TODAY, planned, [])).toBeNull();
+    expect(firstFreeDay(TODAY, Arr.dropRight(planned, 1), [])).toBe("2027-01-18");
   });
 });
 

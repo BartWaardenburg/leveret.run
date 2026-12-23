@@ -89,26 +89,39 @@ const openForm = (
   fields: RunFields,
 ): RunForm => ({ visit, id, run, replaces: null, opened: fields, fields });
 
-/** The template of a new run: the easy run. */
-const NEW_WORKOUT = templateOption("easy");
+/** What a new run starts with. */
+interface NewRunFields {
+  /** The day, or an empty text when no day is free and the runner chooses one. */
+  readonly date: string;
+  /** The identifier of the route, or an empty text for no route. */
+  readonly routeId: string;
+  /** The template, or `null` for the easy run. A template that does not exist gives the easy run. */
+  readonly templateId: string | null;
+}
 
-/** The form of a new run on a day of the shown runs, with a route or an empty text. */
+/** The option of the template of a new run. */
+const newWorkout = (templateId: string | null): string =>
+  templateOption(
+    templateId !== null && Arr.some(TEMPLATES, ({ id }) => id === templateId) ? templateId : "easy",
+  );
+
+/** The form of a new run on a day of the shown runs. */
 export const newForm = (
   visit: number,
   id: string,
-  date: string,
-  routeId: string,
+  { date, routeId, templateId }: NewRunFields,
   runs: ReadonlyArray<ScheduledRun>,
-): RunForm =>
-  withSeenDay(
-    openForm(visit, id, null, {
-      date,
-      workout: NEW_WORKOUT,
-      values: valueTexts(NEW_WORKOUT, {}),
-      routeId,
-    }),
+): RunForm => {
+  const workout = newWorkout(templateId);
+  return withSeenDay(
+    openForm(visit, id, null, { date, workout, values: valueTexts(workout, {}), routeId }),
     runs,
   );
+};
+
+/** Tells if the form opened without a free day and the runner did not choose a day yet. */
+export const lacksFreeDay = ({ opened, fields }: RunForm): boolean =>
+  opened.date === "" && fields.date === "";
 
 /** The form after the runner saw the runs of its day. */
 export const withSeenDay = (form: RunForm, runs: ReadonlyArray<ScheduledRun>): RunForm => ({

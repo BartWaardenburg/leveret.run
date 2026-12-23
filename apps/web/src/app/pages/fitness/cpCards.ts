@@ -601,26 +601,3 @@ export const powerDurationCard = <M>(h: Html.H<M>, data: PowerDuration): Section
           ),
         ),
     );
-
-/**
- * The power duration card before a CP fit, with the efforts of the last 90 days.
- */
-export const unfittedCard = <M>(
-  h: Html.H<M>,
-  checks: ReadonlyArray<{ readonly seconds: number; readonly ok: boolean }>,
-): Section<M> =>
-  h.section
-    .class("rr-card", "rr-fit-pd")
-    .attrs({ "aria-label": "Power duration", "data-state": "uncalibrated" })
-    .children(
-      h.div
-        .class("rr-fit-pd-head")
-        .children(h.h2.class("rr-card-title").children("Power duration")),
-      h.div
-        .class("rr-fit-unfitted")
-        .children(
-          h.h3("Critical power not fitted yet"),
-          h.span.class("rr-micro").children("Efforts in 90 days"),
-          eligibility(h, checks),
-        ),
-    );

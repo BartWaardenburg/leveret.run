@@ -102,6 +102,15 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     expect(contrast(ring ?? "", palette.paper)).toBeGreaterThanOrEqual(3);
   });
 
+  it("rings a field with a wrong value when it has the focus, at 3:1 on the surface", () => {
+    const outline = /outline: 2px solid ([^;]+);/u.exec(
+      declarations('.rr-input[aria-invalid="true"]:focus-visible'),
+    );
+    const ring = opaqueColor(outline?.[1] ?? "");
+    expect(ring).not.toBeNull();
+    expect(contrast(ring ?? "", palette.surface)).toBeGreaterThanOrEqual(3);
+  });
+
   it("draws the edge of a highlighted route part at 3:1 on the well of the map", () => {
     expect(ROUTE_HIGHLIGHT.ground).toBe(palette.railActive);
     expect(contrast(ROUTE_HIGHLIGHT.edge, ROUTE_HIGHLIGHT.ground)).toBeGreaterThanOrEqual(3);
@@ -135,5 +144,15 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     const dash = opaqueColor(color?.[1] ?? "");
     expect(dash).not.toBeNull();
     expect(contrast(dash ?? "", palette.surface)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("the contrast of the text (WCAG 2.2 AA, 1.4.3)", () => {
+  it("draws the heading of the first steps at 4.5:1 on paper", () => {
+    expect(declarations(".rr-start")).toContain("background: var(--color-paper)");
+    const color = /color: ([^;]+);/u.exec(declarations(".rr-start-head .rr-card-title"));
+    const heading = opaqueColor(color?.[1] ?? "");
+    expect(heading).not.toBeNull();
+    expect(contrast(heading ?? "", palette.paper)).toBeGreaterThanOrEqual(4.5);
   });
 });

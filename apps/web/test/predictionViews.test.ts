@@ -92,13 +92,13 @@ describe("the prediction of the goal race", () => {
   });
 
   layer(services("/plan", planApi(refused("no-cp"))), { buildPerTest: true })((it) => {
-    it.effect("links to the settings without a CP", () =>
+    it.effect("links to the start CP without a CP", () =>
       Effect.gen(function* () {
         const play = yield* open;
         yield* play.expect(table("Goal needs")).toHaveText(/Time-1:40:00-Pace/u);
         yield* play
           .expect(inGoal(HtmlLocator.role("link", { name: "No CP" })))
-          .toHaveAttribute("href", "/settings");
+          .toHaveAttribute("href", "/fitness");
       }),
     );
   });
@@ -203,8 +203,12 @@ describe("the prediction on the fitness page without a CP history", () => {
     play.expect(table("Prediction")).toHaveText(/Half marathon1:38:371:41:401:44:43$/u),
   );
 
-  fitnessTest("links to the settings without a CP", refused("no-cp"), (play) =>
-    play.expect(HtmlLocator.role("link", { name: "No CP" })).toExist(),
+  fitnessTest("has the start CP instead of a link without a CP", refused("no-cp"), (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(HtmlLocator.role("region", { name: "Start CP" })).toExist();
+      yield* play.expect(Locator.text("No CP")).toExist();
+      yield* play.expect(HtmlLocator.role("link", { name: "No CP" })).toBeAbsent();
+    }),
   );
 
   const api = { isDown: true };

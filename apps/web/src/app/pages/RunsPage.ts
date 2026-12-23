@@ -38,17 +38,19 @@ import {
   MISSING,
 } from "../format.ts";
 import { clockSubscription } from "../clock.ts";
-import { runPowerDisplay } from "../criticalPower.ts";
+import { effectiveCp, runPowerDisplay } from "../criticalPower.ts";
 import { runClock, timeZoneOf } from "../days.ts";
 import {
   GetFitness,
   GetSettings,
   keptResult,
+  isNotLoaded,
   ListRuns,
   ListShoes,
   shownSettings,
   shownValue,
 } from "../leveret.ts";
+import { OfflineBanner } from "../OfflineBanner.ts";
 import { AppRoute } from "../routes.ts";
 import {
   keptNotice,
@@ -96,6 +98,7 @@ import {
   unreadableNotice,
   valueText,
 } from "../view.ts";
+import { StartSteps } from "./runs/StartSteps.ts";
 
 /** The size and the number of bars of the run signature in a row, as in the run row of the Paper design. */
 const SIGNATURE = { width: 176, height: 34, bars: 44 };
@@ -654,42 +657,31 @@ const runsHead = (
           .children(countLabel(total, shown ?? total, hasActiveFilter(filter))),
   );
 
-/** One step of the getting-started list. */
-const checkStep = <M>(h: Html.H<M>, index: number, title: string) =>
-  h.li
-    .key(String(index))
-    .children(h.span.attr("aria-hidden", "true").children(String(index)), h.b(title));
-
-/** The state of the runs page when the user has no run yet: the three next steps. */
-const emptyState = <M>(h: Html.H<M>) =>
+/** The state of the runs page when the user has no run yet: the first steps. */
+const emptyState = (h: Html.H<RunsMessage>, userId: string) =>
   h.div
     .class("rr-card", "rr-empty")
     .attr("data-state", "empty")
     .children(
-      h.div.class("rr-empty-lead").children(
-        h.span.style({ color: "var(--color-deep-olive)" }).children(leveretMark(h, 44)),
-        h.h2("No runs yet"),
-        h.div.class("rr-actions").children(
-          h.a
-            .class("rr-button")
-            .attr("href", AppRoute.Import.href())
-            .children(icon(h, "import", 18), "Import FIT files"),
-          h.a
-            .class("rr-button", "rr-button-quiet")
-            .attr("href", AppRoute.Watch.href())
-            .children(icon(h, "watch", 18), "Pair Watch"),
+      h.div
+        .class("rr-empty-lead")
+        .children(
+          h.span.style({ color: "var(--color-deep-olive)" }).children(leveretMark(h, 44)),
+          h.h2("No runs yet"),
           trashLink(h),
         ),
-      ),
-      h.ol
-        .class("rr-checklist")
-        .attr("aria-label", "Getting started")
-        .children(
-          checkStep(h, 1, "Import your runs"),
-          checkStep(h, 2, "Pair your Watch"),
-          checkStep(h, 3, "Run your first workout"),
-        ),
+      startSteps(h, userId, false),
     );
+
+/** The first steps. One key keeps them the same component after the first run. */
+const startSteps = (h: Html.H<RunsMessage>, userId: string, hasRuns: boolean) =>
+  StartSteps(h, { key: "start", props: { userId, hasRuns } });
+
+/** Tells if the reads show that the runner has no critical power at all. */
+const hasNoCp = (fitness: FitnessReportDocument | null, settings: UserSettings | null): boolean =>
+  fitness !== null &&
+  settings !== null &&
+  effectiveCp(settings, finite(fitness.latestCpWatts)) === null;
 
 /** The runs list: the toolbar, the shared column heads and a card per week. */
 const runsList = (
@@ -823,8 +815,17 @@ export const RunsPage = Html.component({
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>
             value.runs.length === 0 || context === null || shown === null
-              ? emptyState(h)
-              : runsList(h, shown, context, model, filterChoices(value.runs, shoes), model.now),
+              ? emptyState(h, h.props.userId)
+              : [
+                  // Without these reads it is not known if the runner needs the first steps.
+                  Arr.some([h.queries.fitness, h.queries.settings], isNotLoaded)
+                    ? OfflineBanner(h, { key: "not-loaded", props: { loss: "list" } })
+                    : null,
+                  hasNoCp(fitness, shownSettings(h.queries.settings))
+                    ? startSteps(h, h.props.userId, true)
+                    : null,
+                  runsList(h, shown, context, model, filterChoices(value.runs, shoes), model.now),
+                ],
         }),
       );
     },

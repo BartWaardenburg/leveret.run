@@ -121,9 +121,18 @@ export const fitnessStyle = `
 .rr-fit-model { display: flex; flex-direction: column; gap: 6px; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--color-hairline); }
 .rr-fit-model-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .rr-fit-model-value { margin: 0; color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 14px; font-variant-numeric: var(--font-numeric); }
-.rr-fit-unfitted { display: flex; flex-direction: column; gap: 8px; }
-.rr-fit-unfitted h3 { margin: 6px 0 0; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; }
-
+.rr-fit-start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 32px; padding: 14px 18px 16px; }
+.rr-fit-start > .rr-banner { grid-column: 1 / -1; }
+.rr-fit-start .rr-actions .rr-skeleton { width: 150px; height: 36px; }
+.rr-fit-start-ways { display: grid; align-content: start; gap: 14px; }
+.rr-fit-start-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
+.rr-fit-start-form .rr-input { width: 132px; }
+.rr-fit-start-form .rr-tab { min-height: 30px; }
+.rr-fit-start-form p { flex-basis: 100%; margin: 0; font-size: 13px; }
+.rr-fit-start-form p:empty { display: none; }
+.rr-fit-start-count { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 12px; margin-bottom: 8px; }
+.rr-fit-start-count .rr-micro { color: var(--color-ink); font-weight: 600; }
+.rr-fit-start-refusal { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding-top: 8px; border-top: 1px solid var(--color-hairline); font-size: 12px; font-weight: 600; }
 
 .rr-fit-bests { display: flex; align-items: center; gap: 28px; min-height: 64px; padding: 8px 18px; }
 .rr-fit-bests-name { display: flex; flex: 0 0 148px; flex-direction: column; gap: 4px; }
@@ -146,6 +155,7 @@ a.rr-fit-best-meta:hover { color: var(--color-ink); text-decoration: underline; 
 }
 
 @media (max-width: 860px) {
+  .rr-fit-start { grid-template-columns: minmax(0, 1fr); }
   .rr-fit-heroes { flex-wrap: wrap; }
   .rr-fit-hero { flex: 1 1 50%; border-bottom: 1px solid var(--color-hairline); }
   .rr-fit-hero:nth-child(2n) { border-right: 0; }

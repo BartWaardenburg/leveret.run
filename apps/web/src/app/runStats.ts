@@ -14,7 +14,10 @@ import type {
 } from "@leveret/contract/Runs";
 import type { Shoe } from "@leveret/contract/Shoes";
 import type { WorkoutFamily } from "@leveret/contract/Workout";
-import { fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
+import {
+  type CriticalPowerResult,
+  fitCriticalPowerFromWindow,
+} from "@leveret/models/CriticalPower";
 import { isOnActiveScale, type MeasuredPowerSource } from "@leveret/models/PowerSource";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -497,24 +500,21 @@ export const effortEligibility = (
   }));
 };
 
-/**
- * The two-parameter critical power fit over the power curves of the loaded
- * runs in the 90 days up to the newest run: the CP in watts, W′ in
- * kilojoules, the standard error of the CP in percent, and the number of
- * efforts that the fit used. `null` when the efforts do not give a fit.
- */
-export const criticalPowerFit = (
-  runs: ReadonlyArray<RunSummary>,
-): {
-  readonly cpWatts: number;
-  readonly wPrimeKj: number;
-  readonly standardErrorPct: number;
-  readonly effortCount: number;
-} | null => {
-  const asOf = Arr.reduce(runs, null, (latest: string | null, run) => {
+/** The day of the newest run, or `null` without a run with a day. */
+export const newestDay = (runs: ReadonlyArray<RunSummary>): string | null =>
+  Arr.reduce(runs, null, (latest: string | null, run) => {
     const day = runDay(run);
     return day !== null && (latest === null || day > latest) ? day : latest;
   });
+
+/**
+ * The answer of the critical power model for the power curves of the loaded
+ * runs in the 90 days up to the newest run, or `null` without a run.
+ */
+export const criticalPowerResult = (
+  runs: ReadonlyArray<RunSummary>,
+): CriticalPowerResult | null => {
+  const asOf = newestDay(runs);
   if (asOf === null) {
     return null;
   }
@@ -532,8 +532,25 @@ export const criticalPowerFit = (
           },
         ];
   });
-  const fit = fitCriticalPowerFromWindow(curves, asOf);
-  return fit.status === "fitted"
+  return fitCriticalPowerFromWindow(curves, asOf);
+};
+
+/**
+ * The two-parameter critical power fit over the power curves of the loaded
+ * runs in the 90 days up to the newest run: the CP in watts, W′ in
+ * kilojoules, the standard error of the CP in percent, and the number of
+ * efforts that the fit used. `null` when the efforts do not give a fit.
+ */
+export const criticalPowerFit = (
+  runs: ReadonlyArray<RunSummary>,
+): {
+  readonly cpWatts: number;
+  readonly wPrimeKj: number;
+  readonly standardErrorPct: number;
+  readonly effortCount: number;
+} | null => {
+  const fit = criticalPowerResult(runs);
+  return fit?.status === "fitted"
     ? {
         cpWatts: Math.round(fit.cpWatts),
         wPrimeKj: Math.round(fit.wPrimeJoules / 100) / 10,
