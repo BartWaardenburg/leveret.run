@@ -67,9 +67,7 @@ export const parseStravaActivityFile = (
       : bytes;
     if (kind.format === "fit") {
       return yield* parseFitBuffer(raw).pipe(
-        Effect.mapError(
-          (error) => new StravaActivityError({ message: `Invalid FIT file: ${error.message}` }),
-        ),
+        Effect.mapError((error) => new StravaActivityError({ message: error.message })),
       );
     }
     const xml = UTF8.decode(raw);
@@ -81,8 +79,6 @@ export const parseStravaActivityFile = (
       });
     }
     return yield* parseGpxText(xml, activityId === null ? undefined : `strava:${activityId}`).pipe(
-      Effect.mapError(
-        (error) => new StravaActivityError({ message: `Invalid GPX file: ${error.message}` }),
-      ),
+      Effect.mapError((error) => new StravaActivityError({ message: error.message })),
     );
   });

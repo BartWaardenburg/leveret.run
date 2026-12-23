@@ -1,6 +1,6 @@
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
-import { restFitness } from "@leveret/models/Fitness";
+import { seriesThrough } from "@leveret/models/Fitness";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -12,7 +12,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
-import { newestRun, runClock, timeZoneOf, wallClock } from "./days.ts";
+import { dayIn, newestRun, runClock, timeZoneOf } from "./days.ts";
 import { finite, numberText, rowDayText, shortDayText } from "./format.ts";
 import {
   GetFitness,
@@ -80,29 +80,16 @@ const wholeText = (value: number | null): string =>
       ? `\u2212${Math.abs(Math.round(value))}`
       : numberText(value);
 
-/** The length of one day, in milliseconds. */
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * The form of today, or `null`. The newest point of the series is the day of
- * the newest run, so the form decays through the rest days up to `now` in
- * the time zone of the settings.
- */
+/** The form of today, or `null` without a run. Before the clock is read, it is the form of the newest run. */
 const todayForm = (
   fitness: FitnessReportDocument,
   now: number | null,
   timeZone: string,
-): number | null =>
-  Option.match(Arr.last(fitness.series), {
-    onNone: () => null,
-    onSome: (point) => {
-      const pointDay = Date.parse(`${point.date}T00:00:00Z`) / DAY_MS;
-      const today = now === null ? null : Math.floor(wallClock(now, timeZone) / DAY_MS);
-      return today === null || !Number.isFinite(pointDay) || today <= pointDay
-        ? finite(point.form)
-        : finite(restFitness(point, today - pointDay).form);
-    },
-  });
+): number | null => {
+  const today = now === null ? null : dayIn(now, timeZone);
+  const days = today === null ? fitness.series : seriesThrough(fitness.series, today);
+  return Option.match(Arr.last(days), { onNone: () => null, onSome: ({ form }) => finite(form) });
+};
 
 /** A change of the CP as `+4 W` or `\u22123 W`, or `null` for no change. */
 const cpChangeText = (change: number | null): string | null => {

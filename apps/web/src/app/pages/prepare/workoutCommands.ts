@@ -47,8 +47,12 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   ReadClock: { now: Schema.Finite },
   ChoseDate: { date: Schema.String },
   ChoseRoute: { routeId: Schema.String },
+  /** The day of the Schedule sheet loaded. */
+  SawDay: {},
   ConfirmedSchedule: {},
   AnsweredSchedule: { submissionId: Schema.Int, answer: ScheduleAnswer },
+  /** The identifier for the next plan. The server closes the last one when another device deleted its run. */
+  NamedAgain: { submissionId: Schema.Int, id: Schema.String },
   /** A read of the day holds the plan whose answer was lost. */
   FoundPlan: {},
   ClosedSchedule: {},

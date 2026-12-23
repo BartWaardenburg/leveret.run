@@ -12,7 +12,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { finite } from "./format.ts";
-import { typedNumber } from "./forms.ts";
+import { typedNumber } from "./format.ts";
 import { isoDate } from "./days.ts";
 import { distanceInput, typedMetres } from "./units.ts";
 
@@ -162,12 +162,18 @@ export const stretchDraft = (
   unit,
   name: "",
   distance: distanceInput(summary.distanceM, unit),
-  elevationGainM:
-    summary.elevationGainM === null ? "0" : String(Math.round(summary.elevationGainM)),
+  elevationGainM: summary.elevationGainM === null ? "" : String(Math.round(summary.elevationGainM)),
 });
 
 /** A value rounded to one decimal. */
 const tenths = (value: number): number => Math.round(value * 10) / 10;
+
+/** The reason of a form without the gain of a stretch. The grade needs it. */
+export const NO_GAIN = "Enter the gain in m.";
+
+/** The mean grade of a climb in percent, from its gain and its distance. */
+export const climbGradePct = (gainM: number, distanceM: number): number =>
+  tenths((gainM / distanceM) * 100);
 
 type StretchDraftField = "name" | "distance" | "elevationGainM";
 
@@ -207,7 +213,10 @@ export const stretchFromRange = (
       reason: `Distance must be a positive number of ${draft.unit}.`,
     };
   }
-  const gain = typedNumber(draft.elevationGainM) ?? 0;
+  const gain = typedNumber(draft.elevationGainM);
+  if (gain === null) {
+    return { ok: false, field: "elevationGainM", reason: NO_GAIN };
+  }
   if (gain < 0) {
     return { ok: false, field: "elevationGainM", reason: "Gain cannot be negative." };
   }
@@ -220,7 +229,8 @@ export const stretchFromRange = (
       name,
       distanceM,
       elevationGainM: Math.round(gain),
-      avgGradePct: summary.avgGradePct === null ? 0 : tenths(summary.avgGradePct),
+      avgGradePct:
+        summary.avgGradePct === null ? climbGradePct(gain, distanceM) : tenths(summary.avgGradePct),
       ...(date === null || summary.durationSec <= 0
         ? {}
         : {

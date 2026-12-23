@@ -5056,6 +5056,12 @@
               "$ref": "#/components/schemas/ExportedScheduledRun"
             }
           },
+          "removedScheduledRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportedRemovedRun"
+            }
+          },
           "predictions": {
             "type": "array",
             "items": {
@@ -5269,7 +5275,7 @@
         ],
         "additionalProperties": false
       },
-      "ExportedScheduledRun": {
+      "ExportedRemovedRun": {
         "type": "object",
         "properties": {
           "id": {
@@ -5332,6 +5338,12 @@
           },
           "planSlot": {
             "type": "string"
+          },
+          "removedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -5343,7 +5355,8 @@
           "revision",
           "updatedAt",
           "changeSeq",
-          "createdAt"
+          "createdAt",
+          "removedAt"
         ],
         "additionalProperties": false
       },
@@ -5748,6 +5761,84 @@
         ],
         "additionalProperties": false
       },
+      "ExportedScheduledRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkoutSource"
+          },
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "workoutRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "routeId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScheduledRunStatus"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "origin": {
+            "$ref": "#/components/schemas/ScheduledRunOrigin"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "planSlot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "source",
+          "workout",
+          "status",
+          "revision",
+          "updatedAt",
+          "changeSeq",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
       "ExportedWorkout": {
         "type": "object",
         "properties": {
@@ -5890,6 +5981,10 @@
           },
           "loadBasis": {
             "$ref": "#/components/schemas/RunLoadBasis"
+          },
+          "cpWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
           },
           "powerSource": {
             "$ref": "#/components/schemas/RunPowerSource"
@@ -9473,8 +9568,37 @@
           },
           {
             "$ref": "#/components/schemas/DeleteScheduledRunOperation"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreScheduledRunOperation"
           }
         ]
+      },
+      "RestoreScheduledRunOperation": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "restore"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "baseRevision"
+        ],
+        "additionalProperties": false
       },
       "DeleteScheduledRunOperation": {
         "type": "object",
@@ -10564,6 +10688,10 @@
           },
           "loadBasis": {
             "$ref": "#/components/schemas/RunLoadBasis"
+          },
+          "cpWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
           },
           "powerSource": {
             "$ref": "#/components/schemas/RunPowerSource"

@@ -10,10 +10,10 @@ import {
   type Workout,
   type WorkoutElement,
   type WorkoutStep,
-  type WorkoutStepTarget,
 } from "@leveret/contract/Workout";
 import * as Effect from "effect/Effect";
 import { WorkoutValidationError } from "./Errors.ts";
+import { stepWatts } from "./Intensity.ts";
 
 /** Runner physiology parameters used to validate power-based workouts. */
 export interface RunnerPhysiology {
@@ -122,19 +122,6 @@ const validateStepEnd = (
   }
 };
 
-const representativePowerWatts = (target: WorkoutStepTarget, cpWatts: number): number | null => {
-  switch (target.type) {
-    case "percentCp":
-      return (cpWatts * ((target.lowPct + target.highPct) / 2)) / 100;
-    case "watts":
-      return (target.minWatts + target.maxWatts) / 2;
-    case "paceSecPerKm":
-    case "heartRateBpm":
-    case "none":
-      return null;
-  }
-};
-
 /** Skiba (2012) recovery time constant in seconds for power below critical power. */
 const recoveryTimeConstantSeconds = (cpWatts: number, powerWatts: number): number =>
   546 * Math.exp(-0.01 * (cpWatts - powerWatts)) + 316;
@@ -174,7 +161,7 @@ const flattenElements = (
     return flattened;
   });
 
-/** The duration of a step with a power target, or `null` when nothing tells it. */
+/** The duration of a step at a power, or `null` when nothing tells it. */
 const durationOf = (
   { end }: WorkoutStep,
   targetWatts: number,
@@ -194,11 +181,7 @@ const advanceWPrimeBalance = (
   physiology: RunnerPhysiology,
   wPrimeBalance: number,
 ): Effect.Effect<number, WorkoutValidationError> => {
-  const targetWatts = representativePowerWatts(step.target, physiology.cpWatts);
-  if (targetWatts === null) {
-    return Effect.succeed(wPrimeBalance);
-  }
-
+  const targetWatts = stepWatts(step, physiology.cpWatts);
   const durationSec = durationOf(step, targetWatts, physiology);
   if (durationSec === null) {
     if (targetWatts > physiology.cpWatts) {

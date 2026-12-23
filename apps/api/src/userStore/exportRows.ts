@@ -6,6 +6,7 @@ import {
   ExportedCriticalPower,
   ExportedCriticalPowerSetting,
   ExportedPrediction,
+  ExportedRemovedRun,
 } from "@leveret/contract/AccountExport";
 import type { BestEffortRecord } from "@leveret/contract/Records";
 import type { RunStepResult } from "@leveret/contract/Runs";
@@ -23,6 +24,7 @@ import {
   type UserStoreError,
   type UserStoreSql,
 } from "./schema.ts";
+import { decodeScheduledRun } from "./scheduledRuns.ts";
 import { decodeStepResult, readableList } from "./store.ts";
 
 /** A row that the export shows inside the item of another table. */
@@ -70,6 +72,7 @@ export interface ExportRows {
   readonly routeColumns: StoredList<typeof RouteColumns.Type>;
   readonly workoutColumns: StoredList<typeof WorkoutColumns.Type>;
   readonly scheduledRunColumns: StoredList<typeof ScheduledRunColumns.Type>;
+  readonly removedRuns: StoredList<ExportedRemovedRun>;
 }
 
 /** The entries of an object without the ones that are `null`. */
@@ -131,6 +134,22 @@ const decodePrediction = (row: SqlRow): Effect.Effect<ExportedPrediction, UserSt
       modelVersion: row["model_version"],
     }),
   );
+
+const RemovedRunColumns = Schema.Struct({
+  ...ScheduledRunColumns.fields,
+  removed_at: Schema.Finite,
+});
+
+const decodeRemovedRun = (raw: SqlRow): Effect.Effect<ExportedRemovedRun, UserStoreError> =>
+  Effect.gen(function* () {
+    const row = yield* decodeRow(RemovedRunColumns, "export.removedRuns", raw);
+    return yield* decodeRow(Schema.toType(ExportedRemovedRun), "export.removedRun", {
+      ...(yield* decodeScheduledRun(raw)),
+      createdAt: row.created_at,
+      ...(row.plan_slot === null ? {} : { planSlot: row.plan_slot }),
+      removedAt: row.removed_at,
+    });
+  });
 
 const RunIdRow = Schema.Struct({ id: Schema.String, run_id: Schema.String });
 
@@ -200,6 +219,10 @@ export const readExportRows = <R>(
     ),
     scheduledRunColumns: read("SELECT id, created_at, plan_slot FROM scheduled_runs", (row) =>
       decodeRow(ScheduledRunColumns, "export.scheduledRuns", row),
+    ),
+    removedRuns: read(
+      "SELECT * FROM removed_scheduled_runs ORDER BY date ASC, id ASC",
+      decodeRemovedRun,
     ),
   });
 };

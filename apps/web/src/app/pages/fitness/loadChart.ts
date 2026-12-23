@@ -8,6 +8,7 @@ import { fontStack, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { finite } from "../../format.ts";
 import { dayMonthText, isoDayMs, wholeText } from "./data.ts";
@@ -15,10 +16,10 @@ import { dayMonthText, isoDayMs, wholeText } from "./data.ts";
 /** The layout of the chart in the units of its view box. */
 const CHART = {
   width: 1296,
-  height: 302,
+  height: 308,
   left: 60,
   right: 1288,
-  loadTop: 6,
+  loadTop: 32,
   loadBase: 202,
   formZero: 241.6,
   formBottom: 280,
@@ -35,8 +36,22 @@ const BAR_SHARE = 0.69;
 const GRID = "rgb(31 29 26 / 13%)";
 const WEEK_LINE = "rgb(31 29 26 / 10%)";
 
-/** The size of the axis text. */
-const AXIS_FONT = "8.5";
+/** The size of the axis text at the full width. A narrower chart makes it larger in its own units. */
+const AXIS_FONT = "11";
+
+/** The baselines of the names of the axis and of the days. */
+const LOAD_NAME_Y = "15";
+const FORM_NAME_Y = "225";
+const DAY_Y = "301";
+
+/** The space between two day labels, and before the label of the last day. */
+const DAY_LABEL_SPACE = 56;
+const LAST_LABEL_SPACE = 96;
+
+/** The same spaces in a chart that is narrower than `NARROW_CHART` in the styles. */
+const NARROW_LABEL_SPACE = 88;
+const NARROW_LAST_LABEL_SPACE = 160;
+const NARROW_FORM_SPACE = 20;
 
 const round = (value: number): number => Math.round(value * 10) / 10;
 
@@ -70,7 +85,8 @@ const axisText = <M>(
     .children(content);
 
 /**
- * The chart of the days of the window. `tests` holds the days of the CP
+ * The chart of the days of the window. The axis is a drawing of its own, so
+ * it stays in view while the plot scrolls. `tests` holds the days of the CP
  * tests, and `today` the ISO day of the clock or `null`.
  */
 export const loadChart = <M>(
@@ -78,7 +94,7 @@ export const loadChart = <M>(
   days: ReadonlyArray<FitnessDailyPoint>,
   tests: ReadonlySet<string>,
   today: string | null,
-): Html.SvgElement<M, never, SVGSVGElement, "svg"> => {
+): View.Content<M> => {
   const plot = CHART.right - CHART.left;
   const slot = plot / Math.max(1, days.length);
   const x = (index: number): number => round(CHART.left + slot * (index + 0.5));
@@ -106,17 +122,19 @@ export const loadChart = <M>(
     (CHART.formBottom - CHART.formZero - 2) / deepest,
     (CHART.formZero - CHART.formTop) / highest,
   );
-  const formStep = tickStep(deepest, 3, [10, 20, 50, 100, 200]);
+  const formStep = tickStep(deepest, 2, [10, 20, 50, 100, 200]);
   const formTicks = Arr.filter(
     Arr.makeBy(2, (index) => -(index + 1) * formStep),
     (value) => CHART.formZero - value * formUnit <= CHART.formBottom - 4,
   );
+  const isFormTight = formStep * formUnit < NARROW_FORM_SPACE;
   const formY = (value: number): number => round(CHART.formZero - value * formUnit);
   const weekStarts = Arr.filter(
     Arr.map(days, (day, index) => ({ day, index })),
     ({ day }) => isMonday(day.date),
   );
-  const labelEvery = Math.max(1, Math.ceil(56 / (slot * 7)));
+  const labelEvery = Math.max(1, Math.ceil(DAY_LABEL_SPACE / (slot * 7)));
+  const isDense = labelEvery * slot * 7 < NARROW_LABEL_SPACE;
   const lastIndex = days.length - 1;
   const lastDay = days[lastIndex];
   const line = (pick: (day: FitnessDailyPoint) => number): string =>
@@ -133,10 +151,54 @@ export const loadChart = <M>(
       stroke: palette.surface,
       "stroke-width": "1.2",
     });
-  return h.svg
+  const axis = h.svg
     .attrs({
-      viewBox: `0 0 ${CHART.width} ${CHART.height}`,
-      width: String(CHART.width),
+      viewBox: `0 0 ${CHART.left} ${CHART.height}`,
+      width: String(CHART.left),
+      height: String(CHART.height),
+      "aria-hidden": "true",
+      "font-family": fontStack("sans"),
+    })
+    .class("rr-fit-chart-axis")
+    .children(
+      axisText(
+        h,
+        "load-name",
+        { x: "0", y: LOAD_NAME_Y, "font-weight": "600", "letter-spacing": "0.08em" },
+        "LOAD",
+      ),
+      axisText(
+        h,
+        "form-name",
+        { x: "0", y: FORM_NAME_Y, "font-weight": "600", "letter-spacing": "0.08em" },
+        "FORM",
+      ),
+      Arr.map(loadTicks, (value) =>
+        axisText(
+          h,
+          `load-${value}`,
+          { x: "52", y: String(round(y(value) + 4)), "text-anchor": "end" },
+          String(value),
+        ),
+      ),
+      Arr.map(formTicks, (value) =>
+        axisText(
+          h,
+          `form-${value}`,
+          {
+            x: "52",
+            y: String(round(formY(value) + 4)),
+            "text-anchor": "end",
+            ...(isFormTight && value !== -formStep ? { "data-tight": "" } : {}),
+          },
+          wholeText(value),
+        ),
+      ),
+    );
+  const plotted = h.svg
+    .attrs({
+      viewBox: `${CHART.left} 0 ${CHART.width - CHART.left} ${CHART.height}`,
+      width: String(CHART.width - CHART.left),
       height: String(CHART.height),
       role: "img",
       "aria-label": `Training load, fitness, fatigue and form: last ${days.length} days`,
@@ -144,12 +206,6 @@ export const loadChart = <M>(
     })
     .class("rr-fit-chart")
     .children(
-      axisText(
-        h,
-        "load-name",
-        { x: "0", y: "15", "font-weight": "600", "letter-spacing": "0.08em" },
-        "LOAD",
-      ),
       Arr.map(loadTicks, (value) =>
         h.g.key(`load-${value}`).children(
           h.line.attrs({
@@ -160,19 +216,7 @@ export const loadChart = <M>(
             stroke: GRID,
             "stroke-dasharray": "1 3",
           }),
-          axisText(
-            h,
-            "label",
-            { x: "52", y: String(round(y(value) + 3)), "text-anchor": "end" },
-            String(value),
-          ),
         ),
-      ),
-      axisText(
-        h,
-        "form-name",
-        { x: "0", y: "225", "font-weight": "600", "letter-spacing": "0.08em" },
-        "FORM",
       ),
       Arr.map(formTicks, (value) =>
         h.g.key(`form-${value}`).children(
@@ -184,12 +228,6 @@ export const loadChart = <M>(
             stroke: GRID,
             "stroke-dasharray": "1 3",
           }),
-          axisText(
-            h,
-            "label",
-            { x: "52", y: String(round(formY(value) + 3)), "text-anchor": "end" },
-            wholeText(value),
-          ),
         ),
       ),
       Arr.map(weekStarts, ({ day, index }) =>
@@ -233,7 +271,7 @@ export const loadChart = <M>(
                 .key(`test-${day.date}`)
                 .attrs({
                   x: String(x(index)),
-                  y: "15",
+                  y: LOAD_NAME_Y,
                   "text-anchor": "middle",
                   "font-size": AXIS_FONT,
                   "font-weight": "600",
@@ -319,7 +357,10 @@ export const loadChart = <M>(
         : null,
       Arr.flatMap(weekStarts, ({ day, index }, position) => {
         const at = round(x(index) - slot / 2);
-        return position % labelEvery !== 0 || at > CHART.right - 64
+        const isTight =
+          at > CHART.right - NARROW_LAST_LABEL_SPACE ||
+          (isDense && (position / labelEvery) % 2 === 1);
+        return position % labelEvery !== 0 || at > CHART.right - LAST_LABEL_SPACE
           ? []
           : [
               h.line.key(`week-tick-${day.date}`).attrs({
@@ -333,7 +374,12 @@ export const loadChart = <M>(
               axisText(
                 h,
                 `week-label-${day.date}`,
-                { x: String(round(at + 3)), y: "296", "letter-spacing": "0.06em" },
+                {
+                  x: String(round(at + 3)),
+                  y: DAY_Y,
+                  "letter-spacing": "0.06em",
+                  ...(isTight ? { "data-tight": "" } : {}),
+                },
                 axisDay(day.date),
               ),
             ];
@@ -344,7 +390,7 @@ export const loadChart = <M>(
             .key("last-day")
             .attrs({
               x: String(CHART.right),
-              y: "296",
+              y: DAY_Y,
               "text-anchor": "end",
               "font-size": AXIS_FONT,
               "font-weight": "600",
@@ -353,4 +399,5 @@ export const loadChart = <M>(
             })
             .children(lastDay.date === today ? "TODAY" : axisDay(lastDay.date)),
     );
+  return h.div.class("rr-fit-chart-frame").children(axis, plotted);
 };

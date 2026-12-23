@@ -3,8 +3,9 @@
  * time, sampled at a fixed rate (1 Hz by default).
  *
  * A missing sample splits the line, so the chart never draws across a gap.
- * The y axis spans nice tick values around the data. A flat series gets a
- * small span around its value. Pace is seconds per distance unit, and the axis
+ * The y axis spans nice tick values around the data, with two of them or more
+ * between its ends. Each lane has a smallest span, so a small change of a
+ * value stays small on the chart. Pace is seconds per distance unit, and the axis
  * puts the fastest pace at the top.
  */
 import * as Arr from "effect/Array";
@@ -16,15 +17,24 @@ import { coordinate, finiteOrNull, size } from "./number.ts";
 /** The measured series that a lane can show. */
 export type LaneKind = "power" | "heartRate" | "pace";
 
+/** The unit of a power: watts, or the share of the critical power. */
+export type PowerUnit = "W" | "% CP";
+
+/** The units that the runner chose for the lanes of a chart. */
+export interface LaneUnits {
+  readonly distance: DistanceUnit;
+  readonly power: PowerUnit;
+}
+
 /** The unit of a value of each lane. The pace is per distance unit of the chart. */
-export const laneUnit = (kind: LaneKind, distanceUnit: DistanceUnit): string => {
+export const laneUnit = (kind: LaneKind, units: LaneUnits): string => {
   switch (kind) {
     case "power":
-      return "W";
+      return units.power;
     case "heartRate":
       return "bpm";
     case "pace":
-      return `/${distanceUnit}`;
+      return `/${units.distance}`;
   }
 };
 
@@ -34,6 +44,8 @@ export interface LaneInput {
   readonly values: ReadonlyArray<number | null>;
   readonly sampleSeconds?: number | undefined;
   readonly durationSeconds?: number | undefined;
+  /** The unit of a power lane. Watts by default. */
+  readonly powerUnit?: PowerUnit | undefined;
   /** The range that the axis of a flat series also shows, such as the targets of the lane. */
   readonly reach?: Domain | null | undefined;
 }
@@ -91,6 +103,9 @@ export const defaultLaneFrame: LaneFrame = {
 
 /** The nice fractions of a tick step: 1, 2, 2.5 and 5 times a power of ten. */
 const NICE_FRACTIONS = [1, 2, 2.5, 5, 10];
+
+/** The tick steps between two edges of the axis, so that two ticks or more are not on an edge. */
+const MIN_STEPS = 3;
 
 /** The smallest nice tick step that is not below `raw`. */
 const niceStep = (raw: number): number => {
@@ -151,8 +166,27 @@ const extent = (values: ReadonlyArray<number | null>): Domain | null =>
       : { min: Math.min(range.min, value), max: Math.max(range.max, value) };
   });
 
-/** The span around a flat series: a tenth of its value, at least 1. */
-const flatSpan = (value: number): number => Math.max(1, Math.abs(value) / 10);
+/** The smallest span of the axis of each lane: 20 bpm, a minute of pace, and 40 W or 15 % of the CP. */
+const smallestSpan = (kind: LaneKind, powerUnit: PowerUnit): number => {
+  switch (kind) {
+    case "power":
+      return powerUnit === "W" ? 40 : 15;
+    case "heartRate":
+      return 20;
+    case "pace":
+      return 60;
+  }
+};
+
+/** A range of at least `span`, around the middle of `range`. A range of positive values stays positive. */
+const widened = (range: Domain, span: number): Domain => {
+  if (range.max - range.min >= span) {
+    return range;
+  }
+  const low = (range.min + range.max - span) / 2;
+  const min = range.min >= 0 ? Math.max(0, low) : low;
+  return { min, max: min + span };
+};
 
 /** The space above and below the reach of a flat series, as a share of the range. */
 const REACH_PAD = 0.1;
@@ -173,26 +207,45 @@ const MAX_TICKS = 24;
 const normalizeTickCount = (count: number, fallback: number): number =>
   Number.isFinite(count) && count >= 2 ? Math.min(MAX_TICKS, Math.floor(count)) : fallback;
 
+/** The first tick step below `step` that `fits`. */
+const finerStep = (kind: LaneKind, step: number, fits: (step: number) => boolean): number => {
+  const power = 10 ** Math.floor(Math.log10(step));
+  const finer =
+    kind === "pace"
+      ? Arr.filter(TIME_STEPS, (candidate) => candidate < step)
+      : Arr.filter(
+          Arr.flatMap([power / 10, power], (unit) =>
+            Arr.map(NICE_FRACTIONS, (part) => part * unit),
+          ),
+          (candidate) => candidate < step,
+        );
+  return Option.getOrElse(Arr.findLast(finer, fits), () => step / MIN_STEPS);
+};
+
 const niceDomain = (
   kind: LaneKind,
   data: Domain,
   rawCount: number,
 ): { readonly domain: Domain; readonly step: number } => {
   const count = normalizeTickCount(rawCount, defaultLaneFrame.yTickCount);
-  const spread = data.max - data.min;
-  const span = spread === 0 ? flatSpan(data.min) : spread;
-  const pad = spread === 0 ? span / 2 : 0;
+  const span = data.max - data.min;
   const raw = span / Math.max(1, count - 1);
   const candidate = kind === "pace" ? timeStep(raw) : niceStep(raw);
-  const step =
+  const first =
     Number.isFinite(span / candidate) && span / candidate <= MAX_TICKS ? candidate : niceStep(raw);
-  return {
-    domain: {
-      min: tickValue(Math.floor((data.min - pad) / step) * step),
-      max: tickValue(Math.ceil((data.max + pad) / step) * step),
-    },
-    step,
+  const domainOf = (step: number): Domain => ({
+    min: tickValue(Math.floor(data.min / step) * step),
+    max: tickValue(Math.ceil(data.max / step) * step),
+  });
+  const stepsOf = (step: number): number => {
+    const { min, max } = domainOf(step);
+    return Math.round((max - min) / step);
   };
+  const step =
+    stepsOf(first) >= MIN_STEPS
+      ? first
+      : finerStep(kind, first, (next) => stepsOf(next) >= MIN_STEPS);
+  return { domain: domainOf(step), step };
 };
 
 const yPosition = (kind: LaneKind, domain: Domain, height: number, value: number): number => {
@@ -331,7 +384,7 @@ export const timeSeriesLane = (
   }
   const { domain, step } = niceDomain(
     input.kind,
-    axisRange(data, input.reach ?? null),
+    widened(axisRange(data, input.reach ?? null), smallestSpan(input.kind, input.powerUnit ?? "W")),
     frame.yTickCount,
   );
   const segments = segmentsOf(values, (index, value) => ({

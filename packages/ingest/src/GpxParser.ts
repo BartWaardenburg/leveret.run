@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { RunSampleColumns } from "./ColumnCodec.ts";
-import { MAX_FIT_DURATION_SEC, type ParsedRun } from "./FitParser.ts";
+import { MAX_FIT_DURATION_SEC, type ParsedRun, TOO_LONG } from "./FitParser.ts";
 
 /** The GPX file has no timed track points or a track that is too long. */
 export class GpxParseError extends Schema.TaggedError<GpxParseError>()(
@@ -195,14 +195,18 @@ export const parseGpxText = (
     const first = points[0];
     const last = points[points.length - 1];
     if (first === undefined || last === undefined || points.length < 2) {
-      return yield* new GpxParseError({ message: "The GPX file has no timed track points." });
+      return yield* new GpxParseError({
+        message: "The GPX file has no track with times. Export the recorded run.",
+      });
     }
     const durationSec = Math.round((last.atMs - first.atMs) / 1000);
     if (durationSec <= 0) {
-      return yield* new GpxParseError({ message: "The GPX track has no duration." });
+      return yield* new GpxParseError({
+        message: "All points of the GPX track have the same time. Export the recorded run.",
+      });
     }
     if (durationSec > MAX_FIT_DURATION_SEC) {
-      return yield* new GpxParseError({ message: "The GPX track is longer than 50,000 seconds." });
+      return yield* new GpxParseError({ message: TOO_LONG });
     }
     const columns = buildColumns(points, first.atMs);
     const summary = summarizeRunColumns(columns, { durationSec });

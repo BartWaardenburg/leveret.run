@@ -183,7 +183,7 @@ describe("the prepare page", () => {
             name: "Dike sprint",
             distanceM: 800,
             elevationGainM: 6,
-            avgGradePct: 0,
+            avgGradePct: 0.8,
           },
         ]);
       }),
@@ -626,7 +626,7 @@ describe("the form requests", () => {
       unit: "km" as const,
       name: "Bridge",
       distance: "0.4",
-      elevationGainM: "",
+      elevationGainM: "0",
       avgGradePct: "2.5",
     };
     expect(stretchRequest(form)).toStrictEqual({
@@ -640,6 +640,27 @@ describe("the form requests", () => {
     expect(stretchRequest({ ...form, elevationGainM: "-3" })).toStrictEqual({
       ok: false,
       reason: "Gain cannot be negative.",
+    });
+  });
+
+  it("gives an empty grade the grade of the gain and the distance, and never a grade of 0 %", () => {
+    const form = {
+      unit: "km" as const,
+      name: "Bridge",
+      distance: "0,65",
+      elevationGainM: "18",
+      avgGradePct: "",
+    };
+    expect(stretchRequest(form)).toStrictEqual({
+      ok: true,
+      request: { name: "Bridge", distanceM: 650, elevationGainM: 18, avgGradePct: 2.8 },
+    });
+    expect(stretchRequest({ ...form, elevationGainM: "" })).toStrictEqual({
+      ok: false,
+      reason: "Enter the gain in m.",
+    });
+    expect(stretchRequest({ ...form, avgGradePct: "-1,5" })).toMatchObject({
+      request: { avgGradePct: -1.5 },
     });
   });
 

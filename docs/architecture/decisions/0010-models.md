@@ -108,7 +108,7 @@ Rules for a change:
 
 - An import, a trim, a delete, a change of a source and a change of the setting give the values of a full computation, in each order.
 - A write that keeps the active source computes the runs whose window of 90 days holds the changed day. A write that changes it computes each run again, and makes all predictions old.
-- `change_seq` of a run changes only when its critical power, its load or the basis of its load changes. An open edit of the title or the effort then gets a 409. The client reads the run again and saves, because the load is not a field of the edit (see 0006).
+- `change_seq` of a run changes only when its fit, its critical power, its load or the basis of its load changes. An open edit of the title or the effort then gets a 409. The client reads the run again and saves, because the load is not a field of the edit (see 0006).
 - A full computation for 1 500 runs took about 0.25 to 0.35 seconds on a development machine with an SQLite database in memory (measured 2026-12-22, 3 repeats). The time on the platform is not measured.
 - Migration 14 marks a run with a Stryd critical power as `pod`, and each other run as `unknown`. It reads no file. The old watch recordings also become `unknown`, because the store did not keep their header value.
 
@@ -119,6 +119,14 @@ A manual critical power also has a source, in `user_settings.manual_cp_source` a
 - The prediction reads the relation of power to speed from the runs of the source of the manual value, and from the runs with source `unknown`.
 - The load of a run does not use the manual value. It uses the fit on the scale of the run.
 - Migration 14 gives an existing manual value the active source.
+
+Each run has the critical power in use on its day, in `runs.cp_watts`. A client shows the power of the run as a percentage of it.
+
+- It is on the scale of the power source of the run. A manual value of that day counts when it has the same scale. Else the fit of that day counts, from the runs of the source of the run.
+- A run without one of these has no `cpWatts`, and a client then shows watts.
+- Each write that computes the fits and the loads again also computes this value. A new setting changes the runs from its day on, and not the earlier ones.
+- The client shows no proposal for a new manual value when that value and the active source have different power sources.
+- Migration 15 fills the value for an existing store. Each run that gets a value gets a new `change_seq`.
 
 ### The prediction
 

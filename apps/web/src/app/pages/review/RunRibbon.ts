@@ -13,10 +13,17 @@ import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockText, finite, numberText } from "../../format.ts";
-import { GetRun, GetSettings, shownValue } from "../../leveret.ts";
+import { runPowerDisplay } from "../../criticalPower.ts";
+import { GetRun, GetSettings, shownSettings, shownValue } from "../../leveret.ts";
 import { FAMILY_NAMES, isEstimatedLoad, POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { valueText } from "../../view.ts";
-import { distanceText, unitOf } from "../../units.ts";
+import {
+  distanceText,
+  type PowerDisplay,
+  powerNumber,
+  unitOf,
+  withPowerUnit,
+} from "../../units.ts";
 
 /** The text of a value that is not loaded yet. */
 const MISSING = "-";
@@ -30,7 +37,10 @@ const durationText = (seconds: number): string =>
  * the number of work steps, their shared duration and their shared target.
  * `null` without work steps or when the work steps differ in duration.
  */
-export const planText = (steps: ReadonlyArray<RunStepResult>): string | null => {
+export const planText = (
+  steps: ReadonlyArray<RunStepResult>,
+  display: PowerDisplay,
+): string | null => {
   const work = Arr.filter(steps, (step) => step.kind === "work");
   const first = Arr.head(work);
   if (Option.isNone(first)) {
@@ -47,7 +57,9 @@ export const planText = (steps: ReadonlyArray<RunStepResult>): string | null => 
     (step) => step.plannedMinPowerW === min && step.plannedMaxPowerW === max,
   );
   const target =
-    min !== null && max !== null && shared ? ` @ ${numberText(min)}\u2013${numberText(max)} W` : "";
+    min !== null && max !== null && shared
+      ? ` @ ${withPowerUnit(`${powerNumber(min, display)}\u2013${powerNumber(max, display)}`, display.unit)}`
+      : "";
   return `${work.length} x ${durationText(planned)}${target}`;
 };
 
@@ -60,9 +72,14 @@ const cell = <M>(h: Html.H<M>, key: string, label: string, value: string, estima
     .children(h.dt(label), h.dd(valueText(h, { text: value, estimated })));
 
 /** The cells of a loaded run. */
-const runCells = <M>(h: Html.H<M>, detail: RunDetailDocument, unit: DistanceUnit) => {
+const runCells = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  unit: DistanceUnit,
+  display: PowerDisplay,
+) => {
   const run = detail.run;
-  const plan = planText(detail.stepResults ?? []);
+  const plan = planText(detail.stepResults ?? [], display);
   return [
     run.family === undefined ? null : cell(h, "family", "Family", FAMILY_NAMES[run.family]),
     plan === null ? null : cell(h, "plan", "Plan", plan),
@@ -123,7 +140,14 @@ export const RunRibbon = Html.component({
                 ),
                 h.dd(status),
               ),
-            ...(detail === null ? [] : runCells(h, detail, unitOf(h.queries.settings))),
+            ...(detail === null
+              ? []
+              : runCells(
+                  h,
+                  detail,
+                  unitOf(h.queries.settings),
+                  runPowerDisplay(detail.run, shownSettings(h.queries.settings)),
+                )),
           ),
         );
     },

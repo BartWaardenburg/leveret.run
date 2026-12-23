@@ -225,6 +225,8 @@ export interface StoredRun {
   readonly load: number;
   /** `null` only inside the write of a new run. */
   readonly loadBasis: RunLoadBasis | null;
+  /** The critical power in use on the day of the run, on the scale of its power source. */
+  readonly cpWatts: number | null;
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
   readonly stepResults: ReadonlyArray<RunStepResult>;
@@ -492,7 +494,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 14;
+export const LATEST_SCHEMA_VERSION = 15;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -896,6 +898,34 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `ALTER TABLE cp_settings ADD COLUMN manual_cp_source TEXT`,
       // Only a Stryd pod gives a run this value, and the store holds no other sign of the source.
       `UPDATE runs SET power_source = 'pod' WHERE stryd_cp_watts IS NOT NULL`,
+    ],
+  },
+  {
+    version: 15,
+    statements: [
+      // `day_run_ids` names the other scheduled runs of the day at the moment of the delete.
+      `CREATE TABLE removed_scheduled_runs (
+        id TEXT PRIMARY KEY NOT NULL,
+        date TEXT NOT NULL,
+        source_json TEXT NOT NULL,
+        workout_id TEXT,
+        workout_revision INTEGER,
+        workout_json TEXT NOT NULL,
+        route_id TEXT,
+        status TEXT NOT NULL,
+        run_id TEXT,
+        origin TEXT NOT NULL,
+        locked INTEGER NOT NULL,
+        plan_slot TEXT,
+        revision INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        change_seq INTEGER NOT NULL,
+        removed_at INTEGER NOT NULL,
+        day_run_ids TEXT NOT NULL
+      ) STRICT`,
+      `CREATE INDEX idx_removed_scheduled_runs_time ON removed_scheduled_runs (removed_at)`,
+      `ALTER TABLE runs ADD COLUMN cp_watts REAL`,
     ],
   },
 ];

@@ -123,7 +123,11 @@ export const PutScheduledRunRequest = Schema.Struct({
   status: Schema.Literals(["planned", "skipped"]),
   /** An absent value keeps the link to the recorded run. */
   link: Schema.optionalKey(RunLinkChange),
-  /** An absent value locks a run of the plan when this write changes it. `false` gives it back to the plan. */
+  /**
+   * An absent value locks a run of the plan when this write changes its day, its
+   * workout, its route or its link. A change of only the status keeps the lock.
+   * `false` gives the run back to the plan.
+   */
   locked: Schema.optionalKey(Schema.Boolean),
   baseRevision: BaseRevision,
 }).annotate({ identifier: "PutScheduledRunRequest" });
@@ -144,9 +148,22 @@ export const DeleteScheduledRunOperation = Schema.Struct({
   baseRevision: Revision,
 }).annotate({ identifier: "DeleteScheduledRunOperation" });
 
+/**
+ * Brings back a scheduled run that the runner deleted, with its identifier,
+ * its origin, its lock, its place in the plan and its own workout. A repeat
+ * changes nothing. It conflicts when the server does not have the deleted run
+ * any more, or when another run took its place.
+ */
+export const RestoreScheduledRunOperation = Schema.Struct({
+  type: Schema.Literal("restore"),
+  id: EntityId,
+  /** The revision that the delete named. */
+  baseRevision: Revision,
+}).annotate({ identifier: "RestoreScheduledRunOperation" });
+
 /** One write of a batch. */
 export const ScheduledRunOperation = Schema.Union(
-  [PutScheduledRunOperation, DeleteScheduledRunOperation],
+  [PutScheduledRunOperation, DeleteScheduledRunOperation, RestoreScheduledRunOperation],
   { mode: "oneOf" },
 ).annotate({ identifier: "ScheduledRunOperation" });
 

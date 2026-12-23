@@ -39,6 +39,7 @@ export const toRunSummary = (run: StoredRun): RunSummary => ({
   powerSource: run.powerSource,
   load: run.load,
   ...(run.loadBasis === null ? {} : { loadBasis: run.loadBasis }),
+  ...(run.cpWatts === null ? {} : { cpWatts: run.cpWatts }),
   ...(run.family === null ? {} : { family: run.family }),
   ...(run.title === null ? {} : { title: run.title }),
   ...(run.shoeId === null ? {} : { shoeId: run.shoeId }),

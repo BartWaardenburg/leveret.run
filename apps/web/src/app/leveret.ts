@@ -735,7 +735,7 @@ export const writeFailureText = (error: unknown): string => {
     return "Not found.";
   }
   if (error instanceof HtmlFiles.FileReadError) {
-    return "The file could not be read.";
+    return "The browser cannot read the file. Choose it again.";
   }
   return "Leveret does not answer.";
 };

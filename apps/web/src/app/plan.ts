@@ -416,6 +416,26 @@ export const parseGoalClock = (text: string, metres: number): number | null => {
     : null;
 };
 
+/**
+ * What is wrong with a typed goal time, or `null` for a time that
+ * {@link parseGoalClock} accepts. Without a distance, only text that is not
+ * a time is wrong.
+ */
+export const goalClockProblem = (text: string, metres: number | null): string | null => {
+  if (metres === null) {
+    return parseClock(text) === null ? "Use h:mm:ss" : null;
+  }
+  if (parseGoalClock(text, metres) !== null) {
+    return null;
+  }
+  const seconds = parseClock(text);
+  const isTooShort =
+    seconds !== null &&
+    seconds < MIN_GOAL_SECONDS &&
+    (metres < HOURS_FROM_METRES || /^\s*\d+:\d+:\d+\s*$/u.test(text));
+  return isTooShort ? `Use ${clockText(MIN_GOAL_SECONDS)} or more` : "Use h:mm:ss";
+};
+
 /** The middle of the goal range of a race, in seconds, as the server reads the goal. */
 export const goalSeconds = (race: GoalRace): number => (race.targetMinSec + race.targetMaxSec) / 2;
 

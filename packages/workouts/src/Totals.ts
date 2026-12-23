@@ -5,10 +5,8 @@ import type { Workout, WorkoutStep } from "@leveret/contract/Workout";
 import type { PlannedTotals } from "@leveret/contract/Workouts";
 import { TARGET_LIMITS } from "@leveret/contract/Workouts";
 import { DEFAULT_LOAD_CURVE_EXPONENT } from "@leveret/models/Load";
+import { UNTARGETED_INTENSITY } from "./Intensity.ts";
 import { flattenSteps } from "./Steps.ts";
-
-/** The intensity of a step without a power target, as a share of critical power. */
-const UNTARGETED_INTENSITY = 0.7;
 
 /** The middle of a power target as a share of critical power, inside the watts that a watch can use. */
 const middleOf = (low: number, high: number, cpWatts: number): number => {

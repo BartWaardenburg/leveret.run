@@ -18,15 +18,8 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import {
-  type Checked,
-  FormState,
-  formActions,
-  formInput,
-  submitForm,
-  typedNumber,
-} from "../../forms.ts";
-import { clockText, numberText, signedWhole } from "../../format.ts";
+import { type Checked, FormState, formActions, formInput, submitForm } from "../../forms.ts";
+import { clockText, numberText, signedWhole, typedNumber } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   distanceNumber,
@@ -49,6 +42,7 @@ import {
 import { keptForm } from "../../forms.ts";
 import { Writer } from "../../pageUser.ts";
 import { attemptAfter, attemptOf, isRepeat, MakeId, send, writerOf } from "../../write.ts";
+import { climbGradePct, NO_GAIN } from "../../rangeInspector.ts";
 import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
@@ -109,21 +103,36 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStre
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The request of a filled form, or the reason that the form is not complete. */
+/** The grade from the gain and the distance of a form, or `null` until both are known. */
+const formGrade = (form: StretchForm): number | null => {
+  const distanceM = typedMetres(form.distance, form.unit);
+  const gain = typedNumber(form.elevationGainM);
+  return distanceM === null || distanceM <= 0 || gain === null || gain < 0
+    ? null
+    : climbGradePct(gain, distanceM);
+};
+
+/**
+ * The request of a filled form, or the reason that the form is not complete.
+ * An empty grade takes the grade of the gain and the distance.
+ */
 export const stretchRequest = (form: StretchForm): Checked<CreateStretchRequest> => {
   const name = Str.trim(form.name);
   const distanceM = typedMetres(form.distance, form.unit);
-  const elevationGainM = typedNumber(form.elevationGainM) ?? 0;
-  const avgGradePct = typedNumber(form.avgGradePct) ?? 0;
+  const elevationGainM = typedNumber(form.elevationGainM);
   if (name === "") {
     return { ok: false, reason: "Enter a name." };
   }
   if (distanceM === null || distanceM <= 0) {
     return { ok: false, reason: `Distance must be a positive number of ${form.unit}.` };
   }
+  if (elevationGainM === null) {
+    return { ok: false, reason: NO_GAIN };
+  }
   if (elevationGainM < 0) {
     return { ok: false, reason: "Gain cannot be negative." };
   }
+  const avgGradePct = typedNumber(form.avgGradePct) ?? climbGradePct(elevationGainM, distanceM);
   return { ok: true, request: { name, distanceM, elevationGainM, avgGradePct } };
 };
 
@@ -335,6 +344,12 @@ const stretchRow = (
   );
 };
 
+/** The calculated grade, which the empty field shows. */
+const gradePlaceholder = (form: StretchForm): string => {
+  const grade = formGrade(form);
+  return grade === null ? "" : numberText(grade, 1);
+};
+
 /** The new stretch form. */
 const stretchForm = (h: Html.H<StretchesMessage>, form: StretchForm, state: FormState) =>
   h.form
@@ -362,6 +377,9 @@ const stretchForm = (h: Html.H<StretchesMessage>, form: StretchForm, state: Form
         { name: "avgGradePct", label: "Grade (%)", numeric: true },
         form.avgGradePct,
         (text) => StretchesMessage.UpdatedField({ field: "avgGradePct", text }),
+        undefined,
+        undefined,
+        gradePlaceholder(form),
       ),
       formActions(h, state, "Save stretch", StretchesMessage.ClosedForm()),
     );
@@ -684,7 +702,12 @@ const efficiencyBlock = <M>(h: Html.H<M>, summary: StretchSummary, width: number
     ),
     h.div
       .class("rr-prep-chart-scroll")
-      .attrs({ tabindex: "0", role: "region", "aria-label": "Efficiency chart" })
+      .attrs({
+        tabindex: "0",
+        role: "region",
+        "aria-label": "Efficiency chart",
+        "data-open": "newest",
+      })
       .children(efficiencyChart(h, points, summary.averageEfficiency, width)),
   );
 };

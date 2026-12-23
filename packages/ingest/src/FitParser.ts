@@ -18,6 +18,21 @@ export const SIGNATURE_POINTS: number = SIGNATURE_POINT_COUNT;
 /** Maximum accepted duration / 1 Hz grid length for a single FIT import (~13.9 hours). */
 export const MAX_FIT_DURATION_SEC = 50_000;
 
+/** The marker that each FIT file has at byte 8 of its header. */
+const FIT_MARKER = ".FIT";
+
+/** `true` when the bytes start with a FIT header. */
+const hasFitHeader = (bytes: Uint8Array): boolean =>
+  bytes.byteLength >= 14 && new TextDecoder().decode(bytes.subarray(8, 12)) === FIT_MARKER;
+
+/** The run is longer than the sample columns can hold. */
+export const TOO_LONG =
+  "The run is longer than 13 hours and 53 minutes. Split it into shorter runs.";
+
+/**
+ * The file does not hold a run that Leveret can read. The import page shows
+ * the message, so it says what is wrong and what the runner can do.
+ */
 export class FitParseError extends Schema.TaggedError<FitParseError>()(
   "@leveret/ingest/FitParseError",
   {
@@ -197,9 +212,7 @@ const extractColumns1Hz = (
 ): Effect.Effect<RunSampleColumns, FitParseError> =>
   Effect.gen(function* () {
     if (records.length > MAX_FIT_DURATION_SEC) {
-      return yield* new FitParseError({
-        message: `FIT file exceeds maximum record count of ${MAX_FIT_DURATION_SEC}.`,
-      });
+      return yield* new FitParseError({ message: TOO_LONG });
     }
 
     const indexed: Array<{ readonly sec: number; readonly record: FitRecord }> = [];
@@ -218,9 +231,7 @@ const extractColumns1Hz = (
 
     const gridLen = maxSec + 1;
     if (gridLen > MAX_FIT_DURATION_SEC) {
-      return yield* new FitParseError({
-        message: `FIT file exceeds maximum supported duration of ${MAX_FIT_DURATION_SEC} seconds.`,
-      });
+      return yield* new FitParseError({ message: TOO_LONG });
     }
 
     const elapsedSec = Array.from({ length: gridLen }, (_, s) => s);
@@ -397,10 +408,8 @@ const summarizeParsedFit = (
 /** Parses raw FIT bytes into a typed Leveret run summary and 1 Hz sample columns. */
 export const parseFitBuffer = (bytes: Uint8Array): Effect.Effect<ParsedRun, FitParseError> =>
   Effect.gen(function* () {
-    if (bytes.byteLength < 14) {
-      return yield* new FitParseError({
-        message: "FIT buffer is shorter than the 14-byte header.",
-      });
+    if (!hasFitHeader(bytes)) {
+      return yield* new FitParseError({ message: "This is not a FIT file. Choose a .fit file." });
     }
     const parser = new FitParser({
       force: true,
@@ -413,12 +422,17 @@ export const parseFitBuffer = (bytes: Uint8Array): Effect.Effect<ParsedRun, FitP
 
     const parsed = yield* Effect.tryPromise({
       try: () => parser.parseAsync(toArrayBuffer(bytes)),
-      catch: (error) => new FitParseError({ message: String(error) }),
+      catch: () =>
+        new FitParseError({
+          message: "The FIT file is damaged or incomplete. Export it again.",
+        }),
     });
 
     const records = parsed.records ?? [];
     if (records.length === 0) {
-      return yield* new FitParseError({ message: "FIT file contains no record samples." });
+      return yield* new FitParseError({
+        message: "The FIT file has no run data. Choose the file of a recorded run.",
+      });
     }
 
     const session = parsed.sessions?.[0];
@@ -426,7 +440,9 @@ export const parseFitBuffer = (bytes: Uint8Array): Effect.Effect<ParsedRun, FitP
       (session !== undefined ? toEpochMs(session.start_time) : null) ??
       toEpochMs(records[0]?.timestamp);
     if (startedAtMs === null) {
-      return yield* new FitParseError({ message: "FIT file has no valid start timestamp." });
+      return yield* new FitParseError({
+        message: "The FIT file has no start time. Export it again.",
+      });
     }
 
     const columns = yield* extractColumns1Hz(records, startedAtMs);

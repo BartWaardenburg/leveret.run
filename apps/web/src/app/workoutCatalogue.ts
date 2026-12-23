@@ -11,11 +11,12 @@ import type {
   WorkoutRepeat,
   WorkoutStep,
 } from "@leveret/contract/Workout";
-import { validateWorkout } from "@leveret/workouts";
+import { stepWatts, validateWorkout } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { IN_WATTS, type PowerDisplay, powerNumber, withPowerUnit } from "./units.ts";
 
 /** The critical power, the W' and the speed of a runner. */
 export interface Physiology {
@@ -244,13 +245,16 @@ const STRIP_KINDS = {
   "cool-down": "coolDown",
 } as const satisfies Record<WorkoutStep["kind"], string>;
 
-/** The target of a step in words, such as `98-102% CP`. */
-const targetText = (item: WorkoutStep): string => {
+/** The target of a step in words, such as `98-102% CP`. A target in watts shows in the unit of `display`. */
+const targetText = (item: WorkoutStep, display: PowerDisplay = IN_WATTS): string => {
   switch (item.target.type) {
     case "percentCp":
       return `${Math.round(item.target.lowPct)}-${Math.round(item.target.highPct)}% CP`;
     case "watts":
-      return `${Math.round(item.target.minWatts)}-${Math.round(item.target.maxWatts)} W`;
+      return withPowerUnit(
+        `${powerNumber(item.target.minWatts, display)}-${powerNumber(item.target.maxWatts, display)}`,
+        display.unit,
+      );
     case "paceSecPerKm":
     case "heartRateBpm":
     case "none":
@@ -275,32 +279,21 @@ export const stripSteps = (base: Workout): ReadonlyArray<StripStep> =>
     detail: targetText(item),
   }));
 
-/** The power of a step for the W' model: the middle of its target, or `null`. */
-const stepWatts = (item: WorkoutStep, cpWatts: number): number | null => {
-  switch (item.target.type) {
-    case "percentCp":
-      return (cpWatts * (item.target.lowPct + item.target.highPct)) / 200;
-    case "watts":
-      return (item.target.minWatts + item.target.maxWatts) / 2;
-    case "paceSecPerKm":
-    case "heartRateBpm":
-    case "none":
-      return null;
-  }
-};
-
-/** A distance step with a power target as a step in seconds. Another step stays. */
-const timedStep = (item: WorkoutStep, { cpWatts, speedPerWatt }: Physiology): WorkoutStep => {
-  const watts = stepWatts(item, cpWatts);
-  return item.end.type !== "meters" || watts === null || speedPerWatt === undefined
+/** A distance step as a step in seconds. Another step stays, and so does each step without a speed. */
+const timedStep = (item: WorkoutStep, { cpWatts, speedPerWatt }: Physiology): WorkoutStep =>
+  item.end.type !== "meters" || speedPerWatt === undefined
     ? item
-    : { ...item, end: { type: "seconds", seconds: item.end.meters / (speedPerWatt * watts) } };
-};
+    : {
+        ...item,
+        end: {
+          type: "seconds",
+          seconds: item.end.meters / (speedPerWatt * stepWatts(item, cpWatts)),
+        },
+      };
 
 /**
- * A workout with its distance steps in seconds at the speed of the runner. A
- * step without a power target keeps its distance, because nothing tells its
- * speed. The W' balance of a workout needs these times.
+ * A workout with its distance steps in seconds at the speed of the runner. The
+ * W' balance of a workout needs these times.
  */
 export const timedWorkout = (base: Workout, physiology: Physiology): Workout => ({
   ...base,
@@ -327,11 +320,11 @@ const recoveryTau = (watts: number, physiology: Physiology): number =>
 /** The balance after `elapsed` seconds of one step that starts at `start` joules. */
 const balanceAfter = (
   start: number,
-  watts: number | null,
+  watts: number,
   elapsed: number,
   physiology: Physiology,
 ): number => {
-  if (watts === null || watts === physiology.cpWatts) {
+  if (watts === physiology.cpWatts) {
     return start;
   }
   if (watts > physiology.cpWatts) {
@@ -413,8 +406,8 @@ export const endText = (item: WorkoutStep): string => {
 };
 
 /** One step in words, such as `10 min warm-up` or `4 min at 98-102% CP`. */
-const stepWords = (item: WorkoutStep): string => {
-  const target = targetText(item);
+const stepWords = (item: WorkoutStep, display: PowerDisplay): string => {
+  const target = targetText(item, display);
   const words = item.kind === "work" && target !== "" ? `at ${target}` : Str.toLowerCase(item.name);
   return Str.trim(`${endText(item)} ${words}`);
 };
@@ -423,13 +416,15 @@ const stepWords = (item: WorkoutStep): string => {
  * The structure line of a workout (DESIGN.md: the strip in words), such as
  * `10 min warm-up, 5 x 4 min at 98-102% CP, 2 min recovery, 10 min cool-down`.
  */
-export const structureLine = (base: Workout): string =>
+export const structureLine = (base: Workout, display: PowerDisplay = IN_WATTS): string =>
   Arr.join(
     Arr.flatMap(base.elements, (element) =>
       element.type === "step"
-        ? [stepWords(element)]
+        ? [stepWords(element, display)]
         : Arr.map(element.steps, (item, index) =>
-            index === 0 ? `${element.count} x ${stepWords(item)}` : stepWords(item),
+            index === 0
+              ? `${element.count} x ${stepWords(item, display)}`
+              : stepWords(item, display),
           ),
     ),
     ", ",
@@ -568,7 +563,7 @@ export const firstRecovery = (
   }
   const seconds = stepSeconds(recovery.value);
   const watts = stepWatts(recovery.value, physiology.cpWatts);
-  return watts === null || watts >= physiology.cpWatts || seconds <= 0
+  return watts >= physiology.cpWatts || seconds <= 0
     ? null
     : { seconds, share: 1 - Math.exp(-seconds / recoveryTau(watts, physiology)) };
 };

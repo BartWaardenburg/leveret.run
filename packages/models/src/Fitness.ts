@@ -114,11 +114,7 @@ export const computeFitnessSeries = (
   return series;
 };
 
-/**
- * The fitness, fatigue, and form after `restDays` more days with no load.
- * The ribbon uses it to show the form of today when the newest point of a
- * series is from an earlier day.
- */
+/** The fitness, fatigue, and form after `restDays` more days with no load. */
 export const restFitness = (
   point: Pick<DailyFitnessPoint, "fitness" | "fatigue">,
   restDays: number,
@@ -127,4 +123,29 @@ export const restFitness = (
   const fitness = sanitizeInitial(point.fitness) * decayFactor(FITNESS_DAYS) ** days;
   const fatigue = sanitizeInitial(point.fatigue) * decayFactor(FATIGUE_DAYS) ** days;
   return { fitness, fatigue, form: fitness - fatigue };
+};
+
+/**
+ * The series up to and with `today`. A stored series ends on the day of the
+ * newest run, so each later day is a day with no load. A `today` that is not
+ * after the newest point, or that is not a day, gives the series as it is.
+ */
+export const seriesThrough = (
+  series: ReadonlyArray<DailyFitnessPoint>,
+  today: string,
+): ReadonlyArray<DailyFitnessPoint> => {
+  const newest = series.at(-1);
+  const from = newest === undefined ? null : parseIsoDateToEpochDay(newest.date);
+  const to = parseIsoDateToEpochDay(today);
+  if (newest === undefined || from === null || to === null || to <= from) {
+    return series;
+  }
+  return [
+    ...series,
+    ...Array.from({ length: to - from }, (_, index) => ({
+      date: formatEpochDayToIsoDate(from + index + 1),
+      load: 0,
+      ...restFitness(newest, index + 1),
+    })),
+  ];
 };

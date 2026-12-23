@@ -93,12 +93,16 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - One device everywhere: this run is solid, the earlier run is pale. Show the difference as a number.
 - Put values that a runner compares in a table: one column per value, numbers on the right edge, tabular figures, and the unit in the column head. This applies to before and after, planned and done, and rep by rep.
 - When no comparable run exists, show the run alone.
+- A race has an ink badge "Race" beside the badge of its family, in the runs list and in the head of the review. A race is not a family.
 
 ## Text
 
 - The interface does not explain or advise in sentences.
 - Use an icon and a plain name for each metric. Put the unit next to the number or in the column head.
+- When the runner chose `% CP`, a page shows the powers and power targets of runs and workouts in percent of CP, with that unit in the head. A done run uses the CP of its day on the scale of its power source. A run without a CP shows watts. The CP itself, the efficiency, the power curve and the attempts of a stretch stay in watts.
 - Use a chart title, axis units and a legend when colour has a meaning that is not obvious.
+- The text of the load chart and of the streams is at least 11 px on the screen at each width. On a phone, that holds for each chart. A chart that does not fit scrolls sideways.
+- A chart of past days opens at its newest day, and its value axis stays in view. The streams of one run open at the start of the run.
 - Do not put a dot, a pipe, a slash or an arrow between facts. Use a comma, a preposition, or space between separate elements.
 - Do not write a caption that says what the reader can see.
 - Give more explanation only behind an info button.

@@ -10,6 +10,7 @@ import { formInput } from "../../forms.ts";
 import { clockText, numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import { LeveretClient, StretchesTag } from "../../leveret.ts";
+import { PowerDisplayProps, powerNumber } from "../../units.ts";
 import { Writer } from "../../pageUser.ts";
 import {
   attemptAfter,
@@ -97,6 +98,7 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRang
 const SheetProps = Schema.Struct({
   userId: Schema.String,
   unit: DistanceUnitSchema,
+  display: PowerDisplayProps,
   old: Schema.Boolean,
   shown: Schema.Boolean,
   runId: Schema.String,
@@ -117,7 +119,9 @@ const attemptLine = (h: Html.H<SheetMessage>, props: typeof SheetProps.Type) =>
     .style({ gridColumn: "1 / -1", margin: "0" })
     .children(
       h.span("First attempt ", h.b(clockText(props.durationSec))),
-      props.averagePowerW === null ? null : h.span(h.b(numberText(props.averagePowerW)), " W"),
+      props.averagePowerW === null
+        ? null
+        : h.span(h.b(powerNumber(props.averagePowerW, props.display)), ` ${props.display.unit}`),
       props.averageHeartRateBpm === null
         ? null
         : h.span(h.b(numberText(props.averageHeartRateBpm)), " bpm"),

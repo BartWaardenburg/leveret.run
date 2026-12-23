@@ -1,10 +1,10 @@
 import { PlanBlockWeek } from "@leveret/contract/Plan";
 import type { RouteListDocument } from "@leveret/contract/Routes";
 import type { FitnessReportDocument, RunListDocument } from "@leveret/contract/Runs";
-import type {
+import {
   ScheduledRun,
-  ScheduledRunListDocument,
-  ScheduledRunOperation,
+  type ScheduledRunListDocument,
+  type ScheduledRunOperation,
 } from "@leveret/contract/ScheduledRuns";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
@@ -31,6 +31,7 @@ import {
   shownRuns,
   shownValue,
   userQueryArgs,
+  shownSettings,
 } from "../../leveret.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import { addDays } from "../../plan.ts";
@@ -48,18 +49,21 @@ import {
   WriteSchedule,
 } from "../../scheduled.ts";
 import { afterAnswer, keptWrite, MakeId } from "../../write.ts";
-import { unitOf } from "../../units.ts";
+import { type PowerDisplay, powerDisplayOf, unitOf } from "../../units.ts";
+import { effectiveCp } from "../../criticalPower.ts";
 import { cardHeading, oldBanner, unreadableNotice } from "../../view.ts";
 import {
   formOf,
   isChanged,
   newForm,
-  operationsOf,
+  replacesNewer,
   RunForm,
   withFields,
+  withSeenDay,
   withWorkout,
 } from "./runForm.ts";
 import { runSheet, SheetMessage } from "./runSheet.ts";
+import { intentOperations, keptChange, type NewerWeek, VERSIONS_REF } from "./runVersions.ts";
 import type { DayRange } from "./scheduleFields.ts";
 import {
   budgetOf,
@@ -89,13 +93,28 @@ const WeekMessage = UiSchema.TaggedEnum({
   ClickedLink: { date: Schema.String },
   RetriedWrite: {},
   Sheet: { message: SheetMessage },
+  /** The identifier for a run that comes back after another device deleted it. */
+  NamedMine: { id: Schema.String },
   Answered: { submissionId: Schema.Int, answer: ScheduleAnswer },
   /** A read of the week decided the open sheet or the failed write. */
   SettledByRead: {},
   EndedNotice: { notice: Schema.Int },
+  ClickedUndo: {},
 });
 
 type WeekMessage = typeof WeekMessage.Type;
+
+/** The last run that the runner removed. Undo needs the answer that the server removed it. */
+const Removal = UiSchema.TaggedEnum({
+  None: {},
+  Sent: { run: ScheduledRun },
+  Stored: { run: ScheduledRun },
+});
+
+type Removal = typeof Removal.Type;
+
+/** What the head of the card tells for some seconds. */
+const WeekNotice = Schema.Literals(["Changed elsewhere", "Undo not possible"]);
 
 const WeekModel = Schema.Struct({
   now: Schema.NullOr(Schema.Finite),
@@ -109,10 +128,12 @@ const WeekModel = Schema.Struct({
   write: ScheduleWrite,
   /** The number of the last submission. */
   submissions: Schema.Int,
-  /** `true` for some seconds after another device changed the week first. */
-  changedElsewhere: Schema.Boolean,
+  /** The notice after another device changed the week first, for some seconds. */
+  noticeText: Schema.NullOr(WeekNotice),
   /** The number of the last conflict, so an earlier one does not end its notice. */
   notice: Schema.Int,
+  /** The run that Undo brings back, until the next change of the week. */
+  removal: Removal,
 });
 
 type WeekModel = typeof WeekModel.Type;
@@ -145,10 +166,14 @@ const weekNames = (monday: string, offset: number): readonly [string, string] =>
 };
 
 /** The form after a change of its fields, or `null` for a message that changes no field. */
-const editedForm = (form: RunForm, message: SheetMessage): RunForm | null => {
+const editedForm = (
+  form: RunForm,
+  message: SheetMessage,
+  runs: ReadonlyArray<ScheduledRun>,
+): RunForm | null => {
   switch (message._tag) {
     case "ChoseDate":
-      return withFields(form, { date: message.date });
+      return withSeenDay(withFields(form, { date: message.date }), runs);
     case "ChoseWorkout":
       return withWorkout(form, message.workout);
     case "TypedValue":
@@ -169,22 +194,13 @@ const writesOf = (
   runs: ReadonlyArray<ScheduledRun>,
   range: DayRange,
 ): ReadonlyArray<ScheduledRunOperation> | null => {
-  if (message._tag === "Stored") {
-    return operationsOf(form, runs, range);
-  }
-  const { run } = form;
-  if (run === null) {
-    return null;
-  }
   switch (message._tag) {
+    case "Stored":
     case "Skipped":
-      return [changeRun(run, { status: "skipped" })];
     case "Unlocked":
-      return [changeRun(run, { locked: false })];
     case "Restored":
-      return [changeRun(run, { status: "planned" })];
     case "Removed":
-      return [{ type: "delete", id: run.id, baseRevision: run.revision }];
+      return intentOperations(form, message._tag, runs, range);
     default:
       return null;
   }
@@ -212,21 +228,43 @@ const submissionOf = (
   return operations === null ? null : { id: submissions + 1, visit: form.visit, operations };
 };
 
+/**
+ * The write state of a submission of the sheet. A new run that replaces a run
+ * the runner did not see gets the choice between the two, without a request.
+ */
+const writeOf = (
+  { write }: WeekModel,
+  submission: typeof Submission.Type,
+  form: RunForm,
+  runs: ReadonlyArray<ScheduledRun>,
+): ScheduleWrite =>
+  write._tag !== "Failed" && replacesNewer(form, runs)
+    ? ScheduleWrite.Conflicted({ submission })
+    : ScheduleWrite.Sending({ submission });
+
 /** The message of an answer. */
 const answeredWith = (submissionId: number, answer: typeof ScheduleAnswer.Type): WeekMessage =>
   WeekMessage.Answered({ submissionId, answer });
 
 type WeekResult = AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>;
 
+/** Tells if the run of an open sheet without a change is done, gone or at another revision. */
+const isOpenedChanged = (
+  { form, write }: WeekModel,
+  runs: ReadonlyArray<ScheduledRun>,
+): boolean => {
+  const opened = form === null || write._tag !== "Idle" || isChanged(form) ? null : form.run;
+  return opened !== null && runWith(runs, opened.id)?.revision !== opened.revision;
+};
+
 /**
  * What the last read of the week decides. `stored` is a failed write whose
  * result is in the week, so only its answer was lost. `changed` is an open
- * sheet whose run is done, gone or at another revision.
+ * sheet without a change of the runner, whose run is done, gone or at another
+ * revision. A sheet with a change stays open, and its write gives the choice.
  */
-const readVerdict = (
-  { form, write }: WeekModel,
-  week: WeekResult,
-): "open" | "stored" | "changed" => {
+const readVerdict = (model: WeekModel, week: WeekResult): "open" | "stored" | "changed" => {
+  const { write } = model;
   if (write._tag === "Sending" || !AsyncResult.isSuccess(week)) {
     return "open";
   }
@@ -234,11 +272,11 @@ const readVerdict = (
   if (isStored(write, runs)) {
     return "stored";
   }
-  const opened = form?.run ?? null;
-  return opened === null || runWith(runs, opened.id)?.revision === opened.revision
-    ? "open"
-    : "changed";
+  return isOpenedChanged(model, runs) ? "changed" : "open";
 };
+
+/** The days to each side of today that the choice reads. The API gives 400 days at most. */
+const NEWER_DAYS = 190;
 
 /** The card, which takes the focus when the day of a closed sheet is not in the shown weeks. */
 const CARD_REF = Html.ref("WeekCard", "section");
@@ -251,12 +289,40 @@ const closedSheet = (model: WeekModel): WeekModel => ({
   write: ScheduleWrite.Idle(),
 });
 
-/** The model after another device changed the week first. */
-const changedWeek = (model: WeekModel): WeekModel => ({
+/** Tells if the writes bring a removed run back. */
+const isUndo = (operations: ReadonlyArray<ScheduledRunOperation>): boolean =>
+  Arr.some(operations, ({ type }) => type === "restore");
+
+/** The model after another device changed the week first. The week then shows what the server holds. */
+const changedWeek = (
+  model: WeekModel,
+  operations: ReadonlyArray<ScheduledRunOperation>,
+): WeekModel => ({
   ...closedSheet(model),
-  changedElsewhere: true,
+  noticeText: isUndo(operations) ? "Undo not possible" : "Changed elsewhere",
   notice: model.notice + 1,
+  removal: Removal.None(),
 });
+
+/** The removal that the writes of a sheet ask for. */
+const removalBy = ({ run }: RunForm, operations: ReadonlyArray<ScheduledRunOperation>): Removal =>
+  run !== null && Arr.some(operations, ({ type, id }) => type === "delete" && id === run.id)
+    ? Removal.Sent({ run })
+    : Removal.None();
+
+/** The removed run that the week can bring back, or `null` while the week holds it. */
+const undoable = ({ removal }: WeekModel, runs: ReadonlyArray<ScheduledRun>): ScheduledRun | null =>
+  removal._tag === "Stored" && runWith(runs, removal.run.id) === null ? removal.run : null;
+
+/** The model after a write that the server stored. */
+const storedWeek = (model: WeekModel): WeekModel => ({
+  ...closedSheet(model),
+  removal: model.removal._tag === "Sent" ? Removal.Stored(model.removal) : Removal.None(),
+});
+
+/** Tells if the sheet that sent a write is still open. */
+const isSheetOf = ({ form }: WeekModel, visit: number | null): boolean =>
+  visit !== null && form?.visit === visit;
 
 /** The model after an answer. The answer of a sheet that the runner closed leaves no trace of a failure. */
 const answered = (
@@ -268,34 +334,55 @@ const answered = (
   if (write === model.write || model.write._tag !== "Sending") {
     return model;
   }
-  if (write._tag === "Conflicted") {
-    return changedWeek(model);
+  const { visit, operations } = model.write.submission;
+  const isOpen = isSheetOf(model, visit);
+  switch (write._tag) {
+    case "Conflicted":
+      return isOpen ? { ...model, write, removal: Removal.None() } : changedWeek(model, operations);
+    case "Failed":
+      return isOpen || visit === null
+        ? { ...model, write }
+        : { ...closedSheet(model), removal: Removal.None() };
+    default:
+      return storedWeek(model);
   }
-  const { visit } = model.write.submission;
-  const isClosed = visit !== null && model.form?.visit !== visit;
-  return write._tag === "Failed" && !isClosed ? { ...model, write } : closedSheet(model);
 };
 
 /** Tells if the card holds something that is not stored: a changed form, or a write without a good answer. */
 const isUnsaved = ({ form, write }: WeekModel): boolean =>
-  write._tag === "Sending" || (form !== null && (write._tag === "Failed" || isChanged(form)));
+  write._tag === "Sending" || (form !== null && (write._tag !== "Idle" || isChanged(form)));
+
+/** Tells if the day that takes the focus is in the two shown weeks. */
+const isFocusShown = ({ focusDate, offset }: WeekModel, today: string | null): boolean => {
+  if (today === null || focusDate === null) {
+    return false;
+  }
+  const monday = firstMonday(today, offset);
+  return focusDate >= monday && focusDate <= addDays(monday, 13);
+};
+
+/** Tells if the button with the focus went away: its sheet closed, or its removed run came back. */
+const isFocusLost = (before: WeekModel, after: WeekModel): boolean =>
+  (before.form !== null && after.form === null) ||
+  (before.removal._tag === "Stored" && after.removal._tag === "None");
 
 /**
- * The commands after an answer or a read of the week: the end of a new notice,
- * and the focus on the day of a sheet that closed. The button that opened the
- * sheet can be gone from the week at that time.
+ * The commands after an answer or a read of the week: the end of a new
+ * notice, the focus on a new choice between two versions, and the focus on
+ * the day of a sheet that closed. The button that opened the sheet or that
+ * brought a run back can be gone from the week at that time.
  */
 const settledCommands = (before: WeekModel, after: WeekModel, today: string | null) => {
-  const monday = today === null ? "" : firstMonday(today, after.offset);
-  const date = after.focusDate ?? "";
-  const isDayShown = monday !== "" && date >= monday && date <= addDays(monday, 13);
   return [
-    ...(before.form !== null && after.form === null
+    ...(isFocusLost(before, after)
       ? [
-          isDayShown
+          isFocusShown(after, today)
             ? HtmlCommand.focus(DAY_REF, () => Component.noop)
             : HtmlCommand.focus(CARD_REF, () => Component.noop),
         ]
+      : []),
+    ...(before.write._tag !== "Conflicted" && after.write._tag === "Conflicted"
+      ? [HtmlCommand.focus(VERSIONS_REF, () => Component.noop)]
       : []),
     ...(after.notice === before.notice ? [] : [EndNotice.make({ notice: after.notice })]),
   ];
@@ -322,13 +409,9 @@ const failedWrite = (h: Html.H<WeekMessage>, write: ScheduleWrite) =>
 const weekNotes = (
   h: Html.H<WeekMessage>,
   document: ScheduledRunListDocument | null,
-  { changedElsewhere, write }: WeekModel,
+  { noticeText, write }: WeekModel,
 ) => [
-  h.span
-    .key("changed")
-    .class("rr-cal-changed")
-    .attr("aria-live", "polite")
-    .children(changedElsewhere ? "Changed elsewhere" : null),
+  h.span.key("changed").class("rr-cal-changed").attr("aria-live", "polite").children(noticeText),
   failedWrite(h, write),
   document !== null && document.cpWatts === undefined
     ? h.a.key("no-cp").attr("href", AppRoute.Settings.href()).children("No CP")
@@ -423,7 +506,17 @@ const weekSheet = (
   { form, write }: WeekModel,
   shown: ShownWeek | null,
   saved: ReadonlyArray<SavedWorkout>,
-  { old, isShown }: { readonly old: boolean; readonly isShown: boolean },
+  {
+    old,
+    isShown,
+    newer,
+    display,
+  }: {
+    readonly old: boolean;
+    readonly isShown: boolean;
+    readonly newer: NewerWeek | null;
+    readonly display: PowerDisplay;
+  },
 ): View.Content<WeekMessage> =>
   runSheet(
     h,
@@ -435,9 +528,62 @@ const weekSheet = (
       range: readRange(shown?.monday ?? ""),
       write,
       old,
+      newer,
+      display,
     },
     (message) => WeekMessage.Sheet({ message }),
   );
+
+/** The days on which the choice after a conflict looks for the newer run: half a year to each side. */
+const newerRange = (today: string): DayRange => ({
+  from: addDays(today, -NEWER_DAYS),
+  to: addDays(today, NEWER_DAYS),
+});
+
+/** The runs that the refused write of the sheet meets, or `null` until they load. */
+const newerWeek = (
+  { now }: WeekModel,
+  { settings, newer }: { readonly settings: SettingsResult; readonly newer: WeekResult },
+): NewerWeek | null => {
+  const today = todayOf(now, settings);
+  const document = shownValue(newer);
+  return today === null || document === null
+    ? null
+    : { runs: document.runs, range: newerRange(today) };
+};
+
+/** Tells if the open sheet can change: its week is loaded, and no write or newer run is in the way. */
+const canEdit = (model: WeekModel, week: WeekResult): boolean =>
+  model.write._tag !== "Sending" &&
+  model.write._tag !== "Conflicted" &&
+  readVerdict(model, week) === "open";
+
+/** The unit of the powers in the sheet, with the CP of the runner. */
+const weekDisplay = ({ settings, fitness }: WeekResults): PowerDisplay => {
+  const shown = shownSettings(settings);
+  const cp = effectiveCp(shown, shownValue(fitness)?.latestCpWatts ?? null);
+  return powerDisplayOf(shown, cp?.watts ?? null);
+};
+
+/** The open sheet with the week that its change goes to, or `null` when it cannot change now. */
+const editableSheet = (
+  model: WeekModel,
+  { settings, week }: { readonly settings: SettingsResult; readonly week: WeekResult },
+) => {
+  const document = shownValue(week);
+  const today = todayOf(model.now, settings);
+  return model.form === null || document === null || today === null || !canEdit(model, week)
+    ? null
+    : {
+        form: model.form,
+        runs: document.runs,
+        range: readRange(firstMonday(today, model.offset)),
+      };
+};
+
+/** Tells if the cards wait: the week is old, or a write without a sheet is on its way. */
+const isBlocked = ({ form, write }: WeekModel, week: WeekResult): boolean =>
+  isOld(week) || (form === null && write._tag === "Sending");
 
 /** The link of a day of the week plan, or `null`. */
 const linkOn = ({ sources }: ShownWeek, date: string) =>
@@ -490,7 +636,8 @@ const weekBody = (
  * skips it and removes it. A move to a day with a planned run swaps the two
  * days in one batch, and a new run on such a day replaces the planned run.
  * One submission is on its way at a time, and a retry sends it again as it
- * was. After a conflict the card loads the week again.
+ * was. After a conflict the sheet shows the change of the runner beside the
+ * newer run, and the runner chooses one of them.
  */
 export const WeekTable = Html.component({
   name: "WeekTable",
@@ -502,7 +649,7 @@ export const WeekTable = Html.component({
   }),
   model: WeekModel,
   message: WeekMessage,
-  restore: (model) => ({ ...model, write: keptWrite(model.write), changedElsewhere: false }),
+  restore: (model) => ({ ...model, write: keptWrite(model.write), noticeText: null }),
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
@@ -520,6 +667,16 @@ export const WeekTable = Html.component({
       // The runs of other weeks would show the days of this week as rest days.
       dropPrevious: true,
     },
+    /** The runs of all near days, while the runner chooses between two versions of a run. */
+    newer: {
+      query: ListScheduledRuns,
+      args: ({ props, model, queries }) => {
+        const today = todayOf(model.now, queries.settings);
+        return today === null || model.write._tag !== "Conflicted"
+          ? undefined
+          : { userId: props.userId, ...newerRange(today) };
+      },
+    },
   },
 })
   .make({
@@ -531,8 +688,9 @@ export const WeekTable = Html.component({
       focusDate: null,
       write: ScheduleWrite.Idle(),
       submissions: 0,
-      changedElsewhere: false,
+      noticeText: null,
       notice: 0,
+      removal: Removal.None(),
     }),
     update: {
       ReadClock: ($, { now }) => $.evolve({ now: () => now }),
@@ -544,9 +702,10 @@ export const WeekTable = Html.component({
         ),
       NamedRun: ($, { id, date }) => {
         const visit = $.model.visit + 1;
+        const runs = shownValue($.queries.week)?.runs ?? [];
         return $.model.write._tag === "Sending"
           ? $.evolve({})
-          : $.set({ ...closedSheet($.model), visit, form: newForm(visit, id, date) });
+          : $.set({ ...closedSheet($.model), visit, form: newForm(visit, id, date, runs) });
       },
       OpenedRun: ($, { id }) => {
         const run = runWith(shownValue($.queries.week)?.runs ?? [], id);
@@ -569,6 +728,25 @@ export const WeekTable = Html.component({
         return $.evolve({
           submissions: submission.id,
           write: () => ScheduleWrite.Sending({ submission }),
+          removal: () => Removal.None(),
+        }).run(sendSubmission($.props.userId, submission, answeredWith));
+      },
+      ClickedUndo: ($) => {
+        const { write, submissions } = $.model;
+        const run = undoable($.model, shownValue($.queries.week)?.runs ?? []);
+        if (run === null || write._tag === "Sending" || isOld($.queries.week)) {
+          return $.evolve({});
+        }
+        const submission = {
+          id: submissions + 1,
+          visit: null,
+          operations: [{ type: "restore" as const, id: run.id, baseRevision: run.revision }],
+        };
+        return $.set({
+          ...closedSheet($.model),
+          focusDate: run.date,
+          submissions: submission.id,
+          write: ScheduleWrite.Sending({ submission }),
         }).run(sendSubmission($.props.userId, submission, answeredWith));
       },
       RetriedWrite: ($) => {
@@ -580,40 +758,70 @@ export const WeekTable = Html.component({
           : $.evolve({});
       },
       Sheet: ($, { message }) => {
-        const { form, write } = $.model;
+        if (message._tag === "TookNewer") {
+          const next = closedSheet($.model);
+          const today = todayOf($.model.now, $.queries.settings);
+          return $.set(next).run(...settledCommands($.model, next, today));
+        }
+        if (message._tag === "KeptMine") {
+          return $.evolve({}).run(
+            MakeId.make().pipe(Command.map((id) => WeekMessage.NamedMine({ id }))),
+          );
+        }
         if (message._tag === "Closed") {
           return $.evolve({
             form: () => null,
             write: (now) => (now._tag === "Sending" ? now : ScheduleWrite.Idle()),
           });
         }
-        const document = shownValue($.queries.week);
-        const today = todayOf($.model.now, $.queries.settings);
-        if (
-          form === null ||
-          document === null ||
-          today === null ||
-          write._tag === "Sending" ||
-          readVerdict($.model, $.queries.week) !== "open"
-        ) {
+        const sheet = editableSheet($.model, $.queries);
+        if (sheet === null) {
           return $.evolve({});
         }
-        const edited = editedForm(form, message);
+        const { form, runs, range } = sheet;
+        const edited = editedForm(form, message, runs);
         if (edited !== null) {
           return $.evolve({ form: () => edited, write: () => ScheduleWrite.Idle() });
         }
-        const range = readRange(firstMonday(today, $.model.offset));
         const submission = submissionOf($.model, form, message, {
-          runs: document.runs,
+          runs,
           range,
           old: isOld($.queries.week),
         });
-        return submission === null
-          ? $.evolve({})
-          : $.evolve({
-              submissions: Math.max($.model.submissions, submission.id),
-              write: () => ScheduleWrite.Sending({ submission }),
-            }).run(sendSubmission($.props.userId, submission, answeredWith));
+        if (submission === null) {
+          return $.evolve({});
+        }
+        const next = {
+          ...$.model,
+          submissions: Math.max($.model.submissions, submission.id),
+          write: writeOf($.model, submission, form, runs),
+          removal: removalBy(form, submission.operations),
+        };
+        return next.write._tag === "Sending"
+          ? $.set(next).run(sendSubmission($.props.userId, submission, answeredWith))
+          : $.set(next).run(...settledCommands($.model, next, null));
+      },
+      NamedMine: ($, { id }) => {
+        const { form, write, submissions } = $.model;
+        const newer = newerWeek($.model, $.queries);
+        if (form === null || newer === null || write._tag !== "Conflicted") {
+          return $.evolve({});
+        }
+        const kept = keptChange(form, write.submission.operations, newer, id);
+        if (kept.operations === null) {
+          return $.evolve({});
+        }
+        const submission = {
+          id: submissions + 1,
+          visit: form.visit,
+          operations: kept.operations,
+        };
+        return $.evolve({
+          form: () => kept.form,
+          submissions: submission.id,
+          write: () => ScheduleWrite.Sending({ submission }),
+          removal: () => removalBy(kept.form, submission.operations),
+        }).run(sendSubmission($.props.userId, submission, answeredWith));
       },
       Answered: ($, { submissionId, answer }) => {
         const next = answered($.model, submissionId, answer);
@@ -625,12 +833,15 @@ export const WeekTable = Html.component({
         if (verdict === "open") {
           return $.evolve({});
         }
-        const next = verdict === "changed" ? changedWeek($.model) : closedSheet($.model);
+        const next =
+          verdict === "changed"
+            ? { ...changedWeek($.model, []), removal: $.model.removal }
+            : storedWeek($.model);
         const today = todayOf($.model.now, $.queries.settings);
         return $.set(next).run(...settledCommands($.model, next, today));
       },
       EndedNotice: ($, { notice }) =>
-        $.evolve(notice === $.model.notice ? { changedElsewhere: false } : {}),
+        $.evolve(notice === $.model.notice ? { noticeText: null } : {}),
     },
     subscriptions: ({ model, queries }) => [
       clockSubscription((now) => WeekMessage.ReadClock({ now })),
@@ -644,8 +855,7 @@ export const WeekTable = Html.component({
       const { settings, runs, workouts, routes, week } = h.queries;
       const shown = shownWeek(model, h.queries);
       const unreadableIds = shownValue(week)?.unreadableIds;
-      // The open sheet holds the page. Without one, the cards wait for the answer.
-      const blocked = isOld(week) || (model.form === null && model.write._tag === "Sending");
+      const blocked = isBlocked(model, week);
       return h.section
         .ref(CARD_REF)
         .class("rr-card", "rr-cal")
@@ -662,15 +872,19 @@ export const WeekTable = Html.component({
                 focusDate: model.focusDate,
                 linkBlocked: blocked || isOld(runs),
                 hasUnreadable: unreadableIds !== undefined,
+                removed: undoable(model, shown.sources.scheduled),
                 actions: {
                   add: (date) => WeekMessage.ClickedAdd({ date }),
                   open: (id) => WeekMessage.OpenedRun({ id }),
                   link: (date) => WeekMessage.ClickedLink({ date }),
+                  undo: WeekMessage.ClickedUndo(),
                 },
               }),
           weekSheet(h, model, shown, shownValue(workouts)?.workouts ?? [], {
-            old: isOld(week),
+            old: isOld(week) || AsyncResult.isFailure(h.queries.newer),
             isShown: h.props.shown,
+            newer: newerWeek(model, h.queries),
+            display: weekDisplay(h.queries),
           }),
           unsavedChanges(h, h.props.shown && isUnsaved(model)),
         );

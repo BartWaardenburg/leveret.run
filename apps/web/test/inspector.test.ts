@@ -222,29 +222,64 @@ describe("the range inspector", () => {
   });
 });
 
+describe("the stretch of a range without an altitude", () => {
+  it("asks for the gain and calculates the grade from it", () => {
+    const summary = {
+      distanceM: 500,
+      elevationGainM: null,
+      avgGradePct: null,
+      durationSec: 120,
+      averagePowerW: null,
+      averageHeartRateBpm: null,
+    };
+    const draft = { ...stretchDraft(summary, "km"), name: "Dike" };
+    expect(stretchFromRange(draft, summary, detail.run)).toStrictEqual({
+      ok: false,
+      field: "elevationGainM",
+      reason: "Enter the gain in m.",
+    });
+    expect(stretchFromRange({ ...draft, elevationGainM: "10" }, summary, detail.run)).toMatchObject(
+      { request: { elevationGainM: 10, avgGradePct: 2 } },
+    );
+  });
+});
+
 describe("the CP consent", () => {
   const manual = { ...sampleSettings, cpMode: "manual" as const, manualCpWatts: 288 };
+  const fitted = (latestCpWatts: number | null, powerSource?: "pod" | "watch") => ({
+    latestCpWatts,
+    ...(powerSource === undefined ? {} : { powerSource }),
+  });
 
   it("offers a fitted CP that differs by 3 W or more from the manual CP", () => {
     expect(CP_CHANGE_MIN_W).toBe(3);
-    expect(cpChange(manual, 291.4)).toStrictEqual({
+    expect(cpChange(manual, fitted(291.4))).toStrictEqual({
       fittedWatts: 291,
       currentWatts: 288,
       deltaWatts: 3,
     });
-    expect(cpChange(manual, 283)).toStrictEqual({
+    expect(cpChange(manual, fitted(283))).toStrictEqual({
       fittedWatts: 283,
       currentWatts: 288,
       deltaWatts: -5,
     });
-    expect(cpChange(manual, 290)).toBeNull();
+    expect(cpChange(manual, fitted(290))).toBeNull();
   });
 
   it("offers nothing in auto mode, without a manual CP, or without a fit", () => {
-    expect(cpChange({ ...manual, cpMode: "auto" }, 300)).toBeNull();
-    expect(cpChange({ ...manual, manualCpWatts: null }, 300)).toBeNull();
-    expect(cpChange(manual, null)).toBeNull();
-    expect(cpChange(null, 300)).toBeNull();
+    expect(cpChange({ ...manual, cpMode: "auto" }, fitted(300))).toBeNull();
+    expect(cpChange({ ...manual, manualCpWatts: null }, fitted(300))).toBeNull();
+    expect(cpChange(manual, fitted(null))).toBeNull();
+    expect(cpChange(null, fitted(300))).toBeNull();
+  });
+
+  it("offers nothing when the two values come from two known power sources", () => {
+    const pod = { ...manual, manualCpWatts: 300, manualCpSource: "pod" as const };
+    const change = { fittedWatts: 270, currentWatts: 300, deltaWatts: -30 };
+    expect(cpChange(pod, fitted(270, "watch"))).toBeNull();
+    expect(cpChange(pod, fitted(270, "pod"))).toStrictEqual(change);
+    expect(cpChange(pod, fitted(270))).toStrictEqual(change);
+    expect(cpChange({ ...manual, manualCpWatts: 300 }, fitted(270, "watch"))).toStrictEqual(change);
   });
 });
 

@@ -491,6 +491,7 @@ const OPTIONAL_VALUES = [
   "UPDATE workouts SET template_id = 'made', deleted_at = 2",
   `UPDATE scheduled_runs SET run_id = 'run-1', status = 'done', plan_slot = '2026-12-21/1',
      route_id = (SELECT id FROM routes)`,
+  "UPDATE removed_scheduled_runs SET plan_slot = '2026-12-21:e1', run_id = 'run-1', route_id = (SELECT id FROM routes)",
   `UPDATE training_plan SET generation = '${GENERATION}'`,
 ];
 
@@ -554,6 +555,8 @@ const openFullAccount = Effect.gen(function* () {
   });
   yield* send("PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 2), null));
   yield* send("PUT", "/scheduled-runs/s", runRequest("2026-12-22", null));
+  yield* send("PUT", "/scheduled-runs/gone", runRequest("2026-12-24", null));
+  yield* send("DELETE", "/scheduled-runs/gone?baseRevision=1", undefined);
   yield* send("PATCH", "/runs/run-1", { isRace: true, note: "Cold", effort: 4 });
   yield* Effect.orDie(
     sql.exec(
@@ -629,6 +632,9 @@ describe("the content of the account export", () => {
       expect(document.stretches[0]?.attempts).toHaveLength(2);
       expect(document.workouts).toHaveLength(1);
       expect(document.scheduledRuns).toHaveLength(1);
+      expect(document.removedScheduledRuns).toMatchObject([
+        { id: "gone", date: "2026-12-24", workout: { name: "Mine" } },
+      ]);
       expect(document.predictions?.length).toBeGreaterThan(0);
       expect(Arr.filter(document.runs, ({ id }) => id === "run-1")).toMatchObject([
         {
@@ -811,6 +817,7 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     race_choice: "runs.raceChoice",
     power_source: "runs.powerSource",
     load_basis: "runs.loadBasis",
+    cp_watts: "runs.cpWatts",
   },
   run_best_powers: {
     run_id: "runs.id",
@@ -929,6 +936,26 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     origin: "scheduledRuns.origin",
     locked: "scheduledRuns.locked",
     plan_slot: "scheduledRuns.planSlot",
+  },
+  removed_scheduled_runs: {
+    id: "removedScheduledRuns.id",
+    date: "removedScheduledRuns.date",
+    source_json: "removedScheduledRuns.source.type",
+    workout_id: "removedScheduledRuns.source.workoutId",
+    workout_revision: "removedScheduledRuns.workoutRevision",
+    workout_json: "removedScheduledRuns.workout.elements",
+    route_id: "removedScheduledRuns.routeId",
+    status: "removedScheduledRuns.status",
+    run_id: "removedScheduledRuns.runId",
+    revision: "removedScheduledRuns.revision",
+    created_at: "removedScheduledRuns.createdAt",
+    updated_at: "removedScheduledRuns.updatedAt",
+    change_seq: "removedScheduledRuns.changeSeq",
+    origin: "removedScheduledRuns.origin",
+    locked: "removedScheduledRuns.locked",
+    plan_slot: "removedScheduledRuns.planSlot",
+    removed_at: "removedScheduledRuns.removedAt",
+    day_run_ids: null,
   },
   shoes: {
     id: "shoes.id",

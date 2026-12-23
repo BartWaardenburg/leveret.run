@@ -17,7 +17,14 @@ import { compareTable } from "../../compareTable.ts";
 import { dateText } from "../../dateText.ts";
 import { clockText, numberText, signedClock, signedWhole } from "../../format.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
-import { daysBetween, goalSeconds, planDiff, raceInText, seasonOf } from "../../plan.ts";
+import {
+  daysBetween,
+  goalClockProblem,
+  goalSeconds,
+  planDiff,
+  raceInText,
+  seasonOf,
+} from "../../plan.ts";
 import type { PlanSubmission } from "../../planWrite.ts";
 import {
   predictionFor,
@@ -414,19 +421,33 @@ const distanceFields = <M>(h: Html.H<M>, { form, unit }: GoalFormView, send: Sen
             .attrs({
               type: "text",
               inputmode: "decimal",
-              "aria-invalid":
-                form.length !== "" && goalMetres(form, unit) === null ? "true" : undefined,
+              "aria-invalid": lengthProblem(form, unit) === null ? undefined : "true",
+              "aria-label": `Distance ${unit}`,
+              "aria-describedby": LENGTH_NOTE,
             })
             .value(form.length)
             .on("input", ({ value }) => send(GoalMessage.TypedLength({ length: value }))),
+          fieldNote(
+            h,
+            LENGTH_NOTE,
+            lengthProblem(form, unit),
+            isEmpty(form.length) ? "Enter a distance" : null,
+          ),
         )
     : null,
 ];
 
+const LENGTH_NOTE = "goal-length-note";
 const DATE_NOTE = "goal-date-note";
 const TIME_NOTE = "goal-time-note";
 
-/** The note below a field: a problem, or a fact about the value. */
+const isEmpty = (text: string): boolean => Str.trim(text) === "";
+
+/** What is wrong with the typed length, or `null`. An empty field is not wrong yet. */
+const lengthProblem = (form: GoalForm, unit: DistanceUnit): string | null =>
+  isEmpty(form.length) || goalMetres(form, unit) !== null ? null : "Use a number above 0, like 5.5";
+
+/** The note below a field: a problem, what an empty field needs, or a fact about the value. */
 const fieldNote = <M>(h: Html.H<M>, id: string, problem: string | null, fact: string | null) =>
   h.small
     .attrs({ id, "aria-live": "polite" })
@@ -456,7 +477,7 @@ const dateField = <M>(h: Html.H<M>, { form, today }: GoalFormView, send: Send<M>
         h,
         DATE_NOTE,
         problem,
-        form.date === "" || days === null ? null : `in ${raceInText(days)}`,
+        form.date === "" ? "Enter a date" : days === null ? null : `in ${raceInText(days)}`,
       ),
     );
 };
@@ -464,8 +485,7 @@ const dateField = <M>(h: Html.H<M>, { form, today }: GoalFormView, send: Send<M>
 const timeField = <M>(h: Html.H<M>, { form, unit }: GoalFormView, send: Send<M>) => {
   const metres = goalMetres(form, unit);
   const seconds = goalTime(form, unit);
-  const problem =
-    Str.trim(form.time) === "" || metres === null || seconds !== null ? null : "Use h:mm:ss";
+  const problem = isEmpty(form.time) ? null : goalClockProblem(form.time, metres);
   return h.label
     .key("time")
     .class("rr-field")
@@ -488,9 +508,11 @@ const timeField = <M>(h: Html.H<M>, { form, unit }: GoalFormView, send: Send<M>)
         h,
         TIME_NOTE,
         problem,
-        seconds === null || metres === null
-          ? null
-          : `${paceNumber(seconds / (metres / 1000), unit)} /${unit}`,
+        isEmpty(form.time)
+          ? "Enter a time"
+          : seconds === null || metres === null
+            ? null
+            : `${paceNumber(seconds / (metres / 1000), unit)} /${unit}`,
       ),
     );
 };

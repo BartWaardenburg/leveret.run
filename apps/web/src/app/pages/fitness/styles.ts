@@ -3,9 +3,16 @@
  * artboard of the Paper design. Every rule sits
  * under `.rr-fit`, the root of the page, so no other page changes.
  */
+import { screenText } from "../../screenText.ts";
 
 /** The width of the column of the power duration card, in pixels. */
 const SIDE_WIDTH = 436;
+
+/** The width of the load chart in the units of its view box. */
+const LOAD_CHART_WIDTH = 1296;
+
+/** The load chart below this width has room for fewer day labels, in pixels. */
+const NARROW_CHART = 1100;
 
 /** The dark ochre of a new record in the Best Efforts strip. */
 const NEW_RECORD = "#7A5E24";
@@ -46,8 +53,14 @@ export const fitnessStyle = `
 .rr-fit-legend-item[data-series="fatigue"] .rr-fit-swatch { width: 14px; height: 1.5px; background: var(--color-deep-heather); }
 .rr-fit-swatch > i { display: block; width: 5px; height: 9px; border-radius: 1.5px; background: var(--color-olive); }
 .rr-fit-swatch > i + i { background: var(--color-ochre); }
-.rr-fit-chart-frame { min-width: 720px; }
-.rr-fit-chart { display: block; width: 100%; height: auto; }
+.rr-fit-chart-frame { display: flex; min-width: 720px; container: load-chart / inline-size; }
+.rr-fit-chart-frame text { font-size: ${screenText(LOAD_CHART_WIDTH)}; }
+@container load-chart (width < ${NARROW_CHART}px) {
+  .rr-fit-chart-frame text[data-tight] { display: none; }
+}
+.rr-fit-chart-frame svg { display: block; min-width: 0; height: auto; }
+.rr-fit-chart-axis { position: sticky; left: 0; flex: 60 1 0; background: var(--color-surface); }
+.rr-fit-chart { flex: 1236 1 0; }
 
 .rr-fit-row { display: flex; align-items: stretch; gap: 12px; }
 .rr-fit-side { display: flex; flex: 0 0 ${SIDE_WIDTH}px; flex-direction: column; gap: 12px; min-width: 0; }
@@ -136,6 +149,13 @@ a.rr-fit-best-meta:hover { color: var(--color-ink); text-decoration: underline; 
   .rr-fit-hero-spark { display: none; }
   .rr-fit-why-body { flex-direction: column; gap: 12px; }
   .rr-fit-why-checks { flex-basis: auto; }
+}
+
+/* A phone shows the load chart at its own size. */
+@media (max-width: 760px) {
+  .rr-fit-chart-frame { min-width: ${LOAD_CHART_WIDTH}px; }
+  .rr-fit-pd-plot { container-type: inline-size; }
+  .rr-fit-pd-chart text { font-size: ${screenText(404)}; }
 }
 
 @media (max-width: 560px) {

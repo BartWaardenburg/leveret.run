@@ -2,8 +2,9 @@
  * The scheduled runs of one runner (ADR 0011). A run holds a snapshot of its
  * workout and no foreign key, so it outlives the workout and the route.
  * Every write goes through a batch, which the store applies as a whole. A
- * delete leaves its identifier in `deleted_scheduled_runs`, and no write uses
- * that identifier again.
+ * delete leaves its identifier in `deleted_scheduled_runs`, and no other run
+ * gets that identifier. The deleted run stays in `removed_scheduled_runs` for
+ * some days, so a restore can bring it back.
  */
 import {
   type PutScheduledRunRequest,
@@ -55,6 +56,13 @@ import { readWorkout, WorkoutJson } from "./workouts.ts";
 
 /** The number of days after today that the watch gets. */
 const PREPARED_DAYS_AHEAD = 6;
+
+/** The time that a restore can bring back a deleted run: 7 days. */
+const REMOVED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The columns of a scheduled run. `removed_scheduled_runs` has each of them. */
+const RUN_COLUMNS = `id, date, source_json, workout_id, workout_revision, workout_json, route_id,
+  status, run_id, origin, locked, plan_slot, revision, created_at, updated_at, change_seq`;
 
 /** The largest distance in metres and duration in seconds of a run that counts for the speed. */
 const MAX_SPEED_EXTENT = 1e7;
@@ -196,6 +204,18 @@ const deleted = (id: string): PlanWriteError =>
     message: `Scheduled run ${id} was deleted. Create a run with a new identifier.`,
   });
 
+const notRestorable = (id: string): PlanWriteError =>
+  new PlanWriteError({
+    code: "conflict",
+    message: `The store does not have the deleted version of scheduled run ${id}.`,
+  });
+
+const placeTaken = (id: string): PlanWriteError =>
+  new PlanWriteError({
+    code: "conflict",
+    message: `Another scheduled run took the place of scheduled run ${id}.`,
+  });
+
 const invalid = (id: string, message: string): PlanWriteError =>
   new PlanWriteError({ code: "invalid", message: `Scheduled run ${id}: ${message}` });
 
@@ -216,12 +236,18 @@ const keepsPlan = (request: PutScheduledRunRequest, stored: StoredScheduledRun):
   request.routeId === stored.routeId &&
   Equal.equals(request.source, stored.source);
 
+/** Tells if a write changes only the status of a run: a skip, or its end. */
+const changesOnlyStatus = (request: PutScheduledRunRequest, stored: StoredScheduledRun): boolean =>
+  request.link === undefined && keepsPlan(request, stored);
+
 /**
  * The lock after a write that changes a run. A run of the runner needs no
- * lock, because a generation never changes it.
+ * lock, because a generation never changes it. A skipped run needs none for
+ * the same reason, so a skip keeps the lock of before for a restore.
  */
 const nextLock = (request: PutScheduledRunRequest, stored: StoredScheduledRun | null): boolean =>
-  stored?.origin === "plan" && (request.locked ?? true);
+  stored?.origin === "plan" &&
+  (request.locked ?? (changesOnlyStatus(request, stored) ? stored.locked === true : true));
 
 /** Tells if a write asks for the lock that a run of the plan does not have, or for its end. */
 const changesLock = ({ locked }: PutScheduledRunRequest, stored: StoredScheduledRun): boolean =>
@@ -485,11 +511,38 @@ const deletableOf = (
   }
 };
 
+/** Forgets the deleted runs that a restore can no longer bring back. */
+export const forgetRemovedRuns = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec("DELETE FROM removed_scheduled_runs WHERE removed_at <= ?", [nowMs - REMOVED_KEEP_MS]),
+  );
+
+/** Keeps a run for a restore, with the names of the other runs of its day. */
+const keepRemovedRun = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  nowMs: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec(
+      `INSERT INTO removed_scheduled_runs (${RUN_COLUMNS}, removed_at, day_run_ids)
+       SELECT ${RUN_COLUMNS}, ?,
+         (SELECT json_group_array(other.id) FROM scheduled_runs AS other
+          WHERE other.date = scheduled_runs.date AND other.id <> scheduled_runs.id)
+       FROM scheduled_runs WHERE id = ?`,
+      [nowMs, id],
+    ),
+  );
+
 /**
  * Deletes one run. The tombstone closes the identifier, also for a run that
  * the store never had, so a repeat of the delete never removes a later run.
  * A delete from another revision conflicts, also for a row that does not
- * decode, because the client did not see the last change of that run.
+ * decode, because the client did not see the last change of that run. The
+ * store keeps a run that decodes for a restore.
  */
 const deleteOne = <R>(
   sql: UserStoreSql<R>,
@@ -501,18 +554,146 @@ const deleteOne = <R>(
     if ((yield* readDeleteSeq(sql, id)) !== null) {
       return;
     }
-    const stored = deletableOf(yield* readStoredRow(sql, id));
+    const row = yield* readStoredRow(sql, id);
+    const stored = deletableOf(row);
     if (stored !== null && stored.revision !== baseRevision) {
       return yield* conflict(id);
     }
     const changeSeq = yield* incrementChangeSeq(sql);
     yield* moveRunLink(sql, id, stored?.runId, undefined, changeSeq);
+    if (row.state === "readable") {
+      yield* keepRemovedRun(sql, id, nowMs);
+    }
     yield* sql.exec("DELETE FROM scheduled_runs WHERE id = ?", [id]);
     yield* sql.exec(
       "INSERT INTO deleted_scheduled_runs (id, deleted_at, change_seq) VALUES (?, ?, ?)",
       [id, nowMs, changeSeq],
     );
   });
+
+/**
+ * Refuses a restore when another run took the place of the deleted one: its
+ * place in the plan, its recorded run, or its day. A run that was on the day
+ * at the moment of the delete takes no place.
+ */
+const assertPlaceIsFree = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    const others = yield* sql.exec(
+      `SELECT other.id FROM removed_scheduled_runs AS gone JOIN scheduled_runs AS other
+         ON other.plan_slot = gone.plan_slot
+         OR other.run_id = gone.run_id
+         OR (other.date = gone.date
+           AND other.id NOT IN (SELECT value FROM json_each(gone.day_run_ids)))
+       WHERE gone.id = ?`,
+      [id],
+    );
+    if (others.length > 0) {
+      return yield* placeTaken(id);
+    }
+  });
+
+/** The identifier when a row with it exists, else `undefined`. */
+const existing = <R>(
+  sql: UserStoreSql<R>,
+  table: "routes" | "runs",
+  id: string | undefined,
+): Effect.Effect<string | undefined, UserStoreError, R> =>
+  id === undefined
+    ? Effect.succeed(id)
+    : Effect.map(sql.exec(`SELECT id FROM ${table} WHERE id = ?`, [id]), (rows) =>
+        rows.length === 0 ? undefined : id,
+      );
+
+/**
+ * Writes a deleted run back under its identifier with a new revision. The run
+ * leaves out what was deleted after it: a route, or its recorded run, which
+ * makes it planned again. A planned run of today or later follows its saved
+ * workout, and else it keeps its own copy of the workout.
+ */
+const writeRestoredRun = <R>(
+  sql: UserStoreSql<R>,
+  gone: StoredScheduledRun,
+  nowMs: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const { date, id } = gone;
+    const runId = yield* existing(sql, "runs", gone.runId);
+    const status = gone.status === "done" && runId === undefined ? "planned" : gone.status;
+    const today = localDateOf(nowMs, yield* readTimeZone(sql));
+    const snapshot = yield* keptSnapshot(sql, gone, status === "planned" && date >= today);
+    const changeSeq = yield* incrementChangeSeq(sql);
+    yield* sql.exec(
+      `INSERT INTO scheduled_runs (${RUN_COLUMNS})
+       SELECT ${RUN_COLUMNS} FROM removed_scheduled_runs WHERE id = ?`,
+      [id],
+    );
+    yield* sql.exec(
+      `UPDATE scheduled_runs
+       SET workout_revision = ?, workout_json = ?, route_id = ?, status = ?, run_id = ?,
+         revision = revision + 1, updated_at = ?, change_seq = ?
+       WHERE id = ?`,
+      [
+        snapshot.workoutRevision ?? null,
+        yield* encodeJsonField(WorkoutJson, "restoreScheduledRun.workout", snapshot.workout),
+        (yield* existing(sql, "routes", gone.routeId)) ?? null,
+        status,
+        runId ?? null,
+        nowMs,
+        changeSeq,
+        id,
+      ],
+    );
+    yield* moveRunLink(sql, id, undefined, runId, changeSeq);
+    yield* sql.exec("DELETE FROM removed_scheduled_runs WHERE id = ?", [id]);
+    yield* sql.exec("DELETE FROM deleted_scheduled_runs WHERE id = ?", [id]);
+  });
+
+/**
+ * Brings back the run that a delete of `baseRevision` removed. A repeat finds
+ * the run and changes nothing. After a later delete, the repeat names an old
+ * revision and conflicts.
+ */
+const restoreOne = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  baseRevision: number,
+  nowMs: number,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    if ((yield* readStoredRow(sql, id)).state !== "none") {
+      return;
+    }
+    const gone = Arr.head(
+      yield* sql.exec("SELECT * FROM removed_scheduled_runs WHERE id = ? AND revision = ?", [
+        id,
+        baseRevision,
+      ]),
+    );
+    if (Option.isNone(gone)) {
+      return yield* notRestorable(id);
+    }
+    yield* assertPlaceIsFree(sql, id);
+    yield* writeRestoredRun(sql, yield* decodeScheduledRun(gone.value), nowMs);
+  });
+
+/** Applies one operation of a batch. */
+const applyOne = <R>(
+  sql: UserStoreSql<R>,
+  operation: ScheduledRunOperation,
+  nowMs: number,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> => {
+  switch (operation.type) {
+    case "put":
+      return putOne(sql, operation.id, operation.run, nowMs);
+    case "delete":
+      return deleteOne(sql, operation.id, operation.baseRevision, nowMs);
+    case "restore":
+      return restoreOne(sql, operation.id, operation.baseRevision, nowMs);
+  }
+};
 
 /** Refuses a batch that names one scheduled run two times: a repeat of it could not be told apart. */
 const assertOneOperationPerRun = (
@@ -564,10 +745,9 @@ export const applyScheduledRuns = <R>(
     Effect.gen(function* () {
       yield* migrateStore(sql);
       yield* assertOneOperationPerRun(operations);
+      yield* forgetRemovedRuns(sql, nowMs);
       for (const operation of operations) {
-        yield* operation.type === "put"
-          ? putOne(sql, operation.id, operation.run, nowMs)
-          : deleteOne(sql, operation.id, operation.baseRevision, nowMs);
+        yield* applyOne(sql, operation, nowMs);
       }
       const runs: Array<StoredScheduledRun> = [];
       const deletedIds: Array<string> = [];

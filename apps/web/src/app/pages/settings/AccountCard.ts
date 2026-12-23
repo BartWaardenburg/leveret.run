@@ -235,10 +235,7 @@ const signInCard = (
         h.span.class("rr-set-identity-glyph").children(glyph(h, PASSKEY_PATHS, 20)),
         h.div
           .class("rr-set-row-text")
-          .children(
-            h.span.class("rr-set-identity-name").children("Signed in with a passkey"),
-            h.span.class("rr-set-row-detail").children("Face ID, Touch ID or a security key"),
-          ),
+          .children(h.span.class("rr-set-identity-name").children("Signed in with a passkey")),
       ),
     h.div
       .class("rr-set-list-head")
@@ -252,15 +249,8 @@ const signInCard = (
       .children(
         Arr.map([...current, ...others], (session) => sessionRow(h, session, revoking, old)),
       ),
-    h.p.class("rr-set-card-foot").children("No password, no public profile"),
   ];
 };
-
-/** The lock glyph of the privacy summary. */
-const LOCK_PATHS: ReadonlyArray<string> = [
-  "M6 9h8a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z",
-  "M6.8 9V6.3a3.2 3.2 0 0 1 6.4 0V9",
-];
 
 /** The download glyph of the export. */
 const DOWNLOAD_PATHS: ReadonlyArray<string> = [
@@ -325,7 +315,7 @@ const oversizedFact = <M>(h: Html.H<M>, runs: ReadonlyArray<OversizedRun>) =>
           ),
         );
 
-/** The privacy card: what Leveret does not share, the stored data, and the export of all data. */
+/** The privacy card: the stored data and the export of all data. */
 const privacyCard = <M>(
   h: Html.H<M>,
   userId: string,
@@ -338,19 +328,6 @@ const privacyCard = <M>(
     .attr("aria-label", "Privacy & data")
     .children(
       settingsTitle(h, "Privacy & data"),
-      h.div
-        .class("rr-set-privacy")
-        .children(
-          h.span.class("rr-set-privacy-glyph").children(glyph(h, LOCK_PATHS, 18)),
-          h.div
-            .class("rr-set-row-text")
-            .children(
-              h.span.class("rr-set-identity-name").children("Private by default"),
-              h.span
-                .class("rr-set-row-detail")
-                .children("No public profile, no social feed, no ads"),
-            ),
-        ),
       counts === null
         ? null
         : h.dl.class("rr-set-facts").children(h.div(h.dt("Stored"), h.dd(storedText(counts)))),

@@ -11,6 +11,7 @@ import {
 } from "../src/app/pages/review/readouts.ts";
 import { planText } from "../src/app/pages/review/RunRibbon.ts";
 import { targetShares } from "../src/app/pages/review/steps.ts";
+import { IN_WATTS } from "../src/app/units.ts";
 import { workoutDetail } from "./apiFake.ts";
 
 /** A work step of `seconds` with a planned range of `min` to `max` watts. */
@@ -192,18 +193,26 @@ describe("the readouts of a run review", () => {
 
 describe("the plan in the ribbon of a run review", () => {
   it("names the reps, their duration and their shared target", () => {
-    expect(planText(Arr.makeBy(5, (index) => rep(index, 240, 285, 300)))).toBe(
-      "5 x 4 min @ 285\u2013300 W",
-    );
-    expect(planText(Arr.makeBy(2, (index) => rep(index, 240, null, null)))).toBe("2 x 4 min");
-    expect(planText([rep(0, 45, 285, 300)])).toBe("1 x 0:45 @ 285\u2013300 W");
+    expect(
+      planText(
+        Arr.makeBy(5, (index) => rep(index, 240, 285, 300)),
+        IN_WATTS,
+      ),
+    ).toBe("5 x 4 min @ 285\u2013300 W");
+    expect(
+      planText(
+        Arr.makeBy(2, (index) => rep(index, 240, null, null)),
+        IN_WATTS,
+      ),
+    ).toBe("2 x 4 min");
+    expect(planText([rep(0, 45, 285, 300)], IN_WATTS)).toBe("1 x 0:45 @ 285\u2013300 W");
   });
 
   it("names no plan when the reps differ or the run has no reps", () => {
-    expect(planText([rep(0, 240, 285, 300), rep(1, 180, 285, 300)])).toBeNull();
-    expect(planText(Arr.take(steps, 1))).toBeNull();
+    expect(planText([rep(0, 240, 285, 300), rep(1, 180, 285, 300)], IN_WATTS)).toBeNull();
+    expect(planText(Arr.take(steps, 1), IN_WATTS)).toBeNull();
     // The rep of the workout fake has a planned distance and no planned duration.
-    expect(planText(steps)).toBeNull();
-    expect(planText([rep(0, 240, 285, 300), rep(1, 240, 290, 300)])).toBe("2 x 4 min");
+    expect(planText(steps, IN_WATTS)).toBeNull();
+    expect(planText([rep(0, 240, 285, 300), rep(1, 240, 290, 300)], IN_WATTS)).toBe("2 x 4 min");
   });
 });

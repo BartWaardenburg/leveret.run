@@ -165,6 +165,7 @@ describe("a new stretch of a runner who chose miles", () => {
           .expect(HtmlLocator.role("alert"))
           .toHaveText("Distance must be a positive number of mi.");
         yield* play.type(distance, "0.5");
+        yield* play.type(HtmlLocator.label("Gain (m)"), "4");
         yield* play.click(save);
         yield* play.expect(HtmlLocator.role("status")).toExist();
         expect(Arr.drop(yield* stretchPosts(), before)).toMatchObject([{ distanceM: 805 }]);

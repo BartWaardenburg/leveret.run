@@ -13,7 +13,7 @@ import { Workout, WorkoutFamily } from "./Workout.ts";
 import { EntityId, IsoDate, PLAN_ITEMS_VERSION, PlannedTotals } from "./Workouts.ts";
 
 /** The version of the generation rules. A change of a rule or of a number changes it. */
-export const GENERATION_RULES_VERSION = "rules-v2";
+export const GENERATION_RULES_VERSION = "rules-v3";
 
 const Version = Schema.Literal(PLAN_ITEMS_VERSION).check(Schema.isInt());
 
@@ -65,17 +65,22 @@ export const TodaySuggestionDocument = Schema.Struct({
 
 export type TodaySuggestionDocument = typeof TodaySuggestionDocument.Type;
 
-/** What a generation changes in one week. */
+/**
+ * What a generation changes in one week. The load, the long run and the
+ * number are those of the planned runs that the runner did not skip, as the
+ * calendar shows them. The budget of a week is in `plan.blockWeeks`.
+ */
 export const PlanWeekDiff = Schema.Struct({
   weekStart: IsoDate,
   phase: PlanPhase,
   loadBefore: Schema.Finite,
   loadAfter: Schema.Finite,
+  /** The distance of the longest run. 0 when no run has a known distance. */
   longKmBefore: Schema.Finite,
   longKmAfter: Schema.Finite,
   runsBefore: Schema.Int,
   runsAfter: Schema.Int,
-  /** The scheduled runs that the generation does not touch, also the ones that do not read. */
+  /** The runs of `runsAfter` that the generation does not touch, also the ones that do not read. */
   kept: Schema.Int,
   /** The rise of fitness in this week with the plan, in points. */
   fitnessRise: Schema.Finite,

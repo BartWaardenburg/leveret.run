@@ -98,8 +98,8 @@ const isStoredOperation = (
   runs: ReadonlyArray<ScheduledRun>,
 ): boolean => {
   const stored = runWith(runs, operation.id);
-  if (operation.type === "delete") {
-    return stored === null;
+  if (operation.type !== "put") {
+    return (stored === null) === (operation.type === "delete");
   }
   const { date, source, routeId } = operation.run;
   return (
@@ -179,6 +179,27 @@ export const replacedRun = (
 ): ScheduledRun | null => {
   const [first, ...others] = plannedOn(runs, date);
   return first === undefined || others.length > 0 ? null : first;
+};
+
+/** A planned run at the revision that the runner saw. */
+export const SeenRun = Schema.Struct({ id: Schema.String, revision: Schema.Int });
+
+type SeenRun = typeof SeenRun.Type;
+
+/** The run that a new run on a day replaces, as the runner sees it now. */
+export const seenOn = (runs: ReadonlyArray<ScheduledRun>, date: string): SeenRun | null => {
+  const run = replacedRun(runs, date);
+  return run === null ? null : { id: run.id, revision: run.revision };
+};
+
+/** Tells if a new run on a day replaces a run that the runner did not see. */
+export const replacesUnseen = (
+  runs: ReadonlyArray<ScheduledRun>,
+  date: string,
+  seen: SeenRun | null,
+): boolean => {
+  const now = seenOn(runs, date);
+  return now !== null && (now.id !== seen?.id || now.revision !== seen.revision);
 };
 
 /** A new run of the week. */

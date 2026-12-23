@@ -15,7 +15,7 @@ import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { type ApiFake, apiRoutes, posted, prepareRoutes, sampleSettings, sent } from "./apiFake.ts";
-import { plannedRun, type PlanServer, planServer, workoutOf } from "./planFake.ts";
+import { keepRuns, plannedRun, type PlanServer, planServer, workoutOf } from "./planFake.ts";
 
 const repsOf = (count: number, revision: number): SavedWorkout => ({
   id: "workout-6",
@@ -262,6 +262,50 @@ describe("a plan from the builder", () => {
         const [first, second] = Arr.map(posted(api), ({ body }) => body);
         expect(second).toBe(first);
         expect(server.runs).toStrictEqual([{ ...thursday, revision: 3 }]);
+      }),
+  );
+
+  builderTest(
+    "says so when another tab changed the replaced run, and replaces it with a second press",
+    { runs: [thursday] },
+    (play, server, api) =>
+      Effect.gen(function* () {
+        yield* play.click(savedCard);
+        yield* play.click(button("Schedule"));
+        yield* play.change(date, thursday.date);
+        yield* play.expect(inSheet("Replace")).toExist();
+        server.runs = [{ ...thursday, revision: 3 }];
+        yield* refresh;
+        yield* play.click(inSheet("Replace"));
+        yield* play
+          .expect(Locator.inside(sheet, HtmlLocator.role("alert")))
+          .toHaveText("Changed elsewhere");
+        expect(posted(api)).toHaveLength(0);
+        yield* play.click(inSheet("Replace"));
+        yield* play.expect(status).toHaveText("Planned");
+        expect(server.runs).toMatchObject([{ id: "plan-thu", revision: 4 }]);
+      }),
+  );
+
+  builderTest(
+    "can go in the week after a lost answer and a removal in another tab",
+    {},
+    (play, server) =>
+      Effect.gen(function* () {
+        yield* play.click(savedCard);
+        yield* play.click(button("Schedule"));
+        yield* play.expect(inSheet("Add to week")).toExist();
+        server.next = "loses the answer";
+        server.reads = false;
+        yield* play.click(inSheet("Add to week"));
+        yield* play.expect(Locator.inside(sheet, HtmlLocator.role("alert"))).toExist();
+        keepRuns(server, []);
+        server.reads = true;
+        yield* refresh;
+        yield* play.click(inSheet("Retry"));
+        yield* play.click(inSheet("Add to week"));
+        yield* play.expect(status).toHaveText("Planned");
+        expect(server.runs).toHaveLength(1);
       }),
   );
 

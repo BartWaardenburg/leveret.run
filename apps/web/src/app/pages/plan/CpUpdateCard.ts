@@ -135,7 +135,7 @@ const updateOf = (
   settings: UserSettings | null,
 ): CpUpdate | null => {
   const cp = report === null ? null : finite(report.latestCpWatts);
-  const change = cpChange(settings, cp);
+  const change = cpChange(settings, report);
   if (report === null || settings === null || change === null) {
     return null;
   }

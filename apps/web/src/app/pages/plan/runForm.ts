@@ -16,7 +16,15 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { changeRun, planRun, replacedRun, swapPartner } from "../../scheduled.ts";
+import {
+  changeRun,
+  planRun,
+  replacedRun,
+  replacesUnseen,
+  SeenRun,
+  seenOn,
+  swapPartner,
+} from "../../scheduled.ts";
 import { templateWorkout } from "../prepare/workoutEdit.ts";
 import { type DayRange, isDayIn } from "./scheduleFields.ts";
 
@@ -40,6 +48,8 @@ export const RunForm = Schema.Struct({
   id: Schema.String,
   /** The scheduled run as the form opened it, or `null` for a new run. Each write has its revision. */
   run: Schema.NullOr(ScheduledRun),
+  /** The run that a new run replaces, as the runner saw it with the choice of the day. */
+  replaces: Schema.NullOr(SeenRun),
   /** The fields as the form opened. */
   opened: RunFields,
   fields: RunFields,
@@ -77,19 +87,39 @@ const openForm = (
   id: string,
   run: ScheduledRun | null,
   fields: RunFields,
-): RunForm => ({ visit, id, run, opened: fields, fields });
+): RunForm => ({ visit, id, run, replaces: null, opened: fields, fields });
 
 /** The template of a new run: the easy run. */
 const NEW_WORKOUT = templateOption("easy");
 
-/** The form of a new run on a day. */
-export const newForm = (visit: number, id: string, date: string): RunForm =>
-  openForm(visit, id, null, {
-    date,
-    workout: NEW_WORKOUT,
-    values: valueTexts(NEW_WORKOUT, {}),
-    routeId: "",
-  });
+/** The form of a new run on a day of the shown runs. */
+export const newForm = (
+  visit: number,
+  id: string,
+  date: string,
+  runs: ReadonlyArray<ScheduledRun>,
+): RunForm =>
+  withSeenDay(
+    openForm(visit, id, null, {
+      date,
+      workout: NEW_WORKOUT,
+      values: valueTexts(NEW_WORKOUT, {}),
+      routeId: "",
+    }),
+    runs,
+  );
+
+/** The form after the runner saw the runs of its day. */
+export const withSeenDay = (form: RunForm, runs: ReadonlyArray<ScheduledRun>): RunForm => ({
+  ...form,
+  replaces: form.run === null ? seenOn(runs, form.fields.date) : null,
+});
+
+/** Tells if the form replaces a run that is new or changed since the runner chose the day. */
+export const replacesNewer = (
+  { run, replaces, fields }: RunForm,
+  runs: ReadonlyArray<ScheduledRun>,
+): boolean => run === null && replacesUnseen(runs, fields.date, replaces);
 
 /** The form of a scheduled run. */
 export const formOf = (visit: number, run: ScheduledRun): RunForm => {
@@ -148,6 +178,16 @@ export const isChanged = (form: RunForm): boolean =>
   hasNewWorkout(form) ||
   form.fields.date !== form.opened.date ||
   form.fields.routeId !== form.opened.routeId;
+
+/** The form on a newer version of its run, with the fields that the runner changed. */
+export const onNewerRun = (form: RunForm, newer: ScheduledRun): RunForm => {
+  const { opened, fields } = form;
+  return withFields(formOf(form.visit, newer), {
+    ...(fields.date === opened.date ? {} : { date: fields.date }),
+    ...(hasNewWorkout(form) ? { workout: fields.workout, values: fields.values } : {}),
+    ...(fields.routeId === opened.routeId ? {} : { routeId: fields.routeId }),
+  });
+};
 
 /** The workout that the form shows, or `null` while a value is not valid. */
 export const chosenWorkout = (

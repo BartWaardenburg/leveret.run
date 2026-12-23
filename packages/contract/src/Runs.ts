@@ -137,6 +137,11 @@ export const RunSummary = Schema.Struct({
   load: Schema.optionalKey(Schema.Finite),
   /** What `load` comes from. An older server does not send it. */
   loadBasis: Schema.optionalKey(RunLoadBasis),
+  /**
+   * The critical power in use on the day of the run, on the scale of its power
+   * source. Absent when there is none, and from an older server.
+   */
+  cpWatts: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
   /** The device that measured the power. An older server does not send it. */
   powerSource: Schema.optionalKey(RunPowerSource),
   /** The family of the run. A FIT import and an unstructured watch run have no family. */

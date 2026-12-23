@@ -102,7 +102,6 @@ const day = (date: string) => Locator.attr("data-date", date);
 const inDay = (date: string, target: Locator.Locator) => Locator.inside(day(date), target);
 const sheet = HtmlLocator.role("dialog");
 const inSheet = (name: string) => Locator.inside(sheet, button(name));
-const changed = Locator.className("rr-cal-changed");
 const cells = Locator.className("rr-num");
 
 /** The texts of the numeric cells of a day: the heads, then the values. */
@@ -487,17 +486,16 @@ describe("a change of the week", () => {
     "POST /scheduled-runs/batch": conflict,
   });
   layer(appTest(elsewhere), { buildPerTest: true })("that another device made first", (it) => {
-    it.effect("loads the new week and says Changed elsewhere for four seconds", () =>
+    it.effect("loads the new week and asks which change to keep", () =>
       Effect.gen(function* () {
         const play = yield* openPlan;
         yield* play.click(inDay("2026-12-24", button(thursdayRun.workout.name)));
         yield* play.click(inSheet("Skip"));
-        yield* play.expect(changed).toHaveText("Changed elsewhere");
         yield* play.expect(inDay("2026-12-26", button(saturdayRun.workout.name))).toExist();
         yield* play.expect(inDay("2026-12-24", button(thursdayRun.workout.name))).toBeAbsent();
+        yield* play.click(inSheet("Use newer run"));
         yield* play.expect(inSheet("Skip")).toBeAbsent();
-        yield* TestClock.adjust("4 seconds");
-        yield* play.expect(changed).toHaveText("");
+        yield* play.expect(inSheet("Use newer run")).toBeAbsent();
       }),
     );
   });

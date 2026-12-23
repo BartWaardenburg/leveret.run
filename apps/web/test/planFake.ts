@@ -40,6 +40,12 @@ type NextWrite =
   | "waits"
   | "never arrives";
 
+/** A deleted run, with the other runs of its day at that time. */
+interface DeletedRun {
+  readonly run: ScheduledRun;
+  readonly dayRunIds: ReadonlyArray<string>;
+}
+
 export interface PlanServer {
   plan: TrainingPlan | null;
   /** The difference of the next generation. A change of its token is a change of the difference. */
@@ -50,6 +56,8 @@ export interface PlanServer {
   candidates: TodaySuggestionDocument["candidates"];
   today: string;
   runs: ReadonlyArray<ScheduledRun>;
+  /** The deleted runs. A put to one of them conflicts, and a restore brings it back. */
+  deleted: ReadonlyArray<DeletedRun>;
   workouts: ReadonlyArray<SavedWorkout>;
   next: NextWrite;
   /** Tells if a read of the list gets an answer. */
@@ -114,12 +122,23 @@ const snapshotOf = (server: PlanServer, { run: { source } }: PutRun): Workout =>
     ? workoutOf(source.templateId, source.values)
     : (withId(server.workouts, source.workoutId)?.workout ?? workoutOf("easy"));
 
+/** Tells if a put changes nothing or only the status of the stored run. */
+const isOnlyStatus = ({ run }: PutRun, stored: ScheduledRun): boolean =>
+  run.link === undefined &&
+  run.date === stored.date &&
+  run.routeId === stored.routeId &&
+  Equal.equals(run.source, stored.source);
+
 /** The origin and the lock after a put. A put without `locked` locks a run of the plan. */
 const originAfter = (
-  { run: { locked } }: PutRun,
+  put: PutRun,
   stored: ScheduledRun | null,
 ): Pick<ScheduledRun, "origin" | "locked"> => {
-  const isLocked = stored?.origin === "plan" ? (locked ?? true) : locked;
+  const { locked } = put.run;
+  const isLocked =
+    stored?.origin === "plan"
+      ? (locked ?? (isOnlyStatus(put, stored) ? stored.locked : true))
+      : locked;
   return {
     ...(stored?.origin === undefined ? {} : { origin: stored.origin }),
     ...(isLocked === true ? { locked: true } : {}),
@@ -149,22 +168,66 @@ const sameRun = (left: ScheduledRun, right: ScheduledRun): boolean =>
   (left.locked ?? false) === (right.locked ?? false) &&
   Equal.equals(left.source, right.source);
 
+type RestoreRun = Extract<ScheduledRunOperation, { readonly type: "restore" }>;
+
+/** The runs after a restore, or `null` when the deleted run has another revision or lost its place. */
+const restored = (
+  server: PlanServer,
+  runs: ReadonlyArray<ScheduledRun>,
+  { id, baseRevision }: RestoreRun,
+): ReadonlyArray<ScheduledRun> | null => {
+  if (withId(runs, id) !== null) {
+    return runs;
+  }
+  const kept = Option.getOrNull(Arr.findFirst(server.deleted, ({ run }) => run.id === id));
+  if (kept === null || kept.run.revision !== baseRevision) {
+    return null;
+  }
+  const { run, dayRunIds } = kept;
+  const isTaken = Arr.some(
+    runs,
+    (other) => other.date === run.date && !Arr.contains(dayRunIds, other.id),
+  );
+  return isTaken ? null : [...runs, { ...run, revision: run.revision + 1 }];
+};
+
+/** The runs after a put, or `null` for a deleted run and for an old revision. */
+const putIn = (
+  server: PlanServer,
+  runs: ReadonlyArray<ScheduledRun>,
+  put: PutRun,
+): ReadonlyArray<ScheduledRun> | null => {
+  if (Arr.some(server.deleted, ({ run }) => run.id === put.id)) {
+    return null;
+  }
+  const stored = withId(runs, put.id);
+  const next = runAfter(server, put, stored);
+  if (stored !== null && sameRun(stored, next)) {
+    return runs;
+  }
+  return stored?.revision === put.run.baseRevision
+    ? [...Arr.filter(runs, ({ id }) => id !== put.id), next]
+    : null;
+};
+
 /** The runs after one operation, or `null` for a write with an old revision. */
 const applied = (
   server: PlanServer,
   runs: ReadonlyArray<ScheduledRun>,
   operation: ScheduledRunOperation,
 ): ReadonlyArray<ScheduledRun> | null => {
-  const stored = withId(runs, operation.id);
-  const others = Arr.filter(runs, ({ id }) => id !== operation.id);
-  if (operation.type === "delete") {
-    return stored === null || stored.revision === operation.baseRevision ? others : null;
+  switch (operation.type) {
+    case "put":
+      return putIn(server, runs, operation);
+    case "restore":
+      return restored(server, runs, operation);
+    case "delete": {
+      const stored = withId(runs, operation.id);
+      return stored === null || stored.revision === operation.baseRevision
+        ? Arr.filter(runs, ({ id }) => id !== operation.id)
+        : null;
+    }
   }
-  const next = runAfter(server, operation, stored);
-  if (stored !== null && sameRun(stored, next)) {
-    return runs;
-  }
-  return stored?.revision === operation.run.baseRevision ? [...others, next] : null;
 };
 
 /** Gives the answer of a write that `store` keeps, as `next` tells. */
@@ -188,6 +251,22 @@ const write = (server: PlanServer, store: () => Answer): Answer => {
   }
 };
 
+/** Stores the runs of the week. A run that is not in them counts as deleted. */
+export const keepRuns = (server: PlanServer, runs: ReadonlyArray<ScheduledRun>): void => {
+  const isGone = (run: ScheduledRun): boolean => withId(runs, run.id) === null;
+  server.deleted = [
+    ...Arr.filter(server.deleted, ({ run }) => isGone(run)),
+    ...Arr.map(Arr.filter(server.runs, isGone), (run) => ({
+      run,
+      dayRunIds: Arr.map(
+        Arr.filter(runs, ({ date }) => date === run.date),
+        ({ id }) => id,
+      ),
+    })),
+  ];
+  server.runs = runs;
+};
+
 const batch = (server: PlanServer, body: string): Answer => {
   const runs = Arr.reduce(
     decodeBatch(body).operations,
@@ -198,8 +277,12 @@ const batch = (server: PlanServer, body: string): Answer => {
   if (runs === null) {
     return conflict;
   }
-  server.runs = runs;
-  return { status: 200, body: { version: 1, runs, deletedIds: [], changeSeq: 12 } };
+  const deletedIds = Arr.map(
+    Arr.filter(server.runs, ({ id }) => withId(runs, id) === null),
+    ({ id }) => id,
+  );
+  keepRuns(server, runs);
+  return { status: 200, body: { version: 1, runs, deletedIds, changeSeq: 12 } };
 };
 
 const putWorkout = (server: PlanServer, id: string, body: string): Answer => {
@@ -385,6 +468,7 @@ export const planServer = (
     candidates: [],
     today: "2026-12-22",
     runs,
+    deleted: [],
     workouts,
     next: "answers",
     reads: true,

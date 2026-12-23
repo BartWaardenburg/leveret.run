@@ -829,6 +829,7 @@ describe("the account card of the settings", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
         yield* play.expect(HtmlLocator.role("region", { name: "Privacy & data" })).toExist();
+        yield* play.expect(Locator.text("No public profile, no social feed, no ads")).toBeAbsent();
         expect(textsOf(play.root.all(banners))).toStrictEqual(
           Arr.makeBy(3, () => "Leveret does not answer.Try again"),
         );

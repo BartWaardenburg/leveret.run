@@ -490,7 +490,8 @@ const pdChart = <M>(h: Html.H<M>, data: PowerDuration) => {
       h.svgText
         .attrs({
           x: String(PD.right),
-          y: String(round(cpY + 12)),
+          y: String(round(cpY + 6)),
+          dy: "0.72em",
           "text-anchor": "end",
           "font-size": "8.5",
           "font-weight": "600",

@@ -4,6 +4,7 @@ import type { PowerSource } from "@leveret/contract/Recording";
 import type { FitnessDailyPoint, FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { seriesThrough } from "@leveret/models/Fitness";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -380,10 +381,14 @@ const latestOf = (
 ): number | null =>
   Option.match(Arr.last(series), { onNone: () => null, onSome: (point) => finite(pick(point)) });
 
-/** The hero card: critical power, fitness, fatigue and form, each with a sparkline of the window. */
+/**
+ * The hero card: critical power, fitness, fatigue and form, each with a
+ * sparkline of the window. `series` ends today, and `days` is its window.
+ */
 const heroCard = <M>(
   h: Html.H<M>,
   value: FitnessReportDocument,
+  series: ReadonlyArray<FitnessDailyPoint>,
   days: ReadonlyArray<FitnessDailyPoint>,
   active: { readonly watts: number; readonly source: "manual" | "fitted" } | null,
   newest: CpRow | null,
@@ -407,11 +412,11 @@ const heroCard = <M>(
     {
       key: "fitness",
       label: "Fitness",
-      value: wholeText(latestOf(value.series, (point) => point.fitness)),
+      value: wholeText(latestOf(series, (point) => point.fitness)),
       unit: null,
       source: null,
       detail: dailyDetail(
-        sevenDayChange(value.series, (point) => point.fitness),
+        sevenDayChange(series, (point) => point.fitness),
         "up",
       ),
       spark: daily((point) => point.fitness),
@@ -420,11 +425,11 @@ const heroCard = <M>(
     {
       key: "fatigue",
       label: "Fatigue",
-      value: wholeText(latestOf(value.series, (point) => point.fatigue)),
+      value: wholeText(latestOf(series, (point) => point.fatigue)),
       unit: null,
       source: null,
       detail: dailyDetail(
-        sevenDayChange(value.series, (point) => point.fatigue),
+        sevenDayChange(series, (point) => point.fatigue),
         "load",
       ),
       spark: daily((point) => point.fatigue),
@@ -433,11 +438,11 @@ const heroCard = <M>(
     {
       key: "form",
       label: "Form",
-      value: wholeText(latestOf(value.series, (point) => point.form)),
+      value: wholeText(latestOf(series, (point) => point.form)),
       unit: null,
       source: null,
       detail: dailyDetail(
-        sevenDayChange(value.series, (point) => point.form),
+        sevenDayChange(series, (point) => point.form),
         "neutral",
       ),
       spark: daily((point) => point.form),
@@ -515,8 +520,13 @@ const loadCard = <M>(
         ),
       h.div
         .class("rr-chart-scroll")
-        .attrs({ tabindex: "0", role: "region", "aria-label": "Training load chart" })
-        .children(h.div.class("rr-fit-chart-frame").children(loadChart(h, days, tests, today))),
+        .attrs({
+          tabindex: "0",
+          role: "region",
+          "aria-label": "Training load chart",
+          "data-open": "newest",
+        })
+        .children(loadChart(h, days, tests, today)),
     );
 };
 
@@ -623,6 +633,12 @@ const racePrediction = (
       });
 };
 
+/** The day of the clock and the daily values that run to it. */
+const seriesToday = (value: FitnessReportDocument, state: FitnessState) => {
+  const today = todayOf(state);
+  return { today, series: today === null ? value.series : seriesThrough(value.series, today) };
+};
+
 const report = (
   h: Html.H<FitnessMessage>,
   value: FitnessReportDocument,
@@ -636,15 +652,16 @@ const report = (
   const newestRun = Arr.reduce(runs, 0, (latest, run) => Math.max(latest, run.startedAt));
   const checks = effortEligibility(powerRuns, newestRun);
   const efforts = newestEfforts(powerRuns, newestRow);
-  const days = windowDays(value.series, state.range);
+  const { today, series } = seriesToday(value, state);
+  const days = windowDays(series, state.range);
   const pd = cp === null ? null : powerDuration(rows);
   const active = effectiveCp(state.settings, cp);
   return h.div
     .class("rr-fit-body")
     .children(
-      heroCard(h, value, days, active, newestRow, state.settings?.manualCpSource),
+      heroCard(h, value, series, days, active, newestRow, state.settings?.manualCpSource),
       unreadableNotice(h, "run", value.unreadableIds),
-      days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
+      days.length === 0 ? null : loadCard(h, days, testDays(runs), today),
       dailyTable(h, days, runs),
       h.div
         .class("rr-fit-row")

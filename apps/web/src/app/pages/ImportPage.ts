@@ -76,9 +76,11 @@ const MAX_FIT_BYTES = (MAX_FIT_BASE64_LENGTH / 4) * 3;
 /** Why a chosen file cannot be imported, or `null` when its size is in range. */
 const sizeProblem = (file: File): string | null => {
   if (file.size === 0) {
-    return "The file is empty.";
+    return "The file is empty. Export it again.";
   }
-  return file.size > MAX_FIT_BYTES ? "The file is larger than 12 MB." : null;
+  return file.size > MAX_FIT_BYTES
+    ? "The file is larger than 12 MB. Choose the file of one run."
+    : null;
 };
 
 /** The time that one upload waits for its answer. A repeat gives the stored run. */
@@ -173,7 +175,7 @@ const stravaSummary = <M>(h: Html.H<M>, state: StravaState) => {
       .class("rr-imp-detail")
       .attr("role", "alert")
       .style({ color: colorValue("deepHeather") })
-      .children(`${state.name} could not be read: ${state.reason}`);
+      .children(`${state.name}: ${state.reason}`);
   }
   const rows: ReadonlyArray<readonly [string, number]> = [
     ["Imported", state.imported],
@@ -257,7 +259,9 @@ export const ImportPage = Html.component({
         const chosen = Arr.map(files, (file, index) => ({
           file,
           key: String($.model.nextKey + index),
-          reason: cp.ok ? sizeProblem(file) : "Stryd CP must be a positive number of watts.",
+          reason: cp.ok
+            ? sizeProblem(file)
+            : "The Stryd CP is not a number above 0. Correct it or leave it empty.",
         }));
         const rows = Arr.map(chosen, ({ file, key, reason }): ImportRow => ({
           key,

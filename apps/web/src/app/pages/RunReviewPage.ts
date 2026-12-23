@@ -23,6 +23,7 @@ import {
   routePart,
   type RouteTone,
 } from "@leveret/ui/geometry/route";
+import type { PowerUnit } from "@leveret/ui/geometry/timeSeries";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { computeAerobicDecoupling } from "@leveret/models/Load";
 import { decodePolyline } from "@leveret/models/Route";
@@ -51,7 +52,9 @@ import { compareTable } from "../compareTable.ts";
 import { raceName } from "../prediction.ts";
 import { runClock } from "../days.ts";
 import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
+import { runPowerDisplay } from "../criticalPower.ts";
 import {
+  GetFitness,
   GetRun,
   GetSettings,
   isOld,
@@ -61,12 +64,22 @@ import {
   RunsTag,
   ShoesTag,
   shownRuns,
+  shownSettings,
   shownValue,
   userQueryArgs,
 } from "../leveret.ts";
 import { Writer } from "../pageUser.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
-import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
+import {
+  distanceNumber,
+  distanceText,
+  paceIn,
+  paceNumber,
+  type PowerDisplay,
+  UNIT_HEADS,
+  unitOf,
+  withPowerUnit,
+} from "../units.ts";
 import { plannedCard, plannedLine } from "./review/PlannedCard.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
@@ -74,12 +87,14 @@ import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../
 import { RunControls } from "./RunControls.ts";
 import { canTrim, ReviewMessage, selectionStrip, TrimState } from "./review/RangeInspector.ts";
 import { readoutsRow, ReviewReadouts, reviewReadouts, summaryReadouts } from "./review/readouts.ts";
+import { CHART_WIDTH } from "./review/reviewStyle.ts";
 import { SaveStretchSheet } from "./review/SaveStretchSheet.ts";
 import {
   NO_SHARES,
   type PowerRange,
   reviewSteps,
   sharedRange,
+  shownDetail,
   stepAt,
   stepRange,
   type StepShares,
@@ -90,15 +105,13 @@ import {
   ariaFlag,
   cardHeading,
   familyBadge,
+  raceBadge,
   loading,
   numberCell,
   oldBanner,
   pageHeading,
   readFailure,
 } from "../view.ts";
-
-/** The width of the streams chart, in pixels (Paper: 1296). CSS scales it to the column. */
-const CHART_WIDTH = 1296;
 
 /** The width of the plot area of the streams chart, in pixels. */
 const PLOT_WIDTH = CHART_WIDTH - chartLayout.left - chartLayout.right;
@@ -297,13 +310,23 @@ const stepTargets = (
 const rangeText = (range: PowerRange): string =>
   `${numberText(range.min)}\u2013${numberText(range.max)}`;
 
+/** The units of a review: the unit of its distances and paces, and of its powers. */
+interface ReviewUnits {
+  readonly distance: DistanceUnit;
+  readonly power: PowerUnit;
+}
+
+/** The name of a target with its range, such as `Target 285–300 W`. */
+const targetName = (target: PowerRange | null, unit: PowerUnit): string =>
+  target === null ? "Target" : `Target ${withPowerUnit(rangeText(target), unit)}`;
+
 /**
  * The legend of the streams card, as the Paper review draws it: the target
  * band and the over and under lines. The lane labels name the series.
  */
-const streamLegend = (target: PowerRange | null): ReadonlyArray<LegendEntry> => [
+const streamLegend = (target: PowerRange | null, unit: PowerUnit): ReadonlyArray<LegendEntry> => [
   {
-    name: target === null ? "Target" : `Target ${rangeText(target)} W`,
+    name: targetName(target, unit),
     color: palette.olive,
     mark: "band",
   },
@@ -330,12 +353,15 @@ const targetSide = (step: RunStepResult): TargetSide => {
   return range === null ? "none" : sideOf(finite(step.averagePowerW), range);
 };
 
+/** The smallest room beside the target on a range bar. */
+const BAR_PAD: Readonly<Record<PowerUnit, number>> = { W: 10, "% CP": 4 };
+
 /**
- * The watts that the range bar of a target spans: the target in the middle
+ * The powers that the range bar of a target spans: the target in the middle
  * third, so a power just off the target still shows on the bar.
  */
-const barDomain = (range: PowerRange): PowerRange => {
-  const pad = Math.max(10, range.max - range.min);
+const barDomain = (range: PowerRange, unit: PowerUnit): PowerRange => {
+  const pad = Math.max(BAR_PAD[unit], range.max - range.min);
   return { min: range.min - pad, max: range.max + pad };
 };
 
@@ -365,13 +391,13 @@ const TICK_COLORS: Readonly<Record<TargetSide, string>> = {
 };
 
 /** The target band and the average power of a row: the band in the middle of the bar. */
-const rangeBar = <M>(h: Html.H<M>, range: PowerRange, done: number | null) => {
-  const domain = barDomain(range);
-  const x = (watts: number): number =>
+const rangeBar = <M>(h: Html.H<M>, range: PowerRange, done: number | null, unit: PowerUnit) => {
+  const domain = barDomain(range, unit);
+  const x = (power: number): number =>
     coordinate(
       Math.min(
         RANGE_BAR.width,
-        Math.max(0, ((watts - domain.min) / (domain.max - domain.min)) * RANGE_BAR.width),
+        Math.max(0, ((power - domain.min) / (domain.max - domain.min)) * RANGE_BAR.width),
       ),
     );
   const side = sideOf(done, range);
@@ -431,11 +457,11 @@ const hasTarget = (step: RunStepResult): boolean =>
  * The plan of a step below its name, such as `4:00 @ 285–300 W`. A warm-up,
  * recovery or cool-down without any target reads as easy (`12:00 easy`).
  */
-const stepPlanText = (step: RunStepResult, unit: DistanceUnit): string => {
-  const planned = plannedText(step, unit);
+const stepPlanText = (step: RunStepResult, units: ReviewUnits): string => {
+  const planned = plannedText(step, units.distance);
   const range = stepRange(step);
   if (range !== null) {
-    return `${planned} @ ${rangeText(range)} W`;
+    return `${planned} @ ${withPowerUnit(rangeText(range), units.power)}`;
   }
   return planned === "Open" || step.kind === "work" || hasTarget(step)
     ? planned
@@ -458,14 +484,14 @@ type ColumnAlign = "start" | "end" | "center";
 /** The column heads of the steps table. The unit of a number is in its head. */
 const stepColumns = (
   target: PowerRange | null,
-  unit: DistanceUnit,
+  { distance: unit, power }: ReviewUnits,
 ): ReadonlyArray<readonly [string, ColumnAlign]> => [
   ["Step", "start"],
   ["Time", "end"],
   [UNIT_HEADS[unit], "end"],
   [`Pace /${unit}`, "end"],
-  ["Power W", "end"],
-  [target === null ? "Target W" : `Target ${rangeText(target)} W`, "center"],
+  [`Power ${power}`, "end"],
+  [target === null ? `Target ${power}` : targetName(target, power), "center"],
   ["In", "end"],
   ["Over", "end"],
   ["Under", "end"],
@@ -490,13 +516,13 @@ const stepNameCell = <M>(h: Html.H<M>, kind: RunStepResult["kind"], name: string
  * for a step without any target, and an empty cell for a heart rate or pace
  * target that the API does not name.
  */
-const targetCell = <M>(h: Html.H<M>, step: RunStepResult) => {
+const targetCell = <M>(h: Html.H<M>, step: RunStepResult, unit: PowerUnit) => {
   const range = stepRange(step);
   return h.td
     .class("rr-rv-target")
     .children(
       range !== null
-        ? rangeBar(h, range, finite(step.averagePowerW))
+        ? rangeBar(h, range, finite(step.averagePowerW), unit)
         : hasTarget(step)
           ? null
           : h.span.class("rr-rv-micro").children("No target"),
@@ -511,19 +537,20 @@ const stepRow = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   step: RunStepResult,
-  unit: DistanceUnit,
+  units: ReviewUnits,
 ) => {
+  const unit = units.distance;
   const shares = hasTarget(step) ? stepShares(detail, [step]) : NO_SHARES;
   return h.tr
     .key(String(step.stepIndex))
     .attr("data-kind", step.kind)
     .children(
-      stepNameCell(h, step.kind, step.name, stepPlanText(step, unit)),
+      stepNameCell(h, step.kind, step.name, stepPlanText(step, units)),
       numberCell(h, clockText(step.actualDurationSec)),
       numberCell(h, distanceNumber(step.actualDistanceM, unit)),
       numberCell(h, paceNumber(paceSecPerKm(step.averageSpeedMps), unit)),
       numberCell(h, numberText(step.averagePowerW), true),
-      targetCell(h, step),
+      targetCell(h, step, units.power),
       ...shareCells(h, shares),
       numberCell(h, numberText(step.averageHeartRateBpm)),
     );
@@ -551,8 +578,9 @@ const workTotalRow = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
-  unit: DistanceUnit,
+  units: ReviewUnits,
 ) => {
+  const unit = units.distance;
   const work = Arr.filter(steps, (step) => step.kind === "work");
   if (work.length === 0) {
     return null;
@@ -571,7 +599,9 @@ const workTotalRow = <M>(
         numberCell(h, distanceNumber(metres, unit)),
         numberCell(h, paceNumber(paceOf(seconds, metres), unit)),
         numberCell(h, numberText(power), true),
-        target === null ? h.td() : h.td.class("rr-rv-target").children(rangeBar(h, target, power)),
+        target === null
+          ? h.td()
+          : h.td.class("rr-rv-target").children(rangeBar(h, target, power, units.power)),
         ...shareCells(h, shares),
         numberCell(h, numberText(weightedMean(work, (step) => step.averageHeartRateBpm))),
       ),
@@ -589,7 +619,7 @@ const stepsTable = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
-  unit: DistanceUnit,
+  units: ReviewUnits,
 ) => {
   const shown = Arr.filter(steps, (step) => step.kind !== "recovery");
   const target = sharedRange(Arr.filter(shown, (step) => step.kind === "work"));
@@ -604,7 +634,7 @@ const stepsTable = <M>(
           .children(
             h.thead(
               h.tr(
-                Arr.map(stepColumns(target, unit), ([label, align]) =>
+                Arr.map(stepColumns(target, units), ([label, align]) =>
                   h.th
                     .key(label)
                     .attrs({ scope: "col", "data-align": align })
@@ -613,8 +643,8 @@ const stepsTable = <M>(
                 ),
               ),
             ),
-            h.tbody(Arr.map(shown, (step) => stepRow(h, detail, step, unit))),
-            workTotalRow(h, detail, steps, unit),
+            h.tbody(Arr.map(shown, (step) => stepRow(h, detail, step, units))),
+            workTotalRow(h, detail, steps, units),
           ),
       ),
   );
@@ -657,7 +687,7 @@ const streamsCard = (
   steps: ReadonlyArray<RunStepResult>,
   selection: TimeRange | null,
   touch: TouchGesture,
-  unit: DistanceUnit,
+  units: ReviewUnits,
 ) => {
   const seconds = reviewSeconds(detail);
   const targets = stepTargets(steps);
@@ -665,7 +695,7 @@ const streamsCard = (
   return h.section.class("rr-card", "rr-rv-streams").children(
     h.div.class("rr-rv-card-head").children(
       cardHeading(h, steps.length === 0 ? "Samples" : "Streams"),
-      targets.length === 0 ? null : chartLegend(h, streamLegend(sharedRange(steps))),
+      targets.length === 0 ? null : chartLegend(h, streamLegend(sharedRange(steps), units.power)),
       h.button
         .class("rr-chip", "rr-rv-touch")
         .attrs({ type: "button", "aria-pressed": ariaFlag(touch === "select") })
@@ -685,8 +715,9 @@ const streamsCard = (
               key: "chart",
               props: {
                 title: "Samples",
-                lanes: reviewLanes(detail, unit),
-                distanceUnit: unit,
+                lanes: reviewLanes(detail, units.distance),
+                distanceUnit: units.distance,
+                powerUnit: units.power,
                 sampleSeconds: 1,
                 durationSeconds: seconds,
                 width: CHART_WIDTH,
@@ -1013,7 +1044,7 @@ const inspectorSlot = (
   summary: RangeSummary | null,
   model: ReviewModel,
   unit: DistanceUnit,
-  { old, shown }: PageState,
+  { old, shown, display }: PageState,
 ) => {
   const open =
     model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
@@ -1033,6 +1064,7 @@ const inspectorSlot = (
               failure: model.trimFailure,
             },
             unit,
+            display,
             old,
           ),
       summary === null || !open
@@ -1042,6 +1074,7 @@ const inspectorSlot = (
             props: {
               userId,
               unit,
+              display,
               old,
               shown,
               runId: run.id,
@@ -1064,6 +1097,8 @@ const startLine = (epochMs: number): string =>
 
 /** Tells if the page shows, and if the run is older than its last read, with the banner that says so. */
 interface PageState {
+  /** How the page shows the powers of the run. */
+  readonly display: PowerDisplay;
   readonly shown: boolean;
   readonly old: boolean;
   readonly banner: View.Content<ReviewMessage> | null;
@@ -1071,7 +1106,7 @@ interface PageState {
   readonly incomplete: boolean;
 }
 
-/** The head of the review: the family, the start, the title, the plan and the steady section. */
+/** The head of the review: the family, the race mark, the start, the title, the plan and the steady section. */
 const reviewTitle = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
@@ -1085,6 +1120,7 @@ const reviewTitle = <M>(
         .class("rr-rv-meta")
         .children(
           run.family === undefined ? null : familyBadge(h, run.family),
+          run.isRace === true ? raceBadge(h) : null,
           h.time
             .attr("datetime", isoText(run.startedAt) ?? undefined)
             .children(startLine(runClock(run))),
@@ -1127,7 +1163,7 @@ const review = (
   h: Html.H<ReviewMessage>,
   userId: string,
   detail: RunDetailDocument,
-  earlier: ReadonlyArray<RunSummary>,
+  previous: { readonly run: RunSummary; readonly cpWatts: number | null } | undefined,
   model: ReviewModel,
   unit: DistanceUnit,
   page: PageState,
@@ -1136,7 +1172,11 @@ const review = (
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
   const steps = reviewSteps(detail);
   const readouts = reviewReadouts(detail, steps);
-  const previous = earlier[0];
+  // The tables and the chart show the powers in the unit of the runner. The
+  // ranges, the efficiency and the stored values need watts.
+  const inUnit = shownDetail(detail, page.display);
+  const stepsInUnit = reviewSteps(inUnit);
+  const units: ReviewUnits = { distance: unit, power: page.display.unit };
   return h.article.class("rr-page", "rr-review").children(
     page.banner,
     incompleteLabel(h, page),
@@ -1163,24 +1203,29 @@ const review = (
     // its steps, and the run list has no steps. A run without reps compares
     // the averages of the run list.
     previous === undefined
-      ? readoutsRow(h, readouts, null, unit)
+      ? readoutsRow(h, readouts, null, unit, page.display)
       : readouts.reps.length === 0
         ? readoutsRow(
             h,
             readouts,
-            { runId: previous.id, readouts: summaryReadouts(previous) },
+            {
+              runId: previous.run.id,
+              readouts: summaryReadouts(previous.run),
+              cpWatts: previous.cpWatts,
+            },
             unit,
+            page.display,
           )
         : ReviewReadouts(h, {
-            key: `readouts-${run.id}-${previous.id}`,
-            props: { userId, earlierRunId: previous.id, readouts },
+            key: `readouts-${run.id}-${previous.run.id}`,
+            props: { userId, earlierRunId: previous.run.id, readouts, display: page.display },
           }),
     detail.predictionEffect === undefined ? null : effectRow(h, detail.predictionEffect, unit),
     routeCard(h, detail, steps, summary, unit),
-    streamsCard(h, detail, steps, model.selection, model.touch, unit),
+    streamsCard(h, inUnit, stepsInUnit, model.selection, model.touch, units),
     inspectorSlot(h, userId, run, summary, model, unit, page),
     detail.planned === undefined ? null : plannedCard(h, detail.planned, run, unit),
-    steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
+    steps.length === 0 ? null : stepsTable(h, inUnit, stepsInUnit, units),
   );
 };
 
@@ -1349,15 +1394,20 @@ export const RunReviewPage = Html.component({
                 : readFailure(h, error),
             );
         },
-        onSuccess: ({ value }) =>
-          review(
+        onSuccess: ({ value }) => {
+          const settings = shownSettings(h.queries.settings);
+          const previous = earlierRunsOfFamily(value.run, shownRuns(h.queries.runs) ?? [], 1)[0];
+          return review(
             h,
             h.props.userId,
             value,
-            earlierRunsOfFamily(value.run, shownRuns(h.queries.runs) ?? [], 1),
+            previous === undefined
+              ? undefined
+              : { run: previous, cpWatts: previous.cpWatts ?? null },
             model,
             unitOf(h.queries.settings),
             {
+              display: runPowerDisplay(value.run, settings),
               shown: h.props.shown,
               old: isOld(h.queries.run),
               banner: oldBanner(h, [h.queries.run, h.queries.runs, h.queries.settings]),
@@ -1366,11 +1416,18 @@ export const RunReviewPage = Html.component({
                 value.run.id,
               ),
             },
-          ),
+          );
+        },
       }),
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(GetRun.layer, ListRuns.layer, GetSettings.layer, TrimRun.layer),
+      Layer.mergeAll(
+        GetRun.layer,
+        ListRuns.layer,
+        GetSettings.layer,
+        GetFitness.layer,
+        TrimRun.layer,
+      ),
     ),
   );

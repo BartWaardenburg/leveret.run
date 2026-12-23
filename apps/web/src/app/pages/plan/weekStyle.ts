@@ -11,7 +11,7 @@ export const weekStyle = `
 .rr-cal-pager { display: flex; gap: 6px; margin-left: auto; }
 .rr-cal-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .rr-cal-body { display: grid; grid-template-columns: minmax(0, 1fr) 18.5em; gap: 12px 20px; align-items: start; }
-.rr-cal-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rr-cal-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; container-type: inline-size; }
 .rr-cal-row h3 { margin: 0 0 8px; font-size: 13px; line-height: 1.231; }
 .rr-cal-row h3 span { margin-left: 6px; color: var(--color-muted); font-size: 12px; font-weight: 500; }
 .rr-cal-row ul { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -30,6 +30,8 @@ export const weekStyle = `
 .rr-cal-name:is(a, button:enabled):hover { color: var(--color-deep-olive); text-decoration: underline; }
 .rr-cal-entry[data-state="skipped"] .rr-cal-name { color: var(--color-muted); }
 .rr-cal-route { min-width: 0; color: var(--color-muted); font-size: 12px; overflow-wrap: anywhere; }
+.rr-cal-removed { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 6px; color: var(--color-muted); font-size: 13px; overflow-wrap: anywhere; }
+.rr-cal-removed > span { display: grid; gap: 6px; min-width: 0; }
 .rr-cal-tag { color: var(--color-muted); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-cal-values { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: auto; }
 .rr-cal-bar { display: flex; gap: 1px; height: 8px; border-radius: 2px; overflow: hidden; }
@@ -43,9 +45,18 @@ export const weekStyle = `
 .rr-cal-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.7em, 1fr)); gap: 12px; }
 .rr-cal-params:empty { display: none; }
 .rr-cal-choice .rr-prep-mini { display: block; width: 100%; height: 34px; }
+.rr-cal-versions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; outline: none; }
+.rr-cal-versions p { margin: 0; color: var(--color-deep-heather); font-size: 12px; font-weight: 600; }
 .rr-cal-edit { display: flex; flex-wrap: wrap; gap: 8px; }
 @container (max-width: 89em) {
   .rr-cal-body { grid-template-columns: minmax(0, 1fr); }
+}
+/* Seven narrow days: less space around the values keeps the km and the load inside each card. */
+@container (max-width: 76em) and (min-width: 66.01em) {
+  .rr-cal-row ul { gap: 6px; }
+  .rr-cal-day { padding: 10px 6px; }
+  .rr-cal-volume :is(th, td) { padding-left: 4px; }
+  .rr-cal-volume tbody th { font-size: 11px; }
 }
 @container (max-width: 66em) {
   .rr-cal-row ul { grid-template-columns: minmax(0, 1fr); }
