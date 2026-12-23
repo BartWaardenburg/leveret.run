@@ -216,3 +216,13 @@ export {
 } from "./PredictionHistory.ts";
 
 export { RACE_POWER_TABLE, tenKmPowerShare } from "./RacePowerTable.ts";
+
+export {
+  heldRaceSeconds,
+  type PacedSplit,
+  paceRace,
+  type RaceBalance,
+  raceBalance,
+  type RacePart,
+  type RaceRunner,
+} from "./RaceBalance.ts";
