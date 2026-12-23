@@ -32,12 +32,24 @@ extension PreparedStepTarget {
     /// The zone of `value`, in the unit of the target.
     ///
     /// ``TargetZoneStatus/over`` is always more effort. A pace of fewer seconds than the target is faster, so it is over.
-    /// A missing reading gives ``TargetZoneStatus/none``. The step state machine uses the same bounds for the raw power.
+    /// The watts and the beats count as the runner sees them: as whole numbers. So 300.4 W is in a target of 280 to
+    /// 300 W, and the recording, which holds whole watts, gives the same zone.
+    /// A missing reading gives ``TargetZoneStatus/none``.
     public func zone(of value: Double?) -> TargetZoneStatus {
-        guard let bounds, let value, value.isFinite else { return .none }
+        guard let bounds, let reading = value, reading.isFinite else { return .none }
+        let value = measure == .pace ? reading : reading.rounded()
         if bounds.contains(value) { return .inTarget }
         let isAbove = value > bounds.upperBound
         return isAbove == (measure != .pace) ? .over : .under
+    }
+
+    /// The share of `values` in the target in percent, rounded to 0.1 as `computeInTargetPct` in
+    /// `packages/ingest/src/RecordingCodec.ts` does, or `nil` without a target or a value.
+    public func inTargetPct(of values: [Double]) -> Double? {
+        let zones = values.map(zone(of:)).filter { $0 != .none }
+        guard !zones.isEmpty else { return nil }
+        let inside = zones.filter { $0 == .inTarget }.count
+        return (Double(inside) / Double(zones.count) * 1000).rounded() / 10
     }
 
     /// The place of `value` on a bar from 0 to 1 with the target between 1/3 and 2/3, or `nil` without a reading.

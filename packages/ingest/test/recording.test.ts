@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { RecordingHeader } from "@leveret/contract/Recording";
+import { StepKind } from "@leveret/contract/PreparedRun";
 import { RunSampleColumnsSchema } from "@leveret/contract/Runs";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
@@ -60,6 +61,35 @@ const readRecorderVector = Effect.gen(function* () {
     path.join(import.meta.dirname, "..", "..", "contract", "vectors", "watch-recorder-steps.json"),
   );
   return yield* Schema.decodeEffect(Schema.fromJsonString(RecorderVector))(text);
+});
+
+const InTargetVector = Schema.Struct({
+  cases: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      expected: Schema.Struct({
+        durationSec: Schema.Int,
+        steps: Schema.Array(
+          Schema.Struct({
+            kind: StepKind,
+            actualDurationSec: Schema.Int,
+            inTargetPct: Schema.NullOr(Schema.Finite),
+          }),
+        ),
+      }),
+      encodedBase64: Schema.NonEmptyString,
+    }),
+  ),
+});
+
+/** The vector that `RunInTargetVectorTests.swift` records with the Swift recorder. */
+const readInTargetVector = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs.readFileString(
+    path.join(import.meta.dirname, "..", "..", "contract", "vectors", "run-in-target.json"),
+  );
+  return yield* Schema.decodeEffect(Schema.fromJsonString(InTargetVector))(text);
 });
 
 const base64ToBytes = (encoded: string): Uint8Array => {
@@ -143,6 +173,26 @@ describe("versioned watch recording codec (ADR 0006)", () => {
           actualDistanceM: step.actualDistanceM,
         }));
         expect(steps, testCase.name).toStrictEqual(testCase.expected);
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("gives the time and the share in target that the watch shows", () =>
+    Effect.gen(function* () {
+      const vector = yield* readInTargetVector;
+      expect(vector.cases.length).toBeGreaterThan(0);
+      for (const testCase of vector.cases) {
+        const decoded = yield* decodeRecording(base64ToBytes(testCase.encodedBase64));
+        const summary = summarizeWatchRecording(decoded);
+        expect(summary.durationSec, testCase.name).toBe(testCase.expected.durationSec);
+        expect(
+          Arr.map(summary.stepResults, ({ kind, actualDurationSec, inTargetPct }) => ({
+            kind,
+            actualDurationSec,
+            inTargetPct,
+          })),
+          testCase.name,
+        ).toStrictEqual(testCase.expected.steps);
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   );

@@ -43,7 +43,7 @@
           }
         },
         {
-          "sample": { "elapsedSec": 3, "distanceM": 9, "powerW": 180, "buttonPressed": false },
+          "sample": { "elapsedSec": 3, "distanceM": 9, "powerW": 179.6, "buttonPressed": false },
           "expected": {
             "status": "active",
             "activeStepIndex": 0,

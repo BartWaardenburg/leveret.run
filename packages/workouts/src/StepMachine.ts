@@ -106,14 +106,16 @@ const completedState = (
   remaining: null,
 });
 
+/** The zone of a power reading. The watts count as whole numbers, as the runner sees them. */
 const evaluateZoneStatus = (target: StepTarget, powerW: number | null): TargetZoneStatus => {
   if (target.type !== "power" || powerW === null || !Number.isFinite(powerW)) {
     return "none";
   }
-  if (powerW < target.minWatts) {
+  const watts = Math.round(powerW);
+  if (watts < target.minWatts) {
     return "under";
   }
-  if (powerW > target.maxWatts) {
+  if (watts > target.maxWatts) {
     return "over";
   }
   return "in-target";

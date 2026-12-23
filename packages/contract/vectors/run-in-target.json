@@ -1,0 +1,355 @@
+{
+  "runId": "0195b6e0-7c00-7000-8000-0000000000ab",
+  "device": "Apple Watch",
+  "startedAt": 1797408000000,
+  "cases": [
+    {
+      "name": "only the reps count, and each rep weighs by its time",
+      "steps": [
+        {
+          "name": "Warm-up",
+          "kind": "warmUp",
+          "seconds": 4,
+          "target": {
+            "type": "power",
+            "minWatts": 180,
+            "maxWatts": 220
+          }
+        },
+        {
+          "name": "Rep 1 / 2",
+          "kind": "work",
+          "seconds": 3,
+          "target": {
+            "type": "power",
+            "minWatts": 280,
+            "maxWatts": 300
+          }
+        },
+        {
+          "name": "Recovery",
+          "kind": "recovery",
+          "seconds": 2,
+          "target": {
+            "type": "power",
+            "minWatts": 100,
+            "maxWatts": 150
+          }
+        },
+        {
+          "name": "Rep 2 / 2",
+          "kind": "work",
+          "seconds": 6,
+          "target": {
+            "type": "power",
+            "minWatts": 280,
+            "maxWatts": 300
+          }
+        }
+      ],
+      "samples": [
+        {
+          "elapsedSec": 0,
+          "distanceM": 0,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 1,
+          "distanceM": 4,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 2,
+          "distanceM": 8,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 3,
+          "distanceM": 12,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 4,
+          "distanceM": 16,
+          "powerW": 279.6,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 5,
+          "distanceM": 20,
+          "powerW": 300.4,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 6,
+          "distanceM": 24,
+          "powerW": 300.6,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 7,
+          "distanceM": 28,
+          "powerW": 300,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 8,
+          "distanceM": 32,
+          "powerW": 300,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 9,
+          "distanceM": 36,
+          "powerW": 290,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 10,
+          "distanceM": 40,
+          "powerW": 290,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 11,
+          "distanceM": 44,
+          "powerW": 290,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 12,
+          "distanceM": 48,
+          "powerW": 310,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 13,
+          "distanceM": 52,
+          "powerW": null,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 14,
+          "distanceM": 56,
+          "powerW": 310,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        }
+      ],
+      "expected": {
+        "durationSec": 15,
+        "steps": [
+          {
+            "kind": "warmUp",
+            "actualDurationSec": 4,
+            "inTargetPct": 100
+          },
+          {
+            "kind": "work",
+            "actualDurationSec": 3,
+            "inTargetPct": 66.7
+          },
+          {
+            "kind": "recovery",
+            "actualDurationSec": 2,
+            "inTargetPct": 0
+          },
+          {
+            "kind": "work",
+            "actualDurationSec": 6,
+            "inTargetPct": 60
+          }
+        ],
+        "shownPct": 62
+      },
+      "encodedBase64": "TFZSUgEAsQMAAHsiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIl0sImRldmljZSI6IkFwcGxlIFdhdGNoIiwicG93ZXJTb3VyY2UiOiJwb2QiLCJwcmVwYXJlZFJ1bklkIjoicHJlcGFyZWQtMSIsInJ1bklkIjoiMDE5NWI2ZTAtN2MwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGFiIiwic2FtcGxlUmF0ZUh6IjoxLCJzdGFydGVkQXQiOjE3OTc0MDgwMDAwMDAsInN0ZXBFdmVudHMiOlt7ImVuZGVkQXRTZWMiOjQsImtpbmQiOiJ3YXJtVXAiLCJuYW1lIjoiV2FybS11cCIsInBsYW5uZWREdXJhdGlvblNlYyI6NCwic3RhcnRlZEF0U2VjIjowLCJzdGVwSW5kZXgiOjAsInRhcmdldCI6eyJtYXhXYXR0cyI6MjIwLCJtaW5XYXR0cyI6MTgwLCJ0eXBlIjoicG93ZXIifX0seyJlbmRlZEF0U2VjIjo3LCJraW5kIjoid29yayIsIm5hbWUiOiJSZXAgMSBcLyAyIiwicGxhbm5lZER1cmF0aW9uU2VjIjozLCJzdGFydGVkQXRTZWMiOjQsInN0ZXBJbmRleCI6MSwidGFyZ2V0Ijp7Im1heFdhdHRzIjozMDAsIm1pbldhdHRzIjoyODAsInR5cGUiOiJwb3dlciJ9fSx7ImVuZGVkQXRTZWMiOjksImtpbmQiOiJyZWNvdmVyeSIsIm5hbWUiOiJSZWNvdmVyeSIsInBsYW5uZWREdXJhdGlvblNlYyI6Miwic3RhcnRlZEF0U2VjIjo3LCJzdGVwSW5kZXgiOjIsInRhcmdldCI6eyJtYXhXYXR0cyI6MTUwLCJtaW5XYXR0cyI6MTAwLCJ0eXBlIjoicG93ZXIifX0seyJlbmRlZEF0U2VjIjoxNSwia2luZCI6IndvcmsiLCJuYW1lIjoiUmVwIDIgXC8gMiIsInBsYW5uZWREdXJhdGlvblNlYyI6Niwic3RhcnRlZEF0U2VjIjo5LCJzdGVwSW5kZXgiOjMsInRhcmdldCI6eyJtYXhXYXR0cyI6MzAwLCJtaW5XYXR0cyI6MjgwLCJ0eXBlIjoicG93ZXIifX1dLCJ2ZXJzaW9uIjoxfUxWUkMBAA8AAAAJAAEAAAD/fwACAgICAgICAgICAgICAgEBAAAA/1+QAwAAAKABKAIBABMAACgAAgEAAAD/f6wCAAAAAAAAAAAAAAAAAAAD6AMAAP9/wD4AAAAAAAAAAAAAAAAAAAQBAAAAAAAFCgAAAAAABgoAAAD/fwBQUFBQUFBQUFBQUFBQUAeghgEAAAAIoIYBAAAA"
+    },
+    {
+      "name": "a run of one step with a target counts, also when it is no work step",
+      "steps": [
+        {
+          "name": "Easy",
+          "kind": "warmUp",
+          "seconds": 60,
+          "target": {
+            "type": "heartRate",
+            "minBeatsPerMinute": 140,
+            "maxBeatsPerMinute": 150
+          }
+        }
+      ],
+      "samples": [
+        {
+          "elapsedSec": 0,
+          "distanceM": 0,
+          "powerW": 200,
+          "heartRateBpm": 139.4,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 1,
+          "distanceM": 4,
+          "powerW": 200,
+          "heartRateBpm": 139.5,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 2,
+          "distanceM": 8,
+          "powerW": 200,
+          "heartRateBpm": 150.4,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 3,
+          "distanceM": 12,
+          "powerW": 200,
+          "heartRateBpm": 150.5,
+          "speedMps": 4
+        }
+      ],
+      "expected": {
+        "durationSec": 4,
+        "steps": [
+          {
+            "kind": "warmUp",
+            "actualDurationSec": 4,
+            "inTargetPct": 50
+          }
+        ],
+        "shownPct": 50
+      },
+      "encodedBase64": "TFZSUgEA3wEAAHsiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIl0sImRldmljZSI6IkFwcGxlIFdhdGNoIiwicG93ZXJTb3VyY2UiOiJwb2QiLCJwcmVwYXJlZFJ1bklkIjoicHJlcGFyZWQtMSIsInJ1bklkIjoiMDE5NWI2ZTAtN2MwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGFiIiwic2FtcGxlUmF0ZUh6IjoxLCJzdGFydGVkQXQiOjE3OTc0MDgwMDAwMDAsInN0ZXBFdmVudHMiOlt7ImVuZGVkQXRTZWMiOjQsImtpbmQiOiJ3YXJtVXAiLCJuYW1lIjoiRWFzeSIsInBsYW5uZWREdXJhdGlvblNlYyI6NjAsInN0YXJ0ZWRBdFNlYyI6MCwic3RlcEluZGV4IjowLCJ0YXJnZXQiOnsibWF4QmVhdHNQZXJNaW51dGUiOjE1MCwibWluQmVhdHNQZXJNaW51dGUiOjE0MCwidHlwZSI6ImhlYXJ0UmF0ZSJ9fV0sInZlcnNpb24iOjF9TFZSQwEABAAAAAkAAQAAAA8AAgICAQEAAAAPkAMAAAACAQAAAA+WAgIUAgPoAwAAD8A+AAAABAEAAAAABQoAAAAABgoAAAAPAFBQUAeghgEAAAighgEAAA=="
+    },
+    {
+      "name": "a second without a sample stays in the time",
+      "steps": [
+        {
+          "name": "Tempo",
+          "kind": "work",
+          "seconds": 60,
+          "target": {
+            "type": "pace",
+            "minSecondsPerKilometer": 240,
+            "maxSecondsPerKilometer": 250
+          }
+        }
+      ],
+      "samples": [
+        {
+          "elapsedSec": 0,
+          "distanceM": 0,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 1,
+          "distanceM": 4,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 2,
+          "distanceM": 8,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 4,
+          "distanceM": 16,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 5,
+          "distanceM": 20,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        }
+      ],
+      "expected": {
+        "durationSec": 6,
+        "steps": [
+          {
+            "kind": "work",
+            "actualDurationSec": 6,
+            "inTargetPct": 100
+          }
+        ],
+        "shownPct": 100
+      },
+      "encodedBase64": "TFZSUgEA4wEAAHsiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIl0sImRldmljZSI6IkFwcGxlIFdhdGNoIiwicG93ZXJTb3VyY2UiOiJwb2QiLCJwcmVwYXJlZFJ1bklkIjoicHJlcGFyZWQtMSIsInJ1bklkIjoiMDE5NWI2ZTAtN2MwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGFiIiwic2FtcGxlUmF0ZUh6IjoxLCJzdGFydGVkQXQiOjE3OTc0MDgwMDAwMDAsInN0ZXBFdmVudHMiOlt7ImVuZGVkQXRTZWMiOjYsImtpbmQiOiJ3b3JrIiwibmFtZSI6IlRlbXBvIiwicGxhbm5lZER1cmF0aW9uU2VjIjo2MCwic3RhcnRlZEF0U2VjIjowLCJzdGVwSW5kZXgiOjAsInRhcmdldCI6eyJtYXhTZWNvbmRzUGVyS2lsb21ldGVyIjoyNTAsIm1pblNlY29uZHNQZXJLaWxvbWV0ZXIiOjI0MCwidHlwZSI6InBhY2UifX1dLCJ2ZXJzaW9uIjoxfUxWUkMBAAUAAAAJAAEAAAAfAAICBAIBAQAAAB+QAwAAAAACAQAAAB+sAgAAAAAD6AMAAB/APgAAAAAEAQAAAAAFCgAAAAAGCgAAAB8AUFCgAVAHoIYBAAAIoIYBAAA="
+    },
+    {
+      "name": "a workout without a target has no share",
+      "steps": [
+        {
+          "name": "Easy",
+          "kind": "work",
+          "seconds": 60,
+          "target": {
+            "type": "none"
+          }
+        }
+      ],
+      "samples": [
+        {
+          "elapsedSec": 0,
+          "distanceM": 0,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 1,
+          "distanceM": 4,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        },
+        {
+          "elapsedSec": 2,
+          "distanceM": 8,
+          "powerW": 200,
+          "heartRateBpm": 150,
+          "speedMps": 4
+        }
+      ],
+      "expected": {
+        "durationSec": 3,
+        "steps": [
+          {
+            "kind": "work",
+            "actualDurationSec": 3,
+            "inTargetPct": null
+          }
+        ],
+        "shownPct": null
+      },
+      "encodedBase64": "TFZSUgEAqAEAAHsiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIl0sImRldmljZSI6IkFwcGxlIFdhdGNoIiwicG93ZXJTb3VyY2UiOiJwb2QiLCJwcmVwYXJlZFJ1bklkIjoicHJlcGFyZWQtMSIsInJ1bklkIjoiMDE5NWI2ZTAtN2MwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGFiIiwic2FtcGxlUmF0ZUh6IjoxLCJzdGFydGVkQXQiOjE3OTc0MDgwMDAwMDAsInN0ZXBFdmVudHMiOlt7ImVuZGVkQXRTZWMiOjMsImtpbmQiOiJ3b3JrIiwibmFtZSI6IkVhc3kiLCJwbGFubmVkRHVyYXRpb25TZWMiOjYwLCJzdGFydGVkQXRTZWMiOjAsInN0ZXBJbmRleCI6MCwidGFyZ2V0Ijp7InR5cGUiOiJub25lIn19XSwidmVyc2lvbiI6MX1MVlJDAQADAAAACQABAAAABwACAgEBAAAAB5ADAAACAQAAAAesAgAAA+gDAAAHwD4AAAQBAAAAAAUKAAAAAAYKAAAABwBQUAeghgEAAAighgEAAA=="
+    }
+  ]
+}

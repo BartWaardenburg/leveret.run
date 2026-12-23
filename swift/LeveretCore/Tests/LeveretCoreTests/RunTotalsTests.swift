@@ -40,7 +40,8 @@ private let steps = [
     #expect(totals.averageHeartRateBpm == 150)
     #expect(totals.averageCadenceSpm == 180)
     let share = try #require(totals.inTargetShare)
-    #expect(abs(share - 2.0 / 3.0) < 1e-12)
+    // The share of a step has one decimal in percent, as the server stores it.
+    #expect(abs(share - 0.667) < 1e-12)
 
     let rep = try #require(finished.steps.first { $0.kind == .work })
     #expect(rep.zone == .inTarget)
@@ -64,13 +65,12 @@ private let steps = [
     }
     let finished = try recorder.finish()
     // Heart rate: 2 of 3 readings in the target. Pace: 2 of 3, because a speed of zero has no pace.
-    #expect(RunTotals.of(finished.recording).inTargetShare == 4.0 / 6.0)
+    let share = try #require(RunTotals.of(finished.recording).inTargetShare)
+    #expect(abs(share - 0.667) < 1e-12)
     #expect(finished.steps.map(\.zone) == [.inTarget, .inTarget, .none])
     #expect(finished.steps[0].measuredAverage == finished.steps[0].actualAvgHrBpm)
 }
 
-@Test func aRunWithoutATargetHasNoInTargetShare() throws {
-    var recorder = WatchRunRecorder(identity: identity, steps: [])
 @Test func thePaceOfAStepIsItsDistanceOverItsTime() {
     let step = { (meters: Double, seconds: Int) in
         RunStepResult(
@@ -85,6 +85,8 @@ private let steps = [
     #expect(step(20, 600) == nil)
 }
 
+@Test func aRunWithoutATargetHasNoInTargetShare() throws {
+    var recorder = WatchRunRecorder(identity: identity, steps: [])
     recorder.record(WatchRunSample(elapsedSec: 0, distanceM: 0, powerW: 250))
     recorder.record(WatchRunSample(elapsedSec: 1, distanceM: 3, powerW: 260))
     let totals = RunTotals.of(try recorder.finish().recording)
@@ -98,6 +100,9 @@ private let steps = [
     (Double?.some(280), TargetZoneStatus.inTarget),
     (Double?.some(300), TargetZoneStatus.inTarget),
     (Double?.some(301), TargetZoneStatus.over),
+    (Double?.some(279.6), TargetZoneStatus.inTarget),
+    (Double?.some(300.4), TargetZoneStatus.inTarget),
+    (Double?.some(300.6), TargetZoneStatus.over),
     (Double?.none, TargetZoneStatus.none),
     (Double?.some(.nan), TargetZoneStatus.none),
 ])
