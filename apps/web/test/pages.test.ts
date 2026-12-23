@@ -366,6 +366,22 @@ describe("the server render", () => {
   );
 });
 
+describe("the headers of a page", () => {
+  it.effect.each([
+    ["two slashes", "//other.example/", "/other.example"],
+    ["two slashes and a page", "//other.example/runs/", "/other.example/runs"],
+    ["a backslash", "/\\other.example/", "/other.example"],
+    ["a dot segment", "/..//other.example/", "/other.example"],
+    ["one slash", "/runs/", "/runs"],
+  ] as const)("keeps a redirect from a path with %s on this origin", ([, path, location]) =>
+    Effect.gen(function* () {
+      const { headers, status } = yield* send(path, signedIn().layer);
+      expect(status).toBe(301);
+      expect(headers.get("location")).toBe(location);
+    }),
+  );
+});
+
 describe("the API proxy", () => {
   it.effect("gives the API the address of the browser, so each address has its own limits", () =>
     Effect.gen(function* () {
