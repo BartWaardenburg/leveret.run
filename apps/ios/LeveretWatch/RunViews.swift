@@ -677,10 +677,8 @@ private struct LowerMetricRows: View {
         )
     }
 
-    /// The pace of the open lap after a press in a run without steps, or else of the open kilometer or mile.
     private var lapPace: Double? {
-        guard let lap = session.recorder.openLap else { return session.splitter.lapPaceSecPerKm }
-        return lap.paceSecPerKm(elapsedSec: session.elapsed, distanceM: session.distance)
+        session.recorder.lapPaceSecPerKm(elapsedSec: session.elapsed, distanceM: session.distance, splitter: session.splitter)
     }
 
     var body: some View {

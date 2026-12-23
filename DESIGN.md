@@ -118,6 +118,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - One main number per step: the value of its target, which is power, heart rate or pace. The workout strip shows the position in the workout.
 - The main number never loses a digit, at each case size and text size. The time or the distance left next to it gets smaller first. The label under that number holds its unit, such as `MI LEFT`. A pace has its unit in the target row under it.
 - At a large text size, a live screen lowers the growth of its text until its last row fits the height of the case.
+- `LAP PACE` is the pace of the active step. In an open run, and in a step of 30 minutes or 6 km and longer, it is the pace of the open kilometer or mile. A press of the lap button in an open run starts a new lap.
 - A step without a target shows `No target` in the target row.
 - When the storage is full, the pre-run screen, the live screen and the controls page show that the run has no backup.
 - A step change fills the screen for 3 seconds with one short haptic. It shows the name of the new step, its length as the largest number and its target. The bottom line keeps the power, the pace and the heart rate of the step that ended. The Paper board is A3-03, screen 2. The ground is black, so the always-on screen shows the same picture with less light. A touch or the lap button closes the signal and does not end the new step.

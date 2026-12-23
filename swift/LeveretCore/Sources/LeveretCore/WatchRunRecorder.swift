@@ -130,6 +130,19 @@ public struct WatchOpenLap: Hashable, Sendable {
     }
 }
 
+extension PreparedStep {
+    /// `true` for a step that is long enough for a lap at each kilometer or mile: 30 minutes, or 6 km.
+    ///
+    /// The average of a shorter step, such as a rep of 20 minutes, still moves with the pace of the runner.
+    public var hasAutomaticLaps: Bool {
+        switch end {
+        case let .time(seconds): return seconds >= 1800
+        case let .distance(meters): return meters >= 6000
+        case .button: return false
+        }
+    }
+}
+
 /// A finished run: the recording, its `LVRR` version 1 bytes and the SHA-256 of those bytes.
 public struct FinishedWatchRun: Equatable, Sendable {
     public let recording: WatchRecording
@@ -275,6 +288,20 @@ public struct WatchRunRecorder: Sendable {
         return WatchOpenLap(
             number: openStep.index + 1, startedAtSec: openStep.startedAtSec, startDistanceM: openStep.startDistanceM
         )
+    }
+
+    /// The pace behind the label `LAP PACE` in seconds per kilometer, or `nil` in the first
+    /// ``DistanceSplitter/minimumLapMeters`` of the lap. The Paper board is A3-01.
+    ///
+    /// A lap is the active step of a workout. In an open run it starts at the last press of the lap button, or else at
+    /// the last whole kilometer or mile of `splitter`. A long step also starts a new lap at each kilometer or mile, see
+    /// ``PreparedStep/hasAutomaticLaps``.
+    public func lapPaceSecPerKm(elapsedSec: Double, distanceM: Double, splitter: DistanceSplitter) -> Double? {
+        if let openLap { return openLap.paceSecPerKm(elapsedSec: elapsedSec, distanceM: distanceM) }
+        guard let step = activeStep, let openStep else { return splitter.lapPaceSecPerKm }
+        if step.hasAutomaticLaps, splitter.openSplitStartM > openStep.startDistanceM { return splitter.lapPaceSecPerKm }
+        let lap = WatchOpenLap(number: openStep.index + 1, startedAtSec: openStep.startedAtSec, startDistanceM: openStep.startDistanceM)
+        return lap.paceSecPerKm(elapsedSec: elapsedSec, distanceM: distanceM)
     }
 
     /// Adds one sample and returns the step events that it caused.
