@@ -14,6 +14,7 @@
 		39043C53763D6E5ACF442DFB /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 58028044682DF1FF4393D90A /* LeveretAPI */; };
 		3F8CC20A10D019F4EAC3F6CF /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = C11B99926B357A55FCB8E504 /* LeveretCore */; };
 		66E7362B586820AE711347C6 /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA3399C1BF6362C1D8CD40CA /* LeveretCore */; };
+		6D9C3BD4D9995C6C8B576C6D /* TokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF8FE438A03C814975501B7E /* TokenStore.swift */; };
 		6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 60791F6B162AC58B7C378201 /* LeveretDevice */; };
 		9E36ECA1F11FDBEFED83FB43 /* WatchFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17AEB6C93ADE4E8B6C78F04 /* WatchFormat.swift */; };
 		BE2EA915DDB2852FE2182437 /* LeveretWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8CA23FA82F4B57E60CFE3C69 /* LeveretWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -84,6 +85,7 @@
 		A24F494D9DBBDB4C484391C0 /* LeveretAPI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretAPI; path = ../../swift/LeveretAPI; sourceTree = SOURCE_ROOT; };
 		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
 		D17AEB6C93ADE4E8B6C78F04 /* WatchFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchFormat.swift; path = LeveretWatch/WatchFormat.swift; sourceTree = "<group>"; };
+		EF8FE438A03C814975501B7E /* TokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TokenStore.swift; path = LeveretWatch/TokenStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -180,6 +182,7 @@
 			isa = PBXGroup;
 			children = (
 				69E241A4A071C970D4484E7F /* RunPlan.swift */,
+				EF8FE438A03C814975501B7E /* TokenStore.swift */,
 				D17AEB6C93ADE4E8B6C78F04 /* WatchFormat.swift */,
 				3B67F6768347C7EF0589985E /* WatchPreparedRunFiles.swift */,
 				9F3BDC01953EDCCDCB60D16A /* WatchSettingsStore.swift */,
@@ -444,6 +447,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				08AC1CF4E8A31D951FCA9BCE /* RunPlan.swift in Sources */,
+				6D9C3BD4D9995C6C8B576C6D /* TokenStore.swift in Sources */,
 				9E36ECA1F11FDBEFED83FB43 /* WatchFormat.swift in Sources */,
 				19B1251DAD46A915A081DEA2 /* WatchPreparedRunFiles.swift in Sources */,
 				DD4166ECE92E091E6DEFEBA6 /* WatchSettingsStore.swift in Sources */,

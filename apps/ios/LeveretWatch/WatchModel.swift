@@ -122,10 +122,10 @@ final class WatchModel {
             return UploadQueueSummary(entries: uploads, lastAttempt: lastUploadAttempt, otherAccountCount: otherAccountRecordings)
         }
         return UploadQueueSummary(
-            // A held run of another account counts there, by its journal on disk.
-            heldByteCounts: held.filter { $0.queue.directory == queue.directory }.map(\.run.data.count),
             entries: uploads,
             in: queue,
+            // A held run of another account counts there, by its journal on disk.
+            heldByteCounts: held.filter { $0.queue.directory == queue.directory }.map(\.run.data.count),
             lastAttempt: lastUploadAttempt,
             otherAccountCount: otherAccountRecordings
         )
@@ -147,6 +147,7 @@ final class WatchModel {
         return .queued(uploadStates[runId] ?? .waiting)
     }
 
+    @ObservationIgnored private let tokens = TokenStore()
     @ObservationIgnored private var serverURL: URL?
     @ObservationIgnored private var service: WatchService?
     /// The account of the stored token, or `nil` without a pairing.
@@ -184,8 +185,8 @@ final class WatchModel {
             pairing = .noServer
             return
         }
-        service = WatchService(serverURL: serverURL, token: { TokenStore.read() })
-        switch StoredWatchPairing(hasToken: TokenStore.read() != nil, owner: TokenStore.readOwner()) {
+        service = WatchService(serverURL: serverURL, token: { [tokens] in tokens.read() })
+        switch StoredWatchPairing(hasToken: tokens.read() != nil, owner: tokens.readOwner()) {
         case let .paired(owner):
             pairing = .paired
             activate(owner: owner)
@@ -203,7 +204,7 @@ final class WatchModel {
             activate(owner: owner)
             removePlan()
         case .unpaired:
-            TokenStore.delete()
+            tokens.delete()
             pairing = .unpaired
             removePlan()
             reloadUploads()
@@ -262,7 +263,7 @@ final class WatchModel {
 
     /// Fetches the prepared runs with their routes and keeps them on disk. Without a network the old runs stay.
     func refreshRuns() async {
-        guard let service, let owner, let token = TokenStore.read(), pairing == .paired, !phoneAccount.hidesPlan else { return }
+        guard let service, let owner, let token = tokens.read(), pairing == .paired, !phoneAccount.hidesPlan else { return }
         fetch = .loading
         let epoch = planEpoch
         let request = await library.startRequest()
@@ -353,10 +354,9 @@ final class WatchModel {
     /// An error of the server for one recording does not stop the others. The pass stops when each next recording
     /// would fail too. See `WatchServiceError.stopsUploads`.
     private func uploadPass() async {
-        guard activeRunId == nil, let serverURL, let queue, let owner, let token = TokenStore.read(), pairing == .paired else { return }
+        guard activeRunId == nil, let serverURL, let queue, let owner, let token = tokens.read(), pairing == .paired else { return }
         // The token is fixed for this pass, so a new pairing during an upload cannot send these recordings.
         let uploader = WatchService(serverURL: serverURL, token: { token })
-        isUploading = true
         let awake = AwakeHold(reason: "Upload of the recordings")
         defer { awake.end() }
         reloadUploads()
@@ -543,13 +543,13 @@ final class WatchModel {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         if let outcome = WatchPairingPlan.check(handoff, buildServer: build, ownerId: isPaired ? owner : nil, unpairedAtMs: unpairedAtMs, nowMs: nowMs) { return outcome }
         guard let url = URL(string: handoff.apiBaseURL) else { return .serverMismatch }
-        guard TokenStore.save(token: handoff.sessionToken, owner: handoff.userId) else { return .keychainFailed }
+        guard tokens.save(token: handoff.sessionToken, owner: handoff.userId) else { return .keychainFailed }
         if build == nil { WatchFiles.storeHandoffServer(handoff.apiBaseURL) }
         pairingAttempt += 1
         pairingTask?.cancel()
         pairingTask = nil
         serverURL = url
-        service = WatchService(serverURL: url, token: { TokenStore.read() })
+        service = WatchService(serverURL: url, token: { [tokens] in tokens.read() })
         phoneAccount.link(owner: handoff.userId)
         if owner != handoff.userId { activate(owner: handoff.userId) }
         pairing = .paired
@@ -669,7 +669,7 @@ final class WatchModel {
                 pairing = .failed("Code expired")
                 return
             case let .claimed(token, userId):
-                guard TokenStore.save(token: token, owner: userId) else {
+                guard tokens.save(token: token, owner: userId) else {
                     pairing = .failed("Keychain refused the token")
                     return
                 }
@@ -709,8 +709,8 @@ final class WatchModel {
     ///
     /// A late refusal of an older token does not end a newer session.
     private func endSession(of token: String) {
-        guard pairing == .paired, TokenStore.read() == token else { return }
-        TokenStore.deleteToken()
+        guard pairing == .paired, tokens.read() == token else { return }
+        tokens.deleteToken()
         removePlan()
         uploadStates = uploadStates.filter { if case .refused = $0.value { true } else { false } }
         relayedRunIds = []
@@ -722,21 +722,17 @@ final class WatchModel {
     /// Forgets the token, the account, the prepared runs, the routes and the queue on the request of the runner.
     /// The recordings stay on disk.
     ///
-    /// The watch forgets them at once. The server ends the session now, or later when no answer comes.
-    func unpair() {
-        guard activeRunId == nil else { return }
+    /// The watch forgets them at once. The server ends the session now, or later when no answer comes. Returns `false`
+    /// and keeps the pairing when the Keychain does not store the session for that logout.
+    func unpair() -> Bool {
+        guard activeRunId == nil, let serverURL else { return false }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard tokens.unpair(serverURL: serverURL, nowMs: nowMs) else { return false }
         unpairedByRunner = true
         unpairedAtMs = nowMs
-        if let token = TokenStore.read(), let serverURL {
-            var ended = TokenStore.readEnded()
-            ended.add(.init(token: token, serverURL: serverURL, endedAtMs: nowMs))
-            TokenStore.saveEnded(ended)
-        }
         pairingAttempt += 1
         pairingTask?.cancel()
         pairingTask = nil
-        TokenStore.delete()
         phoneAccount = WatchPhoneAccount()
         removePlan()
         owner = nil
@@ -749,6 +745,7 @@ final class WatchModel {
         fetch = .idle
         reloadUploads()
         Task { await endOldSessions() }
+        return true
     }
 
     /// Ends on the server the sessions that the runner ended with ``unpair()``, each with its own token.
@@ -758,17 +755,16 @@ final class WatchModel {
         guard !isEndingSessions else { return }
         isEndingSessions = true
         defer { isEndingSessions = false }
-        var ended = TokenStore.readEnded()
-        guard !ended.isEmpty else { return }
-        ended.prune(nowMs: Int64(Date().timeIntervalSince1970 * 1000), activeToken: TokenStore.read())
-        TokenStore.saveEnded(ended)
+        guard var ended = tokens.readEnded(), !ended.isEmpty else { return }
+        ended.prune(nowMs: Int64(Date().timeIntervalSince1970 * 1000), activeToken: tokens.read())
+        tokens.saveEnded(ended)
         for session in ended.sessions {
             let service = WatchService(serverURL: session.serverURL, token: { session.token })
             guard (try? await service.endSession()) != nil else { continue }
             // Another unpairing can add a session during the request.
-            var current = TokenStore.readEnded()
+            guard var current = tokens.readEnded() else { continue }
             current.remove(token: session.token)
-            TokenStore.saveEnded(current)
+            tokens.saveEnded(current)
         }
     }
 
