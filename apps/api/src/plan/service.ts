@@ -3,7 +3,7 @@
  * The HTTP API and the MCP tools call these functions, so both give the same
  * documents and the same refusals.
  */
-import { InternalError, type PlanRefusedError } from "@leveret/contract/Errors";
+import { type InternalError, type PlanRefusedError } from "@leveret/contract/Errors";
 import type { GeneratePlanResponse, TodaySuggestionDocument } from "@leveret/contract/Generation";
 import {
   type DeleteScheduledRunResponse,
@@ -34,6 +34,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { identity } from "effect/Function";
 import * as Option from "effect/Option";
+import { failInternal, orInternal } from "../errors/internalError.ts";
 import { daysBetween, isCalendarDate } from "../time/localDate.ts";
 import {
   type ApplyScheduledRunsResult,
@@ -117,9 +118,7 @@ const toCatalogueTemplate = (
   context: PlanContext,
 ): Effect.Effect<CatalogueTemplate, InternalError> =>
   Effect.gen(function* () {
-    const defaultWorkout = yield* instantiate(template.id, {}).pipe(
-      Effect.mapError((error) => new InternalError({ message: error.message })),
-    );
+    const defaultWorkout = yield* instantiate(template.id, {}).pipe(orInternal("plan.catalogue"));
     return {
       id: template.id,
       name: template.name,
@@ -242,8 +241,7 @@ export const scheduleRun = (
 ): Effect.Effect<ScheduledRunResponse, PlanWriteError | InternalError> =>
   Effect.flatMap(applyBatch(plan, userId, [{ type: "put", id, run }]), (result) =>
     Option.match(Arr.head(result.runs), {
-      onNone: () =>
-        Effect.fail(new InternalError({ message: `Scheduled run ${id} is not in the store.` })),
+      onNone: () => failInternal("plan.scheduleRun", `Scheduled run ${id} is not in the store.`),
       onSome: (saved) => Effect.succeed({ version: PLAN_ITEMS_VERSION, run: saved }),
     }),
   );

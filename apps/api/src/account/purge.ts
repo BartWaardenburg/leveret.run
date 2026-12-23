@@ -27,6 +27,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { type AccountsSql, type AccountsStatement, passkeyCheckBucket } from "../auth/store.ts";
+import { orInternal } from "../errors/internalError.ts";
 import type { StoredAccountDeletionState } from "../userStore/schema.ts";
 
 /** The most accounts that one purge run handles. The next run takes the rest. */
@@ -91,9 +92,6 @@ export interface AccountPurgeReport {
   readonly failed: ReadonlyArray<PurgeFailure>;
 }
 
-const toInternal = (error: unknown): InternalError =>
-  Schema.is(InternalError)(error) ? error : new InternalError({ message: String(error) });
-
 const purgeStartedError = (): ConflictError =>
   new ConflictError({
     message: "The account purge already started. The deletion can no longer change.",
@@ -120,7 +118,7 @@ export const enqueueAccountDeletion = (
       [userId, scheduledForMs, nowMs],
     )
     .pipe(
-      Effect.mapError(toInternal),
+      orInternal("purge.enqueueAccountDeletion"),
       Effect.flatMap((rows) =>
         rows.length === 0 ? Effect.fail(purgeStartedError()) : Effect.void,
       ),
@@ -144,7 +142,7 @@ export const restoreAccountDeletion = (
        ON CONFLICT (user_id) DO NOTHING`,
       [userId, scheduledForMs, nowMs],
     )
-    .pipe(Effect.mapError(toInternal));
+    .pipe(orInternal("purge.restoreAccountDeletion"));
 
 /** `true` when a purge run claimed the account or completed its purge. */
 export const accountPurgeStarted = (
@@ -160,7 +158,7 @@ export const accountPurgeStarted = (
     )
     .pipe(
       Effect.map((rows) => rows.length > 0),
-      Effect.mapError(toInternal),
+      orInternal("purge.accountPurgeStarted"),
     );
 
 /**
@@ -176,7 +174,7 @@ export const dequeueAccountDeletion = (
       .execute("DELETE FROM account_deletion_queue WHERE user_id = ? AND status = 'scheduled'", [
         userId,
       ])
-      .pipe(Effect.mapError(toInternal));
+      .pipe(orInternal("purge.dequeueAccountDeletion"));
     if (yield* accountPurgeStarted(sql, userId)) {
       return yield* purgeStartedError();
     }
@@ -206,7 +204,7 @@ const listDue = (
       Effect.flatMap((rows) =>
         Effect.forEach(rows, (row) => Schema.decodeUnknownEffect(QueueRow)(row)),
       ),
-      Effect.mapError(toInternal),
+      orInternal("purge.listDue"),
     );
 
 /**
@@ -227,7 +225,7 @@ const claim = (
     )
     .pipe(
       Effect.map((rows) => rows.length > 0),
-      Effect.mapError(toInternal),
+      orInternal("purge.claim"),
     );
 
 /** Revokes every credential of the account, so no client can write after the claim. */
@@ -248,7 +246,7 @@ const lockAccount = (
         params: [nowMs, userId],
       },
     ])
-    .pipe(Effect.mapError(toInternal));
+    .pipe(orInternal("purge.lockAccount"));
 
 /**
  * Lists and deletes the R2 objects under `prefix` until a list comes back
@@ -271,7 +269,7 @@ const drainObjects = (
       deleted += keys.length;
     }
     return yield* new InternalError({
-      message: `R2 still lists objects under ${prefix} after ${MAX_DRAIN_ROUNDS} delete rounds.`,
+      message: "R2 still lists objects of the account after the last delete round.",
     });
   });
 
@@ -314,7 +312,7 @@ const purgeAccount = (
         },
         { sql: "DELETE FROM account_deletion_queue WHERE user_id = ?", params: [row.user_id] },
       ])
-      .pipe(Effect.mapError(toInternal));
+      .pipe(orInternal("purge.purgeAccount"));
   });
 
 type Outcome = "purged" | "claimed" | "cancelled" | "deferred";
@@ -348,7 +346,7 @@ const handleScheduled = (
         .execute("DELETE FROM account_deletion_queue WHERE user_id = ? AND status = 'scheduled'", [
           row.user_id,
         ])
-        .pipe(Effect.mapError(toInternal));
+        .pipe(orInternal("purge.handleScheduled"));
       return "cancelled";
     }
     if (state.scheduledForMs > nowMs) {
@@ -358,7 +356,7 @@ const handleScheduled = (
            WHERE user_id = ? AND status = 'scheduled'`,
           [state.scheduledForMs, row.user_id],
         )
-        .pipe(Effect.mapError(toInternal));
+        .pipe(orInternal("purge.handleScheduled"));
       return "deferred";
     }
     if (!(yield* claim(backend.sql, row.user_id, nowMs))) {
@@ -400,7 +398,7 @@ const listRecentPurges = (
           ({ user_id: userId }) => userId,
         );
       }),
-      Effect.mapError(toInternal),
+      orInternal("purge.listRecentPurges"),
     );
 
 /** Deletes the objects that landed after the purge of an account. Gives `true` for a late object. */
@@ -416,7 +414,7 @@ const sweepAccount = (
           "UPDATE account_purges SET objects_deleted = objects_deleted + ? WHERE user_id = ?",
           [deleted, userId],
         )
-        .pipe(Effect.mapError(toInternal));
+        .pipe(orInternal("purge.sweepAccount"));
     }
     return deleted > 0;
   });
@@ -444,9 +442,12 @@ export const runAccountPurge = (
     const failed: Array<PurgeFailure> = [];
     for (const row of due) {
       const outcome = yield* Effect.result(
-        row.status === "purging"
-          ? continueClaimed(backend, row, nowMs)
-          : handleScheduled(backend, row, nowMs),
+        Effect.annotateLogs(
+          row.status === "purging"
+            ? continueClaimed(backend, row, nowMs)
+            : handleScheduled(backend, row, nowMs),
+          { userId: row.user_id },
+        ),
       );
       if (outcome._tag === "Failure") {
         failed.push({ userId: row.user_id, message: outcome.failure.message });
@@ -456,7 +457,9 @@ export const runAccountPurge = (
     }
     const swept: Array<string> = [];
     for (const userId of yield* listRecentPurges(backend.sql, nowMs)) {
-      const result = yield* Effect.result(sweepAccount(backend, userId));
+      const result = yield* Effect.result(
+        Effect.annotateLogs(sweepAccount(backend, userId), { userId }),
+      );
       if (result._tag === "Failure") {
         failed.push({ userId, message: result.failure.message });
       } else if (result.success) {

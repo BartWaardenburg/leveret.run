@@ -503,7 +503,7 @@ describe("the scheduled account purge", () => {
       expect(report.failed).toEqual([
         {
           userId: "user-1",
-          message: "R2 still lists objects under user-1/ after 10 delete rounds.",
+          message: "R2 still lists objects of the account after the last delete round.",
         },
       ]);
       expect(yield* queue(sql)).toEqual([

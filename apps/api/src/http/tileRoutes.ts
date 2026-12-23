@@ -71,11 +71,9 @@ const tileCoordinate = (
 const badRequest = (): HttpServerResponse.HttpServerResponse =>
   HttpServerResponse.text("Bad map request.", { status: 400 });
 
-const failed = (error: InternalError): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
-  Effect.as(
-    Effect.logError("Map route failed", error.message),
-    HttpServerResponse.empty({ status: 500 }),
-  );
+/** The backend already logged the cause. */
+const failed = (): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+  Effect.succeed(HttpServerResponse.empty({ status: 500 }));
 
 /**
  * The tiles and glyphs are public, and a map on another origin can load them

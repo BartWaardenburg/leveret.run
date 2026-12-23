@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
+import { orInternal } from "../src/errors/internalError.ts";
 import {
   type AccountPurgeBackend,
   enqueueAccountDeletion,
@@ -103,8 +104,7 @@ const openApi = Effect.gen(function* () {
 
 type Api = Effect.Success<typeof openApi>;
 
-const mapFailure = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, InternalError> =>
-  Effect.mapError(effect, (error) => new InternalError({ message: String(error) }));
+const mapFailure = orInternal("userStore");
 
 /** Each stored run has its two files, and the object store has no other file. */
 const expectOnlyOwnedFiles = ({ call, objects, sql }: Api, runs: number) =>

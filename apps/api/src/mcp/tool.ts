@@ -27,9 +27,9 @@ export interface ToolDefinition<Backend> {
 /** The arguments of a tool without arguments. */
 export const NoArguments = Schema.Struct({});
 
-const invalidArguments = (error: unknown): ToolOutcome => ({
+const invalidArguments = (error: Schema.SchemaError): ToolOutcome => ({
   ok: false,
-  message: `Invalid arguments: ${String(error)}`,
+  message: `Invalid arguments: ${error.message}`,
 });
 
 /** Decodes the arguments, and gives the client a tool error when they do not decode. */

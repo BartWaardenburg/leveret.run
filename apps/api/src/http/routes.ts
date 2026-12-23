@@ -15,7 +15,7 @@ import {
   Unauthorized,
 } from "@leveret/contract/Errors";
 import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
-import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
+import { RECORDING_FORMAT_VERSION, RECORDING_TOO_LONG_TEXT } from "@leveret/contract/Recording";
 import {
   RUN_DOCUMENT_VERSION,
   type RunSampleColumnsDocument,
@@ -32,7 +32,7 @@ import { Shoe } from "@leveret/contract/Shoes";
 import { PersonalStretch } from "@leveret/contract/Stretches";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import {
-  decodeSampleColumns,
+  type DecodeRefusal,
   encodeSampleColumns,
   type RunSampleColumns,
   sha256Hex,
@@ -89,6 +89,7 @@ import {
   restoreAccountDeletion,
 } from "../account/purge.ts";
 import { type AccountsSql, AccountsStoreError } from "../auth/store.ts";
+import { describeError, orInternal } from "../errors/internalError.ts";
 import { noMapTiles } from "../maps/backend.ts";
 import { makeRouteService, type RouteService } from "../routing/service.ts";
 import type { McpTokenService } from "../mcp/tokens.ts";
@@ -119,6 +120,7 @@ import {
   settingsInputProblem,
   toRunSummary,
 } from "./documents.ts";
+import { readRunColumns } from "./runColumns.ts";
 import { clearSessionCookie, makeSessionAuthLayer, setSessionCookie } from "./sessionAuth.ts";
 import type { TileBackend } from "./tileRoutes.ts";
 import { DeletedRunIdError } from "../userStore/schema.ts";
@@ -469,7 +471,10 @@ const detailSteps = (
         ),
         Effect.catch((error) =>
           Effect.as(
-            Effect.logWarning("A recording gives no step targets", { runId: id, error }),
+            Effect.logWarning("A recording gives no step targets", {
+              runId: id,
+              cause: describeError(error),
+            }),
             [],
           ),
         ),
@@ -646,15 +651,9 @@ const ingestParsedRun = (
   },
 ): Effect.Effect<RecordRunResult, InternalError> =>
   Effect.gen(function* () {
-    const originalSha256 = yield* sha256Hex(original.bytes).pipe(
-      Effect.mapError((error) => new InternalError({ message: error.message })),
-    );
-    const encoded = yield* encodeSampleColumns(parsed.columns).pipe(
-      Effect.mapError((error) => new InternalError({ message: error.message })),
-    );
-    const sourceHash = yield* sha256HexString(parsed.sourceId).pipe(
-      Effect.mapError((error) => new InternalError({ message: error.message })),
-    );
+    const originalSha256 = yield* sha256Hex(original.bytes).pipe(orInternal("run.import"));
+    const encoded = yield* encodeSampleColumns(parsed.columns).pipe(orInternal("run.import"));
+    const sourceHash = yield* sha256HexString(parsed.sourceId).pipe(orInternal("run.import"));
     const steady = computeSteadyEfficiency(parsed.columns.powerW, parsed.columns.heartRateBpm);
 
     const summary = {
@@ -833,7 +832,6 @@ const importStravaActivity = (
     if (stored._tag === "Failure") {
       yield* Effect.logWarning("Strava activity import failed", {
         path: activity.path,
-        message: stored.failure.message,
       });
       return stravaResult(activity, "failed", null, "Not stored");
     }
@@ -845,6 +843,19 @@ const importStravaActivity = (
       null,
     );
   });
+
+type RecordingRefusal = DecodeRefusal | "damage";
+
+/**
+ * The answers to a recording that does not decode. The watch shows the text in
+ * at most three short lines and stops the upload, so the text tells when the
+ * run itself is good.
+ */
+const RECORDING_REFUSAL_TEXTS: Readonly<Record<RecordingRefusal, string>> = {
+  damage: "The recording is damaged or incomplete.",
+  version: "The run is safe on your watch. Update the app to upload it.",
+  size: RECORDING_TOO_LONG_TEXT,
+};
 
 /** How long a client may keep the map manifest, in seconds. */
 const MAP_MANIFEST_MAX_AGE = 300;
@@ -981,9 +992,7 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const fitBytes = yield* decodeBase64Bytes(payload.fitBase64).pipe(
-            Effect.mapError(
-              (error) => new BadRequestError({ message: `Invalid fitBase64: ${error.message}` }),
-            ),
+            Effect.mapError(() => new BadRequestError({ message: "The file data is not base64." })),
           );
           const parsed = yield* parseFitBuffer(fitBytes).pipe(
             Effect.mapError((error) => new BadRequestError({ message: error.message })),
@@ -1031,12 +1040,11 @@ export const makeApiRoutes = (
           const session = yield* CurrentSession;
           const recordingBytes = yield* decodeBase64Bytes(payload.recordingBase64).pipe(
             Effect.mapError(
-              (error) =>
-                new BadRequestError({ message: `Invalid recordingBase64: ${error.message}` }),
+              () => new BadRequestError({ message: "The recording data is not base64." }),
             ),
           );
           const computedSha256 = yield* sha256Hex(recordingBytes).pipe(
-            Effect.mapError((error) => new InternalError({ message: error.message })),
+            orInternal("run.uploadRecording"),
           );
           if (computedSha256 !== payload.sha256) {
             return yield* new BadRequestError({
@@ -1045,8 +1053,15 @@ export const makeApiRoutes = (
           }
 
           const decoded = yield* decodeRecording(recordingBytes).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("A recording does not decode", {
+                runId: params.runId,
+                cause: describeError(error),
+              }),
+            ),
             Effect.mapError(
-              (error) => new BadRequestError({ message: `Invalid recording: ${error.message}` }),
+              ({ refusal }) =>
+                new BadRequestError({ message: RECORDING_REFUSAL_TEXTS[refusal ?? "damage"] }),
             ),
           );
           if (decoded.header.runId !== params.runId) {
@@ -1076,7 +1091,7 @@ export const makeApiRoutes = (
 
           const summarized = summarizeWatchRecording(decoded);
           const encodedSamples = yield* encodeSampleColumns(summarized.columns).pipe(
-            Effect.mapError((error) => new InternalError({ message: error.message })),
+            orInternal("run.uploadRecording"),
           );
 
           const recorded = yield* uploadRun(
@@ -1143,15 +1158,7 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const source = yield* requireRunDocument(backend, session.userId, params.runId);
           const { run } = source;
-          const bytes = yield* backend.getRunObject(run.sampleObjectKey);
-          if (bytes === null) {
-            return yield* new InternalError({
-              message: `Sample object missing for run ${params.runId}.`,
-            });
-          }
-          const columns = yield* decodeSampleColumns(bytes).pipe(
-            Effect.mapError((error) => new InternalError({ message: error.message })),
-          );
+          const columns = yield* readRunColumns(backend, run);
           const hasTrim = run.trimStartSec !== null && run.trimEndSec !== null;
           const displayColumns = hasTrim
             ? toContractColumns(
@@ -1223,15 +1230,7 @@ export const makeApiRoutes = (
             session.userId,
             params.runId,
           );
-          const bytes = yield* backend.getRunObject(existing.sampleObjectKey);
-          if (bytes === null) {
-            return yield* new InternalError({
-              message: `Sample object missing for run ${params.runId}.`,
-            });
-          }
-          const originalColumns = yield* decodeSampleColumns(bytes).pipe(
-            Effect.mapError((error) => new InternalError({ message: error.message })),
-          );
+          const originalColumns = yield* readRunColumns(backend, existing);
           const lastElapsed =
             originalColumns.elapsedSec.length > 0
               ? (originalColumns.elapsedSec[originalColumns.elapsedSec.length - 1] ?? 0)
@@ -1311,15 +1310,7 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const source = yield* requireRunDocument(backend, session.userId, params.runId);
           const { run: existing } = source;
-          const bytes = yield* backend.getRunObject(existing.sampleObjectKey);
-          if (bytes === null) {
-            return yield* new InternalError({
-              message: `Sample object missing for run ${params.runId}.`,
-            });
-          }
-          const originalColumns = yield* decodeSampleColumns(bytes).pipe(
-            Effect.mapError((error) => new InternalError({ message: error.message })),
-          );
+          const originalColumns = yield* readRunColumns(backend, existing);
           if (existing.trimStartSec === null && existing.trimEndSec === null) {
             return {
               version: RUN_DOCUMENT_VERSION,
@@ -1848,8 +1839,8 @@ export const makeApiRoutes = (
           const session = yield* requirePasskeyCheck;
           const archive = yield* openArchive(backend, session.userId, query.archive);
           return HttpServerResponse.stream(
-            Stream.tapError(archive.stream, (error) =>
-              Effect.logError("An export archive stopped", error),
+            Stream.tapError(archive.stream, () =>
+              Effect.logError("An export archive stopped", { archive: archive.filename }),
             ),
             {
               contentType: "application/zip",

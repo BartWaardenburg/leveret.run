@@ -22,11 +22,20 @@ export const COLUMN_FORMAT_VERSION = 1;
 
 const MAGIC = [0x4c, 0x56, 0x52, 0x43] as const; // "LVRC"
 
+/**
+ * Why good bytes do not decode: a `version` that this code does not know, or
+ * a `size` above a limit. An error without a reason means damaged bytes.
+ */
+export const DecodeRefusal = Schema.Literals(["version", "size"]);
+
+export type DecodeRefusal = typeof DecodeRefusal.Type;
+
 export class ColumnCodecError extends Schema.TaggedError<ColumnCodecError>()(
   "@leveret/ingest/ColumnCodecError",
   {
     operation: Schema.String,
     message: Schema.String,
+    refusal: Schema.optionalKey(DecodeRefusal),
   },
 ) {}
 
@@ -313,6 +322,7 @@ const parseHeader = (raw: Uint8Array): Effect.Effect<DecodedHeader, ColumnCodecE
       new ColumnCodecError({
         operation: "decodeSampleColumns",
         message: `Unsupported column object version ${version}.`,
+        refusal: "version",
       }),
     );
   }
@@ -414,6 +424,7 @@ export const decodeSampleColumnsRaw = (
       return yield* new ColumnCodecError({
         operation: "decodeSampleColumnsRaw",
         message: `Sample count ${String(sampleCount)} exceeds maximum supported count ${String(MAX_SAMPLE_COUNT)}.`,
+        refusal: "size",
       });
     }
     if (sampleCount > 0 && columnCount === 0) {

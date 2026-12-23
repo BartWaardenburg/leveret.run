@@ -4,7 +4,7 @@
  * 12 characters, so the plaintext leaves the API one time, in the create
  * response. Each tool call adds a row to `mcp_audit`.
  */
-import { ConflictError, InternalError } from "@leveret/contract/Errors";
+import { ConflictError, type InternalError } from "@leveret/contract/Errors";
 import {
   MCP_TOKEN_PREFIX,
   type McpAuditEntry,
@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { randomId, sha256HexString } from "../auth/crypto.ts";
 import type { AccountsSql } from "../auth/store.ts";
+import { failInternal, orInternal } from "../errors/internalError.ts";
 
 /** The number of audit rows that `GET /account/mcp-tokens` returns. */
 const MCP_AUDIT_LIMIT = 50;
@@ -92,15 +93,12 @@ const AuditRow = Schema.Struct({
 
 const TOKEN_COLUMNS = "id, user_id, label, prefix, scopes, created_at, last_used_at, revoked_at";
 
-const toInternal = (error: unknown): InternalError =>
-  Schema.is(InternalError)(error) ? error : new InternalError({ message: String(error) });
-
 const decodeAll = <S extends Schema.Decoder<unknown, never>>(
   schema: S,
   rows: ReadonlyArray<unknown>,
 ): Effect.Effect<ReadonlyArray<S["Type"]>, InternalError> =>
   Effect.forEach(rows, (row) =>
-    Schema.decodeUnknownEffect(schema)(row).pipe(Effect.mapError(toInternal)),
+    Schema.decodeUnknownEffect(schema)(row).pipe(orInternal("mcpTokens.decode")),
   );
 
 const toToken = (row: TokenRow): McpToken => ({
@@ -128,7 +126,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
           tokenId,
           userId,
         ])
-        .pipe(Effect.mapError(toInternal));
+        .pipe(orInternal("mcpTokens.tokenById"));
       const [row] = yield* decodeAll(TokenRow, rows);
       return row ?? null;
     });
@@ -141,9 +139,9 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
     Effect.gen(function* () {
       const rows = yield* sql
         .query("SELECT id FROM mcp_tokens WHERE id = ?", [id])
-        .pipe(Effect.mapError(toInternal));
+        .pipe(orInternal("mcpTokens.create"));
       return yield* rows.length === 0
-        ? toInternal(error)
+        ? failInternal("mcpTokens.create", error)
         : new ConflictError({ message: `MCP token ${id} exists. The API cannot repeat its text.` });
     });
 
@@ -155,7 +153,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
             `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC`,
             [userId],
           )
-          .pipe(Effect.mapError(toInternal));
+          .pipe(orInternal("mcpTokens.list"));
         const auditRows = yield* sql
           .query(
             `SELECT a.id, a.token_id, t.label, a.tool, a.outcome, a.created_at
@@ -165,7 +163,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
              LIMIT ?`,
             [userId, MCP_AUDIT_LIMIT],
           )
-          .pipe(Effect.mapError(toInternal));
+          .pipe(orInternal("mcpTokens.list"));
         const tokens = yield* decodeAll(TokenRow, tokenRows);
         const audit = yield* decodeAll(AuditRow, auditRows);
         return {
@@ -185,11 +183,11 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
         const plaintext = `${MCP_TOKEN_PREFIX}${randomId()}`;
-        const tokenHash = yield* sha256HexString(plaintext).pipe(Effect.mapError(toInternal));
+        const tokenHash = yield* sha256HexString(plaintext).pipe(orInternal("mcpTokens.create"));
         const id = clientId ?? `mcp_${Str.slice(0, 16)(randomId())}`;
         const uniqueScopes = Arr.dedupe(scopes);
         const scopesJson = yield* Schema.encodeUnknownEffect(ScopesJson)(uniqueScopes).pipe(
-          Effect.mapError(toInternal),
+          orInternal("mcpTokens.create"),
         );
         const prefix = Str.slice(0, PREFIX_LENGTH)(plaintext);
         yield* sql
@@ -242,7 +240,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
               params: [randomId(), userId, nowMs, tokenId],
             },
           ])
-          .pipe(Effect.mapError(toInternal));
+          .pipe(orInternal("mcpTokens.revoke"));
         return toToken({ ...existing, revoked_at: nowMs });
       }),
 
@@ -254,7 +252,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
             "UPDATE mcp_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
             [nowMs, userId],
           )
-          .pipe(Effect.mapError(toInternal));
+          .pipe(orInternal("mcpTokens.revokeAll"));
       }),
 
     verify: (plaintext) =>
@@ -262,13 +260,13 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
         if (!isMcpTokenText(plaintext)) {
           return null;
         }
-        const tokenHash = yield* sha256HexString(plaintext).pipe(Effect.mapError(toInternal));
+        const tokenHash = yield* sha256HexString(plaintext).pipe(orInternal("mcpTokens.verify"));
         const rows = yield* sql
           .query(
             `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE token_hash = ? AND revoked_at IS NULL`,
             [tokenHash],
           )
-          .pipe(Effect.mapError(toInternal));
+          .pipe(orInternal("mcpTokens.verify"));
         const row = Arr.head(yield* decodeAll(TokenRow, rows));
         if (Option.isNone(row)) {
           return null;
@@ -276,7 +274,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
         const nowMs = yield* Clock.currentTimeMillis;
         yield* sql
           .execute("UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?", [nowMs, row.value.id])
-          .pipe(Effect.mapError(toInternal));
+          .pipe(orInternal("mcpTokens.verify"));
         return { tokenId: row.value.id, userId: row.value.user_id, scopes: row.value.scopes };
       }),
 
@@ -289,7 +287,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
              VALUES (?, ?, ?, ?, ?, ?)`,
             [randomId(), principal.userId, principal.tokenId, tool, outcome, nowMs],
           )
-          .pipe(Effect.mapError(toInternal));
+          .pipe(orInternal("mcpTokens.recordCall"));
       }),
   };
 };

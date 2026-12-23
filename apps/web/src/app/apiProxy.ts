@@ -1,12 +1,14 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpRouter from "effect/http/HttpRouter";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { PAGE_USER_HEADER, PAGE_USER_PARAMETER } from "./pageUser.ts";
@@ -177,6 +179,20 @@ const isOtherUser = (
     );
 };
 
+/**
+ * The text of a transport failure for the log. Only a request without an
+ * answer names its cause: another cause can quote the body of an answer.
+ */
+const failureText = (error: unknown): string => {
+  if (!HttpClientError.isHttpClientError(error)) {
+    return Predicate.hasProperty(error, "_tag") ? String(error._tag) : "Unknown error";
+  }
+  const { reason } = error;
+  return reason._tag === "TransportError" && Predicate.isError(reason.cause)
+    ? `${reason._tag}: ${reason.cause.message}`
+    : reason._tag;
+};
+
 /** The 401 answer of the contract for a request from a page of another user. */
 const otherUserAnswer = HttpServerResponse.json(
   { _tag: "@leveret/contract/Unauthorized", message: "The session belongs to another user." },
@@ -194,7 +210,7 @@ const otherUserAnswer = HttpServerResponse.json(
  * `sessionToken` field. A write from a page on another origin answers 403
  * and does not reach the API. A request from a page of another user than the
  * user of the session answers 401 and does not reach the API either. A
- * transport failure answers 502.
+ * transport failure answers 502, and the log holds its cause.
  */
 export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
   HttpRouter.use(
@@ -219,8 +235,14 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
                         ),
                       ),
                 ).pipe(
-                  Effect.orElseSucceed(() =>
-                    HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
+                  Effect.catch((error) =>
+                    Effect.as(
+                      Effect.logError("The API gives no answer", {
+                        method,
+                        cause: failureText(error),
+                      }),
+                      HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
+                    ),
                   ),
                 ),
           ),

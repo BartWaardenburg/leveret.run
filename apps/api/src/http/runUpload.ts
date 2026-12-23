@@ -65,7 +65,7 @@ const cleanUp = (
     ? Effect.void
     : Effect.forEach(keys, backend.deleteRunObject, { discard: true }).pipe(
         Effect.andThen(backend.forgetFiles(userId, keys)),
-        Effect.catch((error) => Effect.logWarning("Unused run files stay for now", error)),
+        Effect.catch(() => Effect.logWarning("Unused run files stay for now", { paths: keys })),
       );
 
 /**
@@ -106,7 +106,12 @@ export const uploadRun = <A, E>(
       )
       .pipe(
         Effect.flatMap((free) => Effect.forEach(free, backend.deleteRunObject, { discard: true })),
-        Effect.catch((error) => Effect.logWarning("The files of an upload stay for now", error)),
+        Effect.catch(() =>
+          Effect.logWarning("The files of an upload stay for now", {
+            runId,
+            paths: Arr.map(files, ({ key }) => key),
+          }),
+        ),
       );
     const write = cleanUp(backend, userId, unused).pipe(
       Effect.andThen(
@@ -120,7 +125,10 @@ export const uploadRun = <A, E>(
       Effect.timeoutOrElse({
         duration: UPLOAD_WRITE_LIMIT,
         orElse: () =>
-          Effect.fail(new InternalError({ message: "The upload took too long. Try again." })),
+          Effect.andThen(
+            Effect.logError("The upload of a run took too long", { runId }),
+            Effect.fail(new InternalError({ message: "The upload took too long. Try again." })),
+          ),
       }),
     );
     return yield* write.pipe(

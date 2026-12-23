@@ -1,4 +1,3 @@
-import { InternalError } from "@leveret/contract/Errors";
 import { MAP_MANIFEST_VERSION } from "@leveret/contract/Maps";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -9,6 +8,7 @@ import { apiRoutes } from "../src/http/routes.ts";
 import { tileRoutes } from "../src/http/tileRoutes.ts";
 import { makeTileBackend, type MapTilesStore } from "../src/maps/backend.ts";
 import type { MapTilesConfig } from "../src/maps/config.ts";
+import { TileArchiveError } from "../src/maps/TileArchive.ts";
 import {
   FIXTURE_BOUNDS,
   FIXTURE_MAX_ZOOM,
@@ -38,8 +38,8 @@ const memoryStore = (
   fail = false,
   duringRead: DuringRead = () => Effect.void,
 ): MapTilesStore => {
-  const read = <A>(value: A): Effect.Effect<A, InternalError> =>
-    fail ? Effect.fail(new InternalError({ message: "R2 is down." })) : Effect.succeed(value);
+  const read = <A>(value: A): Effect.Effect<A, TileArchiveError> =>
+    fail ? Effect.fail(new TileArchiveError({ message: "R2 is down." })) : Effect.succeed(value);
   return {
     head: (key) => {
       const object = objects.get(key);
