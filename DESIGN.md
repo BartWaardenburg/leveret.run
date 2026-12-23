@@ -133,6 +133,17 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - No illustration during a run.
 - The target of the step shows in full at each case size and text size, and its numbers never shrink. When space is short, the target bar gets shorter first, then the word `Under`, `In` or `Over` gets smaller, and then the bar goes away. A low battery replaces the bar. When the battery has no space, its text shortens to the percentage, and then the arrow and its colour show the zone without the word.
 
+### Run pages
+
+The Paper boards are A3-02, A3-05 and A3-06. One turn of the Digital Crown goes from the live screen to the next page.
+
+- A workout has the pages up next and rep laps. A workout without reps, or with a step of 30 minutes or 6 km and longer, also has the splits. An open run and a race have the splits only.
+- The Digital Crown always turns the page. A drag moves a table by whole rows, and a sideways swipe from a table opens the controls.
+- A table opens at the live row, which has a sage ground. The unit is in the column head.
+- At a small size, the up next page takes a smaller text first, then closer rows, and then drops the table of the later steps.
+- A total of the time or the distance left shows only when each later step ends in that unit. Otherwise the page shows the number of steps left.
+- A press at a course marker fills the screen for 2 seconds with the split of that marker. The split has the colour of its gap to the goal pace, and the gap of the finish time has its own colour.
+
 ### Route page
 
 The Paper board is A4-01, screens 1 and 3. The page is the third page of a run, and it exists only with a route file on the watch.
