@@ -16,6 +16,7 @@ import { OfflineBanner } from "../../OfflineBanner.ts";
 import { routeFit } from "../../routeFit.ts";
 import { type ScheduleWrite } from "../../scheduled.ts";
 import { distanceNumber, type PowerDisplay } from "../../units.ts";
+import type { ValueText } from "../../view.ts";
 import { writeFailure } from "../../write.ts";
 import {
   chosenWorkout,
@@ -224,14 +225,19 @@ const versionsSheet = <M>(
   );
 };
 
-/** A difference of a distance with its sign, a plain zero, or an empty text without one. */
-const signedDistance = (metres: number | null, unit: DistanceUnit): string => {
-  if (metres === null) {
-    return "";
-  }
+/** A difference of a distance with its sign, or a plain zero. */
+const signedDistance = (metres: number, unit: DistanceUnit): string => {
   const size = distanceNumber(Math.abs(metres), unit, 1);
   return size === distanceNumber(0, unit, 1) ? size : `${metres < 0 ? "\u2212" : "+"}${size}`;
 };
+
+/** A value of the comparison with its mark of an estimate, or an empty cell without a value. */
+const fitCell = (
+  value: number | null | undefined,
+  text: (value: number) => string,
+  estimated: boolean,
+): string | ValueText =>
+  value === null || value === undefined ? "" : { text: text(value), estimated };
 
 /** The estimated distance and time of the workout beside those of the chosen route. */
 const fitTable = <M>(
@@ -242,29 +248,26 @@ const fitTable = <M>(
 ) => {
   const route = Arr.filter(routes, ({ id }) => id === routeId)[0] ?? null;
   const fit = routeFit(workout, route, speedMps);
-  const distance = (metres: number | null, estimated: boolean) =>
-    metres === null ? "" : { text: distanceNumber(metres, unit, 1), estimated };
-  const time = (seconds: number | null, estimated: boolean) =>
-    seconds === null ? "" : { text: clockText(seconds), estimated };
+  const { workout: planned, estimated, route: whole, difference } = fit;
+  const length = (metres: number): string => distanceNumber(metres, unit, 1);
   const rows = [
     {
       name: "Workout",
       cells: [
-        distance(fit.workout.metres, fit.estimated.metres),
-        time(fit.workout.seconds, fit.estimated.seconds),
+        fitCell(planned.metres, length, estimated.metres),
+        fitCell(planned.seconds, clockText, estimated.seconds),
       ],
     },
     {
       name: "Route",
-      cells: [distance(fit.route?.metres ?? null, false), time(fit.route?.seconds ?? null, true)],
+      cells: [fitCell(whole?.metres, length, false), fitCell(whole?.seconds, clockText, true)],
     },
     {
       name: "Difference",
       cells: [
-        fit.difference === null ? "" : signedDistance(fit.difference.metres, unit),
-        fit.difference === null || fit.difference.seconds === null
-          ? ""
-          : signedClock(fit.difference.seconds),
+        fitCell(difference?.metres, (metres) => signedDistance(metres, unit), estimated.metres),
+        // The time of a route is always an estimate, and so is a difference with it.
+        fitCell(difference?.seconds, signedClock, true),
       ],
     },
   ];

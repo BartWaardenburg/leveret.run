@@ -598,18 +598,42 @@ const editableSheet = (
 const isBlocked = ({ form, write }: WeekModel, week: WeekResult): boolean =>
   isOld(week) || (form === null && write._tag === "Sending");
 
-/** Tells if the sheet can open for the route of the page: the week and the routes are read, and no write is open. */
+/** What the page asks of the card. */
+interface AskedPlan {
+  readonly routeId: string | null;
+  readonly shown: boolean;
+}
+
+/** Tells if the page asks for a run on a route, and no write is in the way. */
+const isRouteAsked = ({ routeId, shown }: AskedPlan, { write }: WeekModel): boolean =>
+  shown && routeId !== null && write._tag === "Idle";
+
+/**
+ * Tells if the sheet can open for the route of the page. The first free day
+ * needs the runs of this week and the recorded runs, and the sheet needs the
+ * route.
+ */
 const canOpenRoute = (
-  { routeId, shown }: { readonly routeId: string | null; readonly shown: boolean },
-  { now, write }: WeekModel,
-  { settings, routes, week }: WeekResults,
+  asked: AskedPlan,
+  model: WeekModel,
+  { settings, runs, routes, week }: WeekResults,
 ): boolean =>
-  shown &&
-  routeId !== null &&
-  write._tag === "Idle" &&
-  todayOf(now, settings) !== null &&
+  isRouteAsked(asked, model) &&
+  model.offset === 0 &&
+  todayOf(model.now, settings) !== null &&
   shownValue(week) !== null &&
-  !AsyncResult.isInitial(routes);
+  shownValue(runs) !== null &&
+  shownValue(routes) !== null;
+
+/** Tells if a read failed and there is no earlier value. */
+const isMissing = (read: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
+  AsyncResult.isFailure(read) && shownValue(read) === null;
+
+/** Tells if the sheet for the route of the page cannot open, because a list did not load. */
+const isRouteStuck = (
+  { routeId }: AskedPlan,
+  { runs, routes }: Pick<WeekResults, "runs" | "routes">,
+): boolean => routeId !== null && (isMissing(runs) || isMissing(routes));
 
 /** The link of a day of the week plan, or `null`. */
 const linkOn = ({ sources }: ShownWeek, date: string) =>
@@ -669,9 +693,9 @@ export const WeekTable = Html.component({
   name: "WeekTable",
   props: Schema.Struct({
     userId: Schema.String,
-    /** The weeks of the stored plan, for the load budget. */
     /** The route of the run to plan, or `null`. */
     routeId: Schema.NullOr(Schema.String),
+    /** The weeks of the stored plan, for the load budget. */
     weeks: Schema.Array(PlanBlockWeek),
     shown: Schema.Boolean,
   }),
@@ -731,16 +755,15 @@ export const WeekTable = Html.component({
           shownValue($.queries.routes)?.routes ?? [],
           ({ id }) => id === routeId,
         );
-        const next = $.evolve({ offset: 0 });
         if (today === null) {
-          return next;
+          return $.evolve({});
         }
         const date = firstFreeDay(
           today,
           shownValue($.queries.week)?.runs ?? [],
           shownRuns($.queries.runs) ?? [],
         );
-        return next.run(
+        return $.evolve({}).run(
           MakeId.make().pipe(
             Command.map((id) =>
               WeekMessage.NamedRun({ id, date, routeId: isSaved ? routeId : "" }),
@@ -898,6 +921,12 @@ export const WeekTable = Html.component({
     },
     subscriptions: ({ props, model, queries }) => [
       clockSubscription((now) => WeekMessage.ReadClock({ now })),
+      isRouteAsked(props, model) &&
+        model.offset !== 0 &&
+        Subscription.make(
+          "asked-this-week",
+          Stream.sync(() => WeekMessage.WentToToday()),
+        ),
       canOpenRoute(props, model, queries) &&
         Subscription.make("asked-route", [props.routeId], ([routeId]) =>
           Stream.sync(() => WeekMessage.AskedRoute({ routeId: routeId ?? "" })),
@@ -920,6 +949,9 @@ export const WeekTable = Html.component({
         .children(
           weekHead(h, model, shownValue(week), todayOf(model.now, settings)),
           oldBanner(h, [week, workouts, routes]),
+          isRouteStuck(h.props, h.queries)
+            ? OfflineBanner(h, { key: "route", props: { loss: "list" } })
+            : null,
           unreadableNotice(h, "plannedRun", unreadableIds),
           shown === null
             ? noWeek(h, AsyncResult.isFailure(week))

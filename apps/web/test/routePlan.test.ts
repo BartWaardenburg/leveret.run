@@ -14,7 +14,14 @@ import { DeviceTimeZone } from "../src/app/days.ts";
 import { routeFit, secondsAt } from "../src/app/routeFit.ts";
 import { firstFreeDay } from "../src/app/pages/plan/week.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiRoutes, prepareRoutes, sampleRoute, sampleRun, sampleSettings } from "./apiFake.ts";
+import {
+  type Answer,
+  apiRoutes,
+  prepareRoutes,
+  sampleRoute,
+  sampleRun,
+  sampleSettings,
+} from "./apiFake.ts";
 import { plannedRun, type PlanServer, planServer, workoutOf } from "./planFake.ts";
 
 const TODAY = "2026-12-22";
@@ -27,7 +34,24 @@ interface Runner {
   readonly url: string;
   readonly speedMps?: number;
   readonly settings?: Partial<UserSettings>;
+  readonly scheduled?: PlanServer["runs"];
+  /** The answers on some paths, in place of the usual ones. */
+  readonly answers?: Readonly<Record<string, Answer | ReadonlyArray<Answer>>>;
 }
+
+const failed: Answer = {
+  status: 500,
+  body: { _tag: "@leveret/contract/InternalError", message: "Internal error." },
+};
+
+const routesAnswer = (speedMps: number | undefined): Answer => ({
+  status: 200,
+  body: {
+    version: 1,
+    routes: [sampleRoute],
+    ...(speedMps === undefined ? {} : { averageSpeedMps: speedMps }),
+  },
+});
 
 const openApp = Effect.gen(function* () {
   yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10));
@@ -38,31 +62,25 @@ type Play = Effect.Success<typeof openApp>;
 
 const pageTest = <E>(
   name: string,
-  { url, speedMps, settings }: Runner,
+  { url, speedMps, settings, scheduled = [], answers = {} }: Runner,
   test: (
     play: Play,
     server: PlanServer,
   ) => Effect.Effect<void, E, TestHost.TestHost | Router.Router>,
 ): void => {
-  const server = planServer([]);
+  const server = planServer(scheduled);
   const services = Layer.mergeAll(
     Router.memory({ routes: AppRoute, url }),
     AtomRegistry.layer,
     apiRoutes({
       ...prepareRoutes,
       ...server.routes,
-      "/routes": {
-        status: 200,
-        body: {
-          version: 1,
-          routes: [sampleRoute],
-          ...(speedMps === undefined ? {} : { averageSpeedMps: speedMps }),
-        },
-      },
+      "/routes": routesAnswer(speedMps),
       "/settings": {
         status: 200,
         body: { version: 1, settings: { ...sampleSettings, ...settings } },
       },
+      ...answers,
     }).layer,
     Layer.succeed(DeviceTimeZone, "UTC"),
   ).pipe(Layer.provideMerge(TestHost.layer()));
@@ -143,7 +161,7 @@ describe("Plan run", () => {
         yield* play
           .expect(fit)
           .toHaveText(
-            /RunDistance kmTimeWorkoutestimated ~[\d.]+[\d:]+Route10\.2estimated ~56:40Difference/u,
+            /RunDistance kmTimeWorkoutestimated ~[\d.]+[\d:]+Route10\.2estimated ~56:40Differenceestimated ~[+\u2212][\d.]+estimated ~[+\u2212][\d:]+$/u,
           );
         yield* play.click(inDialog(HtmlLocator.role("button", { name: "Add to week" })));
         yield* play.expect(fit).toBeAbsent();
@@ -170,5 +188,68 @@ describe("Plan run", () => {
     "opens the sheet without a route that is gone",
     { url: "/plan?route=route_gone", speedMps: 3 },
     (play) => play.expect(fit).toHaveText(/^RunDistance kmTimeWorkout[^A-Z]*$/u),
+  );
+});
+
+describe("Plan run before each list has loaded", () => {
+  const url = `/plan?route=${sampleRoute.id}`;
+  const date = inDialog(HtmlLocator.label("Date"));
+  const week = HtmlLocator.role("region", { name: "Weekly calendar" });
+  const retry = Locator.inside(week, HtmlLocator.role("button", { name: "Retry" }));
+  const recordedToday: Answer = {
+    status: 200,
+    body: { version: 1, runs: [{ ...sampleRun, localDate: TODAY }] },
+  };
+
+  pageTest(
+    "waits for the recorded runs, so the day of a recorded run is not free",
+    { url, speedMps: 3, answers: { "/runs": { ...recordedToday, delay: 1000 } } },
+    (play) =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("500 millis");
+        yield* play.expect(week).toExist();
+        yield* play.expect(fit).toBeAbsent();
+        yield* TestClock.adjust("2 seconds");
+        yield* play.expect(date).toHaveValue("2026-12-23");
+      }),
+  );
+
+  pageTest(
+    "shows that the recorded runs did not load, and opens after a retry",
+    { url, speedMps: 3, answers: { "/runs": [failed, recordedToday] } },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(Locator.inside(week, Locator.text("Not loaded"))).toExist();
+        yield* play.expect(fit).toBeAbsent();
+        yield* play.click(retry);
+        yield* play.expect(date).toHaveValue("2026-12-23");
+      }),
+  );
+
+  pageTest(
+    "shows that the routes did not load, and opens with the route after a retry",
+    { url, answers: { "/routes": [failed, routesAnswer(3)] } },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(Locator.inside(week, Locator.text("Not loaded"))).toExist();
+        yield* play.expect(fit).toBeAbsent();
+        yield* play.click(retry);
+        yield* play.expect(fit).toHaveText(/Route10\.2/u);
+      }),
+  );
+
+  pageTest(
+    "goes back to this week first, so the planned run of today counts",
+    { url: "/plan", speedMps: 3, scheduled: [plannedRun("a", TODAY, "easy")] },
+    (play) =>
+      Effect.gen(function* () {
+        const next = Locator.inside(week, HtmlLocator.role("button", { name: "Next" }));
+        yield* play.click(next);
+        yield* play.click(next);
+        yield* play.click(next);
+        const router = yield* Router.Router;
+        yield* router.navigate(url);
+        yield* play.expect(date).toHaveValue("2026-12-23");
+      }),
   );
 });
