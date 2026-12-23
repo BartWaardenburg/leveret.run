@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -544,4 +553,39 @@ test("the tests leave no directory behind", () => {
     encoding: "utf8",
   });
   assert.ok(Number(after.stdout) <= Number(before.stdout), `${before.stdout} then ${after.stdout}`);
+});
+
+test("refuses a lock directory that another user can write", (t) => {
+  const host = makeHost(t);
+  const open = join(host.dir, "open");
+  mkdirSync(open);
+  chmodSync(open, 0o777);
+  host.env.LEVERET_SIM_LOCK = join(open, "sim.lock");
+  writeFileSync(join(open, "sim.lock.json"), JSON.stringify({ pid: 1, udid: PHONE }));
+  for (const args of [["--device", "watch-40", "--", "true"], ["stop"], ["status"]]) {
+    const result = simRun(host, args);
+    assert.equal(result.status, EXIT_SIMULATOR, `${args[0]} ${result.stderr}`);
+    assert.match(result.stderr, /no other user can write/);
+  }
+  assert.deepEqual(host.calls(), []);
+});
+
+test("refuses a holder file that is a link or that another user can write", (t) => {
+  for (const prepare of [
+    (host) => {
+      writeFileSync(join(host.dir, "elsewhere.json"), JSON.stringify({ pid: 1, udid: PHONE }));
+      symlinkSync(join(host.dir, "elsewhere.json"), host.holder);
+    },
+    (host) => {
+      writeFileSync(host.holder, JSON.stringify({ pid: 1, udid: PHONE }));
+      chmodSync(host.holder, 0o666);
+    },
+  ]) {
+    const host = makeHost(t);
+    prepare(host);
+    const result = simRun(host, ["--device", "watch-40", "--", "true"]);
+    assert.equal(result.status, EXIT_SIMULATOR, result.stderr);
+    assert.match(result.stderr, /holder file/);
+    assert.deepEqual(host.calls(), []);
+  }
 });

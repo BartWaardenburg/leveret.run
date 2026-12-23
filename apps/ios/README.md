@@ -200,7 +200,7 @@ node scripts/sim-run.mjs --device leveret-playtest-watch -- \
 
 The guard does these steps:
 
-1. It takes the lock `/tmp/leveret-sim.lock`, a kernel file lock of `lockf`. A second run stops with exit code 75 while a run holds the lock.
+1. It takes the lock `~/Library/Caches/leveret/sim.lock`, a kernel file lock of `lockf`. A second run stops with exit code 75 while a run holds the lock.
 2. It refuses to boot when another simulator is booted, when macOS reports memory pressure, when less than 15% of the memory is free, or when the load is above 1.5 for each core. It also refuses when it cannot read one of these values.
 3. It boots the simulator one time and waits until the boot is complete. A failed boot ends the run.
 4. It runs the command. The command gets `LEVERET_SIM_UDID` and `LEVERET_SIM_NAME`, and the guard replaces `{udid}` and `{name}` in the arguments.
@@ -208,12 +208,13 @@ The guard does these steps:
 
 A signal during the boot stops the boot, and the command does not start.
 
-The guard ends with a failure when a shutdown, a delete or the list of simulators fails, also after a good command. `/tmp/leveret-sim.lock.json` then stays. This holder file names the simulator and the command of the run, and the next run completes the cleanup before it boots.
+The guard ends with a failure when a shutdown, a delete or the list of simulators fails, also after a good command. `sim.lock.json` in the same directory then stays. This holder file names the simulator and the command of the run, and the next run completes the cleanup before it boots.
 
 After `SIGKILL` of the guard:
 
 - The command of the killed run keeps the lock until it ends. `node scripts/sim-run.mjs stop` ends that command.
 - The next run shuts down the simulator that the holder file names.
+- The guard refuses a lock directory that another user can write, and a holder file that is a link or that another user can write. The holder file names a process group to end and a simulator to delete.
 - The next run deletes a simulator only when its name in the list of simulators is the temporary name of the killed run (`leveret-sim-tmp-<pid>-<random>`).
 
 Rules:

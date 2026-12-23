@@ -40,10 +40,21 @@ SIMCTL_VALUE_OPTIONS = {"--set", "--profiles"}
 COMMAND_PREFIXES = {"env", "command", "exec", "nohup", "time", "caffeinate"}
 XCRUN_VALUE_OPTIONS = {"-sdk", "--sdk", "-toolchain", "--toolchain"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z_][A-Za-z0-9_]*))")
+# The platforms of a destination that is a Mac or a device. Each other destination can be a simulator.
+DEVICE_PLATFORMS = {"macOS", "iOS", "watchOS", "tvOS", "visionOS"}
+# The shape of a boot in text that the token walk cannot read.
+RAW_BOOT = re.compile(r"\bsimctl\b[^\n]*\bboot|\bxcodebuild\b[^\n]*\btest\b")
 # A loop or a condition puts these words before the command, as in `do xcrun simctl boot`.
 SHELL_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "(", "time"}
 ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+BOOT_REASON = (
+    "Do not boot a simulator directly. Run the command through the guard, which "
+    "allows one booted simulator on the Mac and shuts it down after the run: "
+    "`node scripts/sim-run.mjs --device <name> -- <command>`. "
+    "See the simulator section of `apps/ios/README.md`."
+)
 
 
 def main() -> int:
@@ -69,6 +80,10 @@ def main() -> int:
 
     commands = command_positions(command)
     if commands is None:
+        # A line that the token walk cannot read, for example a quoted string
+        # over more than one line. The text is then checked as a whole.
+        if RAW_BOOT.search("\n".join(logical_lines(command))):
+            deny(BOOT_REASON)
         return 0
 
     if uses_global_wrangler(commands):
@@ -80,12 +95,7 @@ def main() -> int:
         return 0
 
     if boots_simulator_directly(commands):
-        deny(
-            "Do not boot a simulator directly. Run the command through the guard, which "
-            "allows one booted simulator on the Mac and shuts it down after the run: "
-            "`node scripts/sim-run.mjs --device <name> -- <command>`. "
-            "See the simulator section of `apps/ios/README.md`."
-        )
+        deny(BOOT_REASON)
         return 0
 
     if uses_unbounded_noisy_command(command, commands):
@@ -119,7 +129,9 @@ def logical_lines(command: str) -> list[str]:
     """Joins continued lines and drops the body of each here-document.
 
     The body is data for the command that reads it. A shell is the exception:
-    it runs the body, so the body of a here-document for a shell stays.
+    it runs the body, so the body of a here-document for a shell stays. A body
+    without its end line also stays, so text that only looks like a
+    here-document hides no command.
     """
     lines = command.replace("\\\n", " ").splitlines()
     kept: list[str] = []
@@ -128,16 +140,34 @@ def logical_lines(command: str) -> list[str]:
         line = lines[index]
         kept.append(line)
         index += 1
-        for match in HEREDOC.finditer(line):
-            end = next(group for group in match.groups() if group)
-            body: list[str] = []
-            while index < len(lines) and lines[index].strip() != end:
-                body.append(lines[index])
-                index += 1
-            index += 1
+        for end in heredoc_ends(line):
+            close = next(
+                (at for at in range(index, len(lines)) if lines[at].strip() == end), None
+            )
+            if close is None:
+                break
             if feeds_shell(line):
-                kept.extend(body)
+                kept.extend(lines[index:close])
+            index = close + 1
     return kept
+
+
+def heredoc_ends(line: str) -> list[str]:
+    """The end words of the here-documents that start on the line.
+
+    The token walk skips `<<` in a quoted string and in a comment, and it
+    reads `<<<` as another operator.
+    """
+    try:
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    return [
+        tokens[at + 1].lstrip("-")
+        for at in range(len(tokens) - 1)
+        if tokens[at] == "<<" and tokens[at + 1].lstrip("-")
+    ]
 
 
 def feeds_shell(line: str) -> bool:
@@ -244,8 +274,9 @@ def xcodebuild_boots(argv: list[str]) -> bool:
     """True for a test action that can run on a simulator.
 
     A test action without a destination takes the default of the scheme, which
-    is a simulator for the iOS and watchOS schemes. Only a run where each
-    destination names another platform or a device passes.
+    is a simulator for the iOS and watchOS schemes. A destination with only an
+    identifier, a name or a variable can also be a simulator. Only a run where
+    each destination names the platform of a Mac or a device passes.
     """
     if Path(argv[0]).name != "xcodebuild":
         return False
@@ -265,7 +296,15 @@ def xcodebuild_boots(argv: list[str]) -> bool:
         index += 1
     if not any(action in XCODEBUILD_TEST_ACTIONS for action in actions):
         return False
-    return not destinations or any("simulator" in value.lower() for value in destinations)
+    return not destinations or not all(is_device_destination(value) for value in destinations)
+
+
+def is_device_destination(value: str) -> bool:
+    fields = dict(
+        (key.strip(), field.strip())
+        for key, _, field in (part.partition("=") for part in value.split(","))
+    )
+    return fields.get("platform") in DEVICE_PLATFORMS
 
 
 def uses_unbounded_noisy_command(command: str, commands: list[list[str]]) -> bool:

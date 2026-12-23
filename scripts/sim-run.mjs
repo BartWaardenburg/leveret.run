@@ -8,8 +8,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { lstat, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -40,13 +41,24 @@ Options:
   --slim                   Turn off unneeded simulator daemons with simslim before the boot.
 `;
 
+/**
+ * The lock and the holder file are in a directory of the user. The holder
+ * file names a process group to end and a simulator to delete, so no other
+ * user must be able to write it.
+ */
+const DEFAULT_LOCK_DIR = join(
+  homedir(),
+  process.platform === "darwin" ? "Library/Caches" : ".cache",
+  "leveret",
+);
+
 const numberFrom = (value, fallback) => {
   const parsed = Number(value);
   return value !== undefined && value !== "" && Number.isFinite(parsed) ? parsed : fallback;
 };
 
 const settings = (env) => ({
-  lockPath: env.LEVERET_SIM_LOCK ?? "/tmp/leveret-sim.lock",
+  lockPath: env.LEVERET_SIM_LOCK ?? join(DEFAULT_LOCK_DIR, "sim.lock"),
   maxLoadPerCore: numberFrom(env.LEVERET_SIM_MAX_LOAD_PER_CORE, 1.5),
   minFreePercent: numberFrom(env.LEVERET_SIM_MIN_FREE_PERCENT, 15),
   bootTimeoutMs: numberFrom(env.LEVERET_SIM_BOOT_TIMEOUT_S, 300) * 1000,
@@ -226,14 +238,36 @@ const lockTool = async () => {
 
 const infoPath = (config) => `${config.lockPath}.json`;
 
+const isPrivate = (info) => info.uid === process.getuid() && (info.mode & 0o022) === 0;
+
+/** Makes the directory of the lock. Returns the text of a failure when it is not private. */
+const lockDirProblem = async (config) => {
+  const dir = dirname(config.lockPath);
+  await mkdir(dir, { recursive: true, mode: 0o700 }).catch(() => undefined);
+  const info = await stat(dir).catch(() => undefined);
+  return info?.isDirectory() === true && isPrivate(info)
+    ? undefined
+    : `${dir} must be a directory of this user that no other user can write.`;
+};
+
 /**
  * The holder file names the process, the simulator and the command of the
  * run that holds the lock. A run removes it only after a complete cleanup.
+ * A link, or a file that another user owns or can write, gives a failure.
  */
-const readHolder = (config) =>
-  readFile(infoPath(config), "utf8")
+const readHolder = async (config) => {
+  const info = await lstat(infoPath(config)).catch(() => undefined);
+  if (info === undefined) {
+    return {};
+  }
+  if (!info.isFile() || !isPrivate(info)) {
+    return { error: `The holder file ${infoPath(config)} is not a private file of this user.` };
+  }
+  const holder = await readFile(infoPath(config), "utf8")
     .then((text) => JSON.parse(text))
     .catch(() => undefined);
+  return { holder };
+};
 
 const writeHolder = async (config, holder) => {
   const draft = `${infoPath(config)}.${process.pid}`;
@@ -248,6 +282,10 @@ const writeHolder = async (config, holder) => {
  * own process group: `Ctrl-C` in the terminal does not free the lock.
  */
 const holdLock = async (config) => {
+  const problem = await lockDirProblem(config);
+  if (problem !== undefined) {
+    return { error: problem };
+  }
   const found = await lockTool();
   if (found === undefined) {
     return { error: "The guard needs `lockf` or `flock`." };
@@ -372,16 +410,21 @@ const recoverCrashed = async (holder, log) => {
 
 export const acquireLock = async (config, log) => {
   const held = await holdLock(config);
-  if (held.busy === true) {
-    return { held: (await readHolder(config)) ?? {} };
-  }
   if (held.error !== undefined) {
     return { error: held.error };
   }
-  const failure = await recoverCrashed(await readHolder(config), log);
+  const earlier = await readHolder(config);
+  if (held.busy === true) {
+    return { held: earlier.holder ?? {} };
+  }
+  const failure =
+    earlier.error ??
+    (await recoverCrashed(earlier.holder, log).then((text) =>
+      text === undefined ? undefined : `The cleanup after the earlier run failed. ${text}`,
+    ));
   if (failure !== undefined) {
     held.release();
-    return { error: `The cleanup after the earlier run failed. ${failure}` };
+    return { error: failure };
   }
   const lock = { pid: process.pid, started: await processStart(process.pid) };
   await writeHolder(config, lock);
@@ -750,14 +793,16 @@ const runMode = async (options, config, env, log) => {
 const statusMode = async (config, log) => {
   const found = await lockTool();
   const listed = await listDevices();
-  const failure = found === undefined ? "The guard needs `lockf` or `flock`." : listed.error;
+  const failure =
+    (await lockDirProblem(config)) ??
+    (found === undefined ? "The guard needs `lockf` or `flock`." : listed.error);
   if (failure !== undefined) {
     log(failure);
     return EXIT_SIMULATOR;
   }
   const probed = await exec(found.tool, [...found.flags, config.lockPath, "true"], 10_000);
   const locked = probed.code === LOCK_BUSY;
-  const holder = locked ? ((await readHolder(config)) ?? null) : null;
+  const holder = locked ? ((await readHolder(config)).holder ?? null) : null;
   const booted = listed.devices.filter(isBooted).map(describe);
   process.stdout.write(`${JSON.stringify({ lock: locked ? "held" : "free", holder, booted })}\n`);
   return 0;

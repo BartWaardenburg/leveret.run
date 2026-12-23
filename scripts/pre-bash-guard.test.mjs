@@ -78,6 +78,47 @@ test("allows commands that only name a boot action as data", () => {
   }
 });
 
+test("blocks a boot that follows text which only looks like a here-document", () => {
+  for (const command of [
+    'echo "see << EOF"\nxcrun simctl boot ABC',
+    "echo $(( 1 << 2 ))\nxcrun simctl boot ABC",
+    "cat <<EOF\nnever closed\nxcrun simctl boot ABC",
+    'echo "first\nsecond"\nxcrun simctl boot ABC',
+    "echo 'unbalanced\nxcrun simctl boot ABC",
+    "# cat <<EOF\nxcrun simctl boot ABC\nEOF",
+  ]) {
+    assert.match(denial(command) ?? "", /scripts\/sim-run\.mjs/, command);
+  }
+});
+
+test("a test action passes only with an explicit platform that is no simulator", () => {
+  for (const destination of [
+    "id=AAAAAAAA-0000-0000-0000-000000000040",
+    "name=iPhone 17e",
+    "$DESTINATION",
+    "platform=iOS Simulator,name=iPhone 17e",
+    "platform=ios simulator,id=ABC",
+    "generic/platform=iOS Simulator",
+  ]) {
+    const command = `xcodebuild test -scheme Leveret -destination '${destination}' > /tmp/t.log 2>&1`;
+    assert.match(denial(command) ?? "", /scripts\/sim-run\.mjs/, destination);
+  }
+  for (const destination of [
+    "platform=macOS",
+    "platform=macOS,arch=arm64",
+    "platform=iOS,id=00008030",
+  ]) {
+    const command = `xcodebuild test -scheme Leveret -destination '${destination}' > /tmp/t.log 2>&1`;
+    assert.equal(denial(command), undefined, destination);
+  }
+  assert.match(
+    denial(
+      "xcodebuild test -scheme A -destination 'platform=macOS' -destination 'id=ABC' > /tmp/t.log 2>&1",
+    ) ?? "",
+    /sim-run/,
+  );
+});
+
 test("keeps the rule for unbounded xcodebuild output", () => {
   assert.match(denial("xcodebuild -scheme Leveret build") ?? "", /Redirect noisy build output/);
 });
