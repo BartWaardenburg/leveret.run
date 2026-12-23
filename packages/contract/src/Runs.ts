@@ -294,6 +294,74 @@ export const RunDetailDocument = Schema.Struct({
 
 export type RunDetailDocument = typeof RunDetailDocument.Type;
 
+/**
+ * The work steps of a run together: their time, their distance and their
+ * time-weighted averages. A step without a distance adds no time, so the time
+ * and the distance give the pace.
+ */
+export const RunWork = Schema.Struct({
+  durationSec: Schema.Finite,
+  distanceM: Schema.Finite,
+  averagePowerW: NullableNumber,
+  averageHeartRateBpm: NullableNumber,
+}).annotate({ identifier: "RunWork" });
+
+export type RunWork = typeof RunWork.Type;
+
+/**
+ * The aerobic efficiency of the two halves of a run, and the decoupling
+ * between them. A steady workout counts its work steps only.
+ */
+export const RunHalves = Schema.Struct({
+  firstHalfWPerBpm: Schema.Finite,
+  secondHalfWPerBpm: Schema.Finite,
+  decouplingPct: Schema.Finite,
+}).annotate({ identifier: "RunHalves" });
+
+export type RunHalves = typeof RunHalves.Type;
+
+/** An earlier run that compares with a run. `GET /runs` holds its other values. */
+export const ComparableRun = Schema.Struct({
+  runId: Schema.NonEmptyString,
+  /** Absent for a run without work steps. */
+  work: Schema.optionalKey(RunWork),
+  /** Only on the last run, when the family compares the halves. */
+  halves: Schema.optionalKey(RunHalves),
+}).annotate({ identifier: "ComparableRun" });
+
+export type ComparableRun = typeof ComparableRun.Type;
+
+/**
+ * An earlier run with the same number of work steps, each with the same
+ * planned time or distance. The targets can differ.
+ */
+export const EqualSession = Schema.Struct({
+  runId: Schema.NonEmptyString,
+  /** The step index of each planned work step. A step without a result was not done. */
+  plannedStepIndexes: Schema.Array(Schema.Int),
+  /**
+   * The results of the work steps inside the trim of the run. A step that the
+   * trim cuts has no averages and no distance.
+   */
+  steps: Schema.Array(RunStepResult),
+}).annotate({ identifier: "EqualSession" });
+
+export type EqualSession = typeof EqualSession.Type;
+
+/** The earlier runs that the review of a run compares it with. */
+export const RunComparisonDocument = Schema.Struct({
+  version: Version,
+  runId: Schema.NonEmptyString,
+  /** The newest equal sessions, newest first. */
+  sessions: Schema.Array(EqualSession),
+  /** The newest comparable run. Absent for a run without one. */
+  last: Schema.optionalKey(ComparableRun),
+  /** The comparable runs that give the usual values, newest first. */
+  usual: Schema.Array(ComparableRun),
+}).annotate({ identifier: "RunComparisonDocument" });
+
+export type RunComparisonDocument = typeof RunComparisonDocument.Type;
+
 /** Maximum accepted base64-encoded FIT payload length (16 MB). */
 export const MAX_FIT_BASE64_LENGTH = 16 * 1024 * 1024;
 

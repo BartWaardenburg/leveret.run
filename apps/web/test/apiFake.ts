@@ -43,6 +43,18 @@ type Respond = (request: Received) => Answer;
 /** What the fake API answers on one path. */
 type Route = Answer | ReadonlyArray<Answer> | Respond;
 
+/** The comparison of a run without an equal and without a comparable run. */
+const noComparison = (runId: string): Answer => ({
+  status: 200,
+  body: { version: 1, runId, sessions: [], usual: [] },
+});
+
+/** The answer of a path that the test gives no route for. */
+const defaultRoute = (pathname: string): Route | undefined => {
+  const runId = /^\/runs\/([^/]+)\/comparison$/u.exec(pathname)?.[1];
+  return runId === undefined ? undefined : noComparison(runId);
+};
+
 /** The next answer of a route. */
 const answerOf = (route: Route | undefined, request: Received, seen: number): Answer => {
   if (typeof route === "function") {
@@ -100,7 +112,7 @@ export const emptyWeek: Readonly<Record<string, Answer>> = {
  * as `PATCH /runs/x` or `PATCH /runs/*`, or else by its path, as `/runs`. It gives 404 for a
  * request that it does not know. A list of answers gives them in order,
  * then repeats the last one. A function answers from the request. `/map/manifest` answers `noMapTiles`, and the
- * week of a runner is empty, unless `routes` holds another answer.
+ * week of a runner is empty, and a run has no comparable run, unless `routes` holds another answer.
  */
 export const apiRoutes = (given: Readonly<Record<string, Route>>): ApiFake => {
   const routes: Readonly<Record<string, Route>> = {
@@ -131,7 +143,7 @@ export const apiRoutes = (given: Readonly<Record<string, Route>>): ApiFake => {
         );
         const seen = counts.get(key) ?? 0;
         counts.set(key, seen + 1);
-        const answer = answerOf(routes[key], received, seen);
+        const answer = answerOf(routes[key] ?? defaultRoute(url.pathname), received, seen);
         return answer.pending === true
           ? Effect.never
           : Effect.delay(

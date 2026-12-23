@@ -10,7 +10,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import { App } from "../src/app/App.ts";
-import { earlierRunsOfFamily, steadySection } from "../src/app/pages/RunReviewPage.ts";
+import { steadySection } from "../src/app/pages/RunReviewPage.ts";
 import { normalizeWatchCode } from "../src/app/pages/WatchPage.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
@@ -178,11 +178,11 @@ describe("the review of a workout run", () => {
           expect(
             Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row)),
           ).toStrictEqual([
-            "StepTimeKmPace /kmPower WTarget 290–310 WInOverUnderHR bpm",
+            "StepTimeKmPace /kmPower WTarget 290–310 WOff target WIn %Over %Under %HR bpm",
             "Warm-up3:20 easy3:200.684:54220No target134",
-            "Rep 11.00 km @ 290–310 W3:200.684:54300100%0%0%145",
+            "Rep 11.00 km @ 290–310 WCut short3:200.684:54300010000145",
             "Cool-downOpen3:200.684:56220No target154",
-            "Work total1 x 3:203:200.684:54300100%0%0%145",
+            "Work total0 of 1 rep3:200.684:54300010000145",
           ]);
           // Only the rep and the work total have a target and a range bar: 300 W is inside 290-310.
           expect(
@@ -259,33 +259,47 @@ describe("the review of a workout run", () => {
         const table = play.root.get(HtmlLocator.role("table", { name: "Steps" }));
         const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
         // The cool-down has a target that the API does not name: its share, no range bar and no `No target`.
-        expect(rows[3]).toBe("Cool-downOpen3:200.684:5622070%154");
+        expect(rows[3]).toBe("Cool-downOpen3:200.684:5622070154");
       }),
     );
   });
 
+  /** The comparison of the workout run with `run_reps_1`, the newest earlier run of its family. */
+  const lastOnly = {
+    status: 200,
+    body: {
+      version: 1,
+      runId: workoutRun.id,
+      sessions: [],
+      last: { runId: "run_reps_1" },
+      usual: [{ runId: "run_reps_1" }],
+    },
+  };
+
   const plainApi = apiRoutes({
     ...workoutRoutes,
     [`/runs/${workoutRun.id}`]: { status: 200, body: { ...workoutDetail, stepResults: [] } },
+    [`/runs/${workoutRun.id}/comparison`]: lastOnly,
   });
 
   layer(appTest(`/runs/${workoutRun.id}`, plainApi.layer), { buildPerTest: true })(
     "/runs/:runId of a family run without steps",
     (it) => {
-      it.effect("compares the averages of the run list and reads no earlier run detail", () =>
+      it.effect("compares the values of the run list and reads no earlier run detail", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           // The newest earlier run of the family, run_reps_1, has 272 W in the run list.
-          const table = play.root.get(HtmlLocator.role("table", { name: "Averages" }));
+          const table = play.root.get(HtmlLocator.role("table", { name: "Reps comparison" }));
           const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => ({
             tone: row.attrs?.["data-tone"],
             text: Locator.textOf(row),
           }));
+          // One run is no usual value. Equal values are not a change for the worse.
           expect(rows).toStrictEqual([
-            { tone: undefined, text: "Metric15 Oct13 OctChange" },
-            { tone: "bad", text: "Power W270272−2" },
-            // Equal values are not a change for the worse.
-            { tone: undefined, text: "Heart rate bpm1521520" },
+            { tone: undefined, text: "Measure15 Oct13 OctUsual of 1Change" },
+            { tone: "bad", text: "Power W270272-−2" },
+            { tone: undefined, text: "Heart rate bpm152152-0" },
+            { tone: undefined, text: "Pace /km5:025:02-0:00" },
           ]);
           yield* play
             .expect(HtmlLocator.role("group", { name: "Avg power" }))
@@ -300,6 +314,7 @@ describe("the review of a workout run", () => {
 
   const lapApi = apiRoutes({
     ...workoutRoutes,
+    [`/runs/${workoutRun.id}/comparison`]: lastOnly,
     [`/runs/${workoutRun.id}`]: {
       status: 200,
       body: {
@@ -325,7 +340,7 @@ describe("the review of a workout run", () => {
       it.effect("shows the laps as laps and keeps the comparison of a run without steps", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          yield* play.expect(HtmlLocator.role("table", { name: "Averages" })).toHaveCount(1);
+          yield* play.expect(HtmlLocator.role("table", { name: "Reps comparison" })).toHaveCount(1);
           yield* play
             .expect(HtmlLocator.role("group", { name: "Avg power" }))
             .toHaveText("Avg power270 W");
@@ -339,13 +354,25 @@ describe("the review of a workout run", () => {
     },
   );
 
+  // The rep with its full distance, so the averages of the two runs compare.
+  const fullSteps = Arr.map(workoutDetail.stepResults ?? [], (step) => ({
+    ...step,
+    plannedDistanceM: step.kind === "work" ? step.actualDistanceM : null,
+  }));
   const equalApi = apiRoutes({
     ...workoutRoutes,
-    "/runs/run_reps_1": {
+    [`/runs/${workoutRun.id}`]: { status: 200, body: { ...workoutDetail, stepResults: fullSteps } },
+    [`/runs/${workoutRun.id}/comparison`]: {
       status: 200,
       body: {
-        ...workoutDetail,
-        run: { ...workoutDetail.run, id: "run_reps_1", startedAt: 1_791_876_600_000 },
+        ...lastOnly.body,
+        sessions: [
+          {
+            runId: "run_reps_1",
+            plannedStepIndexes: [1],
+            steps: Arr.filter(fullSteps, (step) => step.kind === "work"),
+          },
+        ],
       },
     },
   });
@@ -427,26 +454,6 @@ describe("the review of a workout run", () => {
         assert.isTrue(Arr.some(labels, (label) => Str.startsWith("Samples")(label)));
       }),
     );
-  });
-
-  it("compares only earlier runs of the same family, newest first", () => {
-    const run = { ...sampleRun, id: "now", family: "long" as const, startedAt: 10 };
-    const runs = [
-      { ...sampleRun, id: "old", family: "long" as const, startedAt: 1 },
-      { ...sampleRun, id: "newer", family: "long" as const, startedAt: 5 },
-      { ...sampleRun, id: "later", family: "long" as const, startedAt: 11 },
-      { ...sampleRun, id: "easy", family: "easy" as const, startedAt: 4 },
-      { ...sampleRun, id: "none", startedAt: 3 },
-      run,
-    ];
-    expect(Arr.map(earlierRunsOfFamily(run, runs), (other) => other.id)).toStrictEqual([
-      "newer",
-      "old",
-    ]);
-    expect(Arr.map(earlierRunsOfFamily(run, runs, 1), (other) => other.id)).toStrictEqual([
-      "newer",
-    ]);
-    expect(earlierRunsOfFamily(sampleRun, runs)).toStrictEqual([]);
   });
 });
 

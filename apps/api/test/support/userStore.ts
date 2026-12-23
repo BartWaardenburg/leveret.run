@@ -26,6 +26,7 @@ import type { ApiBackend } from "../../src/http/routes.ts";
 import { noMapTiles } from "../../src/maps/backend.ts";
 import type { PlanBackend } from "../../src/plan/service.ts";
 import { makeRouteService } from "../../src/routing/service.ts";
+import { getRunComparison } from "../../src/userStore/comparison.ts";
 import {
   getExportSource,
   getRunDocument,
@@ -381,6 +382,7 @@ export const makeSqliteBackend = (
     getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
     getRunDocument: (userId, runId, nowMs) =>
       mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),
+    getRunComparison: (userId, runId) => mapStoreError(getRunComparison(storeOf(userId), runId)),
     listRunObjectSizes: (userId) =>
       Effect.sync(
         () =>

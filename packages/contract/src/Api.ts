@@ -91,6 +91,7 @@ import {
   ImportFitResponse,
   ImportStravaRequest,
   ImportStravaResponse,
+  RunComparisonDocument,
   RunDetailDocument,
   RunListDocument,
   TrimRunRequest,
@@ -290,6 +291,14 @@ export class RunsGroup extends HttpApiGroup.make("runs")
     HttpApiEndpoint.get("detail", "/runs/:runId", {
       params: { runId: Schema.NonEmptyString },
       success: RunDetailDocument,
+      error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    /** The earlier runs that compare with a run, without their samples. */
+    HttpApiEndpoint.get("comparison", "/runs/:runId/comparison", {
+      params: { runId: Schema.NonEmptyString },
+      success: RunComparisonDocument,
       error: [ForbiddenError, NotFoundError, InternalError],
     }),
   )

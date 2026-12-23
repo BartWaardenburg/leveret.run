@@ -13507,6 +13507,288 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/RunComparisonDocument`.
+        public struct RunComparisonDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RunComparisonDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/RunComparisonDocument/version`.
+            public var version: Components.Schemas.RunComparisonDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/RunComparisonDocument/runId`.
+            public var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunComparisonDocument/sessions`.
+            public var sessions: [Components.Schemas.EqualSession]
+            /// - Remark: Generated from `#/components/schemas/RunComparisonDocument/last`.
+            public var last: Components.Schemas.ComparableRun?
+            /// - Remark: Generated from `#/components/schemas/RunComparisonDocument/usual`.
+            public var usual: [Components.Schemas.ComparableRun]
+            /// Creates a new `RunComparisonDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - runId:
+            ///   - sessions:
+            ///   - last:
+            ///   - usual:
+            public init(
+                version: Components.Schemas.RunComparisonDocument.VersionPayload,
+                runId: Swift.String,
+                sessions: [Components.Schemas.EqualSession],
+                last: Components.Schemas.ComparableRun? = nil,
+                usual: [Components.Schemas.ComparableRun]
+            ) {
+                self.version = version
+                self.runId = runId
+                self.sessions = sessions
+                self.last = last
+                self.usual = usual
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case runId
+                case sessions
+                case last
+                case usual
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.RunComparisonDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.runId = try container.decode(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.sessions = try container.decode(
+                    [Components.Schemas.EqualSession].self,
+                    forKey: .sessions
+                )
+                self.last = try container.decodeIfPresent(
+                    Components.Schemas.ComparableRun.self,
+                    forKey: .last
+                )
+                self.usual = try container.decode(
+                    [Components.Schemas.ComparableRun].self,
+                    forKey: .usual
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "runId",
+                    "sessions",
+                    "last",
+                    "usual"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ComparableRun`.
+        public struct ComparableRun: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ComparableRun/runId`.
+            public var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ComparableRun/work`.
+            public var work: Components.Schemas.RunWork?
+            /// - Remark: Generated from `#/components/schemas/ComparableRun/halves`.
+            public var halves: Components.Schemas.RunHalves?
+            /// Creates a new `ComparableRun`.
+            ///
+            /// - Parameters:
+            ///   - runId:
+            ///   - work:
+            ///   - halves:
+            public init(
+                runId: Swift.String,
+                work: Components.Schemas.RunWork? = nil,
+                halves: Components.Schemas.RunHalves? = nil
+            ) {
+                self.runId = runId
+                self.work = work
+                self.halves = halves
+            }
+            public enum CodingKeys: String, CodingKey {
+                case runId
+                case work
+                case halves
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.runId = try container.decode(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.work = try container.decodeIfPresent(
+                    Components.Schemas.RunWork.self,
+                    forKey: .work
+                )
+                self.halves = try container.decodeIfPresent(
+                    Components.Schemas.RunHalves.self,
+                    forKey: .halves
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "runId",
+                    "work",
+                    "halves"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RunHalves`.
+        public struct RunHalves: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RunHalves/firstHalfWPerBpm`.
+            public var firstHalfWPerBpm: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunHalves/secondHalfWPerBpm`.
+            public var secondHalfWPerBpm: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunHalves/decouplingPct`.
+            public var decouplingPct: Swift.Double
+            /// Creates a new `RunHalves`.
+            ///
+            /// - Parameters:
+            ///   - firstHalfWPerBpm:
+            ///   - secondHalfWPerBpm:
+            ///   - decouplingPct:
+            public init(
+                firstHalfWPerBpm: Swift.Double,
+                secondHalfWPerBpm: Swift.Double,
+                decouplingPct: Swift.Double
+            ) {
+                self.firstHalfWPerBpm = firstHalfWPerBpm
+                self.secondHalfWPerBpm = secondHalfWPerBpm
+                self.decouplingPct = decouplingPct
+            }
+            public enum CodingKeys: String, CodingKey {
+                case firstHalfWPerBpm
+                case secondHalfWPerBpm
+                case decouplingPct
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.firstHalfWPerBpm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .firstHalfWPerBpm
+                )
+                self.secondHalfWPerBpm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .secondHalfWPerBpm
+                )
+                self.decouplingPct = try container.decode(
+                    Swift.Double.self,
+                    forKey: .decouplingPct
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "firstHalfWPerBpm",
+                    "secondHalfWPerBpm",
+                    "decouplingPct"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RunWork`.
+        public struct RunWork: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RunWork/durationSec`.
+            public var durationSec: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunWork/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunWork/averagePowerW`.
+            public var averagePowerW: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/RunWork/averageHeartRateBpm`.
+            public var averageHeartRateBpm: Swift.Double?
+            /// Creates a new `RunWork`.
+            ///
+            /// - Parameters:
+            ///   - durationSec:
+            ///   - distanceM:
+            ///   - averagePowerW:
+            ///   - averageHeartRateBpm:
+            public init(
+                durationSec: Swift.Double,
+                distanceM: Swift.Double,
+                averagePowerW: Swift.Double? = nil,
+                averageHeartRateBpm: Swift.Double? = nil
+            ) {
+                self.durationSec = durationSec
+                self.distanceM = distanceM
+                self.averagePowerW = averagePowerW
+                self.averageHeartRateBpm = averageHeartRateBpm
+            }
+            public enum CodingKeys: String, CodingKey {
+                case durationSec
+                case distanceM
+                case averagePowerW
+                case averageHeartRateBpm
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.durationSec = try container.decode(
+                    Swift.Double.self,
+                    forKey: .durationSec
+                )
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.averagePowerW = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .averagePowerW
+                )
+                self.averageHeartRateBpm = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .averageHeartRateBpm
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "durationSec",
+                    "distanceM",
+                    "averagePowerW",
+                    "averageHeartRateBpm"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/EqualSession`.
+        public struct EqualSession: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/EqualSession/runId`.
+            public var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/EqualSession/plannedStepIndexes`.
+            public var plannedStepIndexes: [Swift.Int]
+            /// - Remark: Generated from `#/components/schemas/EqualSession/steps`.
+            public var steps: [Components.Schemas.RunStepResult]
+            /// Creates a new `EqualSession`.
+            ///
+            /// - Parameters:
+            ///   - runId:
+            ///   - plannedStepIndexes:
+            ///   - steps:
+            public init(
+                runId: Swift.String,
+                plannedStepIndexes: [Swift.Int],
+                steps: [Components.Schemas.RunStepResult]
+            ) {
+                self.runId = runId
+                self.plannedStepIndexes = plannedStepIndexes
+                self.steps = steps
+            }
+            public enum CodingKeys: String, CodingKey {
+                case runId
+                case plannedStepIndexes
+                case steps
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.runId = try container.decode(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.plannedStepIndexes = try container.decode(
+                    [Swift.Int].self,
+                    forKey: .plannedStepIndexes
+                )
+                self.steps = try container.decode(
+                    [Components.Schemas.RunStepResult].self,
+                    forKey: .steps
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "runId",
+                    "plannedStepIndexes",
+                    "steps"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/RunListDocument`.
         public struct RunListDocument: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/RunListDocument/version`.

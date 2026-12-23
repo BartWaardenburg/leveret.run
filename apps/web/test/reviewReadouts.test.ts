@@ -2,15 +2,10 @@ import { describe, expect, it } from "@effect/vitest";
 import type { RunStepResult } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import type { RunDetailDocument } from "@leveret/contract/Runs";
-import {
-  dayMonthText,
-  normalisedPower,
-  reviewReadouts,
-  runReadouts,
-  samePlan,
-} from "../src/app/pages/review/readouts.ts";
+import { dayMonthText } from "../src/app/pages/review/change.ts";
+import { normalisedPower, reviewReadouts } from "../src/app/pages/review/readouts.ts";
 import { planText } from "../src/app/pages/review/RunRibbon.ts";
-import { targetShares } from "../src/app/pages/review/steps.ts";
+import { reviewSteps, targetShares } from "../src/app/pages/review/steps.ts";
 import { IN_WATTS } from "../src/app/units.ts";
 import { workoutDetail } from "./apiFake.ts";
 
@@ -119,7 +114,7 @@ describe("the readouts of a run review", () => {
     expect(planText(laps, IN_WATTS)).toBeNull();
   });
 
-  it("reads the reps of an earlier run on the timeline of its trim", () => {
+  it("reads the reps of a run on the timeline of its trim", () => {
     const reps = Arr.makeBy(3, (index) => rep(index, 100, 285, 300));
     const trimmed: RunDetailDocument = {
       ...workoutDetail,
@@ -137,7 +132,9 @@ describe("the readouts of a run review", () => {
       stepResults: reps,
       trim: { startSec: 0, endSec: 100 },
     };
-    expect(Arr.map(runReadouts(trimmed).reps, (one) => one.name)).toStrictEqual(["Rep 0"]);
+    expect(
+      Arr.map(reviewReadouts(trimmed, reviewSteps(trimmed)).reps, (one) => one.name),
+    ).toStrictEqual(["Rep 0"]);
   });
 
   it("reads the work power, the time in target and the peak heart rate of a workout", () => {
@@ -147,50 +144,10 @@ describe("the readouts of a run review", () => {
     expect(readouts.inTargetPct).toBe(100);
     expect(readouts.target).toStrictEqual({ min: 290, max: 310 });
     expect(readouts.shares).toStrictEqual({ under: 0, in: 100, over: 0 });
-    expect(readouts.reps).toStrictEqual([
-      {
-        name: "Rep 1",
-        powerW: 300,
-        plannedDurationSec: null,
-        plannedDistanceM: 1000,
-        target: { min: 290, max: 310 },
-      },
-    ]);
+    expect(readouts.reps).toStrictEqual([{ name: "Rep 1", powerW: 300 }]);
     // The heart rate rises by 1 bpm each 20 s: 159 bpm at second 599, in the cool-down.
     expect(readouts.peakHeartRateBpm).toBe(159);
     expect(readouts.peakStep).toBe("Cool-down");
-  });
-
-  it("compares two runs only when their reps share the plan", () => {
-    const now = reviewReadouts(workoutDetail, steps);
-    expect(samePlan(now, now)).toBe(true);
-    expect(
-      samePlan(now, {
-        ...now,
-        reps: [
-          {
-            name: "Rep 1",
-            powerW: 300,
-            plannedDurationSec: null,
-            plannedDistanceM: 1000,
-            target: { min: 280, max: 310 },
-          },
-        ],
-      }),
-    ).toBe(false);
-    expect(samePlan(now, { ...now, reps: [] })).toBe(false);
-    // 5 x 4 min and 5 x 10 min at the same watts are not the same plan.
-    const fours = reviewReadouts(
-      workoutDetail,
-      Arr.makeBy(5, (index) => rep(index, 240, 285, 300)),
-    );
-    const tens = reviewReadouts(
-      workoutDetail,
-      Arr.makeBy(5, (index) => rep(index, 600, 285, 300)),
-    );
-    expect(samePlan(fours, fours)).toBe(true);
-    expect(samePlan(fours, tens)).toBe(false);
-    expect(samePlan({ ...now, reps: [] }, { ...now, reps: [] })).toBe(false);
   });
 
   it("names the day of the earlier run as `15 Dec`", () => {

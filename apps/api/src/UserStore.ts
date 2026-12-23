@@ -9,6 +9,7 @@ import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObject
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
+import { type ComparisonSource, getRunComparison } from "./userStore/comparison.ts";
 import { getExportSource, getRunDocument, updateRunMetrics } from "./userStore/documents.ts";
 import {
   createRoute,
@@ -176,6 +177,13 @@ interface UserStoreShape {
     nowMs: number,
   ) => Effect.Effect<
     RunDocumentSource | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly getRunComparison: (
+    runId: string,
+  ) => Effect.Effect<
+    ComparisonSource | null,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -514,6 +522,7 @@ export const UserStoreLive = UserStore.make(
           withSearch(sql, alarm, updateRunMetrics(sql, runId, update, baseChangeSeq, nowMs)),
         getRecordingHash: (runId) => getRecordingHash(sql, runId),
         getRunDocument: (runId, nowMs) => getRunDocument(sql, runId, nowMs),
+        getRunComparison: (runId) => getRunComparison(sql, runId),
         listRunObjects: () => listRunObjects(sql),
         getExportSource: () => getExportSource(sql),
         getPlan: () => getPlan(sql),

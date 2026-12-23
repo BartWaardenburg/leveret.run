@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { instantiate } from "../src/catalogue/index.ts";
 import { structureName } from "../src/Name.ts";
-import { countSteps, flattenSteps } from "../src/Steps.ts";
+import { countSteps, flattenSteps, plannedWork } from "../src/Steps.ts";
 import { plannedTotals } from "../src/Totals.ts";
 
 const step = (
@@ -149,5 +149,18 @@ describe("the planned totals", () => {
     const { elements } = workout("reps", warmUp, repeat(3, rest, rest));
     expect(countSteps(elements)).toBe(7);
     expect(flattenSteps(elements)).toHaveLength(7);
+  });
+});
+
+describe("the planned work", () => {
+  it("gives each work step its place, its time or its distance", () => {
+    const reps = repeat(2, step("work", "Rep", meters(400)), rest);
+    const last = [step("work", "Fast", seconds(60)), step("work", "Open", button)];
+    expect(plannedWork(workout("reps", warmUp, reps, ...last))).toStrictEqual([
+      { stepIndex: 1, durationSec: null, distanceM: 400 },
+      { stepIndex: 3, durationSec: null, distanceM: 400 },
+      { stepIndex: 5, durationSec: 60, distanceM: null },
+      { stepIndex: 6, durationSec: null, distanceM: null },
+    ]);
   });
 });

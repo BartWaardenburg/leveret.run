@@ -27,7 +27,12 @@ import { PredictionDocument } from "@leveret/contract/Prediction";
 import { RecordsDocument } from "@leveret/contract/Records";
 import { RouteListDocument } from "@leveret/contract/Routes";
 import { RouterStatus } from "@leveret/contract/Routing";
-import { FitnessReportDocument, RunDetailDocument, RunListDocument } from "@leveret/contract/Runs";
+import {
+  FitnessReportDocument,
+  RunComparisonDocument,
+  RunDetailDocument,
+  RunListDocument,
+} from "@leveret/contract/Runs";
 import { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { SettingsDocument } from "@leveret/contract/Settings";
 import { ShoeListDocument } from "@leveret/contract/Shoes";
@@ -322,6 +327,31 @@ export class GetRun extends Query.Service<GetRun>()("leveret/GetRun", {
       const client = yield* LeveretClient;
       return ({ userId, runId }) =>
         client.runs.detail({ params: { runId } }).pipe(
+          Effect.mapError((error) =>
+            Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
+          ),
+          asUser(userId),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The equal sessions, the last comparable run and the usual runs for one run. */
+export class GetRunComparison extends Query.Service<GetRunComparison>()(
+  "leveret/GetRunComparison",
+  {
+    args: { ...UserArgs, runId: Schema.String },
+    success: RunComparisonDocument,
+    error: Schema.Union([SignedOut, ApiUnavailable, RunMissing]),
+    staleTime: "5 minutes",
+    tags: [RunsTag, SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId, runId }) =>
+        client.runs.comparison({ params: { runId } }).pipe(
           Effect.mapError((error) =>
             Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
           ),

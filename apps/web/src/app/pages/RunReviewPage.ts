@@ -1,11 +1,12 @@
 import type { PredictionEffect } from "@leveret/contract/Prediction";
 import {
+  type RunComparisonDocument,
   type RunDetailDocument,
   type RunStepResult,
   type RunSummary,
   RunTrimRange,
 } from "@leveret/contract/Runs";
-import { colorValue, palette, stepKindColors } from "@leveret/tokens/tokens";
+import { palette } from "@leveret/tokens/tokens";
 import {
   elevationChart,
   PLANNED_ROUTE,
@@ -20,7 +21,6 @@ import {
   TimeSeriesChartView,
 } from "@leveret/ui/components/TimeSeriesChartView";
 import { WorkoutStripView } from "@leveret/ui/components/WorkoutStripView";
-import { coordinate } from "@leveret/ui/geometry/number";
 import {
   elevationProfile,
   type RouteFrame,
@@ -45,12 +45,10 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import {
   clockText,
   finite,
-  averagePace,
   isRep,
   isoText,
   numberText,
   paceSecPerKm,
-  stepPace,
   rowDayText,
   runTitle,
   shortDayText,
@@ -65,6 +63,7 @@ import { runPowerDisplay } from "../criticalPower.ts";
 import {
   GetFitness,
   GetRun,
+  GetRunComparison,
   GetSettings,
   isOld,
   keptResult,
@@ -80,36 +79,47 @@ import {
 import { Writer } from "../pageUser.ts";
 import { RangeBase, rangeRefusal, saveRange } from "../rangeWrite.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
-import {
-  distanceNumber,
-  distanceText,
-  paceIn,
-  paceNumber,
-  type PowerDisplay,
-  UNIT_HEADS,
-  unitOf,
-  withPowerUnit,
-} from "../units.ts";
+import { distanceNumber, distanceText, paceIn, type PowerDisplay, unitOf } from "../units.ts";
 import { plannedCard, plannedLine } from "./review/PlannedCard.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
 import { RunControls } from "./RunControls.ts";
 import { canTrim, ReviewMessage, selectionStrip, TrimState } from "./review/RangeInspector.ts";
-import { readoutsRow, ReviewReadouts, reviewReadouts, summaryReadouts } from "./review/readouts.ts";
+import {
+  comparisonKind,
+  familyCard,
+  type FamilyComparison,
+  familyComparison,
+} from "./review/familyTable.ts";
+import {
+  leftPlan,
+  type PlannedStep,
+  plannedSteps,
+  repCount,
+  repCountText,
+} from "./review/planSteps.ts";
+import { readoutsRow, reviewReadouts } from "./review/readouts.ts";
+import { repTable } from "./review/repTable.ts";
+import { earlierSessions, sameRepsBefore, type Session, shownSession } from "./review/sessions.ts";
+import { similarSessions } from "./review/similarSessions.ts";
+import {
+  KIND_NAMES,
+  type ReviewUnits,
+  structureTable,
+  targetName,
+  targetSide,
+} from "./review/stepsTable.ts";
+import { type TempUnit, weatherLine } from "./review/weather.ts";
 import { CHART_WIDTH } from "./review/reviewStyle.ts";
 import { SaveStretchSheet } from "./review/SaveStretchSheet.ts";
 import {
-  NO_SHARES,
   type PowerRange,
   reviewSteps,
   sharedRange,
   shownDetail,
   stepAt,
   stepRange,
-  type StepShares,
-  stepShares,
-  weightedMean,
 } from "./review/steps.ts";
 import {
   ariaFlag,
@@ -117,11 +127,9 @@ import {
   familyBadge,
   raceBadge,
   loading,
-  numberCell,
   oldBanner,
   pageHeading,
   readFailure,
-  rowHead,
 } from "../view.ts";
 
 /** The width of the plot area of the streams chart, in pixels. */
@@ -129,20 +137,6 @@ const PLOT_WIDTH = CHART_WIDTH - chartLayout.left - chartLayout.right;
 
 /** The height of the workout strip above the chart lanes, in pixels (Paper: 20). */
 const STRIP_HEIGHT = 20;
-
-/** The most earlier runs of the same family that `earlierRunsOfFamily` gives by default. */
-const EARLIER_RUNS = 5;
-
-/** The size of the range bar in the steps table, in pixels (Paper: 220 by 12). */
-const RANGE_BAR = { width: 220, height: 12, tick: 2.5 } as const;
-
-/** The plain name of each step kind. */
-const KIND_NAMES: Readonly<Record<RunStepResult["kind"], string>> = {
-  warmUp: "Warm-up",
-  work: "Work",
-  recovery: "Recovery",
-  coolDown: "Cool-down",
-};
 
 /** A share of the chart width as a CSS percentage. */
 const percent = (pixels: number): string => `${(pixels / CHART_WIDTH) * 100}%`;
@@ -184,31 +178,6 @@ const atElapsedSeconds = (
 /** The start of each step after the first, where the review draws a line through the lanes. */
 const stepBoundaries = (steps: ReadonlyArray<RunStepResult>): ReadonlyArray<number> =>
   Arr.dedupe(Arr.map(Arr.drop(steps, 1), (step) => step.startedAtSec));
-
-/**
- * The earlier runs of the family of `run`, newest first. A run without a
- * family has no comparable runs (DESIGN.md: compare like with like).
- */
-export const earlierRunsOfFamily = (
-  run: RunSummary,
-  runs: ReadonlyArray<RunSummary>,
-  limit: number = EARLIER_RUNS,
-): ReadonlyArray<RunSummary> => {
-  const family = run.family;
-  if (family === undefined) {
-    return [];
-  }
-  const earlier = Arr.filter(
-    runs,
-    (other) => other.id !== run.id && other.family === family && other.startedAt < run.startedAt,
-  );
-  return Arr.take(
-    Arr.sort(earlier, (a: RunSummary, b: RunSummary) =>
-      a.startedAt === b.startedAt ? 0 : a.startedAt > b.startedAt ? -1 : 1,
-    ),
-    limit,
-  );
-};
 
 /**
  * The power, heart rate and pace lanes of a run, one value per elapsed
@@ -317,20 +286,6 @@ const stepTargets = (
       : [{ startSeconds: step.startedAtSec, endSeconds: step.endedAtSec, ...range }];
   });
 
-/** A power range as `285–300`. */
-const rangeText = (range: PowerRange): string =>
-  `${numberText(range.min)}\u2013${numberText(range.max)}`;
-
-/** The units of a review: the unit of its distances and paces, and of its powers. */
-interface ReviewUnits {
-  readonly distance: DistanceUnit;
-  readonly power: PowerUnit;
-}
-
-/** The name of a target with its range, such as `Target 285–300 W`. */
-const targetName = (target: PowerRange | null, unit: PowerUnit): string =>
-  target === null ? "Target" : `Target ${withPowerUnit(rangeText(target), unit)}`;
-
 /**
  * The legend of the streams card, as the Paper review draws it: the target
  * band and the over and under lines. The lane labels name the series.
@@ -344,385 +299,6 @@ const streamLegend = (target: PowerRange | null, unit: PowerUnit): ReadonlyArray
   { name: "Over", color: palette.deepHeather, mark: "line" },
   { name: "Under", color: palette.ochre, mark: "dashed" },
 ];
-
-/** The planned extent of a step: a duration, a distance, or `Open`. */
-const plannedText = (step: RunStepResult, unit: DistanceUnit): string => {
-  if (step.plannedDurationSec !== null) {
-    return clockText(step.plannedDurationSec);
-  }
-  if (step.plannedDistanceM !== null) {
-    return distanceText(step.plannedDistanceM, unit);
-  }
-  return "Open";
-};
-
-/** Where the average power of a step is against its target. */
-type TargetSide = "in" | "over" | "under" | "none";
-
-const targetSide = (step: RunStepResult): TargetSide => {
-  const range = stepRange(step);
-  return range === null ? "none" : sideOf(finite(step.averagePowerW), range);
-};
-
-/** The smallest room beside the target on a range bar. */
-const BAR_PAD: Readonly<Record<PowerUnit, number>> = { W: 10, "% CP": 4 };
-
-/**
- * The powers that the range bar of a target spans: the target in the middle
- * third, so a power just off the target still shows on the bar.
- */
-const barDomain = (range: PowerRange, unit: PowerUnit): PowerRange => {
-  const pad = Math.max(BAR_PAD[unit], range.max - range.min);
-  return { min: range.min - pad, max: range.max + pad };
-};
-
-/** Where a power is against a target. */
-const sideOf = (power: number | null, range: PowerRange): TargetSide => {
-  if (power === null) {
-    return "none";
-  }
-  if (power > range.max) {
-    return "over";
-  }
-  return power < range.min ? "under" : "in";
-};
-
-/** The band of the target in a range bar (Paper: olive at 20 %). */
-const RANGE_BAND = "rgb(86 99 63 / 20%)";
-
-/**
- * The colour of the power tick of a range bar: olive in the target, and the
- * colours of the over and under lines of the chart outside it.
- */
-const TICK_COLORS: Readonly<Record<TargetSide, string>> = {
-  in: palette.olive,
-  over: palette.deepHeather,
-  under: palette.ochre,
-  none: palette.olive,
-};
-
-/** The target band and the average power of a row: the band in the middle of the bar. */
-const rangeBar = <M>(h: Html.H<M>, range: PowerRange, done: number | null, unit: PowerUnit) => {
-  const domain = barDomain(range, unit);
-  const x = (power: number): number =>
-    coordinate(
-      Math.min(
-        RANGE_BAR.width,
-        Math.max(0, ((power - domain.min) / (domain.max - domain.min)) * RANGE_BAR.width),
-      ),
-    );
-  const side = sideOf(done, range);
-  return h.svg
-    .attrs({
-      viewBox: `0 0 ${RANGE_BAR.width} ${RANGE_BAR.height}`,
-      width: String(RANGE_BAR.width),
-      height: String(RANGE_BAR.height),
-      "aria-hidden": "true",
-      "data-side": side,
-    })
-    .children(
-      h.rect.attrs({
-        x: "0",
-        y: "5",
-        width: String(RANGE_BAR.width),
-        height: "2",
-        rx: "1",
-        fill: palette.well,
-      }),
-      h.rect.attrs({
-        x: String(x(range.min)),
-        y: "2",
-        width: String(Math.max(2, x(range.max) - x(range.min))),
-        height: "8",
-        rx: "2",
-        fill: RANGE_BAND,
-      }),
-      done === null
-        ? null
-        : h.rect.attrs({
-            x: String(
-              coordinate(
-                Math.min(
-                  RANGE_BAR.width - RANGE_BAR.tick,
-                  Math.max(0, x(done) - RANGE_BAR.tick / 2),
-                ),
-              ),
-            ),
-            y: "0",
-            width: String(RANGE_BAR.tick),
-            height: String(RANGE_BAR.height),
-            rx: String(RANGE_BAR.tick / 2),
-            fill: TICK_COLORS[side],
-          }),
-    );
-};
-
-/**
- * `true` when a step has a target: a planned power range, or a share in
- * target that the recorder stored for a heart rate or pace target.
- */
-const hasTarget = (step: RunStepResult): boolean =>
-  stepRange(step) !== null || finite(step.inTargetPct) !== null;
-
-/**
- * The plan of a step below its name, such as `4:00 @ 285–300 W`. A warm-up,
- * recovery or cool-down without any target reads as easy (`12:00 easy`).
- */
-const stepPlanText = (step: RunStepResult, units: ReviewUnits): string => {
-  const planned = plannedText(step, units.distance);
-  const range = stepRange(step);
-  if (range !== null) {
-    return `${planned} @ ${withPowerUnit(rangeText(range), units.power)}`;
-  }
-  return planned === "Open" || step.kind === "work" || hasTarget(step)
-    ? planned
-    : `${planned} easy`;
-};
-
-/** A share in percent as text, or an empty text without it. */
-const shareText = (value: number | null): string => (value === null ? "" : `${numberText(value)}%`);
-
-/** The In, Over and Under cells of a row. */
-const shareCells = <M>(h: Html.H<M>, shares: StepShares) => [
-  h.td.class("rr-num", "rr-rv-in").children(shareText(shares.in)),
-  h.td.class("rr-num", "rr-rv-off").children(shareText(shares.over)),
-  h.td.class("rr-num", "rr-rv-off").children(shareText(shares.under)),
-];
-
-/** The alignment of a column of the steps table. */
-type ColumnAlign = "start" | "end" | "center";
-
-/** The column heads of the steps table. The unit of a number is in its head. */
-const stepColumns = (
-  target: PowerRange | null,
-  { distance: unit, power }: ReviewUnits,
-): ReadonlyArray<readonly [string, ColumnAlign]> => [
-  ["Step", "start"],
-  ["Time", "end"],
-  [UNIT_HEADS[unit], "end"],
-  [`Pace /${unit}`, "end"],
-  [`Power ${power}`, "end"],
-  [target === null ? `Target ${power}` : targetName(target, power), "center"],
-  ["In", "end"],
-  ["Over", "end"],
-  ["Under", "end"],
-  ["HR bpm", "end"],
-];
-
-/** The name cell of a row: the kind swatch, the name, and the plan below it. */
-const stepNameCell = <M>(h: Html.H<M>, kind: RunStepResult["kind"], name: string, plan: string) =>
-  rowHead(h).children(
-    h.span.class("rr-rv-step").children(
-      h.span
-        .class("rr-rv-step-swatch")
-        .attrs({ title: KIND_NAMES[kind], "aria-hidden": "true" })
-        .style({ background: colorValue(stepKindColors[kind]) }),
-      h.span.class("rr-rv-step-name").children(name),
-      h.small(plan),
-    ),
-  );
-
-/**
- * The target cell of a row: the range bar of a power target, `No target`
- * for a step without any target, and an empty cell for a heart rate or pace
- * target that the API does not name.
- */
-const targetCell = <M>(h: Html.H<M>, step: RunStepResult, unit: PowerUnit) => {
-  const range = stepRange(step);
-  return h.td
-    .class("rr-rv-target")
-    .children(
-      range !== null
-        ? rangeBar(h, range, finite(step.averagePowerW), unit)
-        : hasTarget(step)
-          ? null
-          : h.span.class("rr-rv-micro").children("No target"),
-    );
-};
-
-/**
- * One step of the steps table, with the share in target that the API
- * stored for the step. A step without a target has no range bar and no shares.
- */
-const stepRow = <M>(
-  h: Html.H<M>,
-  detail: RunDetailDocument,
-  step: RunStepResult,
-  units: ReviewUnits,
-) => {
-  const unit = units.distance;
-  const shares = hasTarget(step) ? stepShares(detail, [step]) : NO_SHARES;
-  return h.tr
-    .key(String(step.stepIndex))
-    .attr("data-kind", step.kind)
-    .children(
-      stepNameCell(h, step.kind, step.name, stepPlanText(step, units)),
-      numberCell(h, clockText(step.actualDurationSec)),
-      numberCell(h, distanceNumber(step.actualDistanceM, unit)),
-      numberCell(h, paceNumber(stepPace(step), unit)),
-      numberCell(h, numberText(step.averagePowerW), true),
-      targetCell(h, step, units.power),
-      ...shareCells(h, shares),
-      numberCell(h, numberText(step.averageHeartRateBpm)),
-    );
-};
-
-/** The distance of a step in metres, or 0 without one. */
-const stepMetres = (step: RunStepResult): number => finite(step.actualDistanceM) ?? 0;
-
-/** The reps of the total row, such as `5 x 4:00`, or `5 reps` when their plans differ. */
-const repsText = (work: ReadonlyArray<RunStepResult>): string => {
-  const planned = Arr.dedupe(
-    Arr.map(work, (step) => step.plannedDurationSec ?? step.actualDurationSec),
-  );
-  return planned.length === 1 && planned[0] !== undefined
-    ? `${work.length} x ${clockText(planned[0])}`
-    : `${work.length} ${work.length === 1 ? "rep" : "reps"}`;
-};
-
-/** The total row of the work steps: their time, distance, pace, power, shares and heart rate. */
-const workTotalRow = <M>(
-  h: Html.H<M>,
-  detail: RunDetailDocument,
-  steps: ReadonlyArray<RunStepResult>,
-  units: ReviewUnits,
-) => {
-  const unit = units.distance;
-  const work = Arr.filter(steps, isRep);
-  if (work.length === 0) {
-    return null;
-  }
-  const seconds = Arr.reduce(work, 0, (total, step) => total + step.actualDurationSec);
-  const metres = Arr.reduce(work, 0, (total, step) => total + stepMetres(step));
-  const power = weightedMean(work, (step) => step.averagePowerW);
-  const target = sharedRange(work);
-  const shares = stepShares(detail, work);
-  return h.tfoot(
-    h.tr
-      .attr("data-total", "work")
-      .children(
-        stepNameCell(h, "work", "Work total", repsText(work)),
-        numberCell(h, clockText(seconds)),
-        numberCell(h, distanceNumber(metres, unit)),
-        numberCell(h, paceNumber(averagePace(metres, seconds, null), unit)),
-        numberCell(h, numberText(power), true),
-        target === null
-          ? h.td()
-          : h.td.class("rr-rv-target").children(rangeBar(h, target, power, units.power)),
-        ...shareCells(h, shares),
-        numberCell(h, numberText(weightedMean(work, (step) => step.averageHeartRateBpm))),
-      ),
-  );
-};
-
-/**
- * The planned and actual numbers of the warm-up, the reps and the
- * cool-down, as the Paper review draws them: each step with its plan, the
- * target band and the power on one shared range, the time in, over and
- * under the target, and a total row of the reps. The recoveries are not in
- * the table: the strip and the chart show them.
- */
-const stepsTable = <M>(
-  h: Html.H<M>,
-  detail: RunDetailDocument,
-  steps: ReadonlyArray<RunStepResult>,
-  units: ReviewUnits,
-) => {
-  const shown = Arr.filter(steps, (step) => step.kind !== "recovery");
-  const target = sharedRange(Arr.filter(shown, isRep));
-  return h.div.class("rr-card", "rr-rv-steps").children(
-    h.div
-      .class("rr-table-wrap")
-      .attrs({ tabindex: "0", role: "region", "aria-label": "Planned and actual steps" })
-      .children(
-        h.table
-          .class("rr-table", "rr-rv-table")
-          .attr("aria-label", "Steps")
-          .children(
-            h.thead(
-              h.tr(
-                Arr.map(stepColumns(target, units), ([label, align]) =>
-                  h.th
-                    .key(label)
-                    .attrs({ scope: "col", "data-align": align })
-                    .class(align === "end" && "rr-num")
-                    .children(label),
-                ),
-              ),
-            ),
-            h.tbody(Arr.map(shown, (step) => stepRow(h, detail, step, units))),
-            workTotalRow(h, detail, steps, units),
-          ),
-      ),
-  );
-};
-
-/** The column heads of the laps table. */
-const lapColumns = ({ distance: unit, power }: ReviewUnits): ReadonlyArray<string> => [
-  "Lap",
-  "Time",
-  UNIT_HEADS[unit],
-  `Pace /${unit}`,
-  `Power ${power}`,
-  "HR bpm",
-];
-
-/** The laps of a run without a plan. A lap has no target, so the table has no columns for one. */
-const lapsTable = <M>(
-  h: Html.H<M>,
-  laps: ReadonlyArray<RunStepResult>,
-  units: ReviewUnits,
-): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
-  const unit = units.distance;
-  return h.div.class("rr-card", "rr-rv-steps").children(
-    h.div
-      .class("rr-table-wrap")
-      .attrs({ tabindex: "0", role: "region", "aria-label": "Laps of the run" })
-      .children(
-        h.table
-          .class("rr-table", "rr-rv-table")
-          .attr("aria-label", "Laps")
-          .children(
-            h.thead(
-              h.tr(
-                Arr.map(lapColumns(units), (label, index) =>
-                  h.th
-                    .key(label)
-                    .attrs({ scope: "col", "data-align": index === 0 ? "start" : "end" })
-                    .class(index > 0 && "rr-num")
-                    .children(label),
-                ),
-              ),
-            ),
-            h.tbody(
-              Arr.map(laps, (lap) =>
-                h.tr
-                  .key(String(lap.stepIndex))
-                  .children(
-                    rowHead(h).children(h.span.class("rr-rv-step-name").children(lap.name)),
-                    numberCell(h, clockText(lap.actualDurationSec)),
-                    numberCell(h, distanceNumber(lap.actualDistanceM, unit)),
-                    numberCell(h, paceNumber(stepPace(lap), unit)),
-                    numberCell(h, numberText(lap.averagePowerW), true),
-                    numberCell(h, numberText(lap.averageHeartRateBpm)),
-                  ),
-              ),
-            ),
-          ),
-      ),
-  );
-};
-
-/** The laps of a run without a plan, or the planned and actual steps of a workout. */
-const structureTable = <M>(
-  h: Html.H<M>,
-  detail: RunDetailDocument,
-  steps: ReadonlyArray<RunStepResult>,
-  units: ReviewUnits,
-) =>
-  Arr.every(steps, (step) => step.isLap === true)
-    ? lapsTable(h, steps, units)
-    : stepsTable(h, detail, steps, units);
 
 /** The message of a range event of the chart. */
 const chartMessage = (event: ChartEvents): ReviewMessage => {
@@ -1122,6 +698,8 @@ const ReviewModel = Schema.Struct({
   sheet: Schema.Boolean,
   trim: TrimState,
   trimFailure: Schema.NullOr(Schema.String),
+  /** The sets of the steps table that the runner opened or closed, by the first step of each one. */
+  sets: Schema.Array(Schema.Finite),
 });
 
 type ReviewModel = typeof ReviewModel.Type;
@@ -1200,17 +778,31 @@ interface PageState {
   /** How the page shows the powers of the run. */
   readonly display: PowerDisplay;
   readonly shown: boolean;
+  /** The run list, for the names and the values of the compared runs. */
+  readonly runs: ReadonlyArray<RunSummary>;
   readonly old: boolean;
   readonly banner: View.Content<ReviewMessage> | null;
+  readonly tempUnit: TempUnit;
   /** The server could not read a best power or a step of the run. */
   readonly incomplete: boolean;
 }
+
+/** The done and the planned reps of a run that left its plan. */
+const doneLine = <M>(h: Html.H<M>, plan: ReadonlyArray<PlannedStep>) =>
+  repCount(plan).planned === 0 || !leftPlan(plan)
+    ? null
+    : h.p
+        .class("rr-rv-done")
+        .children(h.span.class("rr-rv-micro").children("Done"), h.b(repCountText(plan)));
 
 /** The head of the review: the family, the race mark, the start, the title, the plan and the steady section. */
 const reviewTitle = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReturnType<typeof reviewSteps>,
+  plan: ReadonlyArray<PlannedStep>,
+  unit: DistanceUnit,
+  tempUnit: TempUnit,
 ) => {
   const run = detail.run;
   return h.div
@@ -1227,7 +819,9 @@ const reviewTitle = <M>(
         ),
       h.h1(runTitle(run)),
       detail.planned === undefined ? null : plannedLine(h, detail.planned),
+      detail.planned === undefined ? null : doneLine(h, plan),
       steadyLine(h, detail, steps),
+      run.weather === undefined ? null : weatherLine(h, run.weather, tempUnit, unit),
     );
 };
 
@@ -1256,11 +850,97 @@ const effectRow = (h: Html.H<ReviewMessage>, effect: PredictionEffect, unit: Dis
 const incompleteLabel = (h: Html.H<ReviewMessage>, { incomplete }: PageState) =>
   incomplete ? h.p.key("incomplete").class("rr-unreadable").children("Incomplete") : null;
 
+/** The comparison of the run as the page has it: `missing` after a failed read. */
+type ComparisonRead = RunComparisonDocument | "waiting" | "missing";
+
+/** The runs that the page compares: this run with its equal sessions, or the runs of its family. */
+interface ComparedRuns {
+  readonly read: "waiting" | "missing" | "stored";
+  /** This run first, then the equal earlier sessions, newest first. */
+  readonly sessions: ReadonlyArray<Session>;
+  readonly family: FamilyComparison | null;
+  readonly powerUnit: PowerUnit;
+}
+
+const comparedRuns = (
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+  read: ComparisonRead,
+  unit: DistanceUnit,
+  { display, runs, tempUnit }: PageState,
+): ComparedRuns => {
+  const powerUnit = display.unit;
+  return read === "waiting" || read === "missing"
+    ? { read, sessions: [], family: null, powerUnit }
+    : {
+        read: "stored",
+        sessions: [
+          shownSession(detail, steps, powerUnit),
+          ...earlierSessions(read.sessions, runs, powerUnit),
+        ],
+        family: familyComparison({
+          comparison: read,
+          detail,
+          runs,
+          steps,
+          units: { distance: unit, temp: tempUnit },
+        }),
+        powerUnit,
+      };
+};
+
+/**
+ * The card beside the readouts: the reps against the newest equal session, or
+ * the values of the family. A race and a test compare as a race and a test,
+ * because their result counts and not their reps.
+ */
+const comparisonCard = (
+  h: Html.H<ReviewMessage>,
+  { run }: RunDetailDocument,
+  { family, powerUnit, read, sessions: [now, before] }: ComparedRuns,
+): View.Content<ReviewMessage> | null => {
+  if (read === "missing") {
+    return h.section
+      .class("rr-card", "rr-rv-compare")
+      .attr("aria-label", "Comparison")
+      .children(h.p.class("rr-muted").children("Comparison not loaded"));
+  }
+  const kind = comparisonKind(run);
+  return now !== undefined && before !== undefined && kind !== "race" && kind !== "test"
+    ? repTable(h, now, before, powerUnit)
+    : family === null || family.rows.length === 0
+      ? null
+      : familyCard(h, run, family);
+};
+
+/** The card of the equal sessions, or nothing without an earlier one. */
+const sessionsCard = (
+  h: Html.H<ReviewMessage>,
+  { sessions }: ComparedRuns,
+  units: ReviewUnits,
+  tempUnit: PageState["tempUnit"],
+): View.Content<ReviewMessage> | null =>
+  sessions.length > 1 && Arr.isReadonlyArrayNonEmpty(sessions)
+    ? similarSessions(h, sessions, { ...units, temp: tempUnit })
+    : null;
+
+/** The comparison for the page. It needs the list of runs for the values of each run. */
+const comparisonRead = (
+  comparison: Parameters<typeof shownValue<RunComparisonDocument, unknown>>[0],
+  runs: Parameters<typeof shownRuns>[0],
+): ComparisonRead => {
+  const stored = shownValue(comparison);
+  if (stored !== null && shownRuns(runs) !== null) {
+    return stored;
+  }
+  return AsyncResult.isFailure(comparison) || AsyncResult.isFailure(runs) ? "missing" : "waiting";
+};
+
 const review = (
   h: Html.H<ReviewMessage>,
   userId: string,
   detail: RunDetailDocument,
-  previous: { readonly run: RunSummary; readonly cpWatts: number | null } | undefined,
+  read: ComparisonRead,
   model: ReviewModel,
   unit: DistanceUnit,
   page: PageState,
@@ -1274,6 +954,9 @@ const review = (
   const inUnit = shownDetail(detail, page.display);
   const stepsInUnit = reviewSteps(inUnit);
   const units: ReviewUnits = { distance: unit, power: page.display.unit };
+  const plan = plannedSteps(inUnit, stepsInUnit);
+  const compared = comparedRuns(detail, steps, read, unit, page);
+  const before = sameRepsBefore(compared.sessions);
   return h.article.class("rr-page", "rr-review").children(
     page.banner,
     incompleteLabel(h, page),
@@ -1281,7 +964,7 @@ const review = (
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
       .children(
-        reviewTitle(h, detail, steps),
+        reviewTitle(h, detail, steps, plan, unit, page.tempUnit),
         RunControls(h, {
           key: `controls-${run.id}`,
           props: {
@@ -1296,33 +979,14 @@ const review = (
           onEmit: () => ReviewMessage.ExportedGpx(),
         }),
       ),
-    // Only a workout reads the detail of the earlier run: the plan check needs
-    // its steps, and the run list has no steps. A run without reps compares
-    // the averages of the run list.
-    previous === undefined
-      ? readoutsRow(h, readouts, null, unit, page.display)
-      : readouts.reps.length === 0
-        ? readoutsRow(
-            h,
-            readouts,
-            {
-              runId: previous.run.id,
-              readouts: summaryReadouts(previous.run),
-              cpWatts: previous.cpWatts,
-            },
-            unit,
-            page.display,
-          )
-        : ReviewReadouts(h, {
-            key: `readouts-${run.id}-${previous.run.id}`,
-            props: { userId, earlierRunId: previous.run.id, readouts, display: page.display },
-          }),
+    readoutsRow(h, readouts, before, unit, page.display, comparisonCard(h, detail, compared)),
     detail.predictionEffect === undefined ? null : effectRow(h, detail.predictionEffect, unit),
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, inUnit, stepsInUnit, model.selection, model.touch, units),
     inspectorSlot(h, userId, detail, summary, model, unit, page),
-    detail.planned === undefined ? null : plannedCard(h, detail.planned, run, unit),
-    steps.length === 0 ? null : structureTable(h, inUnit, stepsInUnit, units),
+    detail.planned === undefined ? null : plannedCard(h, detail.planned, plan, run, unit),
+    steps.length === 0 ? null : structureTable(h, inUnit, stepsInUnit, plan, units, model.sets),
+    sessionsCard(h, compared, units, page.tempUnit),
   );
 };
 
@@ -1397,6 +1061,10 @@ export const RunReviewPage = Html.component({
       query: GetRun,
       args: ({ props }) => ({ userId: props.userId, runId: props.runId }),
     },
+    comparison: {
+      query: GetRunComparison,
+      args: ({ props }) => ({ userId: props.userId, runId: props.runId }),
+    },
     runs: { query: ListRuns, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
   },
@@ -1408,8 +1076,16 @@ export const RunReviewPage = Html.component({
       sheet: false,
       trim: "idle" as const,
       trimFailure: null,
+      sets: [],
     }),
     update: {
+      ToggledSet: ($, { stepIndex }) =>
+        $.evolve({
+          sets: (sets) =>
+            Arr.contains(sets, stepIndex)
+              ? Arr.filter(sets, (other) => other !== stepIndex)
+              : [...sets, stepIndex],
+        }),
       SelectedRange: ($, { startSeconds, endSeconds }) => {
         const shownDetail = shownValue($.queries.run);
         const totalSec = shownDetail === null ? 0 : reviewSeconds(shownDetail);
@@ -1507,21 +1183,25 @@ export const RunReviewPage = Html.component({
         },
         onSuccess: ({ value }) => {
           const settings = shownSettings(h.queries.settings);
-          const previous = earlierRunsOfFamily(value.run, shownRuns(h.queries.runs) ?? [], 1)[0];
           return review(
             h,
             h.props.userId,
             value,
-            previous === undefined
-              ? undefined
-              : { run: previous, cpWatts: previous.cpWatts ?? null },
+            comparisonRead(h.queries.comparison, h.queries.runs),
             onTimeline(model, value),
             unitOf(h.queries.settings),
             {
               display: runPowerDisplay(value.run, settings),
               shown: h.props.shown,
+              runs: shownRuns(h.queries.runs) ?? [],
+              tempUnit: settings?.tempUnit ?? "c",
               old: isOld(h.queries.run),
-              banner: oldBanner(h, [h.queries.run, h.queries.runs, h.queries.settings]),
+              banner: oldBanner(h, [
+                h.queries.run,
+                h.queries.comparison,
+                h.queries.runs,
+                h.queries.settings,
+              ]),
               incomplete: Arr.contains(
                 shownValue(h.queries.runs)?.incompleteIds ?? [],
                 value.run.id,
@@ -1535,6 +1215,7 @@ export const RunReviewPage = Html.component({
     Component.provide(
       Layer.mergeAll(
         GetRun.layer,
+        GetRunComparison.layer,
         ListRuns.layer,
         GetSettings.layer,
         GetFitness.layer,

@@ -39,6 +39,7 @@ private let answerTypes: [String: RoundTrip] = [
     "runs.uploadRecording": roundTrip(Schemas.UploadRecordingReceipt.self),
     "runs.list": roundTrip(Schemas.RunListDocument.self),
     "runs.detail": roundTrip(Schemas.RunDetailDocument.self),
+    "runs.comparison": roundTrip(Schemas.RunComparisonDocument.self),
     "runs.update": roundTrip(Schemas.UpdateRunResponse.self),
     "runs.remove": roundTrip(Schemas.DeleteRunResponse.self),
     "runs.trim": roundTrip(Schemas.RunDetailDocument.self),

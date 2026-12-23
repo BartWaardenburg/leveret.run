@@ -22,6 +22,62 @@ export interface SteadyEfficiencyResult {
   readonly modelVersion: string;
 }
 
+/** A part of a run: the seconds from its start up to, but not including, its end. */
+export interface SecondsRange {
+  readonly startSec: number;
+  readonly endSec: number;
+}
+
+/** The fewest seconds with power and heart rate that give the halves of a run: 10 minutes. */
+export const MIN_HALVES_SECONDS = 600;
+
+/** The efficiency of the two halves of a run in W/bpm, and the decoupling between them. */
+export interface RunHalvesResult {
+  readonly firstHalfWPerBpm: number;
+  readonly secondHalfWPerBpm: number;
+  readonly decouplingPct: number;
+}
+
+const isInParts = (second: number, parts: ReadonlyArray<SecondsRange>): boolean => {
+  for (const { startSec, endSec } of parts) {
+    if (second >= startSec && second < endSec) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * The halves of the parts of a run that count, or of all its samples without
+ * `parts`. The samples of the parts join before the split. `null` below
+ * `MIN_HALVES_SECONDS`.
+ */
+export const computeRunHalves = (
+  columns: {
+    readonly elapsedSec: ReadonlyArray<number>;
+    readonly powerW: ReadonlyArray<number | null>;
+    readonly heartRateBpm: ReadonlyArray<number | null>;
+  },
+  parts: ReadonlyArray<SecondsRange> | null,
+): RunHalvesResult | null => {
+  const powerW: Array<number | null> = [];
+  const heartRateBpm: Array<number | null> = [];
+  for (const [index, second] of columns.elapsedSec.entries()) {
+    if (parts === null || isInParts(second, parts)) {
+      powerW.push(columns.powerW[index] ?? null);
+      heartRateBpm.push(columns.heartRateBpm[index] ?? null);
+    }
+  }
+  const result = computeSteadyEfficiency(powerW, heartRateBpm, MIN_HALVES_SECONDS);
+  return result === null
+    ? null
+    : {
+        firstHalfWPerBpm: result.firstHalfEfficiency,
+        secondHalfWPerBpm: result.secondHalfEfficiency,
+        decouplingPct: result.decouplingPct,
+      };
+};
+
 /**
  * Compute W/bpm efficiency and first-half vs second-half decoupling % for a
  * steady section of at least `minDurationSeconds` (default 20 minutes).

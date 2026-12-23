@@ -26,7 +26,8 @@ export const unitOf = (
   });
 
 /** Metres in the unit, or `null` for a missing distance. */
-const distanceIn = (metres: number | null | undefined, unit: DistanceUnit): number | null =>
+/** A distance in the unit of the runner, or `null` without one. */
+export const distanceIn = (metres: number | null | undefined, unit: DistanceUnit): number | null =>
   metres === null || metres === undefined || !Number.isFinite(metres)
     ? null
     : metres / METRES_PER_UNIT[unit];
