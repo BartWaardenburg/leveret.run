@@ -31,6 +31,13 @@ public struct RaceGoal: Codable, Hashable, Sendable {
         return goalSec / distanceM * 1000
     }
 
+    /// The shown seconds of `split` minus the shown goal pace of one `unit`, or `nil` without a goal.
+    /// A negative value is faster than the goal.
+    public func splitGap(_ split: DistanceSplit, unit: DistanceUnitChoice) -> Int? {
+        guard let pace = goalPaceSecPerKm else { return nil }
+        return WatchNumber.whole(split.durationSec.rounded() - (pace * unit.meters / 1000).rounded())
+    }
+
     /// The end of each of `count` equal course segments, in meters. The last end is the finish.
     public func segmentEnds(count: Int) -> [Double] {
         guard count > 0 else { return [] }
@@ -82,6 +89,31 @@ public struct RaceProjection: Hashable, Sendable {
             standing: delta.map { $0 == 0 ? .onGoal : $0 < 0 ? .ahead : .behind },
             progress: distance / total
         )
+    }
+}
+
+/// The time at 5, 10 or 15 km of a race.
+public struct RaceCheckpoint: Hashable, Sendable {
+    public let distanceM: Double
+    /// The moving seconds in whole seconds, or `nil` before ``RaceProjection/minimumMeters`` of the race.
+    public let sec: Double?
+    /// `true` for a checkpoint ahead: its time is at the average pace up to now, as the finish time.
+    public let isEstimate: Bool
+
+    /// The name of the checkpoint, such as `5K`.
+    public var name: String { "\(WatchNumber.text(distanceM / 1000))K" }
+
+    /// The checkpoints of ``DistanceSplitter/checkpointsM``, with the times that the splitter holds in `passed`.
+    public static func all(passed: [Double: Double], elapsedSec: Double, distanceM: Double) -> [RaceCheckpoint] {
+        DistanceSplitter.checkpointsM.map { checkpoint in
+            if let time = passed[checkpoint] {
+                return RaceCheckpoint(distanceM: checkpoint, sec: time.rounded(.down), isEstimate: false)
+            }
+            let isKnown = distanceM >= RaceProjection.minimumMeters && elapsedSec.isFinite
+            return RaceCheckpoint(
+                distanceM: checkpoint, sec: isKnown ? (elapsedSec / distanceM * checkpoint).rounded() : nil, isEstimate: true
+            )
+        }
     }
 }
 

@@ -12,6 +12,15 @@ struct RouteMetrics: Equatable {
     let display: WatchDisplay
 }
 
+/// The states of the run that each page shows, next to the state of the route.
+struct RouteNews: Equatable {
+    /// The target alert of the last seconds, such as `Over 303 W`.
+    let alert: TargetAlertText?
+    /// `true` when a crash would lose the run.
+    let hasNoBackup: Bool
+    let battery: WatchBatteryStatus
+}
+
 /// The part of the route that fits the width of the map while the runner is on the route.
 enum RouteZoom: Int, CaseIterable {
     case near, standard, wide, widest, whole
@@ -46,7 +55,10 @@ struct RouteView: View {
     let line: RouteLine
     let guidance: RouteGuidance
     let metrics: RouteMetrics
+    let news: RouteNews
     @Binding var crown: Double
+    /// Ends and saves the run, for the button of a low battery.
+    let save: () -> Void
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     private var isOff: Bool { guidance.status == .offRoute && guidance.hasSignal }
@@ -60,12 +72,20 @@ struct RouteView: View {
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     if isOff {
-                        OffRouteBanner(distanceM: guidance.offRouteM, display: metrics.display, unit: unit, isDimmed: isDimmed)
+                        OffRouteBanner(distanceM: guidance.offRouteM, display: metrics.display, news: news, unit: unit, isDimmed: isDimmed)
                     } else {
                         header(unit: unit)
                     }
                     Spacer(minLength: 0)
-                    footer(unit: unit)
+                    if news.battery.offersSaveNow {
+                        SaveNowPill(battery: news.battery, save: save)
+                            .padding(.horizontal, 9 * unit)
+                            .padding(.top, 20 * unit)
+                            .padding(.bottom, 10 * unit)
+                            .background { footerGround }
+                    } else {
+                        footer(unit: unit)
+                    }
                 }
             }
         }
@@ -90,7 +110,11 @@ struct RouteView: View {
                     .strokeBorder(state.colour, lineWidth: 1.5 * unit)
                     .overlay(Circle().fill(state.colour).padding(3 * unit))
                     .frame(width: 9 * unit, height: 9 * unit)
-                MicroLabel(state.text, size: 10, colour: state.colour, role: .live)
+                if let alert = news.alert {
+                    TargetAlertLabel(alert: alert, size: 10)
+                } else {
+                    MicroLabel(state.text, size: 10, colour: state.colour, role: .live)
+                }
             }
             .frame(height: 15 * unit)
             .padding(.leading, 11 * unit)
@@ -106,9 +130,13 @@ struct RouteView: View {
                     .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed))
             }
             .lineLimit(1)
-            RouteProgressBar(progress: guidance.progress, unit: unit, isDimmed: isDimmed)
-                .frame(height: 7 * unit)
-                .accessibilityHidden(true)
+            if news.hasNoBackup {
+                NoBackupLabel().frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                RouteProgressBar(progress: guidance.progress, unit: unit, isDimmed: isDimmed)
+                    .frame(height: 7 * unit)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.top, 15 * unit)
         .padding(.horizontal, 13 * unit)
@@ -164,12 +192,15 @@ struct RouteView: View {
         .padding(.horizontal, 13 * unit)
         .padding(.top, 20 * unit)
         .padding(.bottom, 13 * unit)
-        .background {
-            LinearGradient(
-                stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.3), .init(color: .black, location: 1)],
-                startPoint: .top, endPoint: .bottom
-            )
-        }
+        .background { footerGround }
+    }
+
+    /// The black ground of the last row, with a soft edge over the map.
+    private var footerGround: some View {
+        LinearGradient(
+            stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.3), .init(color: .black, location: 1)],
+            startPoint: .top, endPoint: .bottom
+        )
     }
 
     private var divider: some View {
@@ -181,8 +212,15 @@ struct RouteView: View {
 private struct OffRouteBanner: View {
     let distanceM: Double
     let display: WatchDisplay
+    let news: RouteNews
     let unit: CGFloat
     let isDimmed: Bool
+
+    /// A target alert takes the title for some seconds. The colour of the block still shows the state.
+    private var title: String {
+        if let alert = news.alert { return "\(alert.zone == .over ? "Over" : "Under") \(alert.value)" }
+        return news.hasNoBackup ? "Off route, no backup" : "Off route"
+    }
 
     private var ink: Color { isDimmed ? RouteColour.warning : Color(hex: 0x14110A) }
 
@@ -192,7 +230,7 @@ private struct OffRouteBanner: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .watchFont(.text(.bold), size: 10, role: .live)
                     .foregroundStyle(ink)
-                MicroLabel("Off route", size: 10, colour: ink, role: .live)
+                MicroLabel(title, size: 10, colour: ink, role: .live)
             }
             .frame(height: 15 * unit)
             .padding(.trailing, 60 * unit)

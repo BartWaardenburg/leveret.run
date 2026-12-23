@@ -200,9 +200,11 @@ public final class RunJournal {
         }
     }
 
-    /// The line of a course marker snap: the offset between the course and the measured distance.
+    /// The line of a course marker snap: the offset between the course and the measured distance, and the moving time
+    /// of the press. A journal of an older build has no time. The press then counts at the last sample.
     private struct CourseOffsetLine: Codable {
         let courseOffsetM: Double
+        let atSec: Double?
     }
 
     /// The line of a power gap of the locked pod. An open gap has no end.
@@ -214,7 +216,7 @@ public final class RunJournal {
     /// One line after the header, in the order of the file.
     enum Entry {
         case sample(WatchRunSample)
-        case courseOffset(Double)
+        case courseOffset(Double, atSec: Double?)
         case powerGap(start: Double, end: Double?)
     }
 
@@ -285,9 +287,10 @@ public final class RunJournal {
         try append([.sample(sample)])
     }
 
-    /// Appends the course marker offset of a race after a marker snap, so a resume restores it.
-    public func appendCourseOffset(_ offsetM: Double) throws(RunJournalError) {
-        try append([.courseOffset(offsetM)])
+    /// Appends the course marker offset of a race after a marker snap at `atSec` of moving time, so a resume restores it
+    /// and gives the same splits.
+    public func appendCourseOffset(_ offsetM: Double, atSec: Double) throws(RunJournalError) {
+        try append([.courseOffset(offsetM, atSec: atSec)])
     }
 
     /// Appends a power gap of the locked pod in moving seconds, so a resume restores it.
@@ -309,8 +312,8 @@ public final class RunJournal {
             switch entry {
             case let .sample(sample):
                 lines.append(try Self.encodeLine(sample))
-            case let .courseOffset(offset):
-                lines.append(try Self.encodeLine(CourseOffsetLine(courseOffsetM: offset)))
+            case let .courseOffset(offset, atSec):
+                lines.append(try Self.encodeLine(CourseOffsetLine(courseOffsetM: offset, atSec: atSec)))
                 syncs = true
             case let .powerGap(start, end):
                 lines.append(try Self.encodeLine(PowerGapLine(powerGapStartSec: start, powerGapEndSec: end)))
@@ -435,6 +438,7 @@ public final class RunJournal {
         var courseOffsetM = 0.0
         var powerGaps: [PowerGap] = []
         var openPowerGapStart: Double?
+        var last: WatchRunSample?
         for entry in contents.entries {
             switch entry {
             case let .sample(sample):
@@ -442,10 +446,16 @@ public final class RunJournal {
                 splitter.record(
                     elapsedSec: sample.elapsedSec,
                     distanceM: max(sample.distanceM + courseOffsetM, 0),
-                    powerW: sample.powerW
+                    powerW: sample.powerW,
+                    heartRateBpm: sample.heartRateBpm
                 )
-            case let .courseOffset(offset):
+                last = sample
+            case let .courseOffset(offset, atSec):
                 courseOffsetM = offset
+                guard let last else { continue }
+                splitter.snap(
+                    toDistanceM: last.distanceM + offset, afterLastSampleSec: (atSec ?? last.elapsedSec) - last.elapsedSec
+                )
             case let .powerGap(start, end?):
                 powerGaps.append(PowerGap(start: start, length: end - start))
                 if openPowerGapStart == start { openPowerGapStart = nil }
@@ -456,7 +466,7 @@ public final class RunJournal {
         return ResumedRun(
             journal: journal,
             recorder: recorder,
-            lastSample: contents.samples.last,
+            lastSample: last,
             splitter: splitter,
             courseOffsetM: courseOffsetM,
             distanceSource: contents.header.distanceSource,
@@ -512,7 +522,7 @@ public final class RunJournal {
             return .sample(sample)
         }
         if let offset = try? decoder.decode(CourseOffsetLine.self, from: line), offset.courseOffsetM.isFinite {
-            return .courseOffset(offset.courseOffsetM)
+            return .courseOffset(offset.courseOffsetM, atSec: offset.atSec.flatMap { $0.isFinite ? $0 : nil })
         }
         if let gap = try? decoder.decode(PowerGapLine.self, from: line), gap.powerGapStartSec.isFinite {
             let end = gap.powerGapEndSec.flatMap { $0.isFinite && $0 >= gap.powerGapStartSec ? $0 : nil }

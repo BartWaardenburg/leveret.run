@@ -28,7 +28,7 @@ struct StepSignalView: View {
         VStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
                 MicroLabel(
-                    "\(session.plan.stepTitle(change.ended.stepIndex)) done", size: 13, colour: endedColour.dimmed(isDimmed), role: .live
+                    "\(session.stepTitle(change.ended.stepIndex)) done", size: 13, colour: endedColour.dimmed(isDimmed), role: .live
                 )
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -41,7 +41,7 @@ struct StepSignalView: View {
             Spacer(minLength: 0)
             MicroLabel("Now", size: 11, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
                 .fixedSize()
-            Text(session.plan.stepTitle(change.nextIndex))
+            Text(session.stepTitle(change.nextIndex))
                 .watchFont(.text(.heavy), size: 23, role: .live)
                 .foregroundStyle(Color.white.dimmed(isDimmed))
                 .lineLimit(1)

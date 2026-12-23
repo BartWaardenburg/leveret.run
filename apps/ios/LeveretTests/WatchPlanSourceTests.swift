@@ -67,8 +67,7 @@ import Testing
         """#.utf8)
         try await withLibrary { library, _ in
             let plan = try await accept(json, at: 1000, in: library)
-            #expect(plan.steps.indices.map(plan.stepTitle) == ["Easy", "Rep 1 / 3", "Float", "Rep 2 / 3", "Rep 3 / 3"])
-            #expect(plan.stepTitle(9) == "Reps")
+            #expect(plan.stepTitles == ["Easy", "Rep 1 / 3", "Float", "Rep 2 / 3", "Rep 3 / 3"])
         }
     }
 

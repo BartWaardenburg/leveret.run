@@ -70,10 +70,24 @@ final class RunSession {
 
     /// The result of a press at a course marker in race mode, shown for 2 seconds.
     enum MarkerFlash: Equatable {
-        /// The course distance snapped to the marker with this number of kilometers or miles.
-        case snapped(marker: Int)
+        /// The course distance snapped to a marker.
+        case snapped(MarkerSnap)
         /// No marker was near enough.
         case noMarker
+    }
+
+    /// The numbers of a snap to a course marker, at the moment of the press.
+    struct MarkerSnap: Equatable {
+        /// The kilometers or miles of the marker.
+        let marker: Int
+        /// The split that the marker closed.
+        let split: DistanceSplit?
+        /// The finish time from the distance and the time of the marker.
+        let projection: RaceProjection
+        /// The distance that the watch or the pod measured, in meters.
+        let measuredM: Double
+        /// The distance of the marker in meters.
+        let markerM: Double
     }
 
     /// The change from one step of a workout to the next, for the full-screen signal.
@@ -89,8 +103,21 @@ final class RunSession {
     /// The seconds that the step signal fills the screen.
     static let stepSignalSeconds = 3.0
 
+    /// The seconds that a target alert shows in the title of the pages without the zone of the live value.
+    static let targetAlertSeconds = 4.0
+
     /// The plan of the run. The start removes the power targets that are on the scale of the other power source.
     private(set) var plan: RunPlan
+    /// The title of each step of the plan. See ``RunPlan/stepTitles``.
+    private(set) var stepTitles: [String]
+    /// The pages that the Digital Crown shows during the run.
+    private(set) var pages: [LivePage]
+    /// The reps that the runner finished. It changes only at the end of a rep, so a table does not draw each second.
+    private(set) var reps: RepTable
+    /// The closed kilometers or miles. It changes only at the end of a split and at a marker.
+    private(set) var splits: [DistanceSplit] = []
+    /// The side of the target that the last alert was about, while the title of a page shows it.
+    private(set) var targetAlert: TargetZoneStatus?
     let settings: WatchRunSettings
     /// The race goal in race mode, otherwise `nil`. It is fixed from the start of the run.
     private(set) var race: RaceGoal?
@@ -155,6 +182,7 @@ final class RunSession {
     private var cardTask: Task<Void, Never>?
     private var signalTask: Task<Void, Never>?
     private var flashTask: Task<Void, Never>?
+    private var alertTask: Task<Void, Never>?
     private var isArming = false
     /// `true` from a press of the lap button until a sample with that press is in the recording.
     private var buttonPressed = false
@@ -203,6 +231,7 @@ final class RunSession {
     ) {
         let settings = store.settings
         self.plan = plan
+        (stepTitles, pages, reps) = Self.tables(plan, completed: [])
         self.settings = settings
         self.store = store
         race = plan.kind == .race ? store.race.goal : nil
@@ -241,6 +270,7 @@ final class RunSession {
         let resumed = try RunJournal.resume(run, unit: store.display.unit)
         let plan = RunPlan(interrupted: run, hidesNames: model.hidesNames)
         self.plan = plan
+        (stepTitles, pages, reps) = Self.tables(plan, completed: resumed.recorder.completedSteps)
         // The journal holds the steps after the check of the start.
         self.settings = settings
         self.store = store
@@ -248,6 +278,7 @@ final class RunSession {
         self.race = race
         display = store.display(recording: resumed.recorder.identity.powerSource)
         splitter = resumed.splitter
+        splits = resumed.splitter.splits
         self.model = model
         queue = model.queue
         self.haptics = haptics
@@ -275,6 +306,16 @@ final class RunSession {
         loadRoute()
     }
 
+    /// The parts of the pages that follow from the plan and the finished steps.
+    private static func tables(
+        _ plan: RunPlan, completed: [WatchStepSummary]
+    ) -> (titles: [String], pages: [LivePage], reps: RepTable) {
+        (
+            plan.stepTitles, LivePage.pages(isRace: plan.kind == .race, steps: plan.steps),
+            RepTable(steps: plan.steps, completed: completed)
+        )
+    }
+
     /// Returns `true` when the run pauses by itself when the runner stands still.
     ///
     /// A race never pauses. A structured workout pauses only with ``AutoPauseMode/always``.
@@ -296,6 +337,14 @@ final class RunSession {
 
     /// The distance on the course in race mode: the measured distance plus the marker offset.
     var courseDistance: Double { max(distance + courseOffsetM, 0) }
+
+    /// The title of the step at `index` of the plan, or the name of the run without such a step.
+    func stepTitle(_ index: Int) -> String {
+        stepTitles.indices.contains(index) ? stepTitles[index] : plan.name
+    }
+
+    /// `true` when the distance of the run comes from the pod, for the label next to a course marker.
+    var measuresWithPod: Bool { distanceSource == .pod }
 
     /// The value that the live screen shows as its main number: of the target, or the power without a target.
     var mainMeasure: StepMeasure { activeStep?.target.measure ?? .power }
@@ -421,6 +470,7 @@ final class RunSession {
         display = store.display(recording: powerSource)
         splitter = DistanceSplitter(unit: display.unit)
         plan = plan.with(steps: plan.targetCheck(recording: powerSource).steps)
+        (stepTitles, pages, reps) = Self.tables(plan, completed: [])
         let old = recorder.identity
         recorder = WatchRunRecorder(
             identity: WatchRunIdentity(
@@ -544,20 +594,30 @@ final class RunSession {
     @discardableResult
     private func acceptPress() -> Bool { presses.accepts(at: ProcessInfo.processInfo.systemUptime) }
 
-    /// Snaps the course distance to the nearest kilometer or mile marker in race mode, and flashes the result.
+    /// Snaps the course distance to the nearest kilometer or mile marker in race mode, closes the split of that marker
+    /// at the press, and shows the result.
     func snapMarker() {
-        guard race != nil, phase == .running else { return }
+        // The press is the end of the split, so the second half of a double press must not move it.
+        guard let race, phase == .running, acceptPress() else { return }
         let spacing = display.unit.meters
-        if let offset = CourseMarkerSnap.snap(measuredM: distance, offsetM: courseOffsetM, markerSpacingM: spacing) {
-            courseOffsetM = offset
-            journal?.appendCourseOffset(offset)
-            let marker = Int((courseDistance / spacing).rounded())
-            haptics.play(.stepChange)
-            flash(.snapped(marker: marker))
-        } else {
+        guard let offset = CourseMarkerSnap.snap(measuredM: distance, offsetM: courseOffsetM, markerSpacingM: spacing) else {
             haptics.play(.failure)
             flash(.noMarker)
+            return
         }
+        let press = max(clock.seconds(at: Date()), elapsed)
+        courseOffsetM = offset
+        splitter.snap(toDistanceM: courseDistance, afterLastSampleSec: press - elapsed)
+        splits = splitter.splits
+        journal?.appendCourseOffset(offset, atSec: press)
+        haptics.play(.stepChange)
+        flash(.snapped(MarkerSnap(
+            marker: Int((courseDistance / spacing).rounded()),
+            split: splitter.lastSplit,
+            projection: RaceProjection.project(goal: race, elapsedSec: press, distanceM: courseDistance),
+            measuredM: distance,
+            markerM: courseDistance
+        )))
     }
 
     /// The primary action of a running run, for the Action button and the double tap.
@@ -777,9 +837,8 @@ final class RunSession {
         cardTask = nil
         completedCard = nil
         closeStepSignal()
-        flashTask?.cancel()
-        flashTask = nil
-        markerFlash = nil
+        closeTargetAlert()
+        closeMarkerFlash()
     }
 
     /// Ends a start that failed: releases the sensors, and ends the workout session.
@@ -857,7 +916,11 @@ final class RunSession {
         }
         let smoothed = smoothing.add(second: Int(elapsed.rounded(.down)), value: recorder.lastPowerW)
         livePower = hasFreshPower(at: now) ? smoothed : nil
-        splitter.record(elapsedSec: elapsed, distanceM: race == nil ? distance : courseDistance, powerW: power)
+        splitter.record(
+            elapsedSec: elapsed, distanceM: race == nil ? distance : courseDistance, powerW: power, heartRateBpm: sample.heartRateBpm
+        )
+        if splitter.splits.count != splits.count { splits = splitter.splits }
+        if !events.isEmpty { reps = RepTable(steps: plan.steps, completed: recorder.completedSteps) }
         let cue = RunCue.cue(for: events)
         if let cue { play(cue) }
         let isOffRouteAlert = followRoute(fix, at: now, cuePlays: cue != nil)
@@ -874,10 +937,31 @@ final class RunSession {
             isBlocked: isBlocked
         )
         switch alert {
-        case .over: haptics.play(.overTarget)
-        case .under: haptics.play(.underTarget)
+        case .over:
+            haptics.play(.overTarget)
+            showTargetAlert(.over)
+        case .under:
+            haptics.play(.underTarget)
+            showTargetAlert(.under)
         case nil: break
         }
+    }
+
+    private func showTargetAlert(_ zone: TargetZoneStatus) {
+        targetAlert = zone
+        alertTask?.cancel()
+        alertTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.targetAlertSeconds))
+            guard !Task.isCancelled else { return }
+            self?.targetAlert = nil
+        }
+    }
+
+    /// Removes the alert of a step that ended.
+    private func closeTargetAlert() {
+        alertTask?.cancel()
+        alertTask = nil
+        targetAlert = nil
     }
 
     /// Updates the heart rate and the pace of the live screen. An old reading of a sensor gives no value.
@@ -901,6 +985,7 @@ final class RunSession {
     /// card of a lap or of the last step covers the lower rows.
     private func play(_ cue: RunCue) {
         let ended = recorder.completedSteps.last
+        closeTargetAlert()
         switch cue {
         case let .stepStarted(index, _):
             haptics.play(.stepChange)
@@ -1024,6 +1109,13 @@ final class RunSession {
             guard !Task.isCancelled else { return }
             self?.completedCard = nil
         }
+    }
+
+    /// Goes back to the page before the result of a marker ends by itself.
+    func closeMarkerFlash() {
+        flashTask?.cancel()
+        flashTask = nil
+        markerFlash = nil
     }
 
     private func flash(_ value: MarkerFlash) {

@@ -276,8 +276,8 @@ private func raceSample(_ second: Int) -> WatchRunSample {
     for second in 0...990 {
         try journal?.append(raceSample(second))
     }
-    // The runner snaps to the 4 km marker at 3,960 m measured.
-    try journal?.appendCourseOffset(40)
+    // The runner snaps to the 4 km marker at 3,960 m measured, half a second after the sample.
+    try journal?.appendCourseOffset(40, atSec: 990.5)
     for second in 991...1200 {
         try journal?.append(raceSample(second))
     }
@@ -288,13 +288,13 @@ private func raceSample(_ second: Int) -> WatchRunSample {
     #expect(resumed.courseOffsetM == 40)
     var splitter = resumed.splitter
     #expect(splitter.splits.map(\.number) == [1, 2, 3, 4])
-    let fourth = 990 + 40.0 / 44.0
+    #expect(splitter.lastSplit?.durationSec == 240.5)
     for second in 1201...1260 {
         splitter.record(elapsedSec: Double(second), distanceM: Double(second) * 4 + 40, powerW: 250)
     }
     let split = try #require(splitter.lastSplit)
     #expect(split.number == 5)
-    #expect(abs(split.durationSec - (1240 - fourth)) < 1e-9)
+    #expect(abs(split.durationSec - (1240 - 990.5)) < 1e-9)
     #expect(split.averagePowerW == 250)
 }
 
@@ -514,4 +514,20 @@ private func powerSample(_ second: Int, hasPower: Bool) -> WatchRunSample {
         #expect(hidden.name == nil && hidden.route == nil)
         #expect(hidden.elapsedSec == 60 && hidden.sampleCount == 9 && hidden.url.lastPathComponent == "new.journal")
     }
+}
+
+@Test func aMarkerOfAnOlderBuildCountsAtTheLastSample() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var journal: RunJournal? = try RunJournal.start(directory: root, identity: identity("run-old", startedAt: 1_000), steps: [])
+    for second in 0...240 { try journal?.append(raceSample(second)) }
+    journal = nil
+    let url = try #require(RunJournal.interrupted(in: root).first).url
+    let handle = try FileHandle(forWritingTo: url)
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data("{\"courseOffsetM\":40}\n".utf8))
+    try handle.close()
+    let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: root).first))
+    #expect(resumed.courseOffsetM == 40)
+    #expect(resumed.splitter.splits.map(\.durationSec) == [240])
 }

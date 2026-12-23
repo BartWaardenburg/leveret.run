@@ -27,7 +27,7 @@ private func withDirectory(_ body: (URL) throws -> Void) throws {
         }
         #expect(!writer.isSaving)
         for second in 0..<15 { writer.append(sample(second)) }
-        writer.appendCourseOffset(12)
+        writer.appendCourseOffset(12, atSec: 0)
         #expect(!writer.isSaving && RunJournal.interrupted(in: directory).isEmpty)
         isFull = false
         for second in 15..<25 { writer.append(sample(second)) }

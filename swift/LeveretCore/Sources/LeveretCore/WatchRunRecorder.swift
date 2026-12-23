@@ -282,6 +282,12 @@ public struct WatchRunRecorder: Sendable {
         return steps[index]
     }
 
+    /// The numbers of the active step up to the last sample, or `nil` in a run without steps and after the last step.
+    public var openStepSummary: WatchStepSummary? {
+        guard let step = activeStep, let openStep, let last = elapsedSec.last else { return nil }
+        return summary(of: openStep, step: step, endedAtSec: last, endDistanceM: openStep.lastDistanceM)
+    }
+
     /// The open lap of a run without steps, or `nil` before the first press and in a run with steps.
     public var openLap: WatchOpenLap? {
         guard steps.isEmpty, !completedSteps.isEmpty, let openStep else { return nil }
@@ -432,8 +438,14 @@ public struct WatchRunRecorder: Sendable {
         guard let open = openStep, open.index == index, steps.isEmpty || steps.indices.contains(index) else { return }
         openStep = nil
         let step = steps.isEmpty ? Self.lap(index) : steps[index]
-        let summary = WatchStepSummary(
-            stepIndex: index,
+        let summary = summary(of: open, step: step, endedAtSec: endedAtSec, endDistanceM: endDistanceM)
+        completedSteps.append(summary)
+        stepEvents.append(Self.event(for: summary, end: step.end, isLap: steps.isEmpty))
+    }
+
+    private func summary(of open: OpenStep, step: PreparedStep, endedAtSec: Int, endDistanceM: Double) -> WatchStepSummary {
+        WatchStepSummary(
+            stepIndex: open.index,
             name: step.name,
             kind: step.kind,
             startedAtSec: open.startedAtSec,
@@ -443,8 +455,6 @@ public struct WatchRunRecorder: Sendable {
             actualAvgHrBpm: open.heartRateCount > 0 ? open.heartRateSum / Double(open.heartRateCount) : nil,
             actualDistanceM: max(0, endDistanceM - open.startDistanceM)
         )
-        completedSteps.append(summary)
-        stepEvents.append(Self.event(for: summary, end: step.end, isLap: steps.isEmpty))
     }
 
     private static func event(for summary: WatchStepSummary, end: PreparedStepEnd, isLap: Bool) -> RecordingStepEvent {

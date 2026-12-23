@@ -20,6 +20,11 @@ enum WatchFormat {
         return sign + format(abs(rounded))
     }
 
+    /// A difference in seconds with its sign, such as `−3 s`, and `0 s` without a difference.
+    static func signedSeconds(_ seconds: Int) -> String {
+        seconds == 0 ? "0 s" : "\(seconds < 0 ? "\u{2212}" : "+")\(abs(seconds)) s"
+    }
+
     /// A whole number, or `--` without a value.
     static func whole(_ value: Double?) -> String {
         WatchNumber.text(value)

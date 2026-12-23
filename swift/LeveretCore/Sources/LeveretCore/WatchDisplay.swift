@@ -110,9 +110,29 @@ extension WatchDisplay {
 
     /// A target with its unit, such as `285–300 W`, `140–150 bpm` or `4:00–4:20 /km`, or `nil` without a target.
     public func targetText(_ target: PreparedStepTarget) -> String? {
+        guard let measure = target.measure, let range = targetRange(target) else { return nil }
+        return "\(range) \(measure == .power ? powerUnit : unitText(of: measure))"
+    }
+
+    /// The largest minus the smallest shown number of `values`, or `nil` with fewer than two values. A table shows whole
+    /// numbers and a pace in whole seconds, so the spread agrees with them.
+    public func spread(of values: [Double?], measure: StepMeasure) -> Int? {
+        let shown = values.compactMap { value -> Int? in
+            guard let value else { return nil }
+            switch measure {
+            case .power: return power(value).flatMap(WatchNumber.whole)
+            case .heartRate: return WatchNumber.whole(value)
+            case .pace: return WatchNumber.whole(value * unit.meters / 1000)
+            }
+        }
+        guard shown.count > 1, let least = shown.min(), let most = shown.max() else { return nil }
+        return most - least
+    }
+
+    /// A target without its unit, for a table with the unit in its head, or `nil` without a target.
+    public func targetRange(_ target: PreparedStepTarget) -> String? {
         guard let measure = target.measure, let bounds = target.bounds else { return nil }
-        let targetUnit = measure == .power ? powerUnit : unitText(of: measure)
-        return "\(text(bounds.lowerBound, of: measure))\u{2013}\(text(bounds.upperBound, of: measure)) \(targetUnit)"
+        return "\(text(bounds.lowerBound, of: measure))\u{2013}\(text(bounds.upperBound, of: measure))"
     }
 
     /// The distance left in a step. A step stays in meters as on a track. From 1000 m, miles replace them.

@@ -68,13 +68,32 @@ private struct WatchFontModifier: ViewModifier {
     }
 }
 
+/// The case of this watch.
+@MainActor
+enum WatchCase {
+    /// The factor from the lengths of the Paper boards in points to this screen. See ``WatchTypeScale/widthFactor(screenWidth:)``.
+    static let unit = CGFloat(WatchTypeScale.widthFactor(screenWidth: Double(WKInterfaceDevice.current().screenBounds.width)))
+
+    /// The side of the Action button, or `nil` for a watch without one. It is on the side without the Digital Crown.
+    static let actionButton: HorizontalEdge? = {
+        let device = WKInterfaceDevice.current()
+        let size = device.screenBounds.size
+        guard WatchHardware.hasActionButton(screenWidth: size.width, screenHeight: size.height) else { return nil }
+        return device.crownOrientation == .left ? .trailing : .leading
+    }()
+}
+
 extension EnvironmentValues {
     /// The largest growth of the live text on this screen. See ``WatchTypeScale/liveLimits``.
     @Entry var liveTextLimit = WatchTypeScale.liveLimits[0]
+    /// `true` when the second numbers of a live screen take a smaller size, because the text at its smallest size is too high.
+    @Entry var isLiveTextCompact = false
 }
 
 /// Shows a live screen with the largest text that fits the height of the case.
 struct LiveTextFit<Content: View>: View {
+    /// `true` for a screen that can also take `isLiveTextCompact`.
+    var compact = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -82,7 +101,20 @@ struct LiveTextFit<Content: View>: View {
             ForEach(WatchTypeScale.liveLimits, id: \.self) { limit in
                 content().environment(\.liveTextLimit, limit)
             }
+            if compact, let limit = WatchTypeScale.liveLimits.last {
+                content().environment(\.liveTextLimit, limit).environment(\.isLiveTextCompact, true)
+            }
         }
+    }
+}
+
+/// The rows of a live screen, closer to each other on a compact one. See ``LiveTextFit/compact``.
+struct LiveRows<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.isLiveTextCompact) private var isCompact
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: isCompact ? 1 : 4, content: content)
     }
 }
 
@@ -209,5 +241,30 @@ extension View {
         padding(.leading, 7)
             .frame(maxHeight: .infinity, alignment: .top)
             .overlay(alignment: .leading) { Rectangle().fill(Tokens.Watch.hairline).frame(width: 1) }
+    }
+}
+
+extension View {
+    /// Fades the lower edge of a scroll view while more content is under it, so cut content reads as content that scrolls.
+    func fadesHiddenEnd() -> some View { modifier(HiddenEndFade()) }
+}
+
+private struct HiddenEndFade: ViewModifier {
+    @State private var hidesEnd = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY > 2
+            } action: { _, hides in
+                hidesEnd = hides
+            }
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, hidesEnd ? .clear : .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 22)
+                }
+            }
     }
 }

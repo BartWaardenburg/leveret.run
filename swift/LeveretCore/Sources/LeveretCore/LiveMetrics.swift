@@ -132,31 +132,87 @@ public struct DistanceSplit: Hashable, Sendable {
     public let durationSec: Double
     /// The average power of the samples in the split, or `nil` without a reading.
     public let averagePowerW: Double?
+    /// The average heart rate of the samples in the split, or `nil` without a reading.
+    public let averageHeartRateBpm: Double?
 
-    public init(number: Int, durationSec: Double, averagePowerW: Double?) {
+    public init(number: Int, durationSec: Double, averagePowerW: Double?, averageHeartRateBpm: Double? = nil) {
         self.number = number
         self.durationSec = durationSec
         self.averagePowerW = averagePowerW
+        self.averageHeartRateBpm = averageHeartRateBpm
+    }
+}
+
+/// The split that the runner is in.
+public struct OpenSplit: Hashable, Sendable {
+    /// The number of the split, from 1.
+    public let number: Int
+    /// The moving seconds from the start of the split.
+    public let durationSec: Double
+    /// The meters from the start of the split.
+    public let distanceM: Double
+    public let averagePowerW: Double?
+    public let averageHeartRateBpm: Double?
+
+    /// The pace up to now in seconds per kilometer, or `nil` before ``DistanceSplitter/minimumLapMeters``.
+    public var paceSecPerKm: Double? {
+        guard distanceM >= DistanceSplitter.minimumLapMeters else { return nil }
+        return durationSec / distanceM * 1000
     }
 }
 
 /// Closes a ``DistanceSplit`` each time the distance passes a whole kilometer, or a whole mile.
 ///
 /// The splitter puts the time of the crossing on a straight line between the two samples around it.
-/// The pace of a split is its duration, in seconds per unit.
+/// The pace of a split is its duration, in seconds per unit. The splitter uses the time as the recording holds it, in
+/// whole seconds with one sample per second, so the recording of the run gives the same splits.
 public struct DistanceSplitter: Hashable, Sendable {
     /// The unit of one split.
     public let unit: DistanceUnitChoice
     /// The open split needs this distance before it gives a lap pace.
     public static let minimumLapMeters = 50.0
+    /// The course distances with a time of their own on the splits page of a race, in meters.
+    public static let checkpointsM = [5000.0, 10_000, 15_000]
 
     public private(set) var splits: [DistanceSplit] = []
+    /// The moving seconds at which the runner passed each of ``checkpointsM``. A checkpoint ahead has no entry.
+    public private(set) var checkpointSec: [Double: Double] = [:]
     private var splitStartSec: Double = 0
     private var splitStartDistanceM: Double = 0
     private var lastElapsedSec: Double?
     private var lastDistanceM: Double = 0
-    private var powerSum: Double = 0
-    private var powerCount = 0
+    private var open = Sums()
+    /// The sums of the last closed split, for a marker that moves its end.
+    private var closed = Sums()
+
+    /// The readings of one split.
+    private struct Sums: Hashable, Sendable {
+        private var powerSum = 0.0
+        private var powerCount = 0
+        private var heartRateSum = 0.0
+        private var heartRateCount = 0
+
+        var averagePowerW: Double? { powerCount > 0 ? powerSum / Double(powerCount) : nil }
+        var averageHeartRateBpm: Double? { heartRateCount > 0 ? heartRateSum / Double(heartRateCount) : nil }
+
+        mutating func add(powerW: Double?, heartRateBpm: Double?) {
+            if let powerW, powerW.isFinite {
+                powerSum += powerW
+                powerCount += 1
+            }
+            if let heartRateBpm, heartRateBpm.isFinite {
+                heartRateSum += heartRateBpm
+                heartRateCount += 1
+            }
+        }
+
+        mutating func add(_ other: Sums) {
+            powerSum += other.powerSum
+            powerCount += other.powerCount
+            heartRateSum += other.heartRateSum
+            heartRateCount += other.heartRateCount
+        }
+    }
 
     /// Creates a splitter for a run from its start.
     ///
@@ -172,41 +228,83 @@ public struct DistanceSplitter: Hashable, Sendable {
     /// The last closed split, or `nil` before the first one.
     public var lastSplit: DistanceSplit? { splits.last }
 
-    /// Adds one sample of moving time and distance.
-    public mutating func record(elapsedSec: Double, distanceM: Double, powerW: Double?) {
+    /// The split that the runner is in, or `nil` before the first sample.
+    public var openSplit: OpenSplit? {
+        lastElapsedSec.map {
+            OpenSplit(
+                number: splits.count + 1, durationSec: $0 - splitStartSec, distanceM: lastDistanceM - splitStartDistanceM,
+                averagePowerW: open.averagePowerW, averageHeartRateBpm: open.averageHeartRateBpm
+            )
+        }
+    }
+
+    /// Adds one sample of moving time and distance. A second sample in the same whole second does not count.
+    public mutating func record(elapsedSec: Double, distanceM: Double, powerW: Double?, heartRateBpm: Double? = nil) {
         guard elapsedSec.isFinite, distanceM.isFinite else { return }
-        if let lastElapsedSec, elapsedSec <= lastElapsedSec { return }
-        let previousElapsed = lastElapsedSec ?? elapsedSec
+        let second = elapsedSec.rounded(.down)
+        if let lastElapsedSec, second <= lastElapsedSec { return }
+        open.add(powerW: powerW, heartRateBpm: heartRateBpm)
+        advance(to: max(distanceM, lastDistanceM), at: second)
+    }
+
+    /// Moves the runner to a course marker, for a press `seconds` after the last sample.
+    ///
+    /// The press is the end of the split of that marker, also when the measured distance passed the whole kilometer or
+    /// mile a short time before. The next split starts at the press.
+    public mutating func snap(toDistanceM marker: Double, afterLastSampleSec seconds: Double) {
+        guard let lastElapsedSec, marker.isFinite else { return }
+        // The next sample is at most one second later, and it must come after the press.
+        let press = lastElapsedSec + min(max(seconds.isFinite ? seconds : 0, 0), 0.99)
+        let number = (marker / unit.meters).rounded()
+        let isSplit = abs(marker - number * unit.meters) < 0.5
+        if isSplit, let last = splits.last, Double(last.number) == number {
+            closed.add(open)
+            open = Sums()
+            splits[splits.count - 1] = split(
+                number: last.number, durationSec: last.durationSec + press - splitStartSec, sums: closed
+            )
+            splitStartSec = press
+            lastDistanceM = splitStartDistanceM
+            self.lastElapsedSec = press
+        } else {
+            // Half a meter of rounding must not leave the split open.
+            advance(to: max(isSplit ? number * unit.meters : marker, splitStartDistanceM), at: press)
+        }
+        for checkpoint in Self.checkpointsM where checkpoint > lastDistanceM { checkpointSec[checkpoint] = nil }
+        if checkpointSec[lastDistanceM] != nil { checkpointSec[lastDistanceM] = press }
+    }
+
+    /// Moves to `distance` at `elapsed`, and closes each split and each checkpoint on the way.
+    private mutating func advance(to distance: Double, at elapsed: Double) {
+        let previousElapsed = lastElapsedSec ?? elapsed
         let previousDistance = lastDistanceM
-        let distance = max(distanceM, previousDistance)
-        if let powerW, powerW.isFinite {
-            powerSum += powerW
-            powerCount += 1
+        func crossing(_ mark: Double) -> Double {
+            let share = distance > previousDistance ? (mark - previousDistance) / (distance - previousDistance) : 1
+            return previousElapsed + (elapsed - previousElapsed) * min(max(share, 0), 1)
+        }
+        for checkpoint in Self.checkpointsM where checkpoint > previousDistance && checkpoint <= distance {
+            checkpointSec[checkpoint] = crossing(checkpoint)
         }
         var nextMark = Double(splits.count + 1) * unit.meters
         while distance >= nextMark {
-            let share = distance > previousDistance ? (nextMark - previousDistance) / (distance - previousDistance) : 1
-            let crossing = previousElapsed + (elapsedSec - previousElapsed) * min(max(share, 0), 1)
-            splits.append(DistanceSplit(
-                number: splits.count + 1,
-                durationSec: crossing - splitStartSec,
-                averagePowerW: powerCount > 0 ? powerSum / Double(powerCount) : nil
-            ))
-            splitStartSec = crossing
+            let end = crossing(nextMark)
+            splits.append(split(number: splits.count + 1, durationSec: end - splitStartSec, sums: open))
+            closed = open
+            open = Sums()
+            splitStartSec = end
             splitStartDistanceM = nextMark
-            powerSum = 0
-            powerCount = 0
             nextMark = Double(splits.count + 1) * unit.meters
         }
-        lastElapsedSec = elapsedSec
+        lastElapsedSec = elapsed
         lastDistanceM = distance
     }
 
-    /// The pace of the open split in seconds per kilometer, or `nil` before ``minimumLapMeters``.
-    public var lapPaceSecPerKm: Double? {
-        guard let lastElapsedSec else { return nil }
-        let meters = lastDistanceM - splitStartDistanceM
-        guard meters >= Self.minimumLapMeters else { return nil }
-        return (lastElapsedSec - splitStartSec) / meters * 1000
+    private func split(number: Int, durationSec: Double, sums: Sums) -> DistanceSplit {
+        DistanceSplit(
+            number: number, durationSec: durationSec, averagePowerW: sums.averagePowerW, averageHeartRateBpm: sums.averageHeartRateBpm
+        )
     }
+
+    /// The pace of the open split in seconds per kilometer, or `nil` before ``minimumLapMeters``.
+    public var lapPaceSecPerKm: Double? { openSplit?.paceSecPerKm }
 }

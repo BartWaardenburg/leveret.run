@@ -31,8 +31,8 @@ public final class RunJournalWriter {
 
     public func append(_ sample: WatchRunSample) { add(.sample(sample)) }
 
-    /// Adds the course marker offset of a race after a marker snap.
-    public func appendCourseOffset(_ offsetM: Double) { add(.courseOffset(offsetM)) }
+    /// Adds the course marker offset of a race after a marker snap at `atSec` of moving time.
+    public func appendCourseOffset(_ offsetM: Double, atSec: Double) { add(.courseOffset(offsetM, atSec: atSec)) }
 
     /// Adds a power gap of the locked pod in moving seconds. An open gap has no end.
     public func appendPowerGap(start: Double, end: Double?) { add(.powerGap(start: start, end: end)) }
