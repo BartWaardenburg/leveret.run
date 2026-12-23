@@ -593,7 +593,7 @@ private struct LapBreakdown: View {
             CompareGrid {
                 CompareHeader(name: "Lap", columns: columns)
                 ForEach(laps) { lap in
-                    let pace = lap.averageSpeedMps.flatMap { $0 > 0 ? RunFormat.pace(secondsPerKm: 1000 / $0, unit: model.units) : nil }
+                    let pace = lap.averagePaceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: model.units) }
                     CompareRow(name: lap.name, columns: columns, values: [
                         RunFormat.duration(seconds: Double(lap.actualDurationSec)), pace ?? "-",
                         lap.averagePowerW.map { RunFormat.fixed(scale.value($0), digits: 0) } ?? "-",
@@ -658,7 +658,7 @@ private struct RepBreakdown: View {
         case .power: return [power, share, heart]
         case .heartRate: return [heart, share, power]
         case .pace:
-            let pace = row.averageSpeedMps.flatMap { $0 > 0 ? RunFormat.pace(secondsPerKm: 1000 / $0, unit: model.units) : nil }
+            let pace = row.averagePaceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: model.units) }
             return [pace ?? "-", share, heart]
         }
     }

@@ -74,6 +74,11 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
         self.inTargetPct = inTargetPct
     }
 
+    /// The pace in seconds per kilometer, or `nil` for a step without movement. See ``RunFormat/averagePace(meters:seconds:meanSpeedMps:)``.
+    public var averagePaceSecPerKm: Double? {
+        RunFormat.averagePace(meters: actualDistanceM, seconds: Double(actualDurationSec), meanSpeedMps: averageSpeedMps)
+    }
+
     /// `true` for a work step of a plan. The kind of a lap is also `work`, and a lap is no rep.
     public var isRep: Bool { kind == .work && isLap != true }
 

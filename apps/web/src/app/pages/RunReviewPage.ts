@@ -45,10 +45,12 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import {
   clockText,
   finite,
+  averagePace,
   isRep,
   isoText,
   numberText,
   paceSecPerKm,
+  stepPace,
   rowDayText,
   runTitle,
   shortDayText,
@@ -556,7 +558,7 @@ const stepRow = <M>(
       stepNameCell(h, step.kind, step.name, stepPlanText(step, units)),
       numberCell(h, clockText(step.actualDurationSec)),
       numberCell(h, distanceNumber(step.actualDistanceM, unit)),
-      numberCell(h, paceNumber(paceSecPerKm(step.averageSpeedMps), unit)),
+      numberCell(h, paceNumber(stepPace(step), unit)),
       numberCell(h, numberText(step.averagePowerW), true),
       targetCell(h, step, units.power),
       ...shareCells(h, shares),
@@ -566,10 +568,6 @@ const stepRow = <M>(
 
 /** The distance of a step in metres, or 0 without one. */
 const stepMetres = (step: RunStepResult): number => finite(step.actualDistanceM) ?? 0;
-
-/** The pace of a time over a distance in seconds per km, or `null` without a distance. */
-const paceOf = (seconds: number, metres: number): number | null =>
-  metres > 0 && seconds > 0 ? seconds / (metres / 1000) : null;
 
 /** The reps of the total row, such as `5 x 4:00`, or `5 reps` when their plans differ. */
 const repsText = (work: ReadonlyArray<RunStepResult>): string => {
@@ -605,7 +603,7 @@ const workTotalRow = <M>(
         stepNameCell(h, "work", "Work total", repsText(work)),
         numberCell(h, clockText(seconds)),
         numberCell(h, distanceNumber(metres, unit)),
-        numberCell(h, paceNumber(paceOf(seconds, metres), unit)),
+        numberCell(h, paceNumber(averagePace(metres, seconds, null), unit)),
         numberCell(h, numberText(power), true),
         target === null
           ? h.td()
@@ -703,7 +701,7 @@ const lapsTable = <M>(
                     h.td.children(h.span.class("rr-rv-step-name").children(lap.name)),
                     numberCell(h, clockText(lap.actualDurationSec)),
                     numberCell(h, distanceNumber(lap.actualDistanceM, unit)),
-                    numberCell(h, paceNumber(paceSecPerKm(lap.averageSpeedMps), unit)),
+                    numberCell(h, paceNumber(stepPace(lap), unit)),
                     numberCell(h, numberText(lap.averagePowerW), true),
                     numberCell(h, numberText(lap.averageHeartRateBpm)),
                   ),
