@@ -146,3 +146,68 @@ struct WatchColumns<Content: View>: View {
         }
     }
 }
+
+/// A run screen that does not scroll: the title sits on the row of the system clock, and the content has the rest of
+/// the screen down to the round corners, as on the Paper boards.
+struct ClockRowScreen<Title: View, Content: View>: View {
+    @ViewBuilder let title: () -> Title
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { geometry in
+            let unit = geometry.size.width / WatchTypeScale.referenceWidth
+            VStack(alignment: .leading, spacing: 0) {
+                title()
+                    // The clock leaves no space for a larger title.
+                    .environment(\.liveTextLimit, 1)
+                    .lineLimit(1)
+                    .padding(.leading, 11 * unit)
+                    // The system draws the clock at the end of this row, with a symbol before it.
+                    .padding(.trailing, 68 * unit)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 15 * unit)
+                    .padding(.top, 15 * unit)
+                    .padding(.bottom, 6 * unit)
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .padding(.horizontal, 9 * unit)
+            .padding(.bottom, 10 * unit)
+        }
+        .background(Tokens.Watch.ground)
+        .ignoresSafeArea()
+    }
+}
+
+/// One row of columns with fixed shares of the width and a hairline between them.
+///
+/// The shares do not follow the text, so a column stays in its place while its number changes.
+struct ShareRow: Layout {
+    let shares: [CGFloat]
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: WatchTypeScale.referenceWidth, height: 0)).width
+        let heights = zip(subviews, shares).map { subview, share in
+            subview.sizeThatFits(ProposedViewSize(width: width * share, height: nil)).height
+        }
+        return CGSize(width: width, height: heights.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, share) in zip(subviews, shares) {
+            let size = CGSize(width: bounds.width * share, height: bounds.height)
+            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(size))
+            x += size.width
+        }
+    }
+}
+
+extension View {
+    /// Draws a hairline before a column of a ``ShareRow`` and keeps the text away from it.
+    func columnDivider() -> some View {
+        padding(.leading, 7)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .leading) { Rectangle().fill(Tokens.Watch.hairline).frame(width: 1) }
+    }
+}

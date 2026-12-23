@@ -67,8 +67,10 @@ final class WatchModel {
         case uploading
         /// The server refused the recording. A retry does not help.
         case refused(String)
-        /// The network or the server failed. A retry can help.
-        case failed
+        /// The server answered with an error. A later pass tries again.
+        case serverError
+        /// No answer came. A later pass tries again.
+        case noConnection
         /// The recording moves through the iPhone. The entry stays until a receipt for the same bytes.
         case viaPhone
     }
@@ -89,6 +91,8 @@ final class WatchModel {
     private(set) var fetch: Fetch = .idle
     private(set) var uploads: [UploadQueueEntry] = []
     private(set) var uploadStates: [String: UploadState] = [:]
+    /// The start of each queued run that the watch can read.
+    private(set) var uploadStarts: [String: RecordingCodec.Start] = [:]
     /// The runs with a receipt of the server since the launch.
     private(set) var sentRunIds: Set<String> = []
     /// The upload queue of the paired account, or `nil` without a pairing or an application folder.
@@ -106,8 +110,6 @@ final class WatchModel {
     @ObservationIgnored private var refreshGate = RefreshGate()
     /// The finished runs that the disk refused, until the queue takes them.
     private var held: [HeldRecording] = []
-    /// `true` when a recording came during an upload pass, so the model starts another pass after it.
-    @ObservationIgnored private var uploadsAgain = false
     /// Runs after each change of the pairing, the prepared run cache or the upload queue, so the
     /// iPhone gets a new status.
     @ObservationIgnored var linkStateDidChange: @MainActor () -> Void = {}
@@ -122,6 +124,8 @@ final class WatchModel {
         return UploadQueueSummary(
             entries: uploads,
             in: queue,
+            // A held run of another account counts there, by its journal on disk.
+            heldByteCounts: held.filter { $0.queue.directory == queue.directory }.map(\.run.data.count),
             lastAttempt: lastUploadAttempt,
             otherAccountCount: otherAccountRecordings
         )
@@ -129,6 +133,9 @@ final class WatchModel {
 
     /// `true` when the paired account owns this watch: the screens can show its pairing state.
     var isPaired: Bool { pairing == .paired }
+
+    /// The number of finished runs that the disk refused and that the model tries to write again.
+    var heldCount: Int { held.count }
 
     /// `true` when the watch has an account for a new recording.
     var canRecord: Bool { queue != nil }
@@ -140,6 +147,7 @@ final class WatchModel {
         return .queued(uploadStates[runId] ?? .waiting)
     }
 
+    @ObservationIgnored private let tokens = TokenStore()
     @ObservationIgnored private var serverURL: URL?
     @ObservationIgnored private var service: WatchService?
     /// The account of the stored token, or `nil` without a pairing.
@@ -150,7 +158,8 @@ final class WatchModel {
     /// The number of the active pairing attempt. A cancel or a new attempt increments it, so the
     /// result of an older attempt is never applied.
     private var pairingAttempt = 0
-    private var isUploading = false
+    @ObservationIgnored private var uploadGate = UploadPassGate()
+    @ObservationIgnored private var isEndingSessions = false
     @ObservationIgnored private let library = WatchFiles.planLibrary()
     /// The number of times that the plan went away. A result for an older number is late, and the model drops it.
     @ObservationIgnored private var planEpoch = 0
@@ -176,8 +185,8 @@ final class WatchModel {
             pairing = .noServer
             return
         }
-        service = WatchService(serverURL: serverURL, token: { TokenStore.read() })
-        switch StoredWatchPairing(hasToken: TokenStore.read() != nil, owner: TokenStore.readOwner()) {
+        service = WatchService(serverURL: serverURL, token: { [tokens] in tokens.read() })
+        switch StoredWatchPairing(hasToken: tokens.read() != nil, owner: tokens.readOwner()) {
         case let .paired(owner):
             pairing = .paired
             activate(owner: owner)
@@ -195,7 +204,7 @@ final class WatchModel {
             activate(owner: owner)
             removePlan()
         case .unpaired:
-            TokenStore.delete()
+            tokens.delete()
             pairing = .unpaired
             removePlan()
             reloadUploads()
@@ -238,12 +247,14 @@ final class WatchModel {
     /// The pairing of a watch without a token.
     private var withoutToken: Pairing { owner == nil ? .unpaired : .sessionEnded }
 
-    /// Loads the prepared runs and sends the recordings when the application comes to the front, at most one
-    /// time per 30 seconds and never during a run.
+    /// Loads the prepared runs, sends the recordings and ends the old sessions when the application comes to the
+    /// front, at most one time per 30 seconds and never during a run.
     ///
     /// The model owns the work, so a view that goes away or an application that leaves the front stops no upload.
     func refreshAtFront(runOnScreen: Bool) {
-        guard pairing == .paired, refreshGate.opens(at: Date().timeIntervalSince1970, runOnScreen: runOnScreen) else { return }
+        guard refreshGate.opens(at: Date().timeIntervalSince1970, runOnScreen: runOnScreen) else { return }
+        Task { await endOldSessions() }
+        guard pairing == .paired else { return }
         Task {
             await refreshRuns()
             await uploadPending()
@@ -252,7 +263,7 @@ final class WatchModel {
 
     /// Fetches the prepared runs with their routes and keeps them on disk. Without a network the old runs stay.
     func refreshRuns() async {
-        guard let service, let owner, let token = TokenStore.read(), pairing == .paired, !phoneAccount.hidesPlan else { return }
+        guard let service, let owner, let token = tokens.read(), pairing == .paired, !phoneAccount.hidesPlan else { return }
         fetch = .loading
         let epoch = planEpoch
         let request = await library.startRequest()
@@ -317,29 +328,37 @@ final class WatchModel {
     /// Uploads each queued recording of the paired account in order, with the token of that account.
     /// The model removes a recording from the queue only after a receipt for the same run and SHA-256.
     ///
-    /// No upload starts while a run records. The end of that run starts the next pass.
+    /// No upload starts while a run records, or while the server allows no more requests of the account. The end of
+    /// that run or of that wait starts the next pass.
     func uploadPending() async {
-        guard activeRunId == nil else { return }
-        guard !isUploading else {
-            uploadsAgain = true
-            return
-        }
+        guard activeRunId == nil, uploadGate.requestPass(at: Date()) else { return }
         repeat {
-            uploadsAgain = false
             await uploadPass()
-        } while uploadsAgain
+        } while uploadGate.passEnded(at: Date())
     }
 
+    /// The wait after the server refused a request because the account sent too many.
+    private static let limitSeconds = 60.0
+
+    /// Sends no recording for ``limitSeconds``, and then starts a pass.
+    private func waitForLimit() {
+        uploadGate.limit(until: Date().addingTimeInterval(Self.limitSeconds))
+        Task {
+            try? await Task.sleep(for: .seconds(Self.limitSeconds + 1))
+            await uploadPending()
+        }
+    }
+
+    /// Tries each waiting recording one time.
+    ///
+    /// An error of the server for one recording does not stop the others. The pass stops when each next recording
+    /// would fail too. See `WatchServiceError.stopsUploads`.
     private func uploadPass() async {
-        guard let serverURL, let queue, let owner, let token = TokenStore.read(), pairing == .paired else { return }
+        guard activeRunId == nil, let serverURL, let queue, let owner, let token = tokens.read(), pairing == .paired else { return }
         // The token is fixed for this pass, so a new pairing during an upload cannot send these recordings.
         let uploader = WatchService(serverURL: serverURL, token: { token })
-        isUploading = true
         let awake = AwakeHold(reason: "Upload of the recordings")
-        defer {
-            awake.end()
-            isUploading = false
-        }
+        defer { awake.end() }
         reloadUploads()
         if !uploads.isEmpty { lastUploadAttempt = Date() }
         for entry in uploads {
@@ -364,7 +383,15 @@ final class WatchModel {
                 if self.owner == owner { uploadStates[entry.runId] = nil }
                 break
             } catch {
-                if self.owner == owner { uploadStates[entry.runId] = relayedRunIds.contains(entry.runId) ? .viaPhone : .failed }
+                guard self.owner == owner else { return }
+                let failure: UploadState? = switch error {
+                case .server: .serverError
+                case .rateLimited: nil
+                default: .noConnection
+                }
+                uploadStates[entry.runId] = relayedRunIds.contains(entry.runId) ? .viaPhone : failure
+                if error == .rateLimited { waitForLimit() }
+                guard error.stopsUploads else { continue }
                 break
             }
             guard self.owner == owner else { return }
@@ -496,7 +523,7 @@ final class WatchModel {
     var directUploadStates: [String: DirectUploadState] {
         uploadStates.compactMapValues { state in
             switch state {
-            case .failed: .retryableFailure
+            case .serverError, .noConnection: .retryableFailure
             case .refused: .refused
             case .waiting, .uploading, .viaPhone: nil
             }
@@ -516,13 +543,13 @@ final class WatchModel {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         if let outcome = WatchPairingPlan.check(handoff, buildServer: build, ownerId: isPaired ? owner : nil, unpairedAtMs: unpairedAtMs, nowMs: nowMs) { return outcome }
         guard let url = URL(string: handoff.apiBaseURL) else { return .serverMismatch }
-        guard TokenStore.save(token: handoff.sessionToken, owner: handoff.userId) else { return .keychainFailed }
+        guard tokens.save(token: handoff.sessionToken, owner: handoff.userId) else { return .keychainFailed }
         if build == nil { WatchFiles.storeHandoffServer(handoff.apiBaseURL) }
         pairingAttempt += 1
         pairingTask?.cancel()
         pairingTask = nil
         serverURL = url
-        service = WatchService(serverURL: url, token: { TokenStore.read() })
+        service = WatchService(serverURL: url, token: { [tokens] in tokens.read() })
         phoneAccount.link(owner: handoff.userId)
         if owner != handoff.userId { activate(owner: handoff.userId) }
         pairing = .paired
@@ -599,7 +626,7 @@ final class WatchModel {
         case let .rejected(message):
             uploadStates[receipt.runId] = .refused(message)
         case .hashMismatch, .accountMismatch:
-            if uploadStates[receipt.runId] == .viaPhone { uploadStates[receipt.runId] = .failed }
+            if uploadStates[receipt.runId] == .viaPhone { uploadStates[receipt.runId] = .serverError }
         }
         reloadUploads()
     }
@@ -642,7 +669,7 @@ final class WatchModel {
                 pairing = .failed("Code expired")
                 return
             case let .claimed(token, userId):
-                guard TokenStore.save(token: token, owner: userId) else {
+                guard tokens.save(token: token, owner: userId) else {
                     pairing = .failed("Keychain refused the token")
                     return
                 }
@@ -682,8 +709,8 @@ final class WatchModel {
     ///
     /// A late refusal of an older token does not end a newer session.
     private func endSession(of token: String) {
-        guard pairing == .paired, TokenStore.read() == token else { return }
-        TokenStore.deleteToken()
+        guard pairing == .paired, tokens.read() == token else { return }
+        tokens.deleteToken()
         removePlan()
         uploadStates = uploadStates.filter { if case .refused = $0.value { true } else { false } }
         relayedRunIds = []
@@ -694,14 +721,18 @@ final class WatchModel {
 
     /// Forgets the token, the account, the prepared runs, the routes and the queue on the request of the runner.
     /// The recordings stay on disk.
-    func unpair() {
-        guard activeRunId == nil else { return }
+    ///
+    /// The watch forgets them at once. The server ends the session now, or later when no answer comes. Returns `false`
+    /// and keeps the pairing when the Keychain does not store the session for that logout.
+    func unpair() -> Bool {
+        guard activeRunId == nil, let serverURL else { return false }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard tokens.unpair(serverURL: serverURL, nowMs: nowMs) else { return false }
         unpairedByRunner = true
-        unpairedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        unpairedAtMs = nowMs
         pairingAttempt += 1
         pairingTask?.cancel()
         pairingTask = nil
-        TokenStore.delete()
         phoneAccount = WatchPhoneAccount()
         removePlan()
         owner = nil
@@ -713,6 +744,28 @@ final class WatchModel {
         pairing = .unpaired
         fetch = .idle
         reloadUploads()
+        Task { await endOldSessions() }
+        return true
+    }
+
+    /// Ends on the server the sessions that the runner ended with ``unpair()``, each with its own token.
+    ///
+    /// A token goes away after the answer of the server. Without an answer it stays for the next try.
+    private func endOldSessions() async {
+        guard !isEndingSessions else { return }
+        isEndingSessions = true
+        defer { isEndingSessions = false }
+        guard var ended = tokens.readEnded(), !ended.isEmpty else { return }
+        ended.prune(nowMs: Int64(Date().timeIntervalSince1970 * 1000), activeToken: tokens.read())
+        tokens.saveEnded(ended)
+        for session in ended.sessions {
+            let service = WatchService(serverURL: session.serverURL, token: { session.token })
+            guard (try? await service.endSession()) != nil else { continue }
+            // Another unpairing can add a session during the request.
+            guard var current = tokens.readEnded() else { continue }
+            current.remove(token: session.token)
+            tokens.saveEnded(current)
+        }
     }
 
     private static let unpairedKey = "run.leveret.watch.unpairedByRunner"
@@ -778,6 +831,9 @@ final class WatchModel {
 
     private func reloadUploads() {
         uploads = (try? queue?.pending()) ?? []
+        uploadStarts = Dictionary(uploads.compactMap { entry in
+            (uploadStarts[entry.runId] ?? queue?.start(of: entry)).map { (entry.runId, $0) }
+        }, uniquingKeysWith: { first, _ in first })
         otherAccountRecordings = WatchFiles.uploadRoot().map {
             UploadQueue.otherAccountRecordingCount(root: $0, excludingOwner: owner)
         } ?? 0
@@ -788,6 +844,7 @@ final class WatchModel {
         switch error as? WatchServiceError {
         case .rateLimited: return "Too many codes. Wait a minute."
         case .unauthorized: return "Not allowed"
+        case .server: return "Server error"
         case .cancelled, .unavailable, nil: return "Cannot reach Leveret"
         }
     }

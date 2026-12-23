@@ -1129,7 +1129,7 @@
               }
             },
             {
-              "name": "Threshold 1 of 2",
+              "name": "Rep 1 / 2",
               "kind": "work",
               "end": {
                 "type": "time",
@@ -1142,7 +1142,7 @@
               }
             },
             {
-              "name": "Recovery 1 of 2",
+              "name": "Recovery",
               "kind": "recovery",
               "end": {
                 "type": "time",
@@ -1155,7 +1155,7 @@
               }
             },
             {
-              "name": "Threshold 2 of 2",
+              "name": "Rep 2 / 2",
               "kind": "work",
               "end": {
                 "type": "time",
@@ -1168,7 +1168,7 @@
               }
             },
             {
-              "name": "Recovery 2 of 2",
+              "name": "Recovery",
               "kind": "recovery",
               "end": {
                 "type": "time",

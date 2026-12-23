@@ -543,8 +543,9 @@ const computeStepResults = (
 export const summarizeWatchRecording = (recording: WatchRecording): SummarizedWatchRecording => {
   const { header, samples } = recording;
   const sampleCount = samples.elapsedSec.length;
-  const lastElapsed = samples.elapsedSec[sampleCount - 1] ?? 0;
-  const durationSec = Math.max(sampleCount, lastElapsed);
+  const lastElapsed = samples.elapsedSec[sampleCount - 1];
+  // The last row covers its own second. `RunTotals` in `swift/LeveretCore` counts the same time.
+  const durationSec = lastElapsed === undefined ? 0 : lastElapsed + 1;
   const totalDistanceM = maxOf(samples.distanceM) ?? 0;
   const powerCurve = computePowerCurve(samples.powerW);
 

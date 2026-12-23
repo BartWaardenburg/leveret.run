@@ -928,7 +928,8 @@ export const makeApiRoutes = (
       )
       .handle("logout", () =>
         Effect.gen(function* () {
-          const session = yield* requireFullSession;
+          // A session of each scope can end itself. The request names no session, so it can end no other one.
+          const session = yield* CurrentSession;
           yield* backend.auth.logoutSession(session.tokenHash, session.userId);
           yield* clearSessionCookie(backend.auth);
           return { ok: true as const };

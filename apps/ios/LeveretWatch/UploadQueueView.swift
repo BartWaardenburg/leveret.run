@@ -24,16 +24,10 @@ struct UploadQueueView: View {
                         .watchFont(.text(.regular), size: 13)
                         .foregroundStyle(Tokens.Watch.label)
                 }
-                if let account = summary.accountText {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(account)
-                            .watchFont(.text(.semibold), size: 15)
-                            .foregroundStyle(Tokens.Watch.under)
-                        Text("Pair Watch with the account that recorded them.")
-                            .watchFont(.text(.regular), size: 13)
-                            .foregroundStyle(Tokens.Watch.label)
-                    }
-                    .accessibilityElement(children: .combine)
+                ForEach([UploadQueueSummary.spaceText(heldCount: model.heldCount), summary.accountText].compactMap(\.self), id: \.self) { text in
+                    Text(text)
+                        .watchFont(.text(.semibold), size: 15)
+                        .foregroundStyle(Tokens.Watch.under)
                 }
                 if model.pairing == .sessionEnded {
                     Text("Signed out")
@@ -41,7 +35,9 @@ struct UploadQueueView: View {
                         .foregroundStyle(Tokens.Watch.label)
                 }
                 ForEach(model.uploads, id: \.runId) { entry in
-                    UploadQueueRow(entry: entry, state: model.uploadStates[entry.runId] ?? .waiting)
+                    UploadQueueRow(
+                        entry: entry, start: model.uploadStarts[entry.runId], state: model.uploadStates[entry.runId] ?? .waiting
+                    )
                 }
                 if !model.uploads.isEmpty, model.isPaired {
                     Button("Retry all") {
@@ -54,6 +50,8 @@ struct UploadQueueView: View {
             }
             .padding(.horizontal, 4)
         }
+        // An empty queue starts at its top. Without this, a scroll position from the long list can lie under the text.
+        .id(model.uploads.isEmpty)
         .coversClockRow()
         .navigationTitle("Uploads")
     }
@@ -70,9 +68,11 @@ struct UploadQueueView: View {
     }
 }
 
-/// One queued run: its state, its size, and the reason of a refusal.
+/// One queued run: its state, its size, the start of the run, and the reason of a refusal.
 private struct UploadQueueRow: View {
     let entry: UploadQueueEntry
+    /// The start of the run, or `nil` for a recording that the watch cannot read.
+    let start: RecordingCodec.Start?
     let state: WatchModel.UploadState
 
     var body: some View {
@@ -88,10 +88,12 @@ private struct UploadQueueRow: View {
                     sizeText
                 }
             }
-            Text(detail)
-                .watchFont(.text(.regular), size: 14)
-                .foregroundStyle(Tokens.Watch.label)
-                .lineLimit(3)
+            ForEach(details, id: \.self) { detail in
+                Text(detail)
+                    .watchFont(.text(.regular), size: 14)
+                    .foregroundStyle(Tokens.Watch.label)
+                    .lineLimit(3)
+            }
         }
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget, alignment: .leading)
@@ -108,7 +110,7 @@ private struct UploadQueueRow: View {
     }
 
     private var sizeText: some View {
-        Text(UploadQueueSummary.megabytes(entry.byteCount))
+        Text(UploadQueueSummary.size(entry.byteCount))
             .watchFont(.number, size: 15)
             .foregroundStyle(Tokens.Watch.label)
     }
@@ -117,23 +119,25 @@ private struct UploadQueueRow: View {
         switch state {
         case .waiting: return "Waiting"
         case .uploading: return "Uploading"
-        case .failed: return "No connection"
+        case .serverError: return "Server error"
+        case .noConnection: return "No connection"
         case .refused: return "Refused"
         case .viaPhone: return "Waiting for iPhone"
         }
     }
 
-    /// The reason of a refusal, or the start of the run identifier.
-    private var detail: String {
-        if case let .refused(message) = state { return message }
-        return "Run \(entry.runId.prefix(8))"
+    /// The start of the run, such as `Tue 15 Dec at 06:42`, and the reason of a refusal.
+    private var details: [String] {
+        let started = start.map { LocalMoment.start(epochMs: $0.epochMs, timeZone: $0.timeZone ?? .current) }
+        guard case let .refused(message) = state else { return [started].compactMap(\.self) }
+        return [started, message].compactMap(\.self)
     }
 
     private var colour: Color {
         switch state {
         case .waiting: return .white
         case .uploading: return Tokens.Watch.inTarget
-        case .failed: return Tokens.Watch.under
+        case .serverError, .noConnection: return Tokens.Watch.under
         case .refused: return Tokens.Watch.over
         case .viaPhone: return Tokens.Watch.inTarget
         }

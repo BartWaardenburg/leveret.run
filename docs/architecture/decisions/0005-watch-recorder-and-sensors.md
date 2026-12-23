@@ -65,10 +65,13 @@ Form power, leg spring stiffness and air power come from private characteristics
 - Without a fresh value the state is unknown and no word shows. A pod value counts for 3 seconds. A value of the watch counts for 15 seconds, because the watch sends one each few seconds.
 - The recording uses the same limits, so a sensor that stops gives a gap and not its last number again and again. The averages and the load leave out the seconds of that gap. The auto-pause keeps its state without a speed.
 - The half marathon mode projects the finish from 500 m. Before that point the pace of the start is too irregular. When the finish time equals the goal, the screen shows `On goal`.
+- The gap in that mode is the finish time minus the goal, in the seconds that the screen shows. The word `Ahead` or `Behind` and the colour follow the same gap.
+- The lap pace is the pace of the active step. In an open run and in a long step, it is the pace of the open kilometer or mile. The rule is `lapPaceSecPerKm` in `LeveretCore`.
+- The share in target counts the work steps, and a run of one step counts as a work step. It compares whole watts, as the runner sees them. The watch and the reviews run the same cases from `run-in-target.json`.
 - A step change gives one short haptic of the type `start`, and the step signal fills the screen for 3 seconds (`DESIGN.md`). A press of the lap button in that time only closes the signal. A pause gives the type `stop`. No haptic chain, because a haptic stops the heart-rate sensor.
 - The Action button and the double tap of the hand do the same as the lap button. In the half marathon mode they set the marker. The system sends a press of the Action button during a workout session only to the next action of the application, so each run donates one. The prepared session of the pre-run screen counts as such a session.
 - `Finish` needs a hold of 1 second, and `Discard` needs a hold of 2 seconds. A tap by accident never ends or deletes a run.
-- The start stays at the bottom of the pre-run screen, so it is in view at each case size.
+- The start and the checks of the power sensor, the GPS and the heart rate stay at the bottom of the pre-run screen, so they are in view at each case size. A paired pod that is not connected keeps the screen on `Searching`, also with the preference `Auto`. The start then records watch power.
 - A target alert is one short haptic for a value that stays outside the target of the step. Over the target it has the type `directionUp`, and under the target the type `directionDown`. The rule is `TargetAlerts` in `LeveretCore`:
   - The value is outside the target, on one side, for 10 seconds without a break. A second without a fresh value is a break, and a pause is a break.
   - The first 15 seconds of a step do not count, so the first alert of a step comes after 25 seconds at the earliest.

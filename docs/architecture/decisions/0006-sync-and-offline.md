@@ -147,7 +147,10 @@ Each step writes with a condition, so a replay is safe.
 - The watch loads the prepared runs and sends its recordings when it comes to the front, at most one time per 30 seconds and never during a run. The open home screen does this again each minute, because a list on watchOS has no pull to refresh.
 - When the server refuses the token (401), the watch removes the token, the prepared runs and the routes. It keeps the account of the token, so the watch still records, and the recordings wait. The home screen shows `Signed out` with the number of waiting recordings, and `Pair Watch`. A refusal of an older token does not end a newer session.
 - Each account has its own upload queue, and an upload uses only the token of that account. So a pairing with another account sends no recording of the first account. The watch counts those recordings and keeps them. Only a receipt of the server removes a recording from a queue.
-- The runner can unpair on the watch. The question names the recordings that wait. The watch then asks the phone for no credential, because the phone would pair it again at once. The token cannot end its own session on the server, so the session stays in the list of devices until the runner removes it there.
+- The runner can unpair on the watch. The question names the recordings that wait. The watch then asks the phone for no credential, because the phone would pair it again at once. The watch ends its own session on the server, now or at a later start. See [0009](0009-auth.md).
+- An error of the server for one recording does not stop the others. The watch goes on with the next recording and tries the failed one again in a later pass. The row shows `Server error`.
+- Without an answer the pass stops, because each next recording would wait for the same time limit. A server that hangs then costs one time limit per pass. The row shows `No connection`.
+- A 429 answer applies to the account, so the pass stops too. The watch sends nothing for 60 seconds and then starts a new pass.
 - The summary after a run shows the way of the recording: waiting, uploading, sent, or the reason of a refusal.
 - The recording header holds the time zone of the watch at the start of the run.
 

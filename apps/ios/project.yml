@@ -177,6 +177,8 @@ targets:
         group: LeveretWatchSources
       - path: LeveretWatch/WatchPreparedRunFiles.swift
         group: LeveretWatchSources
+      - path: LeveretWatch/TokenStore.swift
+        group: LeveretWatchSources
     dependencies:
       - target: Leveret
     settings:

@@ -236,6 +236,7 @@ private struct WatchStatusView: View {
     let model: WatchModel
     @State private var battery = WatchBatteryStatus(level: -1, lowPowerMode: false)
     @State private var asksUnpair = false
+    @State private var unpairFailed = false
 
     var body: some View {
         List {
@@ -261,10 +262,15 @@ private struct WatchStatusView: View {
             }
         }
         .alert("Unpair this watch?", isPresented: $asksUnpair) {
-            Button("Unpair", role: .destructive) { model.unpair() }
+            Button("Unpair", role: .destructive) { unpairFailed = !model.unpair() }
             Button("Cancel", role: .cancel) {}
         } message: {
             if let text = model.uploadSummary.unpairText { Text(text) }
+        }
+        .alert("Watch is still paired", isPresented: $unpairFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The watch could not save the change. Try again.")
         }
         .coversClockRow()
         .navigationTitle("Watch")

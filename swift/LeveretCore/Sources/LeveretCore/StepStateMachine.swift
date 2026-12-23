@@ -282,19 +282,7 @@ public enum StepStateMachine {
     }
 
     private static func evaluateZoneStatus(target: PreparedStepTarget, powerW: Double?) -> TargetZoneStatus {
-        guard case let .power(minWatts, maxWatts) = target else {
-            return .none
-        }
-        guard let power = powerW, power.isFinite else {
-            return .none
-        }
-        if power < minWatts {
-            return .under
-        }
-        if power > maxWatts {
-            return .over
-        }
-        return .inTarget
+        target.measure == .power ? target.zone(of: powerW) : .none
     }
 
     private static func computeRemaining(

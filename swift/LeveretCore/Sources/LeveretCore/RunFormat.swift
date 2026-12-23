@@ -58,6 +58,20 @@ public enum RunFormat {
         return seconds / (meters / 1000)
     }
 
+    /// The speed in meters per second at and under which a runner stands still and has no pace.
+    private static let standstillMps = 0.5
+
+    /// Returns the pace of a run, a step or a lap in seconds per kilometer: the time over the distance, as the watch counts it.
+    ///
+    /// The time of a watch run has no pauses. The mean of the speed samples gives another number, because each sample is
+    /// an estimate of the sensor, so `meanSpeedMps` counts only when the distance or the time is missing. `averagePace`
+    /// in `apps/web/src/app/format.ts` uses the same rule.
+    public static func averagePace(meters: Double, seconds: Double, meanSpeedMps: Double?) -> Double? {
+        let speed = meters > 0 && seconds > 0 ? meters / seconds : meanSpeedMps
+        guard let speed, speed.isFinite, speed > standstillMps else { return nil }
+        return 1000 / speed
+    }
+
     /// Returns a signed time difference, for example `+0:42` or `-1:05`.
     public static func signedDuration(seconds: Double) -> String {
         guard seconds.isFinite else { return "-" }

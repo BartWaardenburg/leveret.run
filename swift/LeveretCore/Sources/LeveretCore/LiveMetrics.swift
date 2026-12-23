@@ -166,6 +166,9 @@ public struct DistanceSplitter: Hashable, Sendable {
         self.unit = unit
     }
 
+    /// The distance in meters at which the open split started.
+    public var openSplitStartM: Double { splitStartDistanceM }
+
     /// The last closed split, or `nil` before the first one.
     public var lastSplit: DistanceSplit? { splits.last }
 

@@ -127,15 +127,69 @@ struct RunPlan: Identifiable, Hashable, Sendable {
         PowerTargetCheck(steps: steps, recording: source, criticalPowerSource: cpSource, serverDroppedTargets: powerTargetsOff)
     }
 
-    /// The title of a step on the live screens. A work step without a number in its name gets its place, such as `Rep 2 / 5`.
+    /// The title of a step on the live screens.
+    ///
+    /// The server gives the work steps of a workout one count, such as `Rep 2 / 5`, when two of them share a name. A plan
+    /// of an older server counts the steps of each repeat, such as `Work 1 of 2`. The title drops that count, see
+    /// ``namesWithoutRepeatCounts``, and uses the rule of `nameReps` in `packages/workouts/src/Compiler.ts`.
     func stepTitle(_ index: Int) -> String {
         guard steps.indices.contains(index) else { return name }
-        let step = steps[index]
+        let names = namesWithoutRepeatCounts
         let work = steps.indices.filter { steps[$0].kind == .work }
-        guard step.kind == .work, work.count > 1, !step.name.contains(where: \.isNumber), let place = work.firstIndex(of: index) else {
-            return step.name
-        }
+        guard let place = work.firstIndex(of: index), Set(work.map { names[$0] }).count < work.count else { return names[index] }
         return "Rep \(place + 1) / \(work.count)"
+    }
+
+    /// The step names without the counts that an older server gave to a repeat.
+    ///
+    /// That server wrote out a repeat of `Work` and `Float` as `Work 1 of 2`, `Float 1 of 2`, `Work 2 of 2`, `Float 2 of 2`.
+    /// Only this full pattern, with the same steps in each round, loses its counts. A runner can also name a single step
+    /// `Hill 1 of 2`, and that name stays. A repeat of one step looks the same as such names, so it keeps its counts.
+    private var namesWithoutRepeatCounts: [String] {
+        var names = steps.map(\.name)
+        let counts = names.map(RepeatCount.init)
+        var start = 0
+        while start < steps.count {
+            guard let first = counts[start], first.round == 1, first.rounds > 1, first.rounds <= steps.count else {
+                start += 1
+                continue
+            }
+            let length = counts[start...].prefix { $0?.round == 1 && $0?.rounds == first.rounds }.count
+            let block = start..<(start + length * first.rounds)
+            let isRepeat = length > 1 && block.upperBound <= steps.count && block.allSatisfy { index in
+                let (round, place) = (index - start).quotientAndRemainder(dividingBy: length)
+                let (step, first) = (steps[index], steps[start + place])
+                return counts[index] == counts[start + place]?.inRound(round + 1)
+                    && step.kind == first.kind && step.end == first.end && step.target == first.target
+            }
+            guard isRepeat else {
+                start += length
+                continue
+            }
+            for index in block { names[index] = counts[index]?.name ?? names[index] }
+            start = block.upperBound
+        }
+        return names
+    }
+
+    /// A step name with the count of an older server, such as `Work 1 of 2`.
+    private struct RepeatCount: Equatable {
+        let name: String
+        let round: Int
+        let rounds: Int
+
+        init?(_ text: String) {
+            guard let match = text.wholeMatch(of: /(.+)\ (\d+) of (\d+)/), let round = Int(match.2), let rounds = Int(match.3) else { return nil }
+            self.init(name: String(match.1), round: round, rounds: rounds)
+        }
+
+        private init(name: String, round: Int, rounds: Int) {
+            self.name = name
+            self.round = round
+            self.rounds = rounds
+        }
+
+        func inRound(_ round: Int) -> RepeatCount { RepeatCount(name: name, round: round, rounds: rounds) }
     }
 
     /// The planned seconds of each step, for the width of the blocks in the workout strip.

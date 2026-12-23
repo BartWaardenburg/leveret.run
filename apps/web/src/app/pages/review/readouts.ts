@@ -20,8 +20,8 @@ import {
   finite,
   isRep,
   numberText,
-  paceSecPerKm,
   rowDayText,
+  runPace,
   signedWhole,
   timeText,
 } from "../../format.ts";
@@ -39,7 +39,15 @@ import {
   withPowerUnit,
 } from "../../units.ts";
 import { oldBanner } from "../../view.ts";
-import { reviewSteps, sharedRange, stepAt, stepRange, stepShares, weightedMean } from "./steps.ts";
+import {
+  countedSteps,
+  reviewSteps,
+  sharedRange,
+  stepAt,
+  stepRange,
+  stepShares,
+  weightedMean,
+} from "./steps.ts";
 
 /** A planned power range, in watts or as the display counts it. */
 const Range = Schema.Struct({ min: Schema.Finite, max: Schema.Finite });
@@ -187,12 +195,12 @@ export const reviewReadouts = (
   const work = Arr.filter(steps, isRep);
   const target = sharedRange(work);
   const peak = peakHeartRate(detail, steps);
-  const split = stepShares(detail, work);
+  const split = stepShares(detail, countedSteps(steps));
   const shares = split.in === null ? null : { ...split, in: split.in };
   return {
     startedAt: runClock(run),
     distanceM: finite(run.distanceM),
-    paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
+    paceSecPerKm: runPace(run),
     durationSec: run.durationSec,
     averagePowerW: finite(run.averagePowerW),
     averageHeartRateBpm: finite(run.averageHeartRateBpm),
@@ -226,7 +234,7 @@ export const runReadouts = (detail: RunDetailDocument): Readouts =>
 export const summaryReadouts = (run: RunSummary): Readouts => ({
   startedAt: runClock(run),
   distanceM: finite(run.distanceM),
-  paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
+  paceSecPerKm: runPace(run),
   durationSec: run.durationSec,
   averagePowerW: finite(run.averagePowerW),
   averageHeartRateBpm: finite(run.averageHeartRateBpm),

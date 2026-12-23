@@ -184,16 +184,12 @@ private struct StepSamples {
 
     /// The share of the valid samples inside `target` in percent, or `nil` without a target or a sample.
     func inTargetPct(_ target: PreparedStepTarget) -> Double? {
-        let (values, low, high): ([Double], Double, Double)
         switch target {
-        case .none: return nil
-        case let .power(minWatts, maxWatts): (values, low, high) = (powerW, minWatts, maxWatts)
-        case let .heartRate(minBeats, maxBeats): (values, low, high) = (heartRateBpm, minBeats, maxBeats)
-        case let .pace(minSeconds, maxSeconds): (values, low, high) = (paces, minSeconds, maxSeconds)
+        case .none: nil
+        case .power: target.inTargetPct(of: powerW)
+        case .heartRate: target.inTargetPct(of: heartRateBpm)
+        case .pace: target.inTargetPct(of: paces)
         }
-        guard !values.isEmpty else { return nil }
-        let inside = values.filter { $0 >= low && $0 <= high }.count
-        return (Double(inside) / Double(values.count) * 1000).rounded() / 10
     }
 
     /// The share for a part of `step` whose heart rate or pace target the phone does not know.

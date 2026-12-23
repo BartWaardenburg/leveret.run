@@ -10,9 +10,9 @@ public struct RunTotals: Hashable, Sendable {
     public let averagePowerW: Double?
     public let averageHeartRateBpm: Double?
     public let averageCadenceSpm: Double?
-    /// The share of the readings in steps with a target that were in the target, from 0 to 1. Each step counts the
+    /// The share of the work time in the target, from 0 to 1, with the rule of ``StepScore``. Each step counts the
     /// readings of its own measure: power, heart rate or pace.
-    /// `nil` when the run has no step with a target or no reading in such a step.
+    /// `nil` when no step counts.
     public let inTargetShare: Double?
 
     public init(
@@ -38,18 +38,18 @@ public struct RunTotals: Hashable, Sendable {
         let samples = recording.samples
         let distance = samples.distanceM.compactMap { $0 }.last ?? 0
         let moving = samples.elapsedSec.last.map { Double($0 + 1) } ?? 0
-        var inTarget = 0
-        var withReading = 0
-        for event in recording.header.stepEvents {
+        let scores = recording.header.stepEvents.map { event in
             let target = PreparedStepTarget(event.target)
-            guard let measure = target.measure else { continue }
-            for (index, second) in samples.elapsedSec.enumerated()
-                where second >= event.startedAtSec && second < event.endedAtSec {
-                let zone = target.zone(of: reading(measure, at: index, in: samples))
-                guard zone != .none else { continue }
-                withReading += 1
-                if zone == .inTarget { inTarget += 1 }
+            let rows = samples.elapsedSec.indices.filter {
+                samples.elapsedSec[$0] >= event.startedAtSec && samples.elapsedSec[$0] < event.endedAtSec
             }
+            return StepScore(
+                isRep: event.kind == .work && event.isLap != true,
+                durationSec: event.endedAtSec - event.startedAtSec,
+                inTargetPct: target.measure.flatMap { measure in
+                    target.inTargetPct(of: rows.compactMap { reading(measure, at: $0, in: samples) })
+                }
+            )
         }
         return RunTotals(
             distanceM: distance,
@@ -58,7 +58,7 @@ public struct RunTotals: Hashable, Sendable {
             averagePowerW: average(samples.powerW),
             averageHeartRateBpm: average(samples.heartRateBpm),
             averageCadenceSpm: average(samples.cadenceSpm),
-            inTargetShare: withReading > 0 ? Double(inTarget) / Double(withReading) : nil
+            inTargetShare: StepScore.share(of: scores)
         )
     }
 
@@ -71,7 +71,9 @@ public struct RunTotals: Hashable, Sendable {
         }
         guard column.indices.contains(index), let value = column[index] else { return nil }
         guard measure == .pace else { return value }
-        return value > 0 ? 1000 / value : nil
+        // The recording holds the speed in millimeters per second.
+        let speed = (value * 1000).rounded() / 1000
+        return speed > 0 ? 1000 / speed : nil
     }
 
     private static func average(_ values: [Double?]) -> Double? {
@@ -105,7 +107,8 @@ extension WatchStepSummary {
 }
 
 extension PreparedStepTarget {
-    init(_ target: RecordingStepTarget) {
+    /// The target of a step event of a recording.
+    public init(_ target: RecordingStepTarget) {
         switch target {
         case let .power(minWatts, maxWatts):
             self = .power(minWatts: minWatts, maxWatts: maxWatts)

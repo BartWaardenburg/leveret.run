@@ -147,6 +147,33 @@ export const isoText = (epochMs: number): string | null =>
 export const paceSecPerKm = (speedMps: number | null | undefined): number | null =>
   isUsable(speedMps) && speedMps > MIN_PACE_SPEED_MPS ? 1000 / speedMps : null;
 
+/**
+ * The pace of a run, a step or a lap in seconds per kilometre: the time over
+ * the distance, as the watch counts it. The time of a watch run has no pauses.
+ * The mean of the speed samples gives another number, because each sample is
+ * an estimate of the sensor, so `speedMps` counts only when the distance or
+ * the time is missing. `null` below walking speed. `RunFormat.averagePace` in
+ * `swift/LeveretCore` uses the same rule.
+ */
+export const averagePace = (
+  distanceM: number | null,
+  seconds: number | null,
+  speedMps: number | null,
+): number | null => {
+  const [metres, time] = [finite(distanceM) ?? 0, finite(seconds) ?? 0];
+  return paceSecPerKm(metres > 0 && time > 0 ? metres / time : speedMps);
+};
+
+/** The pace of a run. See `averagePace`. */
+export const runPace = (
+  run: Pick<RunSummary, "distanceM" | "durationSec" | "averageSpeedMps">,
+): number | null => averagePace(run.distanceM, run.durationSec, run.averageSpeedMps);
+
+/** The pace of a step or a lap. See `averagePace`. */
+export const stepPace = (
+  step: Pick<RunStepResult, "actualDistanceM" | "actualDurationSec" | "averageSpeedMps">,
+): number | null => averagePace(step.actualDistanceM, step.actualDurationSec, step.averageSpeedMps);
+
 /** Maps a value range onto `[SIGNATURE_FLOOR, 1]`, where `best` maps to 1. */
 const normalise = (
   values: ReadonlyArray<number | null>,
