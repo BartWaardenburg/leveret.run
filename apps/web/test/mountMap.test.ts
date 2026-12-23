@@ -25,21 +25,23 @@ const fake = (() => {
   class FakeMap {
     static readonly instances: Array<FakeMap> = [];
     readonly options: Readonly<Record<string, unknown>>;
-    readonly handlers: Array<{ readonly type: string; readonly run: () => void }> = [];
+    readonly handlers: Array<{ readonly type: string; readonly run: (event: unknown) => void }> =
+      [];
+    removed = false;
     source: FakeGeoJSONSource | undefined = new FakeGeoJSONSource();
     readonly touchZoomRotate = { disableRotation: (): void => undefined };
     constructor(options: Readonly<Record<string, unknown>>) {
       this.options = options;
       FakeMap.instances.push(this);
     }
-    on(type: string, run: () => void): this {
+    on(type: string, run: (event: unknown) => void): this {
       this.handlers.push({ type, run });
       return this;
     }
-    fire(type: string): void {
+    fire(type: string, event: unknown = {}): void {
       for (const handler of this.handlers) {
         if (handler.type === type) {
-          handler.run();
+          handler.run(event);
         }
       }
     }
@@ -62,7 +64,9 @@ const fake = (() => {
     }
     resize(): void {}
     fitBounds(): void {}
-    remove(): void {}
+    remove(): void {
+      this.removed = true;
+    }
     setStyle(): void {}
     zoomTo(): void {}
   }
@@ -132,10 +136,26 @@ const withHighlight: MapData = {
   ],
 };
 
+/** The calls that wait for the time limit of the tiles. */
+const waiting = new Set<() => void>();
+
+/** Ends the time that a new map waits for its tiles. */
+const passTileLimit = (): void => {
+  for (const run of waiting) {
+    run();
+  }
+};
+
 const options = (interactive: MapOptions["interactive"]): MapOptions => ({
   style: leveretMapStyle({ theme: "web", tiles: null, glyphs: null }),
   interactive,
   gestureText: { desktop: "Use two fingers", touch: "Use two fingers" },
+  afterTileLimit: (run) => {
+    waiting.add(run);
+    return () => {
+      waiting.delete(run);
+    };
+  },
 });
 
 /** The roles of the lines of one GeoJSON write. */
@@ -179,6 +199,7 @@ describe("the map mount", () => {
     vi.resetModules();
     vi.doMock("maplibre-gl", () => fake);
     fake.Map.instances.length = 0;
+    waiting.clear();
     FakeIntersectionObserver.instances.length = 0;
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(probeContext);
@@ -283,6 +304,99 @@ describe("the map mount", () => {
       expect(events.at(-1)).toMatchObject({ type: "moved", center: { lon: 5.002, lat: 52 } });
     }),
   );
+
+  describe("an error before the map is ready", () => {
+    const error = { message: "Request failed" };
+    const tileError = { error, sourceId: "leveret", tile: { state: "errored" } };
+    const tile = { sourceId: "leveret", tile: { state: "loaded", latestFeatureIndex: {} } };
+    const routeTile = { sourceId: "leveret-route", tile: { state: "loaded" } };
+
+    /** Fires the events on a new map and tells what the map reported. */
+    const play = (events: ReadonlyArray<readonly [string, unknown]>, after = () => {}) =>
+      Effect.gen(function* () {
+        const mapModule = yield* loadMount;
+        const reports: Array<MapEvent> = [];
+        mount(mapModule, "edit", reports);
+        const target = yield* lastMap;
+        for (const [type, event] of events) {
+          target?.fire(type, event);
+        }
+        after();
+        // The map leaves the page in a microtask after a failure.
+        yield* Effect.promise(() => Promise.resolve());
+        return { types: Arr.map(reports, (event) => event.type), removed: target?.removed };
+      });
+
+    it.effect("keeps the map when one tile fails", () =>
+      Effect.gen(function* () {
+        const result = yield* play([
+          ["error", tileError],
+          ["sourcedata", tile],
+          ["load", {}],
+        ]);
+        expect(result).toStrictEqual({ types: ["ready", "moved"], removed: false });
+      }),
+    );
+
+    it.effect("gives the fallback when no tile loads", () =>
+      Effect.gen(function* () {
+        const result = yield* play([
+          ["sourcedata", routeTile],
+          ["error", tileError],
+          ["error", tileError],
+          ["load", {}],
+        ]);
+        expect(result).toStrictEqual({ types: ["failed"], removed: true });
+      }),
+    );
+
+    // MapLibre reports a tile with status 404 as loaded, without a feature index and without an error.
+    it.effect("gives the fallback when each tile is absent", () =>
+      Effect.gen(function* () {
+        const absent = { sourceId: "leveret", tile: { state: "loaded" } };
+        const result = yield* play([
+          ["sourcedata", absent],
+          ["sourcedata", absent],
+          ["load", {}],
+        ]);
+        expect(result).toStrictEqual({ types: ["failed"], removed: true });
+      }),
+    );
+
+    it.effect("gives the fallback when no tile gets an answer before the time limit", () =>
+      Effect.gen(function* () {
+        const result = yield* play([["sourcedata", routeTile]], passTileLimit);
+        expect(result).toStrictEqual({ types: ["failed"], removed: true });
+        expect(waiting.size).toBe(0);
+      }),
+    );
+
+    it.effect("shows the tiles that loaded when another tile gets no answer", () =>
+      Effect.gen(function* () {
+        const result = yield* play([["sourcedata", tile]], passTileLimit);
+        expect(result).toStrictEqual({ types: ["ready", "moved"], removed: false });
+        (yield* lastMap)?.fire("load");
+        expect(waiting.size).toBe(0);
+      }),
+    );
+
+    it.effect("ends the wait for the tiles when the map is ready", () =>
+      Effect.gen(function* () {
+        yield* play([
+          ["sourcedata", tile],
+          ["load", {}],
+        ]);
+        expect(waiting.size).toBe(0);
+      }),
+    );
+
+    it.effect("gives the fallback when the style fails", () =>
+      Effect.gen(function* () {
+        const result = yield* play([["error", { error }]]);
+        expect(result).toStrictEqual({ types: ["failed"], removed: true });
+      }),
+    );
+  });
 
   it.effect("reports a failure and starts no map without WebGL", () =>
     Effect.gen(function* () {

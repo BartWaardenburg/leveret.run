@@ -16,6 +16,7 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { focusWhenLost } from "../../focus.ts";
 import { type Checked, FormState, keptForm, submitForm } from "../../forms.ts";
 import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole } from "../../format.ts";
@@ -640,9 +641,7 @@ export const ShoesCard = Html.component({
           CreateShoe.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
         ),
       SavedShoe: ($) =>
-        $.evolve({ state: FormState.Closed(), attempt: () => null }).run(
-          HtmlCommand.focus(ADD_BUTTON, () => Component.noop),
-        ),
+        $.evolve({ state: FormState.Closed(), attempt: () => null }).run(focusWhenLost(ADD_BUTTON)),
       FailedShoe: ($, { reason }) =>
         $.evolve({
           state: FormState.Failed({ reason }),

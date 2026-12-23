@@ -10,9 +10,9 @@
  * set a position: it would move the canvas below the fallback.
  */
 
-/** The micro label of Paper: 10 px, 500, upper case, 0.08 em tracking. */
+/** The micro label on a map: 11 px, 500, upper case, 0.08 em tracking. */
 const MICRO =
-  "font-size: 10px; font-weight: 500; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase;";
+  "font-size: 11px; font-weight: 500; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase;";
 
 /** The hairline ring and the soft shadow of a map button. */
 const BUTTON_SHADOW = "0 0 0 1px #1F1D1A1A, 0 1px 2px #1F1D1A12";
@@ -22,27 +22,30 @@ export const mapCanvasStyle = `
 .rr-map-fallback { display: block; }
 .rr-map[data-state="live"] .rr-map-fallback { visibility: hidden; }
 .rr-map-canvas { position: absolute; inset: 0; overflow: hidden; }
+.rr-map[data-state="failed"] .rr-map-canvas { display: none; }
 .rr-map[data-state="live"] .rr-map-canvas { background: var(--color-paper); }
 .rr-map[data-frame="review"] .rr-map-canvas { border-radius: 8px; }
 @media (max-width: 600px) {
   .rr-map[data-frame="review"][data-state="live"] { height: 220px; }
   .rr-map[data-frame="review"][data-state="live"] .rr-map-fallback { display: none; }
-  .rr-map .rr-map-mark[data-kind="distance"] { width: 22px; height: 22px; font-size: 11px; }
 }
 .rr-map-zoom { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; flex-direction: column; gap: 6px; }
 .rr-map-zoom button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: var(--color-surface); color: var(--color-ink); box-shadow: ${BUTTON_SHADOW}; font: 600 16px/1 Figtree, system-ui, sans-serif; cursor: pointer; }
 .rr-map-zoom button:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-map-scale { position: absolute; left: 10px; bottom: 8px; z-index: 2; display: flex; flex-direction: column; gap: 2px; color: var(--color-label); ${MICRO} font-variant-numeric: tabular-nums; pointer-events: none; }
 .rr-map-scale span { display: block; height: 4px; border: 1.5px solid var(--color-ink); border-top: 0; }
-.rr-map-attribution { position: absolute; right: 8px; bottom: 6px; z-index: 2; padding: 1px 4px; border-radius: 3px; background: #FCF7EECC; color: var(--color-label); font: 400 10px/12px Figtree, system-ui, sans-serif; text-decoration: none; }
+.rr-map-attribution { position: absolute; right: 8px; bottom: 6px; z-index: 2; padding: 1px 4px; border-radius: 3px; background: #FCF7EECC; color: var(--color-label); font: 400 11px/12px Figtree, system-ui, sans-serif; text-decoration: none; }
 .rr-map-attribution:hover, .rr-map-attribution:focus-visible { color: var(--color-ink); text-decoration: underline; }
 .rr-map-mark { box-sizing: border-box; border-radius: 50%; }
 .rr-map-mark[data-kind="start"] { width: 24px; height: 24px; display: grid; place-items: center; background: var(--color-surface); border: 2px solid var(--color-ink); }
 .rr-map-mark[data-kind="start"]::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--color-olive); }
 .rr-map-mark[data-kind="finish"] { width: 24px; height: 24px; background: var(--color-surface); border: 2px solid var(--color-ink); }
-.rr-map-mark[data-kind="distance"] { width: 18px; height: 18px; display: grid; place-items: center; background: var(--color-ink); border: 2px solid var(--color-surface); color: var(--color-paper); font: 600 9px/1 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.rr-map-mark[data-kind="distance"] { width: 22px; height: 22px; display: grid; place-items: center; background: var(--color-ink); border: 2px solid var(--color-surface); color: var(--color-paper); font: 600 11px/1 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .rr-map-mark[data-kind="waypoint"] { width: 12px; height: 12px; background: var(--color-surface); border: 2px solid var(--color-deep-olive); cursor: grab; }
 .rr-map-mark[data-kind="waypoint"][data-selected="true"] { width: 16px; height: 16px; border: 2.5px solid var(--color-deep-heather); box-shadow: 0 0 0 9px #C9A9C052; }
+.rr-sketch { position: relative; height: 100%; overflow: hidden; }
+.rr-sketch-ground { position: absolute; inset: 0; background-color: var(--color-paper); background-image: linear-gradient(to right, #E3D8C6 1px, transparent 1px), linear-gradient(to bottom, #E3D8C6 1px, transparent 1px); cursor: crosshair; touch-action: none; user-select: none; }
+.rr-sketch-ground .rr-map-mark { position: absolute; transform: translate(-50%, -50%); }
 .maplibregl-map { overflow: hidden; font: 400 12px/16px Figtree, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
 .maplibregl-canvas-container { width: 100%; height: 100%; }
 .maplibregl-canvas { position: absolute; left: 0; top: 0; }

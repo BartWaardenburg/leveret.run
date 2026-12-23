@@ -53,6 +53,11 @@ Rules:
 - One adapter per source writes the same internal run document. No other code knows the source format.
 - A run starts between 2000-01-01 and 2099-12-31. The API refuses an import or a watch recording with another start, because the clock of the device was not set. The daily fitness has a row for each day, so one such run gives a very long series. A stored run with such a day stays in the list, and the daily fitness leaves it out.
 - Leveret has no Strava API connection in the first version. This avoids the 7-day cache rule and the AI rule.
+- The browser reads the Strava archive and sends the runs in batches. A damaged file counts as failed, and the import continues with the other files. An archive with a damaged directory or a damaged `activities.csv` fails as a whole.
+- When the API refuses a batch because of its content, the browser sends the files of that batch one by one. A run that such a second request reports as a duplicate counts as imported, because the first request stored it.
+- An answer with status 502, 503 or 504, or no answer, says nothing about the files. These files fail with `No answer`, and the browser sends the next batch.
+- An ended session, a rate limit, three requests in a row without an answer, or an archive that the browser cannot read any more stops the import. The page then shows the place and the reason, for example `Stopped at 10 of 45: Too many requests`. The files after that place have no result. A second import of the same archive adds only the runs that are not stored.
+- A GPX file without its closing tag is incomplete. Leveret refuses it as a run and as a route.
 - Leveret does not use the private endpoints of Stryd. No code in the repository or in the deployed system calls them.
 - A FIT parser with the MIT license (`fit-file-parser`) reads the files in the Worker. The Garmin SDK has a license that Garmin can end (verified, <https://raw.githubusercontent.com/garmin/fit-javascript-sdk/main/LICENSE.txt>).
 

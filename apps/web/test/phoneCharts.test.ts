@@ -1,4 +1,4 @@
-/** The charts on a small screen: 11 px text and a start at the newest day. */
+/** The charts on each screen: 11 px text and a start at the newest day. */
 import { describe, expect, it, layer } from "@effect/vitest";
 import { reedRhythmStyle } from "@leveret/ui/styles";
 import * as Arr from "effect/Array";
@@ -12,7 +12,9 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
+import { mapCanvasStyle } from "../src/app/map/mapCss.ts";
 import { fitnessStyle } from "../src/app/pages/fitness/styles.ts";
+import { builderStyle } from "../src/app/pages/prepare/builderStyle.ts";
 import { reviewStyle } from "../src/app/pages/review/reviewStyle.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { screenText } from "../src/app/screenText.ts";
@@ -24,6 +26,10 @@ const fitnessPage = Layer.mergeAll(
   apiRoutes(prepareRoutes).layer,
   Layer.succeed(DeviceTimeZone, "UTC"),
 ).pipe(Layer.provideMerge(TestHost.layer()));
+
+/** The rules of a sheet that hold at each width of the screen. */
+const atEachWidth = (sheet: string): string =>
+  Arr.headNonEmpty(Str.split("@media (max-width")(sheet));
 
 describe("the training load chart", () => {
   layer(fitnessPage)("/fitness", (it) => {
@@ -47,13 +53,9 @@ describe("the training load chart", () => {
 });
 
 describe("the text of the load chart and of the streams", () => {
-  /** The rules of a sheet that hold at each width of the screen. */
-  const atEachWidth = (sheet: string): string =>
-    Arr.headNonEmpty(Str.split("@media (max-width")(sheet));
-
-  it("is 11 px at each width, also when the chart is smaller than its drawing", () => {
+  it("is 11 px at each width, also when the chart is smaller or larger than its drawing", () => {
     const size = screenText(1296);
-    expect(size).toBe("calc(11px * max(1, tan(atan2(1296px, 100cqi))))");
+    expect(size).toBe("calc(11px * tan(atan2(1296px, 100cqi)))");
     expect(atEachWidth(fitnessStyle)).toContain(`.rr-fit-chart-frame text { font-size: ${size}; }`);
     expect(atEachWidth(reviewStyle)).toContain(`.rr-rv-streams-body text { font-size: ${size}; }`);
   });
@@ -64,17 +66,51 @@ describe("the text of the load chart and of the streams", () => {
   });
 });
 
-describe("the chart text on a phone", () => {
-  it("is 11 px or more in each drawing of the fitness page and the review", () => {
+describe("the text of the other charts and of the maps", () => {
+  it("does not grow with a chart that is wider than its drawing", () => {
+    expect(atEachWidth(fitnessStyle)).toContain(
+      ".rr-fit-pd-chart text { font-size: calc(11px * tan(atan2(404px, 100cqi))); }",
+    );
+    // The elevation drawing stops at 360 px while its container goes on.
+    expect(atEachWidth(reviewStyle)).toContain(
+      ".rr-rv-elevation text { font-size: calc(11px * tan(atan2(360px, min(100cqi, 360px)))); }",
+    );
+    // The efficiency chart does not get smaller than its drawing: it scrolls.
+    expect(reedRhythmStyle).toContain("calc(11px * tan(atan2(880px, max(100cqi, 880px))))");
+    expect(reedRhythmStyle).toContain("calc(11px * tan(atan2(426px, max(100cqi, 426px))))");
+  });
+
+  it("is 11 px or more in the legend of the builder map and of the power history", () => {
+    expect(builderStyle).toContain(".rr-builder-legend .rr-micro { font-size: 11px; }");
+    expect(fitnessStyle).toContain(".rr-fit-legend .rr-micro, .rr-fit-type { font-size: 11px; }");
+    expect(fitnessStyle).toMatch(/\.rr-fit-legend-type \{[^}]*font-size: 11px;/u);
+  });
+
+  it("is 11 px or more at each width of the screen", () => {
     for (const [sheet, selector] of [
-      [fitnessStyle, ".rr-fit-chart-frame text"],
       [fitnessStyle, ".rr-fit-pd-chart text"],
-      [reviewStyle, ".rr-rv-streams-body text"],
       [reviewStyle, ".rr-rv-gauge text"],
       [reviewStyle, ".rr-rv-route-map text"],
       [reviewStyle, ".rr-rv-elevation text"],
     ] as const) {
-      expect(sheet).toMatch(new RegExp(`\\${selector} \\{ font-size: (calc\\()?11px`, "u"));
+      expect(atEachWidth(sheet)).toMatch(
+        new RegExp(`\\${selector} \\{ font-size: (calc\\()?11px`, "u"),
+      );
+    }
+    for (const [sheet, selector] of [
+      [reedRhythmStyle, ".rr-prep-time"],
+      [reedRhythmStyle, ".rr-prep-balance-y"],
+      [reedRhythmStyle, ".rr-plan-range-tick small"],
+      [builderStyle, ".rr-builder-plot"],
+      [mapCanvasStyle, ".rr-map-scale"],
+      [mapCanvasStyle, ".rr-map-attribution"],
+      [mapCanvasStyle, '.rr-map-mark[data-kind="distance"]'],
+    ] as const) {
+      const [, rule = ""] = Str.split(`\n${selector} {`)(sheet);
+      expect([selector, Str.split("}")(rule)[0]]).toStrictEqual([
+        selector,
+        expect.stringMatching(/font(-size)?: ([0-9]+ )?11px/u),
+      ]);
     }
   });
 });

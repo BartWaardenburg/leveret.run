@@ -54,6 +54,7 @@ import { RunsPage } from "./pages/RunsPage.ts";
 import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
+import { PageFocus } from "./pageFocus.ts";
 import { PAGE_READS } from "./pageReads.ts";
 import { SessionReplies } from "./pageUser.ts";
 import { AppRoute } from "./routes.ts";
@@ -421,11 +422,12 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
   const key = `${userId}${AppRoute.printPath(route)}`;
   const props = { userId };
   return AppRoute.match(route, {
-    Home: () => RunsPage(h, { key, props: { userId, shown } }),
-    Runs: () => RunsPage(h, { key, props: { userId, shown } }),
+    Home: () => RunsPage(h, { key, props: { userId, shown, deleted: false } }),
+    Runs: ({ search }) =>
+      RunsPage(h, { key, props: { userId, shown, deleted: search.deleted !== undefined } }),
     RunReview: ({ params }) =>
       RunReviewPage(h, { key, props: { userId, runId: params.runId, shown } }),
-    Import: () => ImportPage(h, { key, props }),
+    Import: () => ImportPage(h, { key, props: { userId, shown } }),
     Fitness: () => FitnessPage(h, { key, props: { userId, shown } }),
     Prepare: ({ search }) =>
       PreparePage(h, {
@@ -489,9 +491,10 @@ const pageArea = (
   owner: PageOwner,
   session: SessionResult,
   route: AppRoute,
+  navigations: number,
 ) => {
   const shown = shownUser(owner, session);
-  return h.div.children(
+  return h.div.onMount(PageFocus({ navigations })).children(
     route._tag === "NotFound"
       ? h.div
           .key("not-found")
@@ -587,6 +590,8 @@ export const App = Html.component({
     route: AppRoute,
     signOut: SignOutState,
     owner: PageOwner,
+    /** The number of navigations to another page. */
+    navigations: Schema.Int,
     /** Tells if the page is on the screen. A browser tab in the background hides it. */
     visible: Schema.Boolean,
   }),
@@ -599,12 +604,17 @@ export const App = Html.component({
       route: $.props.route,
       signOut: SignOutState.Idle(),
       owner: PageOwner.Visitor({ marker: null }),
+      navigations: 0,
       visible: true,
     }),
     update: {
       ChangedRoute: ($, { route }) => {
         const { owner, route: from } = $.model;
-        const next = $.evolve({ route, owner: afterNavigation(owner, from) });
+        const next = $.evolve({
+          route,
+          owner: afterNavigation(owner, from),
+          navigations: (count) => (samePage(from, route) ? count : count + 1),
+        });
         return opensKeptPage(owner, from, route) ? next.run(readPageAgain(route)) : next;
       },
       AnsweredSession: ($, seen) => {
@@ -671,7 +681,7 @@ export const App = Html.component({
         ...(shown || route._tag === "SignIn" ? [] : [Head.title(pageTitle(route))]),
       ];
     },
-    view: (h, { route, signOut, owner }) => {
+    view: (h, { route, signOut, owner, navigations }) => {
       const session = h.queries.session;
       const shown = shownUser(owner, session);
       const signingIn = route._tag === "SignIn";
@@ -685,13 +695,16 @@ export const App = Html.component({
                   h,
                   shown === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
                 ),
-                h.main.class("rr-onb-main").children(
-                  owner._tag === "Checking" && owner.phase !== "waiting" ? checkBanner(h) : null,
-                  SignInPage(h, {
-                    key: AppRoute.printPath(route),
-                    props: { checking: owner._tag === "Checking" },
-                  }),
-                ),
+                h.main
+                  .class("rr-onb-main")
+                  .onMount(PageFocus({ navigations }))
+                  .children(
+                    owner._tag === "Checking" && owner.phase !== "waiting" ? checkBanner(h) : null,
+                    SignInPage(h, {
+                      key: AppRoute.printPath(route),
+                      props: { checking: owner._tag === "Checking" },
+                    }),
+                  ),
               )
           : null,
         timeZoneSync(h, shown, route),
@@ -706,7 +719,7 @@ export const App = Html.component({
                   slots: {
                     actions: railAction(h, owner, session, signOut),
                     ribbon: ribbonFor(h, shown, route),
-                    content: pageArea(h, owner, session, route),
+                    content: pageArea(h, owner, session, route, navigations),
                   },
                 }),
               ),

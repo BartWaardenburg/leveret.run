@@ -34,6 +34,7 @@ import { computeAerobicDecoupling } from "@leveret/models/Load";
 import { decodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -74,7 +75,7 @@ import {
   userQueryArgs,
 } from "../leveret.ts";
 import { Writer } from "../pageUser.ts";
-import { RangeBase, saveRange } from "../rangeWrite.ts";
+import { RangeBase, rangeRefusal, saveRange } from "../rangeWrite.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import {
   distanceNumber,
@@ -1020,11 +1021,36 @@ const steadyLine = <M>(
 };
 
 /**
+ * A selected range with the timeline of the run at the selection: the trim
+ * and the length. The seconds of the range have a meaning only on it.
+ */
+const Selection = Schema.Struct({
+  startSec: Schema.Finite,
+  endSec: Schema.Finite,
+  trim: Schema.NullOr(RunTrimRange),
+  totalSec: Schema.Finite,
+});
+
+/**
+ * The model without a selection from another timeline. A trim, a restore, or
+ * a change on another device gives the run another timeline, and the same
+ * seconds are then another part of the run. The text of a failed trim stays.
+ */
+const onTimeline = (model: ReviewModel, detail: RunDetailDocument): ReviewModel => {
+  const { selection } = model;
+  return selection === null ||
+    (Equal.equals(selection.trim, detail.trim ?? null) &&
+      selection.totalSec === reviewSeconds(detail))
+    ? model
+    : { ...model, selection: null, sheet: false, trim: "idle" };
+};
+
+/**
  * The model of the review: the selected range, what a swipe over the chart
  * does, whether the stretch sheet is open, the state of its trim, and the text of a failed trim.
  */
 const ReviewModel = Schema.Struct({
-  selection: Schema.NullOr(Schema.Struct({ startSec: Schema.Finite, endSec: Schema.Finite })),
+  selection: Schema.NullOr(Selection),
   touch: TouchGesture,
   sheet: Schema.Boolean,
   trim: TrimState,
@@ -1059,7 +1085,9 @@ const inspectorSlot = (
     .class("rr-inspector-slot")
     .children(
       summary === null
-        ? null
+        ? model.trimFailure === null
+          ? null
+          : h.p.attr("role", "alert").class("rr-alert").children(model.trimFailure)
         : selectionStrip(
             h,
             summary,
@@ -1258,7 +1286,8 @@ class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
           ),
           {
             stored: (document) => ReviewMessage.TrimmedRun({ document }),
-            refused: (reason) => ReviewMessage.FailedTrim({ reason }),
+            refused: (reason, error) =>
+              ReviewMessage.FailedTrim({ reason: rangeRefusal(reason, error) }),
           },
         );
     }),
@@ -1320,9 +1349,11 @@ export const RunReviewPage = Html.component({
     update: {
       SelectedRange: ($, { startSeconds, endSeconds }) => {
         const shownDetail = shownValue($.queries.run);
-        const total = shownDetail === null ? 0 : reviewSeconds(shownDetail);
+        const totalSec = shownDetail === null ? 0 : reviewSeconds(shownDetail);
+        const range = clampRange(startSeconds, endSeconds, totalSec);
         return $.evolve({
-          selection: clampRange(startSeconds, endSeconds, total),
+          selection: () =>
+            range === null ? null : { ...range, trim: shownDetail?.trim ?? null, totalSec },
           sheet: false,
           ...IDLE_TRIM,
         });
@@ -1336,10 +1367,9 @@ export const RunReviewPage = Html.component({
         ),
       AskedTrim: ($) => {
         const detail = shownValue($.queries.run);
+        const selection = detail === null ? null : onTimeline($.model, detail).selection;
         const summary =
-          detail === null || $.model.selection === null
-            ? null
-            : rangeSummary(detail, $.model.selection);
+          detail === null || selection === null ? null : rangeSummary(detail, selection);
         return summary !== null && canTrim(summary)
           ? $.evolve({ trim: "confirming", trimFailure: null, sheet: false })
           : $.evolve({});
@@ -1348,7 +1378,8 @@ export const RunReviewPage = Html.component({
         $.model.trim === "applying" ? $.evolve({}) : $.evolve({ ...IDLE_TRIM }),
       ConfirmedTrim: ($) => {
         const detail = shownValue($.queries.run);
-        if ($.model.trim !== "confirming" || $.model.selection === null || detail === null) {
+        const selection = detail === null ? null : onTimeline($.model, detail).selection;
+        if ($.model.trim !== "confirming" || selection === null || detail === null) {
           return $.evolve({});
         }
         return $.evolve({ trim: "applying", trimFailure: null }).run(
@@ -1356,12 +1387,19 @@ export const RunReviewPage = Html.component({
             writer: writerOf($.props.userId),
             runId: detail.run.id,
             seen: { changeSeq: detail.run.changeSeq, trim: detail.trim ?? null },
-            wanted: trimRequest(detail, $.model.selection),
+            wanted: trimRequest(detail, selection),
           }),
         );
       },
       TrimmedRun: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
-      FailedTrim: ($, { reason }) => $.evolve({ trim: "confirming", trimFailure: reason }),
+      // The reason is below the chart, which fills the screen of a phone.
+      FailedTrim: ($, { reason }) =>
+        $.evolve({ trim: "confirming", trimFailure: reason }).run(
+          HtmlCommand.scrollIntoView(INSPECTOR_SLOT, () => Component.noop, {
+            behavior: "instant",
+            block: "nearest",
+          }),
+        ),
       ClosedSheet: ($) => $.evolve({ sheet: false }),
       ExportedGpx: ($) => {
         const detail = shownValue($.queries.run);
@@ -1414,7 +1452,7 @@ export const RunReviewPage = Html.component({
             previous === undefined
               ? undefined
               : { run: previous, cpWatts: previous.cpWatts ?? null },
-            model,
+            onTimeline(model, value),
             unitOf(h.queries.settings),
             {
               display: runPowerDisplay(value.run, settings),

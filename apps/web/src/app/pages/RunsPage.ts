@@ -22,7 +22,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Head, UiSchema } from "effect/ui";
+import * as Stream from "effect/Stream";
+import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   clockText,
@@ -99,6 +100,8 @@ const FamilyFilter = Schema.Union([WorkoutFamily, Schema.Literal(ALL)]);
 /** The surface filter: one surface, or all of them. */
 const SurfaceFilter = Schema.Union([RunSurface, Schema.Literal(ALL)]);
 
+const AppNavigation = Router.navigable(AppRoute);
+
 const RunsMessage = UiSchema.TaggedEnum({
   UpdatedQuery: { text: Schema.String },
   ChoseFamily: { value: Schema.String },
@@ -106,6 +109,7 @@ const RunsMessage = UiSchema.TaggedEnum({
   ChoseSurface: { value: Schema.String },
   ToggledBests: { on: Schema.Boolean },
   ClearedFilters: {},
+  ShowedDeleted: {},
   ReadClock: { now: Schema.Finite },
 });
 
@@ -663,6 +667,12 @@ const runsList = (
           ),
   );
 
+/** The message after the delete of a run, or `null`. */
+const deletedNotice = <M>(h: Html.H<M>, deleted: boolean) =>
+  deleted
+    ? h.p.key("deleted").attr("role", "status").class("rr-status").children("Run deleted.")
+    : null;
+
 /**
  * The runs of the user, newest first, in a card per week with one shared
  * column head, as in the Paper design. A family segmented control, a search
@@ -671,7 +681,12 @@ const runsList = (
  */
 export const RunsPage = Html.component({
   name: "RunsPage",
-  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    shown: Schema.Boolean,
+    /** The runner comes from a run that is now deleted. */
+    deleted: Schema.Boolean,
+  }),
   model: Schema.Struct({
     query: Schema.String,
     family: FamilyFilter,
@@ -679,8 +694,11 @@ export const RunsPage = Html.component({
     surface: SurfaceFilter,
     bestsOnly: Schema.Boolean,
     now: Schema.NullOr(Schema.Finite),
+    /** The page tells that a run is deleted. The URL no longer does. */
+    deleted: Schema.Boolean,
   }),
   message: RunsMessage,
+  restore: (model) => ({ ...model, deleted: false }),
   queries: {
     runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
     fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) },
@@ -689,7 +707,7 @@ export const RunsPage = Html.component({
   },
 })
   .make({
-    init: ($) => $.set({ ...NO_FILTER, now: null }).run(ReadClock.make({})),
+    init: ($) => $.set({ ...NO_FILTER, now: null, deleted: false }).run(ReadClock.make({})),
     update: {
       UpdatedQuery: ($, { text }) => $.evolve({ query: text }),
       ChoseFamily: ($, { value }) => $.evolve({ family: familyChoice(value) }),
@@ -698,9 +716,19 @@ export const RunsPage = Html.component({
       ToggledBests: ($, { on }) => $.evolve({ bestsOnly: on }),
       ClearedFilters: ($) => $.evolve(NO_FILTER),
       ReadClock: ($, { now }) => $.evolve({ now }),
+      // Without `deleted` in the URL, a reload or Back does not show the message again.
+      ShowedDeleted: ($) =>
+        $.evolve({ deleted: true }).run(AppNavigation.Runs.replace().pipe(Command.asNoop)),
     },
-    subscriptions: ({ props }) =>
-      props.shown ? [clockSubscription((now) => RunsMessage.ReadClock({ now }))] : [],
+    subscriptions: ({ props }) => [
+      props.shown && clockSubscription((now) => RunsMessage.ReadClock({ now })),
+      props.shown &&
+        props.deleted &&
+        Subscription.make(
+          "showed-deleted",
+          Stream.sync(() => RunsMessage.ShowedDeleted()),
+        ),
+    ],
     head: () => [Head.title("Runs")],
     view: (h, model) => {
       const fitness = shownValue(h.queries.fitness);
@@ -721,6 +749,7 @@ export const RunsPage = Html.component({
           shown === null ? null : shown.length,
           model,
         ),
+        deletedNotice(h, h.props.deleted || model.deleted),
         oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.shoes, h.queries.settings]),
         unreadableNotice(h, "run", document?.unreadableIds),
         AsyncResult.match(keptResult(h.queries.runs), {

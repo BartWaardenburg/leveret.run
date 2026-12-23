@@ -188,6 +188,7 @@ const provenanceRow = <M>(h: Html.H<M>, cp: number, columns: number, context: Hi
                   label: `Contributing efforts for CP ${Math.round(cp)} W`,
                   columns: ["Contributing effort", "Date", "Type", "Power W", "Status"],
                   strong: [2],
+                  text: [0, 1, 3],
                   rows: Arr.map(context.efforts, effortRow),
                 }),
               ),
@@ -393,7 +394,7 @@ const pdText = <M>(
 ) =>
   h.svgText
     .key(key)
-    .attrs({ "font-size": "8.5", fill: palette.label, ...attrs })
+    .attrs({ "font-size": "11", fill: palette.label, ...attrs })
     .children(content);
 
 /** What the power duration card shows. */
@@ -493,7 +494,7 @@ const pdChart = <M>(h: Html.H<M>, data: PowerDuration) => {
           y: String(round(cpY + 6)),
           dy: "0.72em",
           "text-anchor": "end",
-          "font-size": "8.5",
+          "font-size": "11",
           "font-weight": "600",
           "letter-spacing": "0.08em",
           fill: palette.olive,
@@ -534,7 +535,7 @@ const pdChart = <M>(h: Html.H<M>, data: PowerDuration) => {
             .attrs({
               x: String(round(cx + 7)),
               y: String(round(cy - 6)),
-              "font-size": "9",
+              "font-size": "11",
               "font-weight": "600",
               fill: palette.ink,
             })

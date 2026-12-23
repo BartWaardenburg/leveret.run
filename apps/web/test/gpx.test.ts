@@ -73,6 +73,21 @@ describe("the GPX export of a route", () => {
   });
 });
 
+describe("a GPX file that is cut off", () => {
+  const whole = gpxFromRoute({ name: "Dike", points: LINE, controlPoints: [] });
+
+  it("is not a route, wherever the text ends", () => {
+    for (const share of [0.3, 0.5, 0.9]) {
+      const cut = Str.slice(0, Math.floor(whole.length * share))(whole);
+      expect(routeFromGpx(cut, "dike.gpx")).toEqual({
+        ok: false,
+        reason: "The GPX file is incomplete. Export it again.",
+      });
+    }
+    expect(routeFromGpx(whole, "dike.gpx").ok).toBe(true);
+  });
+});
+
 describe("the elevation of a GPX import", () => {
   /** A GPX file of the line, with `ele` on each point when `withEle` is true. */
   const gpxOf = (withEle: boolean): string =>

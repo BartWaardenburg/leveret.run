@@ -208,6 +208,7 @@ const card = (h: Html.H<CpUpdateMessage>, context: CardContext) => {
               label: "Contributing efforts",
               columns: ["Effort", "Power W", "Date", "Status"],
               strong: [0],
+              text: [1, 2],
               rows: Arr.map(used, effortRow),
             }),
       ),

@@ -18,10 +18,11 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import { clockSubscription } from "../../clock.ts";
 import { runDay } from "../../days.ts";
 import { numberText } from "../../format.ts";
+import { focusWhenLost } from "../../focus.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   GetSettings,
@@ -354,7 +355,7 @@ export const TodayCard = Html.component({
         const write = afterAnswer(before, submissionId, answer);
         return write._tag === "Idle" && before._tag === "Sending"
           ? $.evolve({ write: () => write, added: () => addedBy(before.submission) }).run(
-              HtmlCommand.focus(PLACE_REF, () => Component.noop),
+              focusWhenLost(PLACE_REF),
             )
           : $.evolve({ write: () => write });
       },

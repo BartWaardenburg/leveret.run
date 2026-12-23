@@ -652,7 +652,7 @@ export const conflictCard = <M>(
           },
           ...Arr.map(weeks, (row) => ({
             key: `week-${row.week}`,
-            name: `Week ${row.week} load`,
+            name: `Week ${row.week} budget`,
             cells: [String(row.after), String(row.before)],
           })),
         ],

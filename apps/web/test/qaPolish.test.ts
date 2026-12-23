@@ -332,7 +332,7 @@ describe("QA polish across web pages", () => {
           yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
           yield* play.expect(Locator.text("W4, deload")).toExist();
           yield* play.expect(Locator.text("B-race")).toExist();
-          yield* play.expect(Locator.attr("aria-label", "Week 12, Race, load 170")).toExist();
+          yield* play.expect(Locator.attr("aria-label", "Week 12, Race, budget 170")).toExist();
 
           const powerPlan = HtmlLocator.role("region", { name: "Race power plan" });
           yield* play.expect(powerPlan).toHaveText(/1:30:00/u);

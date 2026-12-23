@@ -464,7 +464,6 @@ const targetCell = <M>(h: Html.H<M>, item: WorkoutStep, display: PowerDisplay) =
           h.b(numberText(shares[0], Number.isInteger(shares[0]) ? 0 : 1)),
           h.span.children("to"),
           h.b(numberText(shares[1], Number.isInteger(shares[1]) ? 0 : 1)),
-          h.small("%"),
         );
 };
 
@@ -526,7 +525,7 @@ const stepRow = (
                   "workHighPct",
                   "Work up to (% CP)",
                   item.target.highPct,
-                  "%",
+                  null,
                 ),
               )
           : targetCell(h, item, display),

@@ -92,10 +92,16 @@ describe("the plan page", () => {
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         yield* play.expect(Locator.text("Taper 2 wk", { exact: true })).toExist();
         yield* play.expect(Locator.text("Race 1 wk", { exact: true })).toExist();
-        yield* play.expect(Locator.attr("aria-label", "Week 12, Race, load 410")).toExist();
+        yield* play.expect(Locator.attr("aria-label", "Week 12, Race, budget 410")).toExist();
         yield* play
           .expect(HtmlLocator.role("group", { name: "Race, Slow marathon, 7 Mar 2027" }))
           .toExist();
+        // The calendar has a row for the planned load of the runs, which is another value.
+        const season = HtmlLocator.role("region", { name: "Season" });
+        yield* play
+          .expect(Locator.inside(season, Locator.text("Budget", { exact: true })))
+          .toExist();
+        yield* play.expect(Locator.inside(season, Locator.text("Planned load"))).toBeAbsent();
       }),
     );
 

@@ -1,7 +1,9 @@
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
-import { Component, Head, UiSchema } from "effect/ui";
+import * as Stream from "effect/Stream";
+import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { AppRoute } from "../routes.ts";
 import { ariaFlag, pageHeading } from "../view.ts";
 import { PrepareRibbon } from "./prepare/PrepareRibbon.ts";
 import { RouteBuilder } from "./prepare/RouteBuilder.ts";
@@ -31,7 +33,10 @@ const TAB_REFS = {
 const PrepareMessage = UiSchema.TaggedEnum({
   ChoseTab: { tab: PrepareTab },
   MovedToTab: { tab: PrepareTab },
+  ShowedSaved: { name: Schema.String },
 });
+
+const AppNavigation = Router.navigable(AppRoute);
 
 /**
  * The tab that a key moves to from `tab`: the next or previous tab with the
@@ -95,13 +100,16 @@ const PrepareModel = Schema.Struct({
   tab: PrepareTab,
   /** The tabs that the runner opened. */
   visited: Schema.Array(PrepareTab),
+  /** The route that the page names as saved. The URL no longer does. */
+  saved: Schema.NullOr(Schema.String),
 });
 
 /** The model on a tab. */
 const onTab = (
-  { visited }: typeof PrepareModel.Type,
+  { visited, saved }: typeof PrepareModel.Type,
   tab: PrepareTab,
 ): typeof PrepareModel.Type => ({
+  saved,
   tab,
   visited: Arr.contains(visited, tab) ? visited : [...visited, tab],
 });
@@ -126,13 +134,24 @@ export const PreparePage = Html.component({
   }),
   model: PrepareModel,
   message: PrepareMessage,
+  restore: (model) => ({ ...model, saved: null }),
 }).make({
-  init: () => onTab({ tab: "routes", visited: [] }, "routes"),
+  init: () => onTab({ tab: "routes", visited: [], saved: null }, "routes"),
   update: {
     ChoseTab: ($, { tab }) => $.set(onTab($.model, tab)),
     MovedToTab: ($, { tab }) =>
       $.set(onTab($.model, tab)).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
+    // Without `saved` in the URL, a reload or Back does not show the message again.
+    ShowedSaved: ($, { name }) =>
+      $.evolve({ saved: name }).run(AppNavigation.Prepare.replace().pipe(Command.asNoop)),
   },
+  subscriptions: ({ props: { shown, saved } }) => [
+    shown &&
+      saved !== null &&
+      Subscription.make("showed-saved", [saved], ([name]) =>
+        Stream.sync(() => PrepareMessage.ShowedSaved({ name })),
+      ),
+  ],
   head: () => [Head.title("Prepare")],
   view: (h, model) => {
     const { userId, shown } = h.props;
@@ -164,7 +183,7 @@ export const PreparePage = Html.component({
               model.tab === "routes"
                 ? RoutesLibrary(h, {
                     key: `routes-${userId}`,
-                    props: { userId, saved: h.props.saved, shown },
+                    props: { userId, saved: h.props.saved ?? model.saved, shown },
                   })
                 : null,
               Arr.contains(model.visited, "stretches")

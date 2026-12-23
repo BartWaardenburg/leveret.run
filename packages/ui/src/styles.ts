@@ -101,6 +101,9 @@ svg { overflow: visible; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: var(--font-numeric); }
 th { font-weight: 500; }
 .rr-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.rr-skip { position: absolute; top: 8px; left: 8px; z-index: 20; padding: 10px 14px; border-radius: 8px; background: var(--color-surface); color: var(--color-ink); font-weight: 500; box-shadow: 0 0 0 1px var(--color-border); transform: translateY(-200%); }
+.rr-skip:focus { transform: none; }
+.rr-main:focus-visible { outline-offset: -2px; }
 .rr-micro { color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 
 .rr-shell { display: grid; grid-template-columns: ${RAIL_WIDTH}px minmax(0, 1fr); min-height: 100vh; background: var(--color-ground); }
@@ -180,6 +183,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-compare { width: 100%; border-collapse: collapse; }
 .rr-compare :is(th, td) { padding: 6px 0 6px 14px; text-align: right; white-space: nowrap; }
 .rr-compare :is(th, td):first-child { padding-left: 0; text-align: left; }
+.rr-compare :is(th, td)[data-text="true"] { text-align: left; }
 .rr-compare thead th { border-bottom: 1px solid var(--color-border); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-compare tbody :is(th, td) { border-bottom: 1px solid var(--color-hairline); color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 .rr-compare tbody tr:last-child > * { border-bottom: 0; }
@@ -572,12 +576,12 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-range-axis > span { position: absolute; display: block; }
 .rr-plan-range-base { left: 0; right: 0; top: 34px; height: 1px; background: var(--color-tick); }
 .rr-plan-range-tick { top: 39px; width: 1px; height: 5px; background: var(--color-tick); }
-.rr-plan-range-tick small { position: absolute; top: 9px; left: 0; transform: translateX(-50%); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; line-height: 1.2; white-space: nowrap; }
+.rr-plan-range-tick small { position: absolute; top: 9px; left: 0; transform: translateX(-50%); color: var(--color-label); font-size: 11px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
 .rr-plan-range-band { top: 30.5px; height: 8px; border-radius: 2px; background: #DADDD2; }
 .rr-plan-range-end { top: 27px; width: 2px; height: 15px; margin-left: -1px; background: var(--color-olive); }
 .rr-plan-range-mid { top: 30.5px; width: 1px; height: 8px; background: var(--color-deep-olive); }
 .rr-plan-range-goal { top: 20px; width: 1.5px; height: 24px; margin-left: -0.75px; background: var(--color-ink); }
-.rr-plan-range-goal small { position: absolute; bottom: calc(100% + 5px); left: 50%; display: flex; gap: 5px; transform: translateX(-50%); color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.rr-plan-range-goal small { position: absolute; bottom: calc(100% + 5px); left: 50%; display: flex; gap: 5px; transform: translateX(-50%); color: var(--color-ink); font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
 @container (max-width: 560px) { .rr-plan-range-tick[data-major="false"] small { display: none; } }
 .rr-plan-range-goal small span { color: var(--color-label); font-weight: 500; letter-spacing: var(--tracking-micro); text-transform: uppercase; }
 .rr-plan-season, .rr-plan-adapt { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; }

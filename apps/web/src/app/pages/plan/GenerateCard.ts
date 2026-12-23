@@ -193,6 +193,7 @@ const weeksTable = <M>(
       "Fitness rise",
     ],
     strong: hasPhases ? [1, 3, 5, 7] : [2, 4, 6],
+    text: hasPhases ? [0, 1] : [0],
     rows: Arr.map(weeks, (week) => ({
       key: week.weekStart,
       name: dayMonthText(week.weekStart),
@@ -222,6 +223,7 @@ const runsTable = <M>(h: Html.H<M>, label: string, runs: ReadonlyArray<PlanRun>)
         label,
         columns: [label, "Workout", "Time min", "Load"],
         strong: [0],
+        text: [0],
         rows: Arr.map(Arr.sort(runs, byDate), ({ id, date, name, totals }) => ({
           key: id,
           name: dayMonthText(date),
@@ -241,6 +243,7 @@ const changedTable = <M>(h: Html.H<M>, { changed }: GeneratePlanResponse) =>
         label: "Changed",
         columns: ["Changed", "Workout", "New day", "New workout", "Load change"],
         strong: [1, 2],
+        text: [0, 1, 2],
         rows: Arr.map(
           Arr.sort(
             changed,
@@ -271,6 +274,7 @@ const versionTable = <M>(
     label: "Plan version",
     columns: ["Plan", "Before", "After"],
     strong: [1],
+    text: [0, 1],
     rows: [
       {
         key: "version",

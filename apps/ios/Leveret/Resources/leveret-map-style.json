@@ -663,7 +663,7 @@
         "text-font": [
           "Noto Sans Regular"
         ],
-        "text-size": 10.5
+        "text-size": 11
       },
       "paint": {
         "text-color": "#7A7165",
@@ -701,7 +701,7 @@
         "text-font": [
           "Noto Sans Medium"
         ],
-        "text-size": 10,
+        "text-size": 11,
         "text-transform": "uppercase",
         "text-letter-spacing": 0.08,
         "text-max-width": 8
@@ -748,7 +748,7 @@
             "zoom"
           ],
           8,
-          10,
+          11,
           14,
           12
         ],

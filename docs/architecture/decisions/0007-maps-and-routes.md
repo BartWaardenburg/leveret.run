@@ -53,7 +53,7 @@ Facts that limit the design:
 - The tile and glyph answers carry `access-control-allow-origin: *`, so a web app on another origin can use this API as its `MAP_TILES_URL`.
 - With `MAP_TILES_URL`, the manifest points the clients at another tile host, and the tile route answers 204.
 - The style of the web and the phone comes from one generator, `leveretMapStyle` in `packages/tokens/src/mapStyle.ts`. `pnpm tokens:write` writes the phone file `apps/ios/Leveret/Resources/leveret-map-style.json`.
-- The web loads MapLibre only on a page with a map, and only when the manifest says `available: true`. The client bundle holds no MapLibre code (`apps/web/test/clientBundle.test.ts`). Without tiles, each map shows its SVG fallback.
+- The web loads MapLibre only on a page with a map, and only when the manifest says `available: true`. The client bundle holds no MapLibre code (`apps/web/test/clientBundle.test.ts`). Without tiles, each map shows its SVG fallback. The route builder shows a grid that takes the same clicks and drags, at the last saved route or run. A failed style, a failed WebGL context, or no tile at all gives the fallback. A tile with status 404 is a failed tile, and a tile with status 204 is an empty part of the map. One failed tile does not give the fallback. A map waits 10 seconds for its tiles. It then shows the tiles that loaded, or the fallback.
 
 Rejected: MapTiler, Stadia and Thunderforest. Their free tiers forbid commercial use or offline download, and their styles are not ours. Rejected: PDOK. It covers the Netherlands only and has no service level.
 
@@ -97,6 +97,7 @@ Rejected for the watch: MapKit `Map`. It needs a connection or a cache that the 
 - The API hides the engine behind `RouteService` (`apps/api/src/routing/`). The contract has `POST /routes/snap`, `POST /routes/elevation` and `GET /routes/router`.
 - The API reads `VALHALLA_URL`. When the variable is set, the API calls that Valhalla server with a timeout of 4 s per call. When it is empty, the direct router draws straight legs with a synthetic elevation profile, and `GET /routes/router` reports `available: false`.
 - When Valhalla fails on one leg, the API draws that leg straight and marks it as not snapped. The web shows the share of snapped legs.
+- Valhalla takes the nearest path when no path is inside the search radius of 25 m. When the routed leg starts or ends more than 50 m from its waypoint, the API draws that leg straight and marks it as not snapped.
 - When `/route` or `/height` fails as a service (an answer of 5xx, a timeout, or a transport error), the API answers with direct legs for the whole route, `fallbackReason: "unavailable"`, and a synthetic profile.
 - `POST /routes` stores a climb of 0 for a route with a synthetic profile. A synthetic profile is not terrain.
 - `VALHALLA_URL` must be an `http:` or `https:` URL. Another value stops the Worker at start.

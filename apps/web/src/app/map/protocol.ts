@@ -26,6 +26,8 @@ export interface MapOptions {
   readonly style: MapStyle;
   readonly interactive: MapInteraction;
   readonly gestureText: { readonly desktop: string; readonly touch: string };
+  /** Calls `run` after the time that a new map waits for its tiles. The result cancels the call. */
+  readonly afterTileLimit: (run: () => void) => () => void;
 }
 
 /** What a map reports to its component. */

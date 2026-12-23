@@ -187,6 +187,16 @@ describe("the generation of the plan", () => {
           yield* play
             .expect(inDialog(HtmlLocator.role("table", { name })))
             .toHaveText(/24 Dec.*26 Dec.*3 Jan/su);
+          const heads = Arr.filter(
+            Locator.all(
+              play.root.get(inDialog(HtmlLocator.role("table", { name }))),
+              Locator.attr("scope", "col"),
+            ),
+            (head) => head.attrs?.["data-text"] === "true",
+          );
+          expect(Arr.map(heads, Locator.textOf)).toStrictEqual(
+            name === "Changed" ? ["Workout", "New day", "New workout"] : ["Workout"],
+          );
         }
       }),
   );
@@ -380,7 +390,7 @@ describe("the race week of a generated plan", () => {
   };
 
   pageTest("has no load without a run before the race", withRaceWeek, (play) =>
-    play.expect(Locator.attr("aria-label", "Week 12, Race, load 0")).toExist(),
+    play.expect(Locator.attr("aria-label", "Week 12, Race, budget 0")).toExist(),
   );
 
   pageTest(
@@ -393,6 +403,6 @@ describe("the race week of a generated plan", () => {
         plannedRun("race-3", "2027-03-04", "easy", { status: "skipped" }),
       ];
     },
-    (play) => play.expect(Locator.attr("aria-label", "Week 12, Race, load 101")).toExist(),
+    (play) => play.expect(Locator.attr("aria-label", "Week 12, Race, budget 101")).toExist(),
   );
 });

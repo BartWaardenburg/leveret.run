@@ -9,6 +9,7 @@ import {
   decodePolyline,
   encodePolyline,
   type GeoPoint,
+  haversineM,
   type ProfileSample,
 } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
@@ -83,6 +84,13 @@ const COSTING_OPTIONS: Readonly<Record<RoutePreference, Readonly<Record<string, 
 /** The radius around a waypoint in which Valhalla looks for a path, in metres. */
 const SNAP_RADIUS_M = 25;
 
+/**
+ * The largest distance between a waypoint and the end of its leg, in metres.
+ * Valhalla takes the nearest path when no path is inside the radius, also
+ * when that path is kilometres away.
+ */
+const MAX_SNAP_M = 50;
+
 const RouteReply = Schema.Struct({
   trip: Schema.Struct({
     legs: Schema.Array(
@@ -142,6 +150,22 @@ const legElevations = (
   return known.length === values.length ? known : null;
 };
 
+/** Tells if a routed line starts and ends near its two waypoints. */
+const reachesWaypoints = (
+  points: ReadonlyArray<GeoPoint>,
+  from: GeoPoint,
+  to: GeoPoint,
+): boolean => {
+  const first = points[0];
+  const last = points.at(-1);
+  return (
+    first !== undefined &&
+    last !== undefined &&
+    haversineM(first, from) <= MAX_SNAP_M &&
+    haversineM(last, to) <= MAX_SNAP_M
+  );
+};
+
 /** The Valhalla client on a transport. */
 export const makeValhallaClient = (send: ValhallaSend): ValhallaClient => ({
   routeLeg: (from, to, preference) =>
@@ -167,6 +191,9 @@ export const makeValhallaClient = (send: ValhallaSend): ValhallaClient => ({
       const points = leg === undefined ? [] : decodePolyline(leg.shape, 6);
       if (leg === undefined || points.length < 2) {
         return yield* new ValhallaLegFailed({ message: "Valhalla returned no path for the leg." });
+      }
+      if (!reachesWaypoints(points, from, to)) {
+        return yield* new ValhallaLegFailed({ message: "The path ends too far from a waypoint." });
       }
       return {
         points,

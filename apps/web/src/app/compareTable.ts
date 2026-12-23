@@ -26,10 +26,16 @@ interface CompareTable {
   readonly foot?: CompareRow | undefined;
   /** The value columns that show in ink and bold, from 0. The other columns are muted. */
   readonly strong: ReadonlyArray<number>;
+  /** The value columns that hold text, from 0. They go to the left, and numbers go to the right. */
+  readonly text?: ReadonlyArray<number> | undefined;
 }
 
+/** `true` for a value column that holds text, for its alignment. */
+const textFlag = ({ text }: CompareTable, index: number): string | undefined =>
+  text !== undefined && Arr.contains(text, index) ? "true" : undefined;
+
 /** One row of the table. */
-const compareRow = <M>(h: Html.H<M>, row: CompareRow, strong: CompareTable["strong"]) =>
+const compareRow = <M>(h: Html.H<M>, row: CompareRow, table: CompareTable) =>
   h.tr
     .key(row.key)
     .attr("data-tone", row.tone)
@@ -40,7 +46,10 @@ const compareRow = <M>(h: Html.H<M>, row: CompareRow, strong: CompareTable["stro
       Arr.map(row.cells, (cell, index) =>
         h.td
           .key(String(index))
-          .attr("data-strong", Arr.contains(strong, index) ? "true" : undefined)
+          .attrs({
+            "data-strong": Arr.contains(table.strong, index) ? "true" : undefined,
+            "data-text": textFlag(table, index),
+          })
           .children(typeof cell === "string" ? cell : valueText(h, cell)),
       ),
     );
@@ -60,12 +69,15 @@ export const compareTable = <M>(
         .children(
           h.thead(
             h.tr(
-              Arr.map(table.columns, (column) =>
-                h.th.key(column).attr("scope", "col").children(column),
+              Arr.map(table.columns, (column, index) =>
+                h.th
+                  .key(column)
+                  .attrs({ scope: "col", "data-text": textFlag(table, index - 1) })
+                  .children(column),
               ),
             ),
           ),
-          h.tbody(Arr.map(table.rows, (row) => compareRow(h, row, table.strong))),
-          table.foot === undefined ? null : h.tfoot(compareRow(h, table.foot, table.strong)),
+          h.tbody(Arr.map(table.rows, (row) => compareRow(h, row, table))),
+          table.foot === undefined ? null : h.tfoot(compareRow(h, table.foot, table)),
         ),
     );

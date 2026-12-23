@@ -5,6 +5,7 @@
  */
 import { chartLayout } from "@leveret/ui/components/TimeSeriesChartView";
 import * as Effect from "effect/Effect";
+import type { Html } from "effect/ui/html";
 import { HtmlLocator, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, type Play } from "effect/ui/testing";
 
@@ -46,6 +47,9 @@ const CHART_WIDTH = 1296;
 /** The left edge of the chart on the screen, in pixels. */
 const CHART_LEFT = 40;
 
+/** The options of each scroll of an element into view, the last one at the end. */
+export const scrolls: Array<Html.ScrollOptions> = [];
+
 /** A host that measures the chart, so a drag can read the seconds under the pointer. */
 export const chartHost = TestHtmlHost.layer({
   measure: () => ({
@@ -58,6 +62,9 @@ export const chartHost = TestHtmlHost.layer({
     right: CHART_LEFT + CHART_WIDTH,
     bottom: 300,
   }),
+  scrollIntoView: (_, options) => {
+    scrolls.push(options);
+  },
 });
 
 /** The part of a play that sends events to the page and counts its elements. */

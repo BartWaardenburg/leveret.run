@@ -60,7 +60,7 @@ export const PHASE_NAMES: Readonly<Record<SeasonPhase, string>> = {
   race: "Race",
 };
 
-/** One week of the season: the phase, the planned load, and its deload/B-race flags. */
+/** One week of the season: the phase, the load budget, and its deload/B-race flags. */
 export interface SeasonWeek {
   readonly week: number;
   readonly phase: SeasonPhase;

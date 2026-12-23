@@ -23,6 +23,7 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
+import { focusWhenLost } from "../../focus.ts";
 import { numberText } from "../../format.ts";
 import { DownloadGpx, routeFromGpx } from "../../gpx.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
@@ -542,6 +543,9 @@ const KEEP_ROUTE_BUTTON = Html.ref("RouteDeleteKeep", "button");
 /** The Delete button of the route whose confirmation was just cancelled. */
 const DELETE_ROUTE_BUTTON = Html.ref("RouteDeleteTrigger", "button");
 
+/** The New route link, which takes the focus after the delete of the last route. */
+const NEW_ROUTE_LINK = Html.ref("RouteNew", "a");
+
 /** The Export GPX button of the route whose export dialog opened last. */
 const EXPORT_ROUTE_BUTTON = Html.ref("RouteExportTrigger", "button");
 
@@ -688,6 +692,7 @@ const GPX_INPUT_ID = "rr-prep-gpx-input";
 const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice) =>
   h.div.class("rr-prep-import").children(
     h.a
+      .ref(NEW_ROUTE_LINK)
       .attrs({ href: AppRoute.RouteBuilder.href() })
       .class("rr-button", "rr-prep-new-route")
       .children(icon(h, "plus", 14), "New route"),
@@ -740,6 +745,21 @@ const exportOf = (
 ): RouteExport | null => {
   const route = exportedRoute(routes, routeId);
   return route === null ? null : savedRouteExport(route);
+};
+
+/** The route that takes the place of a deleted one: the next in the list, else the one before it. */
+const nextRouteId = (
+  routes: AsyncResult.AsyncResult<{ readonly routes: ReadonlyArray<SavedRoute> }, unknown>,
+  routeId: string | null,
+): string | null => {
+  const saved = shownValue(routes)?.routes ?? [];
+  return Option.match(
+    Arr.findFirstIndex(saved, (route) => route.id === routeId),
+    {
+      onNone: () => null,
+      onSome: (index) => (saved[index + 1] ?? saved[index - 1])?.id ?? null,
+    },
+  );
 };
 
 /** The number of Personal Stretches on each route, by route id. */
@@ -852,13 +872,20 @@ export const RoutesLibrary = Html.component({
               DeleteRoute.make({ writer: writerOf($.props.userId), routeId }),
             )
           : $.evolve({}),
-      DeletedRoute: ($) =>
-        $.evolve({
+      DeletedRoute: ($) => {
+        const focusRouteId = nextRouteId($.queries.routes, $.model.deleting);
+        return $.evolve({
           deleting: null,
-          confirming: null,
-          focusRouteId: null,
+          // The runner can ask about another route while this one goes away.
+          confirming: (routeId) => (routeId === $.model.deleting ? null : routeId),
+          focusRouteId,
           notice: Notice.Deleted(),
-        }),
+        }).run(
+          focusRouteId === null
+            ? focusWhenLost(NEW_ROUTE_LINK)
+            : focusWhenLost(DELETE_ROUTE_BUTTON),
+        );
+      },
       FailedDelete: ($, { reason }) =>
         $.evolve({ deleting: null, notice: Notice.Failed({ reason }) }),
       AskedExport: ($, { routeId }) => $.evolve({ exporting: routeId, exportOpener: routeId }),

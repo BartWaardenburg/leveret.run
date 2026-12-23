@@ -12,7 +12,6 @@ import {
   MAP_ROUTE_SOURCE,
   leveretMapStyle,
 } from "@leveret/tokens/mapStyle";
-import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import { PLANNED_ROUTE } from "@leveret/ui/components/RouteMapView";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -25,6 +24,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { GetMapManifest } from "../leveret.ts";
+import { mapScale, zoomButtons } from "./mapControls.ts";
 import { MapData } from "./mapData.ts";
 import type { LeveretMap, LeveretMapModule, MapEvent, MapStyle } from "./protocol.ts";
 
@@ -43,11 +43,8 @@ const GESTURE_TEXT = {
   touch: "Use two fingers to move the map",
 };
 
-/** The length that the scale bar aims for, in pixels. */
-const SCALE_TARGET_PX = 80;
-
-/** The zoom step of a zoom button. */
-const ZOOM_STEP = 1;
+/** The time that a new map waits for its tiles. The map then shows the tiles that loaded, or the fallback stays. */
+const TILE_LIMIT = "10 seconds";
 
 const MapInteraction = Schema.Literals(["none", "view", "edit"]);
 
@@ -158,7 +155,13 @@ export const LeveretMapMount = Mount.makeStream(
             Effect.sync(() =>
               module.mountLeveretMap(
                 host,
-                { style: styleOf(args), interactive: args.interactive, gestureText: GESTURE_TEXT },
+                {
+                  style: styleOf(args),
+                  interactive: args.interactive,
+                  gestureText: GESTURE_TEXT,
+                  afterTileLimit: (run) =>
+                    Effect.runCallback(Effect.andThen(Effect.sleep(TILE_LIMIT), Effect.sync(run))),
+                },
                 args.data,
                 (event) => {
                   Queue.offerUnsafe(queue, event);
@@ -190,6 +193,8 @@ const MapCanvasMessage = UiSchema.TaggedEnum({
 
 /** What the map tells its parent. A route builder reads them; a review map ignores them. */
 const MapCanvasEvents = UiSchema.TaggedEnum({
+  /** The live map cannot start, so the fallback stays. */
+  MapFailed: {},
   /** The camera stopped at a new centre. */
   CameraMoved: { lon: Schema.Finite, lat: Schema.Finite },
   Clicked: { lon: Schema.Finite, lat: Schema.Finite },
@@ -219,34 +224,9 @@ const messageOf = (event: MapEvent): typeof MapCanvasMessage.Type => {
   }
 };
 
-/** The unit of a scale bar that is shorter than one kilometre or one mile. */
-const SMALL_UNITS: Readonly<
-  Record<DistanceUnit, { readonly name: string; readonly metres: number }>
-> = { km: { name: "m", metres: 1 }, mi: { name: "ft", metres: 0.3048 } };
-
-/**
- * The scale bar: a round ground distance near `SCALE_TARGET_PX`, its width in
- * pixels and its text, such as `200 m` or `2 km`, or `500 ft` or `2 mi`.
- */
-const scaleBar = (
-  metresPerPixel: number,
-  unit: DistanceUnit,
-): { readonly widthPx: number; readonly text: string } | null => {
-  if (!Number.isFinite(metresPerPixel) || metresPerPixel <= 0) {
-    return null;
-  }
-  const metresWide = metresPerPixel * SCALE_TARGET_PX;
-  const large = { name: unit, metres: METRES_PER_UNIT[unit] };
-  const shown = metresWide >= large.metres ? large : SMALL_UNITS[unit];
-  const target = metresWide / shown.metres;
-  const power = 10 ** Math.floor(Math.log10(target));
-  const step = target / power >= 5 ? 5 : target / power >= 2 ? 2 : 1;
-  const length = step * power;
-  return {
-    widthPx: Math.round((length * shown.metres) / metresPerPixel),
-    text: `${length} ${shown.name}`,
-  };
-};
+/** Tells if the answer for the manifest says that the page gets no tiles. */
+export const hasNoTiles = (manifest: AsyncResult.AsyncResult<MapManifest, unknown>): boolean =>
+  AsyncResult.isFailure(manifest) || (AsyncResult.isSuccess(manifest) && !manifest.value.available);
 
 /** The tile and glyph templates of a manifest, or `null` for each without tiles. */
 const sources = (
@@ -303,7 +283,7 @@ export const MapCanvas = Html.component({
     init: () => ({ state: "static", metresPerPixel: null, zoomSeq: 0, zoomDelta: 0 }),
     update: {
       Readied: ($) => $.evolve({ state: "live" }),
-      Failed: ($) => $.evolve({ state: "failed" }),
+      Failed: ($) => $.evolve({ state: "failed" }).emit(MapCanvasEvents.MapFailed()),
       Moved: ($, { metresPerPixel, lon, lat }) =>
         $.evolve({ metresPerPixel }).emit(MapCanvasEvents.CameraMoved({ lon, lat })),
       Clicked: ($, point) => $.evolve({}).emit(MapCanvasEvents.Clicked(point)),
@@ -315,10 +295,6 @@ export const MapCanvas = Html.component({
       const manifest = AsyncResult.isSuccess(h.queries.manifest) ? h.queries.manifest.value : null;
       const { tiles, glyphs } = sources(manifest);
       const live = model.state === "live";
-      const scale =
-        live && model.metresPerPixel !== null
-          ? scaleBar(model.metresPerPixel, h.props.distanceUnit)
-          : null;
       return h.div
         .class("rr-map")
         .attrs({ "data-frame": h.props.frame, "data-state": model.state })
@@ -342,23 +318,11 @@ export const MapCanvas = Html.component({
                   }).pipe(Mount.map(messageOf)),
                 ),
           live && h.props.interactive !== "none"
-            ? h.div.class("rr-map-zoom").children(
-                h.button
-                  .attrs({ type: "button", "aria-label": "Zoom in" })
-                  .on("click", MapCanvasMessage.ClickedZoom({ delta: ZOOM_STEP }))
-                  .children("+"),
-                h.button
-                  .attrs({ type: "button", "aria-label": "Zoom out" })
-                  .on("click", MapCanvasMessage.ClickedZoom({ delta: -ZOOM_STEP }))
-                  .children("\u2212"),
-              )
+            ? zoomButtons(h, (delta) => MapCanvasMessage.ClickedZoom({ delta }))
             : null,
-          scale === null
-            ? null
-            : h.div
-                .class("rr-map-scale")
-                .attr("aria-hidden", "true")
-                .children(scale.text, h.span.attr("style", `width: ${scale.widthPx}px`)),
+          live && model.metresPerPixel !== null
+            ? mapScale(h, model.metresPerPixel, h.props.distanceUnit)
+            : null,
           live
             ? h.a
                 .class("rr-map-attribution")

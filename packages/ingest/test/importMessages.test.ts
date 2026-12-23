@@ -54,6 +54,17 @@ describe("the message of a file that is not a run", () => {
     }),
   );
 
+  it.effect("says that a GPX file without its end is incomplete", () =>
+    Effect.gen(function* () {
+      const whole = `<gpx><trk><trkseg>${point("00:00:00")}${point("00:10:00")}${point("00:20:00")}</trkseg></trk></gpx>`;
+      const run = yield* parseGpxText(whole);
+      expect(run.durationSec).toBeGreaterThan(0);
+      const cut = `<gpx><trk><trkseg>${point("00:00:00")}${point("00:10:00")}<trkpt lat="52.3`;
+      const error = yield* Effect.flip(parseGpxText(cut));
+      expect(error.message).toBe("The GPX file is incomplete. Export it again.");
+    }),
+  );
+
   it.effect("says that a compressed file is damaged", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(decompressBytes(bytesOf("no gzip here"), "gzip"));

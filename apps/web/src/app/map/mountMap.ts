@@ -4,7 +4,7 @@
  * module, so the client bundle holds no MapLibre code.
  */
 import { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
-import type { MapOptions as MapLibreOptions } from "maplibre-gl";
+import type { MapOptions as MapLibreOptions, MapSourceDataEvent } from "maplibre-gl";
 import type { MapData } from "./mapData.ts";
 import type {
   LeveretMap,
@@ -43,6 +43,9 @@ const TILE_SIZE = 512;
 const FADE_MS = 300;
 
 const ROUTE_SOURCE = "leveret-route";
+
+/** The source of the map tiles in the Leveret Heath style. */
+const TILE_SOURCE = "leveret";
 
 type Emit = (event: MapEvent) => void;
 
@@ -221,6 +224,17 @@ const placeMarkers = (
   return markers;
 };
 
+/** The state of the map tile of a source event, or `null`. The route lines have tiles of their own. */
+const basemapTileState = (event: MapSourceDataEvent): "loaded" | "failed" | null => {
+  if (event.sourceId !== TILE_SOURCE || event.tile === undefined) {
+    return null;
+  }
+  // MapLibre gives no `error` event for a vector tile with status 404. The tile
+  // is then `loaded` without a feature index, which each tile with an answer
+  // has: the API answers an empty part of the map with status 204.
+  return event.tile.state === "errored" || !event.tile.latestFeatureIndex ? "failed" : "loaded";
+};
+
 const removeMarkers = (markers: ReadonlyArray<Marker>): void => {
   for (const marker of markers) {
     marker.remove();
@@ -287,6 +301,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
   let pending = false;
   // The runner moved the camera, so a new size of the box keeps the view.
   let moved = false;
+  let cancelLimit = (): void => undefined;
   const animate = !prefersReducedMotion();
   const editable = options.interactive === "edit";
 
@@ -324,21 +339,54 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     }
     const target = new MapLibreMap(mapLibreOptions(host, options, style, data, animate));
     target.touchZoomRotate.disableRotation();
-    // One tile that fails on a ready map leaves a hole and keeps the map. An
-    // error before that removes the map, so the fallback is not under a canvas.
+    let tileFailed = false;
+    let tileLoaded = false;
+    const giveUp = (reason: string): void => {
+      fail(reason);
+      queueMicrotask(destroy);
+    };
+    const becomeReady = (): void => {
+      if (ready || failed) {
+        return;
+      }
+      cancelLimit();
+      replay(target);
+      ready = true;
+      emit({ type: "ready" });
+      reportCamera(target, emit);
+    };
+    // The `load` event waits for each tile. A tile that gets no answer holds it
+    // back, so the limit shows the map with the tiles that did load.
+    cancelLimit = options.afterTileLimit(() => {
+      if (tileLoaded) {
+        becomeReady();
+      } else {
+        giveUp("No map tile loaded.");
+      }
+    });
+    target.on("sourcedata", (event) => {
+      const state = basemapTileState(event);
+      tileLoaded ||= state === "loaded";
+      tileFailed ||= state === "failed";
+    });
+    // One tile that fails leaves a hole and keeps the map. Each other error
+    // before the map is ready is an error of the style or of WebGL. It removes
+    // the map, so the fallback is not under a canvas.
     target.on("error", (event) => {
-      if (!ready) {
-        fail(event.error.message);
-        queueMicrotask(destroy);
+      if ("tile" in event) {
+        tileFailed = true;
+      } else if (!ready) {
+        giveUp(event.error.message);
       }
     });
     target.on("style.load", () => redraw(target));
     target.on("styledata", () => replay(target));
     target.on("load", () => {
-      replay(target);
-      ready = true;
-      emit({ type: "ready" });
-      reportCamera(target, emit);
+      if (tileFailed && !tileLoaded) {
+        giveUp("No map tile loaded.");
+      } else {
+        becomeReady();
+      }
     });
     target.on("movestart", (event) => {
       moved ||= event.originalEvent !== undefined;
@@ -353,6 +401,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
   };
 
   const destroy = (): void => {
+    cancelLimit();
     removeMarkers(markers);
     markers = [];
     ready = false;

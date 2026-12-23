@@ -87,6 +87,17 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
     }),
   );
 
+  it.effect("AppShell starts with a link that moves the focus to the content", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ShellPage, { current: "/runs" });
+      const skip = HtmlLocator.role("link", { name: "Skip to content" });
+      const [first] = play.root.all(Locator.tag("a"));
+      expect(attr(first, "href")).toBe("#content");
+      yield* play.click(skip);
+      yield* play.expect(Locator.tag("main")).toBeFocused();
+    }),
+  );
+
   it.effect("WorkoutStripView names a wide block and leaves a narrow block plain", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(WorkoutStripView, {
