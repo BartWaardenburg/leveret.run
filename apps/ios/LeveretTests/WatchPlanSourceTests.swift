@@ -54,21 +54,43 @@ import Testing
         }
     }
 
-    /// The live title gives the work steps one count, also in a plan of an older server that counts each repeat.
-    @Test func aWorkStepShowsItsPlace() async throws {
-        let step = { (name: String, kind: String) in
+    /// The titles of a plan with these steps. Each step takes 60 seconds and has no target.
+    private func titles(_ steps: [(String, String)]) async throws -> [String] {
+        let list = steps.map { name, kind in
             #"{"name":"\#(name)","kind":"\#(kind)","end":{"type":"time","seconds":60},"target":{"type":"none"}}"#
         }
-        let steps = [("Easy", "warmUp"), ("Work 1 of 2", "work"), ("Float 1 of 2", "recovery"), ("Work 2 of 2", "work"), ("3 min", "work")]
         let json = Data(#"""
         {"version":2,"generatedAt":1000,"today":"2026-12-23","routes":[],"runs":[
-          {"id":"sr.a.1","scheduledRunId":"a","name":"Reps","date":"2999-01-01","steps":[\#(steps.map(step).joined(separator: ","))]}
+          {"id":"sr.a.1","scheduledRunId":"a","name":"Reps","date":"2999-01-01","steps":[\#(list.joined(separator: ","))]}
         ]}
         """#.utf8)
+        var titles: [String] = []
         try await withLibrary { library, _ in
             let plan = try await accept(json, at: 1000, in: library)
-            #expect(plan.steps.indices.map(plan.stepTitle) == ["Easy", "Rep 1 / 3", "Float", "Rep 2 / 3", "Rep 3 / 3"])
-            #expect(plan.stepTitle(9) == "Reps")
+            titles = plan.steps.indices.map(plan.stepTitle)
+            #expect(plan.stepTitle(steps.count) == "Reps")
+        }
+        return titles
+    }
+
+    /// The live title gives the work steps one count, also in a plan of an older server that counts each repeat.
+    @Test func aWorkStepShowsItsPlace() async throws {
+        let older = [
+            ("Easy", "warmUp"), ("Work 1 of 2", "work"), ("Float 1 of 2", "recovery"), ("Work 2 of 2", "work"), ("Float 2 of 2", "recovery"),
+            ("3 min", "work"),
+        ]
+        #expect(try await titles(older) == ["Easy", "Rep 1 / 3", "Float", "Rep 2 / 3", "Float", "Rep 3 / 3"])
+        #expect(try await titles([("Rep", "work"), ("Float", "recovery"), ("Rep", "work")]) == ["Rep 1 / 2", "Float", "Rep 2 / 2"])
+    }
+
+    /// A runner can give single steps a count of their own. Only the full pattern of a repeat of an older server is a count to drop.
+    @Test func aCountInTheNameOfASingleStepStays() async throws {
+        for steps in [
+            [("Hill 1 of 2", "work"), ("Hill 2 of 2", "work")],
+            [("Easy", "warmUp"), ("Hill 1 of 2", "work"), ("Jog", "recovery"), ("Hill 2 of 2", "work"), ("Jog", "recovery")],
+            [("Hill 1 of 2", "work"), ("Jog 1 of 2", "recovery"), ("Hill 2 of 2", "work")],
+        ] {
+            #expect(try await titles(steps) == steps.map(\.0))
         }
     }
 
