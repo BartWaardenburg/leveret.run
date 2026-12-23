@@ -1231,13 +1231,13 @@ test(
       target: { type: "power", minWatts: 210, maxWatts: 240 },
     });
     expect(compiled?.steps[1]).toEqual({
-      name: "Threshold 1 of 5",
+      name: "Rep 1 / 5",
       kind: "work",
       end: { type: "time", seconds: 240 },
       target: { type: "power", minWatts: 294, maxWatts: 306 },
     });
     expect(compiled?.steps[2]).toEqual({
-      name: "Recovery 1 of 5",
+      name: "Recovery",
       kind: "recovery",
       end: { type: "time", seconds: 120 },
       target: { type: "power", minWatts: 195, maxWatts: 225 },
