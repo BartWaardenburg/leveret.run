@@ -8,6 +8,7 @@ import {
   type WorkoutStepKind,
   type WorkoutStepTarget,
 } from "@leveret/contract/Workout";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { THRESHOLD_5X4M_WORKOUT } from "../src/Catalogue.ts";
@@ -164,19 +165,59 @@ describe("workout compiler", () => {
         target: { type: "power", minWatts: 214, maxWatts: 244 },
       });
       expect(validated.steps[1]).toEqual({
-        name: "Threshold 1 of 5",
+        name: "Rep 1 / 5",
         kind: "work",
         end: { type: "time", seconds: 240 },
         target: { type: "power", minWatts: 299, maxWatts: 311 },
       });
       expect(validated.steps[2]).toEqual({
-        name: "Recovery 1 of 5",
+        name: "Recovery",
         kind: "recovery",
         end: { type: "time", seconds: 120 },
         target: { type: "power", minWatts: 198, maxWatts: 229 },
       });
       expect(validated.steps[11]?.name).toBe("Cool-down");
       expect(validated.steps[11]?.kind).toBe("coolDown");
+    }),
+  );
+
+  it.effect("gives the reps of a workout one count over its repeats and single steps", () =>
+    Effect.gen(function* () {
+      const step = (kind: WorkoutStep["kind"], name: string): WorkoutStep => ({
+        type: "step",
+        kind,
+        name,
+        end: { type: "seconds", seconds: 60 },
+        target: { type: "none" },
+      });
+      const names = (elements: Workout["elements"]) =>
+        compileWorkout(
+          { version: WORKOUT_VERSION, id: "names", name: "Names", family: "reps", elements },
+          { cpWatts: 300, runId: "names", scheduledAt: "2026-12-16" },
+        ).pipe(Effect.map((run) => Arr.map(run.steps, ({ name }) => name)));
+
+      expect(
+        yield* names([
+          step("warm-up", "Warm-up"),
+          { type: "repeat", count: 2, steps: [step("work", "Work"), step("recovery", "Rest")] },
+          step("work", "3 min pace"),
+          step("work", "Heart rate"),
+          step("cool-down", "Cool-down"),
+        ]),
+      ).toStrictEqual([
+        "Warm-up",
+        "Rep 1 / 4",
+        "Rest",
+        "Rep 2 / 4",
+        "Rest",
+        "Rep 3 / 4",
+        "Rep 4 / 4",
+        "Cool-down",
+      ]);
+      // Work steps with different names need no count.
+      expect(
+        yield* names([step("work", "3 min all out"), step("work", "12 min all out")]),
+      ).toStrictEqual(["3 min all out", "12 min all out"]);
     }),
   );
 

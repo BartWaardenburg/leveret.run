@@ -127,14 +127,16 @@ struct RunPlan: Identifiable, Hashable, Sendable {
         PowerTargetCheck(steps: steps, recording: source, criticalPowerSource: cpSource, serverDroppedTargets: powerTargetsOff)
     }
 
-    /// The title of a step on the live screens. A work step without a number in its name gets its place, such as `Rep 2 / 5`.
+    /// The title of a step on the live screens.
+    ///
+    /// The server gives the work steps of a workout one count, such as `Rep 2 / 5`, when two of them share a name. A plan
+    /// of an older server counts the steps of each repeat, such as `Work 1 of 2`. The title drops that count and uses the
+    /// rule of `nameReps` in `packages/workouts/src/Compiler.ts`.
     func stepTitle(_ index: Int) -> String {
         guard steps.indices.contains(index) else { return name }
-        let step = steps[index]
+        let names = steps.map { $0.name.replacing(/\ \d+ of \d+$/, with: "") }
         let work = steps.indices.filter { steps[$0].kind == .work }
-        guard step.kind == .work, work.count > 1, !step.name.contains(where: \.isNumber), let place = work.firstIndex(of: index) else {
-            return step.name
-        }
+        guard let place = work.firstIndex(of: index), Set(work.map { names[$0] }).count < work.count else { return names[index] }
         return "Rep \(place + 1) / \(work.count)"
     }
 
