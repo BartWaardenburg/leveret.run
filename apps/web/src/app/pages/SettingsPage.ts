@@ -496,7 +496,7 @@ export const SettingsPage = Html.component({
                 ),
                 part("sync").children(syncCard(h)),
                 part("account").children(
-                  AccountCard(h, { key: `account-${userId}`, props: { userId } }),
+                  AccountCard(h, { key: `account-${userId}`, props: { userId, shown } }),
                   McpTokensCard(h, { key: `mcp-${userId}`, props: { userId, shown } }),
                 ),
               );

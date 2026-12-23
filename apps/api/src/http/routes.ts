@@ -4,7 +4,7 @@
  */
 import { ACCOUNT_DOCUMENT_VERSION, type AccountDeletionStatus } from "@leveret/contract/Account";
 import { LeveretApi } from "@leveret/contract/Api";
-import { CurrentSession } from "@leveret/contract/Auth";
+import { CurrentSession, PASSKEY_DOCUMENT_VERSION } from "@leveret/contract/Auth";
 import {
   BadRequestError,
   ConflictError,
@@ -437,6 +437,14 @@ const requirePasskeyCheck = Effect.gen(function* () {
   }
   return session;
 });
+
+/** The name of a passkey without the spaces around it. */
+const passkeyLabel = (text: string): Effect.Effect<string, BadRequestError> => {
+  const label = Str.trim(text);
+  return label === ""
+    ? Effect.fail(new BadRequestError({ message: "The passkey label cannot be empty." }))
+    : Effect.succeed(label);
+};
 
 /** The time that a client keeps to start an action after it read the state of the passkey check. */
 const CHECK_MARGIN_MS = 60 * 1000;
@@ -1877,6 +1885,45 @@ export const makeApiRoutes = (
           };
         }),
       )
+      .handle("listPasskeys", () =>
+        Effect.gen(function* () {
+          const { userId } = yield* requireFullSession;
+          const passkeys = yield* backend.auth.listPasskeys(userId);
+          return { version: PASSKEY_DOCUMENT_VERSION, passkeys: Arr.fromIterable(passkeys) };
+        }),
+      )
+      .handle("addPasskeyOptions", () =>
+        Effect.flatMap(requirePasskeyCheck, backend.auth.beginAddPasskey),
+      )
+      .handle("addPasskey", ({ payload }) =>
+        Effect.gen(function* () {
+          const { userId, tokenHash } = yield* requirePasskeyCheck;
+          const { challengeId, response } = payload;
+          const passkey = yield* backend.auth.completeAddPasskey({
+            userId,
+            tokenHash,
+            challengeId,
+            response,
+            label: payload.label === undefined ? undefined : yield* passkeyLabel(payload.label),
+          });
+          return { version: PASSKEY_DOCUMENT_VERSION, passkey };
+        }),
+      )
+      .handle("renamePasskey", ({ params: { passkeyId }, payload }) =>
+        Effect.gen(function* () {
+          const { userId } = yield* requireFullSession;
+          const label = yield* passkeyLabel(payload.label);
+          const passkey = yield* backend.auth.renamePasskey({ userId, passkeyId, label });
+          return { version: PASSKEY_DOCUMENT_VERSION, passkey };
+        }),
+      )
+      .handle("removePasskey", ({ params: { passkeyId } }) =>
+        Effect.gen(function* () {
+          const { userId } = yield* requirePasskeyCheck;
+          yield* backend.auth.removePasskey({ userId, passkeyId });
+          return { version: PASSKEY_DOCUMENT_VERSION, removedPasskeyId: passkeyId };
+        }),
+      )
       .handle("exportData", () =>
         Effect.gen(function* () {
           const session = yield* requirePasskeyCheck;
@@ -2070,6 +2117,15 @@ const unauthenticatedBackend: ApiBackend = {
       Effect.fail(new Unauthorized({ message: "Missing or invalid session." })),
     beginCheck: () => Effect.fail(new InternalError({ message: "Auth backend not configured." })),
     completeCheck: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    listPasskeys: () => Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    beginAddPasskey: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    completeAddPasskey: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    renamePasskey: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    removePasskey: () =>
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),
     logoutSession: () =>
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),

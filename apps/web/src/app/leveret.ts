@@ -8,6 +8,7 @@ import { AccountDeletionStatus, AccountSessionsDocument } from "@leveret/contrac
 import { type ExportArchive, ExportArchivesDocument } from "@leveret/contract/AccountExport";
 import { LeveretApi } from "@leveret/contract/Api";
 import {
+  AccountPasskeysDocument,
   PasskeyLoginVerifyRequest,
   PasskeyRegisterVerifyRequest,
   SessionInfoResponse,
@@ -674,6 +675,23 @@ export class ListAccountSessions extends Query.Service<ListAccountSessions>()(
       const client = yield* LeveretClient;
       return ({ userId }) =>
         client.account.sessions().pipe(Effect.mapError(readError), asUser(userId));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The passkeys of the user. */
+export class ListPasskeys extends Query.Service<ListPasskeys>()("leveret/ListPasskeys", {
+  args: UserArgs,
+  success: AccountPasskeysDocument,
+  error: ReadError,
+  staleTime: "30 seconds",
+  tags: [AccountTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId }) =>
+        client.account.listPasskeys().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

@@ -1,4 +1,7 @@
-/** Each write of the web app goes through `send`, or `sendChecked` for a sensitive action. */
+/**
+ * Each write of the web app goes through `send`, or for a sensitive action
+ * through `sendChecked` or `sendRegistration`.
+ */
 import { describe, expect, it, layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { LeveretApi } from "@leveret/contract/Api";
@@ -31,10 +34,10 @@ const WRITES: ReadonlySet<string> = Effect.runSync(
   }),
 );
 
-/** The writes of a source file that stand in a declaration without `send` or `sendChecked`. */
+/** The writes of a source file that stand in a declaration without a shared write. */
 const outsideSend = (source: string): ReadonlyArray<string> =>
   Arr.flatMap(Str.split(/\n(?=\S)/u)(source), (declaration) =>
-    /\bsend(Checked)?\(/u.test(declaration)
+    /\bsend(Checked|Registration)?\(/u.test(declaration)
       ? []
       : Arr.filter(
           Arr.map(
@@ -57,6 +60,12 @@ describe("the writes of the web app", () => {
     expect(outsideSend("const add = () => sendChecked(writer, client.plan.put({}))")).toStrictEqual(
       [],
     );
+    expect(outsideSend("const add = () => client.account.addPasskey({})")).toStrictEqual([
+      "account.addPasskey",
+    ]);
+    expect(
+      outsideSend("const add = () => sendRegistration(writer, client.account.addPasskey({}))"),
+    ).toStrictEqual([]);
     expect(outsideSend("const load = () => client.plan.get()")).toStrictEqual([]);
   });
 

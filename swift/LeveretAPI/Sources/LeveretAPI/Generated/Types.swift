@@ -189,6 +189,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /account/sessions/{sessionId}`.
     /// - Remark: Generated from `#/paths//account/sessions/{sessionId}/delete(account.revokeSession)`.
     func account_revokeSession(_ input: Operations.Account_revokeSession.Input) async throws -> Operations.Account_revokeSession.Output
+    /// - Remark: HTTP `GET /account/passkeys`.
+    /// - Remark: Generated from `#/paths//account/passkeys/get(account.listPasskeys)`.
+    func account_listPasskeys(_ input: Operations.Account_listPasskeys.Input) async throws -> Operations.Account_listPasskeys.Output
+    /// - Remark: HTTP `POST /account/passkeys`.
+    /// - Remark: Generated from `#/paths//account/passkeys/post(account.addPasskey)`.
+    func account_addPasskey(_ input: Operations.Account_addPasskey.Input) async throws -> Operations.Account_addPasskey.Output
+    /// - Remark: HTTP `POST /account/passkeys/options`.
+    /// - Remark: Generated from `#/paths//account/passkeys/options/post(account.addPasskeyOptions)`.
+    func account_addPasskeyOptions(_ input: Operations.Account_addPasskeyOptions.Input) async throws -> Operations.Account_addPasskeyOptions.Output
+    /// - Remark: HTTP `PATCH /account/passkeys/{passkeyId}`.
+    /// - Remark: Generated from `#/paths//account/passkeys/{passkeyId}/patch(account.renamePasskey)`.
+    func account_renamePasskey(_ input: Operations.Account_renamePasskey.Input) async throws -> Operations.Account_renamePasskey.Output
+    /// - Remark: HTTP `DELETE /account/passkeys/{passkeyId}`.
+    /// - Remark: Generated from `#/paths//account/passkeys/{passkeyId}/delete(account.removePasskey)`.
+    func account_removePasskey(_ input: Operations.Account_removePasskey.Input) async throws -> Operations.Account_removePasskey.Output
     /// - Remark: HTTP `GET /account/export`.
     /// - Remark: Generated from `#/paths//account/export/get(account.exportData)`.
     func account_exportData(_ input: Operations.Account_exportData.Input) async throws -> Operations.Account_exportData.Output
@@ -768,6 +783,51 @@ extension APIProtocol {
         headers: Operations.Account_revokeSession.Input.Headers = .init()
     ) async throws -> Operations.Account_revokeSession.Output {
         try await account_revokeSession(Operations.Account_revokeSession.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /account/passkeys`.
+    /// - Remark: Generated from `#/paths//account/passkeys/get(account.listPasskeys)`.
+    public func account_listPasskeys(headers: Operations.Account_listPasskeys.Input.Headers = .init()) async throws -> Operations.Account_listPasskeys.Output {
+        try await account_listPasskeys(Operations.Account_listPasskeys.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /account/passkeys`.
+    /// - Remark: Generated from `#/paths//account/passkeys/post(account.addPasskey)`.
+    public func account_addPasskey(
+        headers: Operations.Account_addPasskey.Input.Headers = .init(),
+        body: Operations.Account_addPasskey.Input.Body
+    ) async throws -> Operations.Account_addPasskey.Output {
+        try await account_addPasskey(Operations.Account_addPasskey.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /account/passkeys/options`.
+    /// - Remark: Generated from `#/paths//account/passkeys/options/post(account.addPasskeyOptions)`.
+    public func account_addPasskeyOptions(headers: Operations.Account_addPasskeyOptions.Input.Headers = .init()) async throws -> Operations.Account_addPasskeyOptions.Output {
+        try await account_addPasskeyOptions(Operations.Account_addPasskeyOptions.Input(headers: headers))
+    }
+    /// - Remark: HTTP `PATCH /account/passkeys/{passkeyId}`.
+    /// - Remark: Generated from `#/paths//account/passkeys/{passkeyId}/patch(account.renamePasskey)`.
+    public func account_renamePasskey(
+        path: Operations.Account_renamePasskey.Input.Path,
+        headers: Operations.Account_renamePasskey.Input.Headers = .init(),
+        body: Operations.Account_renamePasskey.Input.Body
+    ) async throws -> Operations.Account_renamePasskey.Output {
+        try await account_renamePasskey(Operations.Account_renamePasskey.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /account/passkeys/{passkeyId}`.
+    /// - Remark: Generated from `#/paths//account/passkeys/{passkeyId}/delete(account.removePasskey)`.
+    public func account_removePasskey(
+        path: Operations.Account_removePasskey.Input.Path,
+        headers: Operations.Account_removePasskey.Input.Headers = .init()
+    ) async throws -> Operations.Account_removePasskey.Output {
+        try await account_removePasskey(Operations.Account_removePasskey.Input(
             path: path,
             headers: headers
         ))

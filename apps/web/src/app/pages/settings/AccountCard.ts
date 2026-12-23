@@ -1,5 +1,5 @@
 /**
- * The account tab of the settings: the passkey and the active sessions
+ * The account tab of the settings: the passkeys and the active sessions
  * with a sign out for each other device, the privacy summary with the
  * export of all data and the archives of the recordings, and the scheduled deletion of the account with its
  * 14-day grace period.
@@ -41,7 +41,8 @@ import { PasskeyCheck } from "../../passkeyCheck.ts";
 import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import { changesSession } from "../../sessionMarker.ts";
 import { loading, oldBanner, readFailure } from "../../view.ts";
-import { passkeyNotice, settingsTitle } from "./settingsView.ts";
+import { PasskeysCard } from "./PasskeysCard.ts";
+import { glyph, passkeyNotice, settingsTitle } from "./settingsView.ts";
 
 /** The file name of the data export. */
 const EXPORT_FILENAME = "leveret-export.json";
@@ -223,28 +224,6 @@ const DEVICE_PATHS: Readonly<Record<"watch" | "phone" | "computer", ReadonlyArra
     "M7.5 5V2.5h5V5M7.5 15v2.5h5V15",
   ],
 };
-
-/** A 16 px line glyph on a 20 px grid. */
-const glyph = <M>(h: Html.H<M>, paths: ReadonlyArray<string>, size = 16) =>
-  h.svg
-    .attrs({
-      viewBox: "0 0 20 20",
-      width: String(size),
-      height: String(size),
-      "aria-hidden": "true",
-    })
-    .children(
-      Arr.map(paths, (d) =>
-        h.path.key(d).attrs({
-          d,
-          fill: "none",
-          stroke: "currentColor",
-          "stroke-width": "1.5",
-          "stroke-linecap": "round",
-          "stroke-linejoin": "round",
-        }),
-      ),
-    );
 
 /** The verb that ends a session of another device: sign out a phone or computer, unpair a watch. */
 const endVerb = (session: AccountSession, busy: boolean): string => {
@@ -561,7 +540,7 @@ const deletionCard = (
     );
 
 /**
- * The account tab: the passkey and the sessions of `GET /account/sessions`
+ * The account tab: the passkeys, and the sessions of `GET /account/sessions`
  * with a sign out or unpair for each other device, the export
  * of all data from `GET /account/export` with its archives, and the deletion of the account
  * with the counts of `GET /account/deletion`. A deletion needs two steps
@@ -569,7 +548,7 @@ const deletionCard = (
  */
 export const AccountCard = Html.component({
   name: "AccountCard",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     revoking: Schema.NullOr(Schema.String),
     step: DeletionStep,
@@ -662,6 +641,10 @@ export const AccountCard = Html.component({
       const counts = shownValue(h.queries.deletion)?.counts ?? null;
       return h.div.class("rr-set-account").children(
         h.div.class("rr-set-stack").children(
+          PasskeysCard(h, {
+            key: "passkeys",
+            props: { userId: h.props.userId, shown: h.props.shown },
+          }),
           h.section
             .class("rr-set-card")
             .attr("aria-label", "Account & sign-in")

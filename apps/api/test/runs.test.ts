@@ -122,6 +122,8 @@ describe("ADR 0009 endpoint authentication coverage", () => {
         "POST /auth/passkey/check/verify": '{"challengeId":"challenge-1","response":{}}',
         "POST /imports/fit": '{"filename":"run.fit","fitBase64":"AA=="}',
         "POST /imports/strava": '{"activities":[{"path":"activities/1.fit","dataBase64":"AA=="}]}',
+        "POST /account/passkeys": '{"challengeId":"challenge-1","response":{}}',
+        "PATCH /account/passkeys/:passkeyId": '{"label":"Desk"}',
         "POST /account/mcp-tokens": '{"label":"Desk"}',
         "PATCH /runs/:runId": '{"title":"Tempo"}',
         "POST /runs/:runId/trim": '{"startSec":10,"endSec":60}',
@@ -186,6 +188,8 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(forbiddenChecked).toContain("PUT /plan");
       expect(forbiddenChecked).toContain("GET /account/sessions");
       expect(forbiddenChecked).toContain("DELETE /account/sessions/:sessionId");
+      expect(forbiddenChecked).toContain("GET /account/passkeys");
+      expect(forbiddenChecked).toContain("DELETE /account/passkeys/:passkeyId");
       expect(forbiddenChecked).toContain("GET /account/export");
       expect(forbiddenChecked).toContain("GET /account/deletion");
       expect(forbiddenChecked).toContain("POST /account/deletion");

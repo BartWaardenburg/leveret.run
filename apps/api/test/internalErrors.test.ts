@@ -77,6 +77,8 @@ const BODIES: Readonly<Record<string, string>> = {
   "PATCH /settings": '{"timeZone":"Europe/Amsterdam"}',
   "PUT /plan": '{"goalRace":null,"blockWeeks":[],"adaptations":[]}',
   "POST /plan/generate": "{}",
+  "POST /account/passkeys": CREDENTIAL,
+  "PATCH /account/passkeys/:passkeyId": '{"label":"Desk"}',
   "POST /account/mcp-tokens": '{"label":"Desk"}',
 };
 
@@ -105,7 +107,7 @@ const outageOf = (key: string): Outage | null => {
   if (Str.includes(" /map/")(key)) {
     return "R2";
   }
-  return / \/(?:auth|account\/(?:sessions|mcp-tokens))\b/u.test(key) ? "D1" : "store";
+  return / \/(?:auth|account\/(?:sessions|passkeys|mcp-tokens))\b/u.test(key) ? "D1" : "store";
 };
 
 const endpoints = Arr.empty<{
