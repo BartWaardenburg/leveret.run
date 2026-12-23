@@ -71,7 +71,7 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var startDate: Date { Date(timeIntervalSince1970: Double(startedAt) / 1000) }
     /// The day of the start. The API files the load of the run under `localDate`, so the kilometers and the load agree.
     var day: String { localDate ?? IsoDay.string(from: startDate) }
-    var paceSecPerKm: Double? { RunFormat.secondsPerKm(meters: distanceM, seconds: Double(durationSec)) }
+    var paceSecPerKm: Double? { RunFormat.averagePace(meters: distanceM, seconds: Double(durationSec), meanSpeedMps: averageSpeedMps) }
     /// The load with the mark of an estimate, or `nil` without a load.
     var loadValue: LoadValue? { load.map { LoadValue($0, isEstimate: isEstimatedLoad) } }
     /// The race choice of the runner. An older server knows only yes and no.

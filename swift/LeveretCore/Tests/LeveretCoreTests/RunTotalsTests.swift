@@ -71,6 +71,20 @@ private let steps = [
 
 @Test func aRunWithoutATargetHasNoInTargetShare() throws {
     var recorder = WatchRunRecorder(identity: identity, steps: [])
+@Test func thePaceOfAStepIsItsDistanceOverItsTime() {
+    let step = { (meters: Double, seconds: Int) in
+        RunStepResult(
+            stepIndex: 0, name: "Rep", kind: .work, startedAtSec: 0, endedAtSec: seconds, actualDurationSec: seconds,
+            actualDistanceM: meters, averageSpeedMps: 4
+        ).averagePaceSecPerKm
+    }
+    // 2.5 km in 12:30 is 5:00 per kilometer. The speed samples say 4 m/s, which is 4:10.
+    #expect(step(2500, 750) == 300)
+    #expect(step(0, 750) == 250)
+    #expect(step(2500, 0) == 250)
+    #expect(step(20, 600) == nil)
+}
+
     recorder.record(WatchRunSample(elapsedSec: 0, distanceM: 0, powerW: 250))
     recorder.record(WatchRunSample(elapsedSec: 1, distanceM: 3, powerW: 260))
     let totals = RunTotals.of(try recorder.finish().recording)

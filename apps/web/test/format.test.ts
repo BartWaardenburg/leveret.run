@@ -8,7 +8,9 @@ import {
   shortDayText,
   timeText,
   numberText,
+  averagePace,
   paceSecPerKm,
+  runPace,
   runTitle,
   signatureBars,
   signedText,
@@ -48,6 +50,16 @@ describe("the view formats", () => {
     expect(paceSecPerKm(0)).toBeNull();
     expect(paceSecPerKm(null)).toBeNull();
     expect(paceSecPerKm(Number.POSITIVE_INFINITY)).toBeNull();
+  });
+
+  it("derives the pace of a run from its distance and time, not from its speed samples", () => {
+    // 2.5 km in 12:30 is 5:00 per km. The speed samples say 4 m/s, which is 4:10 per km.
+    expect(runPace({ distanceM: 2500, durationSec: 750, averageSpeedMps: 4 })).toBe(300);
+    expect(averagePace(0, 750, 4)).toBe(250);
+    expect(averagePace(2500, 0, 4)).toBe(250);
+    expect(averagePace(null, null, null)).toBeNull();
+    // A runner who stands still has no pace.
+    expect(averagePace(20, 600, 3)).toBeNull();
   });
 
   it("normalises a signature so the fastest pace and the highest heart rate reach 1", () => {

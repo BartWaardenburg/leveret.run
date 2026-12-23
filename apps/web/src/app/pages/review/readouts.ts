@@ -20,8 +20,8 @@ import {
   finite,
   isRep,
   numberText,
-  paceSecPerKm,
   rowDayText,
+  runPace,
   signedWhole,
   timeText,
 } from "../../format.ts";
@@ -192,7 +192,7 @@ export const reviewReadouts = (
   return {
     startedAt: runClock(run),
     distanceM: finite(run.distanceM),
-    paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
+    paceSecPerKm: runPace(run),
     durationSec: run.durationSec,
     averagePowerW: finite(run.averagePowerW),
     averageHeartRateBpm: finite(run.averageHeartRateBpm),
@@ -226,7 +226,7 @@ export const runReadouts = (detail: RunDetailDocument): Readouts =>
 export const summaryReadouts = (run: RunSummary): Readouts => ({
   startedAt: runClock(run),
   distanceM: finite(run.distanceM),
-  paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
+  paceSecPerKm: runPace(run),
   durationSec: run.durationSec,
   averagePowerW: finite(run.averagePowerW),
   averageHeartRateBpm: finite(run.averageHeartRateBpm),

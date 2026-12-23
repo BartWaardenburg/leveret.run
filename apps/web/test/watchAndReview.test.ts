@@ -181,7 +181,7 @@ describe("the review of a workout run", () => {
             "StepTimeKmPace /kmPower WTarget 290–310 WInOverUnderHR bpm",
             "Warm-up3:20 easy3:200.684:54220No target134",
             "Rep 11.00 km @ 290–310 W3:200.684:54300100%0%0%145",
-            "Cool-downOpen3:200.684:54220No target154",
+            "Cool-downOpen3:200.684:56220No target154",
             "Work total1 x 3:203:200.684:54300100%0%0%145",
           ]);
           // Only the rep and the work total have a target and a range bar: 300 W is inside 290-310.
@@ -258,7 +258,7 @@ describe("the review of a workout run", () => {
         const table = play.root.get(HtmlLocator.role("table", { name: "Steps" }));
         const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
         // The cool-down has a target that the API does not name: its share, no range bar and no `No target`.
-        expect(rows[3]).toBe("Cool-downOpen3:200.684:5422070%154");
+        expect(rows[3]).toBe("Cool-downOpen3:200.684:5622070%154");
       }),
     );
   });

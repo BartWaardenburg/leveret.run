@@ -30,7 +30,7 @@ import {
   finite,
   isoText,
   numberText,
-  paceSecPerKm,
+  runPace,
   rowDayText,
   runTitle,
   signatureBars,
@@ -271,7 +271,7 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
   const heartRate = heartRateBar(run.averageHeartRateBpm, context.highestHeartRate);
   const distance = distanceNumber(run.distanceM, unit);
   const duration = clockText(run.durationSec);
-  const pace = paceNumber(paceSecPerKm(run.averageSpeedMps), unit);
+  const pace = paceNumber(runPace(run), unit);
   const display = context.display(run);
   const power = powerNumber(run.averagePowerW, display);
   const bpm = numberText(run.averageHeartRateBpm);
