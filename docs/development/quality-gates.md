@@ -44,7 +44,7 @@ pnpm verify:full
 - `pnpm ui:vectors:write`: write the shared geometry vectors in `packages/ui/vectors/` after a deliberate change to the chart geometry. The Swift charts read the same files.
 - `pnpm env:scan`: run `varlock scan` against `.env.schema`.
 - `pnpm stack:dev`: start `alchemy dev` through Varlock with local state. The web Worker runs on `http://localhost:1338`, the origin of `WEBAUTHN_ORIGIN` in `.env.schema`. When that port is busy, Alchemy takes another port and the API refuses passkeys. Stop the process on the port, or set `WEBAUTHN_ORIGIN` to the printed web URL.
-- `tooling/dev-without-credentials.sh --stage <name>`: run `alchemy dev` without Cloudflare credentials.
+- `tooling/dev-without-credentials.sh --stage <name>`: run `alchemy dev` without Cloudflare credentials. It takes `WEBAUTHN_ORIGIN` from `.env.schema` when the environment does not set it.
 - `swift test --package-path swift/LeveretCore`: run `LeveretCore` tests (Linux and macOS).
 - `swift test --package-path swift/LeveretDevice`: run `LeveretDevice` fake-source tests (macOS).
 - `swift test --package-path swift/LeveretAPI`: decode the shared vectors in `packages/contract/vectors` with the generated Swift types (Linux and macOS).

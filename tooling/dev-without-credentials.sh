@@ -15,9 +15,12 @@ trap 'rm -rf "$empty_home"' EXIT
 # shims (mise, asdf, nvm) do not fail when HOME points at the empty directory.
 node_bin_dir="$(dirname "$(node -e 'console.log(process.execPath)')")"
 
+# The API accepts a passkey only from the origin of the web Worker, port included.
+webauthn_origin="${WEBAUTHN_ORIGIN:-$(sed -n 's/^WEBAUTHN_ORIGIN=//p' .env.schema)}"
+
 # No `exec`: the shell must stay alive so that the EXIT trap removes the directory.
 env \
   -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID -u CLOUDFLARE_API_KEY -u CLOUDFLARE_EMAIL \
   -u CLOUDFLARE_ACCOUNT_EMAIL -u ALCHEMY_HOME -u ALCHEMY_PROFILE \
-  HOME="$empty_home" PATH="$node_bin_dir:$PATH" \
+  HOME="$empty_home" PATH="$node_bin_dir:$PATH" WEBAUTHN_ORIGIN="$webauthn_origin" \
   ./node_modules/.bin/alchemy dev --no-input "$@"
