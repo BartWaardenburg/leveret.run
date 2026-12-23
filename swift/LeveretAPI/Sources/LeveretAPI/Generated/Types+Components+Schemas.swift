@@ -8713,6 +8713,8 @@ extension Components {
             public var version: Components.Schemas.RouteListDocument.VersionPayload
             /// - Remark: Generated from `#/components/schemas/RouteListDocument/routes`.
             public var routes: [Components.Schemas.SavedRoute]
+            /// - Remark: Generated from `#/components/schemas/RouteListDocument/averageSpeedMps`.
+            public var averageSpeedMps: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RouteListDocument/unreadableIds`.
             public var unreadableIds: [Swift.String]?
             /// Creates a new `RouteListDocument`.
@@ -8720,19 +8722,23 @@ extension Components {
             /// - Parameters:
             ///   - version:
             ///   - routes:
+            ///   - averageSpeedMps:
             ///   - unreadableIds:
             public init(
                 version: Components.Schemas.RouteListDocument.VersionPayload,
                 routes: [Components.Schemas.SavedRoute],
+                averageSpeedMps: Swift.Double? = nil,
                 unreadableIds: [Swift.String]? = nil
             ) {
                 self.version = version
                 self.routes = routes
+                self.averageSpeedMps = averageSpeedMps
                 self.unreadableIds = unreadableIds
             }
             public enum CodingKeys: String, CodingKey {
                 case version
                 case routes
+                case averageSpeedMps
                 case unreadableIds
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -8745,6 +8751,10 @@ extension Components {
                     [Components.Schemas.SavedRoute].self,
                     forKey: .routes
                 )
+                self.averageSpeedMps = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .averageSpeedMps
+                )
                 self.unreadableIds = try container.decodeIfPresent(
                     [Swift.String].self,
                     forKey: .unreadableIds
@@ -8752,6 +8762,7 @@ extension Components {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "routes",
+                    "averageSpeedMps",
                     "unreadableIds"
                 ])
             }

@@ -256,6 +256,33 @@ const watchRuns = (api: Api) =>
     }),
   );
 
+describe("the speed of the route list", () => {
+  it.effect("is the average of the recent runs, and absent without one", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const speed = Effect.map(
+        api.done(RouteListDocument, "GET", "/routes"),
+        ({ averageSpeedMps }) => averageSpeedMps,
+      );
+      expect(yield* speed).toBeUndefined();
+      const day = 24 * 60 * 60 * 1000;
+      for (const [id, daysAgo, distanceM] of [
+        ["near", 3, 9000],
+        ["nearer", 2, 12_600],
+        ["far", 120, 20_000],
+      ] as const) {
+        yield* recordRun(api.sql, {
+          ...runInput(id, "2026-12-01T08:00:00Z"),
+          startedAt: NOW - daysAgo * day,
+          durationSec: 3600,
+          distanceM,
+        });
+      }
+      expect(yield* speed).toBeCloseTo(3, 6);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("the rename of a route", () => {
   it.effect("keeps its line, its place in the list and the revisions of its runs", () =>
     Effect.gen(function* () {

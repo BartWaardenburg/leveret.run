@@ -56,6 +56,11 @@ export type SavedRoute = typeof SavedRoute.Type;
 export const RouteListDocument = Schema.Struct({
   version: Version,
   routes: Schema.Array(SavedRoute),
+  /**
+   * The average speed of the runs of the last 90 days in metres per second. The
+   * totals of a planned run use the same speed. Absent without such a run.
+   */
+  averageSpeedMps: Schema.optionalKey(Schema.Finite),
   unreadableIds: UnreadableIds,
 }).annotate({ identifier: "RouteListDocument" });
 
