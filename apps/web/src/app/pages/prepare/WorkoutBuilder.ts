@@ -48,7 +48,7 @@ import {
   WriteSchedule,
 } from "../../scheduled.ts";
 import { afterAnswer, keptWrite, MakeId, NO_ANSWER, writerOf } from "../../write.ts";
-import { oldBanner } from "../../view.ts";
+import { oldBanner, rowHead } from "../../view.ts";
 import {
   type BalancePoint,
   balanceShare,
@@ -499,7 +499,7 @@ const stepRow = (
     .key(key)
     .attr("data-edited", edited ? "true" : undefined)
     .children(
-      h.td(kindCell(h, item)),
+      rowHead(h).children(kindCell(h, item)),
       h.td(
         edited && unit !== null
           ? numberField(
@@ -691,6 +691,7 @@ const balanceChart = <M>(
   h: Html.H<M>,
   built: Workout,
   trace: ReadonlyArray<BalancePoint>,
+  finish: number,
   physiology: Physiology,
 ) => {
   const blocks = plannedBlocks(built);
@@ -701,6 +702,8 @@ const balanceChart = <M>(
   const work = Arr.filter(blocks, (block) => block.kind === "work");
   const safetyY = shareY(SAFETY_SHARE);
   const floorShare = floor === null ? 1 : balanceShare(floor.joules, physiology);
+  const floorText =
+    floor === null ? "100%" : `${pctText(floorShare)}${floorMoment(blocks, floor.seconds)}`;
   return h.div.class("rr-prep-balance").children(
     h.div
       .class("rr-prep-balance-y")
@@ -717,7 +720,7 @@ const balanceChart = <M>(
             height: String(BALANCE.height),
             preserveAspectRatio: "none",
             role: "img",
-            "aria-label": "W' balance over the workout",
+            "aria-label": `W' balance over the workout: floor ${floorText}, finish ${pctText(finish)}`,
           })
           .children(
             ...Arr.map([0, 0.25, 0.5], (share) =>
@@ -799,9 +802,7 @@ const balanceChart = <M>(
         ),
         floor === null
           ? null
-          : h.span
-              .class("rr-prep-balance-floor")
-              .children(`Floor ${pctText(floorShare)}${floorMoment(blocks, floor.seconds)}`),
+          : h.span.class("rr-prep-balance-floor").children(`Floor ${floorText}`),
         h.span
           .class("rr-prep-balance-safety")
           .attr("aria-hidden", "true")
@@ -895,7 +896,7 @@ const balanceCard = <M>(
         ? h.div
             .class("rr-prep-chart-scroll")
             .attrs({ tabindex: "0", role: "region", "aria-label": "W' balance chart" })
-            .children(balanceChart(h, timed, trace, physiology))
+            .children(balanceChart(h, timed, trace, finish, physiology))
         : null,
     );
 };

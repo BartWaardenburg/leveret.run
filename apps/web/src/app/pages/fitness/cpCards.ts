@@ -13,6 +13,7 @@ import { compareTable } from "../../compareTable.ts";
 import { finite, numberText } from "../../format.ts";
 import { AppRoute } from "../../routes.ts";
 import type { CpRunSource } from "../../runStats.ts";
+import { rowHead } from "../../view.ts";
 import {
   changeText,
   type CpEffort,
@@ -220,7 +221,7 @@ const historyRow = <M>(
     .key(`${entry.date}-${entry.runId}`)
     .attr("data-newest", newest ? "true" : undefined)
     .children(
-      h.td
+      rowHead(h)
         .class("rr-fit-date")
         .children(
           h.a

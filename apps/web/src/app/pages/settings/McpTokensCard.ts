@@ -28,7 +28,7 @@ import {
 import { Writer } from "../../pageUser.ts";
 import { PasskeyCheck } from "../../passkeyCheck.ts";
 import { attemptOf, isRepeat, MakeId, NO_ANSWER, send, writerOf } from "../../write.ts";
-import { headCell, loading, oldBanner, readFailure } from "../../view.ts";
+import { headCell, loading, oldBanner, readFailure, rowHead } from "../../view.ts";
 import { passkeyNotice, settingsTitle } from "./settingsView.ts";
 
 /** The scopes of a new token when the runner changes nothing: read only. */
@@ -270,7 +270,7 @@ const auditTable = (h: Html.H<McpMessage>, audit: ReadonlyArray<McpAuditEntry>) 
                     .key(entry.id)
                     .attr("data-outcome", entry.outcome)
                     .children(
-                      h.td.children(shortDayText(entry.createdAt)),
+                      rowHead(h).children(shortDayText(entry.createdAt)),
                       h.td.class("rr-num").children(timeText(entry.createdAt)),
                       h.td.children(h.code(entry.tool)),
                       h.td.children(entry.tokenLabel),
