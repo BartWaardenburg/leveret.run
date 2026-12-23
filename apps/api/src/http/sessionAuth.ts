@@ -2,9 +2,11 @@
  * The session check of the API and the session cookie of the web (ADR 0009).
  */
 import { CurrentSession, SessionAuth, SessionCookieSecurity } from "@leveret/contract/Auth";
+import { InternalError } from "@leveret/contract/Errors";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -42,15 +44,26 @@ export const clearSessionCookie = (
 ): Effect.Effect<void, never, HttpServerRequest.HttpServerRequest> =>
   writeCookie(auth, "", Duration.zero);
 
-/** Checks the cookie or the bearer token of a request, and provides its session. */
+const internalErrorJson = HttpServerResponse.schemaJson(InternalError);
+
+/**
+ * Checks the cookie or the bearer token of a request, and provides its session.
+ *
+ * After a failed cookie check, the server tries the bearer token and keeps only
+ * the last failure. The cookie check thus returns its 500 as a response. If it
+ * fails instead, the 401 of the absent bearer token replaces the 500, and the
+ * web signs the runner out during a D1 failure.
+ */
 export const makeSessionAuthLayer = (auth: PasskeyAuthService): Layer.Layer<SessionAuth> =>
   Layer.succeed(SessionAuth, {
     cookie: (httpEffect, { credential }) =>
-      Effect.provideServiceEffect(
-        httpEffect,
-        CurrentSession,
-        auth.verifySessionToken(Redacted.value(credential)),
-      ),
+      Effect.matchEffect(auth.verifySessionToken(Redacted.value(credential)), {
+        onSuccess: (session) => Effect.provideService(httpEffect, CurrentSession, session),
+        onFailure: (error) =>
+          error._tag === "@leveret/contract/InternalError"
+            ? Effect.orDie(internalErrorJson(error, { status: 500 }))
+            : Effect.fail(error),
+      }),
     bearer: (httpEffect, { credential }) =>
       Effect.provideServiceEffect(
         httpEffect,

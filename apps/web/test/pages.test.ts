@@ -217,6 +217,32 @@ describe("the server render", () => {
       }),
   );
 
+  it.effect("offers a retry and no sign-in when the session check answers 500", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ ...prepareRoutes, "/auth/session": serverDown });
+      const page = yield* send("/runs", api.layer, { headers: { cookie: COOKIE } });
+      expect(page.status).toBe(200);
+      expect(page.body).toContain("Leveret does not answer.");
+      expect(page.body).toContain("Try again");
+      expect(page.body).not.toContain('data-state="signed-out"');
+      expect(page.body).not.toContain("Sign in with passkey");
+      expect(page.setCookie).toStrictEqual([]);
+    }),
+  );
+
+  it.effect.each(SESSION_READS)(
+    "keeps the session when a read answers 500 during the render of %s",
+    ([path, read]) =>
+      Effect.gen(function* () {
+        const api = apiRoutes({ ...prepareRoutes, [read]: serverDown });
+        const page = yield* send(path, api.layer, { headers: { cookie: COOKIE } });
+        expect(page.status).toBe(200);
+        expect(page.body).toContain("Sign out");
+        expect(page.body).not.toContain('data-state="signed-out"');
+        expect(page.body).not.toContain("Sign in with passkey");
+      }),
+  );
+
   it.effect("sends a write that answers 401 to the API one time", () =>
     Effect.gen(function* () {
       const api = apiRoutes({ ...prepareRoutes, "PUT /plan": unauthorized });
@@ -758,6 +784,14 @@ describe("the API proxy", () => {
     Effect.gen(function* () {
       const response = yield* send("/api/runs", apiRoutes(signedOutRoutes).layer);
       expect(response.status).toBe(401);
+    }),
+  );
+
+  it.effect("passes a 500 of the session check through", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/session": serverDown });
+      const response = yield* send("/api/auth/session", api.layer, { headers: { cookie: COOKIE } });
+      expect(response.status).toBe(500);
     }),
   );
 
