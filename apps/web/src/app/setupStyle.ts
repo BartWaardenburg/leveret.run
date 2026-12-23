@@ -49,6 +49,9 @@ const settingsRules = `
 .rr-set-title { margin: 0; color: var(--color-ink); font-family: var(--font-sans); font-size: 16px; font-weight: 600; line-height: 20px; }
 .rr-set-flush { margin: 10px 0 0; }
 .rr-set-empty { margin: 0; padding: 9px 0; border-top: 1px solid var(--color-hairline); color: var(--color-muted); font-size: 12px; font-weight: 500; }
+.rr-set-notice { margin: 10px 0 0; color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 18px; }
+.rr-set-notice:empty { position: absolute; margin: 0; }
+.rr-set-fields .rr-set-notice { margin: 0; }
 .rr-set-card-note { margin: 10px 0 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; text-align: center; }
 
 .rr-set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--color-hairline); }

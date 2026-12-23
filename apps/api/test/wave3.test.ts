@@ -259,8 +259,11 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
                   tokenHash: "hash-1",
                   scope: "full",
                   expiresAt: 1_900_000_000_000,
+                  passkeyCheckedAt: Number.MAX_SAFE_INTEGER,
                 })
               : Effect.fail(new Unauthorized({ message: "Invalid session." })),
+          beginCheck: () => Effect.fail(new InternalError({ message: "unused" })),
+          completeCheck: () => Effect.fail(new InternalError({ message: "unused" })),
           logoutSession: () => Effect.void,
           createWatchCode: () => Effect.fail(new InternalError({ message: "unused" })),
           claimWatchCode: () => Effect.fail(new InternalError({ message: "unused" })),
@@ -463,8 +466,8 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
           params: ["dev-watch", "user-1", "Apple Watch Ultra", nowMs - 1000],
         },
         {
-          sql: "INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at) VALUES (?, ?, ?, 'full', ?, ?, NULL)",
-          params: [webTokenHash, "user-1", "dev-web", nowMs - 3000, expiresAt],
+          sql: "INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at, passkey_checked_at) VALUES (?, ?, ?, 'full', ?, ?, NULL, ?)",
+          params: [webTokenHash, "user-1", "dev-web", nowMs - 3000, expiresAt, nowMs],
         },
         {
           sql: "INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at) VALUES (?, ?, ?, 'full', ?, ?, NULL)",

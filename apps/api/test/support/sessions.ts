@@ -17,6 +17,7 @@ import { sha256HexString } from "../../src/auth/crypto.ts";
 import { makePasskeyAuthService, type PasskeyAuthService } from "../../src/auth/service.ts";
 import type { AccountsSql } from "../../src/auth/store.ts";
 import { makeApiRoutes } from "../../src/http/routes.ts";
+import type { TestPasskey } from "./passkey.ts";
 import { accountBackendParts, makeAccountsSql, openAccountsDb } from "./accounts.ts";
 import { makeMemorySql, makeSqliteBackend } from "./userStore.ts";
 
@@ -48,6 +49,14 @@ interface SessionApiOptions {
   readonly secureCookie?: boolean;
 }
 
+/** The parts of a stored session that most tests leave out. */
+interface SessionParts {
+  /** The user of the session. The default is `user-1`. */
+  readonly userId?: string;
+  /** The time of the last passkey check. The default is a session without one. */
+  readonly passkeyCheckedAt?: number;
+}
+
 export interface SessionApi {
   readonly sql: AccountsSql;
   readonly auth: PasskeyAuthService;
@@ -56,7 +65,12 @@ export interface SessionApi {
     token: string,
     scope: SessionScope,
     expiresAt: number,
+    parts?: SessionParts,
   ) => Effect.Effect<void>;
+  /** Stores a passkey of a user, and the user when it is new. The default is `user-1`. */
+  readonly addPasskey: (passkey: TestPasskey, userId?: string) => Effect.Effect<void>;
+  /** The time of the last passkey check of a session. */
+  readonly checkedAt: (token: string) => Effect.Effect<unknown>;
   readonly stored: (token: string) => Effect.Effect<StoredEnd>;
   readonly request: (path: string, init?: RequestInit) => Effect.Effect<Response>;
   /** Runs the work that no answer waited for, in the order of the requests. */
@@ -110,20 +124,49 @@ export const openSessionApi = (
     return {
       sql,
       auth,
-      addSession: (token, scope, expiresAt) =>
+      addSession: (token, scope, expiresAt, parts = {}) =>
         Effect.gen(function* () {
           const nowMs = yield* Clock.currentTimeMillis;
           const tokenHash = yield* sha256HexString(token);
           yield* sql.batch([
             {
-              sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, 'user-1', ?, 'web', ?)",
-              params: [`${token}-device`, token, nowMs],
+              sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, 'web', ?)",
+              params: [`${token}-device`, parts.userId ?? "user-1", token, nowMs],
             },
             {
-              sql: "INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at) VALUES (?, 'user-1', ?, ?, ?, ?)",
-              params: [tokenHash, `${token}-device`, scope, nowMs, expiresAt],
+              sql: "INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, passkey_checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+              params: [
+                tokenHash,
+                parts.userId ?? "user-1",
+                `${token}-device`,
+                scope,
+                nowMs,
+                expiresAt,
+                parts.passkeyCheckedAt ?? null,
+              ],
             },
           ]);
+        }).pipe(Effect.orDie),
+      addPasskey: ({ id, publicKey }, userId = "user-1") =>
+        sql
+          .batch([
+            {
+              sql: "INSERT OR IGNORE INTO users (id, created_at) VALUES (?, 1)",
+              params: [userId],
+            },
+            {
+              sql: "INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at) VALUES (?, ?, ?, 0, '[\"internal\"]', 'Laptop', 1)",
+              params: [id, userId, publicKey],
+            },
+          ])
+          .pipe(Effect.orDie),
+      checkedAt: (token) =>
+        Effect.gen(function* () {
+          const [row] = yield* sql.query(
+            "SELECT passkey_checked_at FROM sessions WHERE token_hash = ?",
+            [yield* sha256HexString(token)],
+          );
+          return row?.["passkey_checked_at"];
         }).pipe(Effect.orDie),
       stored: (token) =>
         Effect.gen(function* () {

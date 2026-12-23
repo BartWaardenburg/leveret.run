@@ -26,6 +26,8 @@ export interface SessionContext {
   readonly tokenHash: string;
   readonly scope: SessionScope;
   readonly expiresAt: number;
+  /** The time of the last passkey check in this session, or `null` without one. */
+  readonly passkeyCheckedAt: number | null;
 }
 
 /** Service tag populated by `SessionAuth` for protected endpoints. */
@@ -87,6 +89,28 @@ export const PasskeyLoginVerifyRequest = Schema.Struct({
   deviceLabel: Schema.optional(Schema.NonEmptyString),
   response: WebAuthnJsonObject,
 }).annotate({ identifier: "PasskeyLoginVerifyRequest" });
+
+/** Tells if a sensitive action of this session needs a new passkey check first. */
+export const PasskeyCheckStatus = Schema.Struct({
+  /** `true` also when the last check gets too old in the next minute. */
+  needed: Schema.Boolean,
+}).annotate({ identifier: "PasskeyCheckStatus" });
+
+/** The challenge of a passkey check. Only the session that asked for it can use it, one time. */
+export const PasskeyCheckOptionsResponse = Schema.Struct({
+  challengeId: Schema.NonEmptyString,
+  options: WebAuthnJsonObject,
+}).annotate({ identifier: "PasskeyCheckOptionsResponse" });
+
+export const PasskeyCheckVerifyRequest = Schema.Struct({
+  challengeId: Schema.NonEmptyString,
+  response: WebAuthnJsonObject,
+}).annotate({ identifier: "PasskeyCheckVerifyRequest" });
+
+/** The session has a new passkey check. Its token and its end stay the same. */
+export const PasskeyCheckVerifyResponse = Schema.Struct({
+  ok: Schema.Literal(true),
+}).annotate({ identifier: "PasskeyCheckVerifyResponse" });
 
 export const AuthSessionResponse = Schema.Struct({
   userId: Schema.NonEmptyString,

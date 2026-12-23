@@ -4,6 +4,7 @@
  */
 import * as Arr from "effect/Array";
 import type { Html } from "effect/ui/html";
+import { NO_PASSKEY } from "../../passkeys.ts";
 import { ariaFlag } from "../../view.ts";
 
 /** A div element of a view. */
@@ -48,3 +49,17 @@ export const segmented = <M>(
           .children(option.label),
       ),
     );
+
+/**
+ * The line that tells that a passkey check gave no passkey. It stays in the
+ * page while it is empty, because a screen reader only reads a change of a
+ * status that it knows.
+ */
+export const passkeyNotice = <M>(
+  h: Html.H<M>,
+  shown: boolean,
+): Html.Element<M, never, Html.Events, HTMLParagraphElement, "p"> =>
+  h.p
+    .attr("role", "status")
+    .class("rr-set-notice")
+    .children(shown ? NO_PASSKEY : "");

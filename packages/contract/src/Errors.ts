@@ -60,6 +60,22 @@ export class ForbiddenError extends Schema.TaggedError<ForbiddenError>()(
   },
 ) {}
 
+/**
+ * The action needs a passkey check of the last 10 minutes in this session (403). The client runs
+ * the check with `/auth/passkey/check/options` and `/auth/passkey/check/verify`, then sends the
+ * same request again.
+ */
+export class PasskeyCheckRequired extends Schema.TaggedError<PasskeyCheckRequired>()(
+  "@leveret/contract/PasskeyCheckRequired",
+  {
+    message: Schema.String,
+  },
+  {
+    identifier: "PasskeyCheckRequired",
+    httpApiStatus: 403,
+  },
+) {}
+
 /** Requested resource does not exist for the authenticated user (404). */
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()(
   "@leveret/contract/NotFoundError",

@@ -26,7 +26,7 @@ import { ConflictError, InternalError } from "@leveret/contract/Errors";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { AccountsSql, AccountsStatement } from "../auth/store.ts";
+import { type AccountsSql, type AccountsStatement, passkeyCheckBucket } from "../auth/store.ts";
 import type { StoredAccountDeletionState } from "../userStore/schema.ts";
 
 /** The most accounts that one purge run handles. The next run takes the rest. */
@@ -286,6 +286,7 @@ const accountRowDeletes = (userId: string): ReadonlyArray<AccountsStatement> => 
   { sql: "DELETE FROM webauthn_challenges WHERE user_id = ?", params: [userId] },
   { sql: "DELETE FROM security_events WHERE user_id = ?", params: [userId] },
   { sql: "DELETE FROM rate_limits WHERE bucket_key = ?", params: [`watch-claim:user:${userId}`] },
+  { sql: "DELETE FROM rate_limits WHERE bucket_key = ?", params: [passkeyCheckBucket(userId)] },
   { sql: "DELETE FROM users WHERE id = ?", params: [userId] },
 ];
 

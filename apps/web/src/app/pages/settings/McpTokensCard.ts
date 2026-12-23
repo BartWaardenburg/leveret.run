@@ -14,6 +14,7 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { focusWhenLost } from "../../focus.ts";
 import { shortDayText, timeText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import {
@@ -25,9 +26,10 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
+import { PasskeyCheck } from "../../passkeyCheck.ts";
 import { attemptOf, isRepeat, MakeId, NO_ANSWER, send, writerOf } from "../../write.ts";
 import { headCell, loading, oldBanner, readFailure } from "../../view.ts";
-import { settingsTitle } from "./settingsView.ts";
+import { passkeyNotice, settingsTitle } from "./settingsView.ts";
 
 /** The scopes of a new token when the runner changes nothing: read only. */
 const INITIAL_SCOPES: ReadonlyArray<McpScope> = ["read_runs", "read_plan"];
@@ -52,6 +54,9 @@ const Busy = Schema.Union([
   Schema.TaggedStruct("Revoking", { tokenId: Schema.String }),
 ]);
 
+/** The button of the new token form. It is off during the request, so it loses the focus. */
+const CREATE_BUTTON = Html.ref("CreateMcpTokenButton", "button");
+
 /** The name and the scopes of a new token. */
 const TokenContent = Schema.Struct({ label: Schema.String, scopes: Schema.Array(McpScope) });
 
@@ -71,6 +76,7 @@ const McpMessage = UiSchema.TaggedEnum({
   ClickedCopy: {},
   Copied: {},
   ClosedSecret: {},
+  DismissedPasskey: {},
   Failed: { reason: Schema.String },
 });
 
@@ -85,15 +91,17 @@ class CreateMcpToken extends Command.Service<CreateMcpToken>()("leveret/CreateMc
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
+      const { sendChecked } = yield* PasskeyCheck;
       return ({ writer, attempt: { id, content } }) =>
-        send(writer, client.account.createMcpToken({ payload: { ...content, id } }), {
+        sendChecked(writer, client.account.createMcpToken({ payload: { ...content, id } }), {
           stored: (created) =>
             McpMessage.CreatedToken({ label: created.token.label, plaintext: created.plaintext }),
           conflicted: () => McpMessage.LostToken({ label: content.label }),
           refused: (reason) => McpMessage.Failed({ reason }),
+          dismissed: () => McpMessage.DismissedPasskey(),
         });
     }),
-  ).pipe(Layer.provide(LeveretClient.layer));
+  ).pipe(Layer.provide([LeveretClient.layer, PasskeyCheck.layer]));
 }
 
 /** Revokes a token with `DELETE /account/mcp-tokens/:tokenId`. */
@@ -286,6 +294,8 @@ export const McpTokensCard = Html.component({
     busy: Busy,
     secret: Schema.NullOr(Schema.Struct({ label: Schema.String, plaintext: Schema.String })),
     copied: Schema.Boolean,
+    /** The passkey check of the last token gave no passkey. */
+    noPasskey: Schema.Boolean,
     failure: Schema.NullOr(Schema.String),
     /** The last token that the form sent. */
     attempt: Schema.NullOr(TokenAttempt),
@@ -298,6 +308,7 @@ export const McpTokensCard = Html.component({
     ...model,
     secret: null,
     copied: false,
+    noPasskey: false,
     ...(model.busy._tag === "Idle" ? {} : { busy: { _tag: "Idle" as const }, failure: NO_ANSWER }),
   }),
   queries: { tokens: { query: ListMcpTokens, args: userQueryArgs } },
@@ -309,6 +320,7 @@ export const McpTokensCard = Html.component({
       busy: { _tag: "Idle" as const },
       secret: null,
       copied: false,
+      noPasskey: false,
       failure: null,
       attempt: null,
     }),
@@ -336,7 +348,12 @@ export const McpTokensCard = Html.component({
           return $.evolve({ failure: "Choose at least one permission." });
         }
         const content = { label, scopes: $.model.scopes };
-        const next = $.evolve({ busy: { _tag: "Creating" }, failure: null, secret: null });
+        const next = $.evolve({
+          busy: { _tag: "Creating" },
+          failure: null,
+          noPasskey: false,
+          secret: null,
+        });
         const { attempt } = $.model;
         return isRepeat(attempt, content)
           ? next.run(CreateMcpToken.make({ writer: writerOf($.props.userId), attempt }))
@@ -365,9 +382,11 @@ export const McpTokensCard = Html.component({
         }),
       ClickedRevoke: ($, { tokenId }) =>
         $.model.busy._tag === "Idle"
-          ? $.evolve({ busy: { _tag: "Revoking", tokenId }, failure: null }).run(
-              RevokeMcpToken.make({ writer: writerOf($.props.userId), tokenId }),
-            )
+          ? $.evolve({
+              busy: { _tag: "Revoking", tokenId },
+              failure: null,
+              noPasskey: false,
+            }).run(RevokeMcpToken.make({ writer: writerOf($.props.userId), tokenId }))
           : $.evolve({}),
       RevokedToken: ($) => $.evolve({ busy: { _tag: "Idle" } }),
       ClickedCopy: ($) =>
@@ -376,7 +395,12 @@ export const McpTokensCard = Html.component({
           : $.evolve({}).run(CopyToken.make({ text: $.model.secret.plaintext })),
       Copied: ($) => $.evolve({ copied: true }),
       ClosedSecret: ($) => $.evolve({ secret: null, copied: false }),
-      Failed: ($, { reason }) => $.evolve({ busy: { _tag: "Idle" }, failure: reason }),
+      DismissedPasskey: ($) =>
+        $.evolve({ busy: { _tag: "Idle" }, noPasskey: true }).run(focusWhenLost(CREATE_BUTTON)),
+      Failed: ($, { reason }) => {
+        const next = $.evolve({ busy: { _tag: "Idle" }, failure: reason });
+        return $.model.busy._tag === "Creating" ? next.run(focusWhenLost(CREATE_BUTTON)) : next;
+      },
     },
     view: (h, model) => {
       const revoking = model.busy._tag === "Revoking" ? model.busy.tokenId : null;
@@ -443,7 +467,9 @@ export const McpTokensCard = Html.component({
                         .attr("role", "alert")
                         .class("rr-alert", "rr-set-flush")
                         .children(model.failure),
+                  passkeyNotice(h, model.noPasskey),
                   h.button
+                    .ref(CREATE_BUTTON)
                     .attr("type", "submit")
                     .class("rr-set-btn", "rr-set-btn-ink", "rr-set-btn-wide")
                     .disabled(model.busy._tag === "Creating")

@@ -1,4 +1,4 @@
-import { assert, describe, expect, layer } from "@effect/vitest";
+import { assert, describe, expect, layer, vi } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -336,6 +336,46 @@ describe("the app on the test host", () => {
         expect(urlsOf(posted(signInApi))).toStrictEqual([
           "http://api.test/auth/passkey/login/options",
         ]);
+      }),
+    );
+  });
+
+  const registerApi = apiRoutes({
+    ...signedOutRoutes,
+    "/auth/passkey/register/options": {
+      status: 200,
+      body: {
+        challengeId: "c1",
+        options: {
+          challenge: "AAEC",
+          rp: { name: "Leveret", id: "localhost" },
+          user: { id: "AAEC", name: "runner", displayName: "Leveret Runner" },
+          pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+        },
+      },
+    },
+  });
+
+  layer(appTest("/signin", registerApi.layer), { buildPerTest: true })("a new account", (it) => {
+    it.effect("offers the sign-in again after Back during a passkey request", () =>
+      Effect.gen(function* () {
+        const register = HtmlLocator.role("button", { name: "Create account with passkey" });
+        const working = Locator.text("Creating account");
+        vi.stubGlobal("PublicKeyCredential", class {});
+        vi.stubGlobal("navigator", { credentials: { create: () => Promise.race([]) } });
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(register);
+        yield* play.expect(working).toExist();
+        const router = yield* Router.Router;
+        yield* router.navigate(AppRoute.Watch.href());
+        yield* TestHost.settle;
+        yield* play.expect(register).toBeAbsent();
+        yield* router.back;
+        yield* TestHost.settle;
+        yield* play.expect(working).toBeAbsent();
+        yield* play.click(register);
+        yield* play.expect(working).toExist();
       }),
     );
   });

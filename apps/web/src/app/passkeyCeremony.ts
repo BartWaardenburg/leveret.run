@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
 import { GetSession, LeveretClient, verifyPasskey } from "./leveret.ts";
-import { PasskeyFailed, Passkeys } from "./passkeys.ts";
+import { PasskeyDismissed, PasskeyFailed, Passkeys } from "./passkeys.ts";
 import { changesSession } from "./sessionMarker.ts";
 
 /** The result of a passkey ceremony. */
@@ -16,7 +16,7 @@ const CeremonyResult = UiSchema.TaggedEnum({
 
 /** The text of a failed ceremony. */
 const failureMessage = (error: unknown): string => {
-  if (Schema.is(PasskeyFailed)(error) || Schema.is(BadRequestError)(error)) {
+  if (Schema.is(Schema.Union([PasskeyFailed, PasskeyDismissed, BadRequestError]))(error)) {
     return error.message;
   }
   if (Schema.is(Unauthorized)(error)) {

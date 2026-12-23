@@ -10,6 +10,8 @@ import {
 import {
   AuthSessionResponse,
   LogoutResponse,
+  PasskeyCheckOptionsResponse,
+  PasskeyCheckStatus,
   PasskeyLoginOptionsResponse,
   PasskeyRegisterOptionsResponse,
   SESSION_COOKIE_NAME,
@@ -433,6 +435,46 @@ test(
       SessionInfoResponse,
     );
     expect(stillSignedIn.status).toBe(200);
+
+    // A passkey check in the open session: a challenge for this account, used one time, and no new cookie.
+    const checkHeaders = { ...sameOrigin, ...cookie, "x-leveret-user": stillSignedIn.data.userId };
+    const checkOpts = yield* postJson(
+      `${webUrl}/api/auth/passkey/check/options`,
+      {},
+      PasskeyCheckOptionsResponse,
+      checkHeaders,
+    );
+    expect(checkOpts.status).toBe(200);
+    expect(checkOpts.data.options["allowCredentials"]).toStrictEqual([
+      { id: authenticator.credentialId, transports: ["internal"], type: "public-key" },
+    ]);
+    const checkBody = {
+      challengeId: checkOpts.data.challengeId,
+      response: yield* authenticator.authenticate(
+        String(checkOpts.data.options["challenge"]),
+        "localhost",
+        "http://localhost",
+      ),
+    };
+    const verifyCheck = postJson(
+      `${webUrl}/api/auth/passkey/check/verify`,
+      checkBody,
+      BrowserJsonObject,
+      checkHeaders,
+    );
+    const checked = yield* verifyCheck;
+    expect(checked.status).toBe(200);
+    expect(checked.data).toStrictEqual({ ok: true });
+    expect(checked.headers["set-cookie"]).toBeUndefined();
+    expect((yield* verifyCheck).status).toBe(400);
+    const checkStatus = yield* sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(`${webUrl}/api/auth/passkey/check`),
+        cookie,
+      ),
+      PasskeyCheckStatus,
+    );
+    expect(checkStatus.data).toStrictEqual({ needed: false });
 
     // The server render of a signed-in user reads the API with the cookie of the browser.
     const emptyHome = yield* readPage(`${webUrl}/`, cookie);

@@ -291,7 +291,7 @@ describe("an extension and another change of the session", () => {
   it.effect("never extends a session of an account with a scheduled deletion", () =>
     Effect.gen(function* () {
       const api = yield* openSessionApi();
-      yield* api.addSession("token", "full", FULL_END);
+      yield* api.addSession("token", "full", FULL_END, { passkeyCheckedAt: START_MS });
       const schedule = yield* api.request("/account/deletion", {
         method: "POST",
         ...withBearer("token"),

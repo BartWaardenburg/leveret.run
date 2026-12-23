@@ -20,6 +20,10 @@ import { ExportArchivesDocument } from "./AccountExport.ts";
 import {
   AuthSessionResponse,
   LogoutResponse,
+  PasskeyCheckOptionsResponse,
+  PasskeyCheckStatus,
+  PasskeyCheckVerifyRequest,
+  PasskeyCheckVerifyResponse,
   PasskeyLoginOptionsResponse,
   PasskeyLoginVerifyRequest,
   PasskeyRegisterOptionsRequest,
@@ -41,6 +45,7 @@ import {
   ForbiddenError,
   InternalError,
   NotFoundError,
+  PasskeyCheckRequired,
   PlanRefusedError,
   TooManyRequestsError,
   Unauthorized,
@@ -126,7 +131,7 @@ export class HealthGroup extends HttpApiGroup.make("health").add(
   HttpApiEndpoint.get("health", "/health", { success: Health }),
 ) {}
 
-/** Passkey registration, sign-in, session inspection, and logout endpoints. */
+/** Passkey registration, sign-in, passkey check, session inspection, and logout endpoints. */
 export class AuthGroup extends HttpApiGroup.make("auth")
   .add(
     HttpApiEndpoint.post("registerOptions", "/auth/passkey/register/options", {
@@ -159,6 +164,25 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     HttpApiEndpoint.get("session", "/auth/session", {
       success: SessionInfoResponse,
       error: [Unauthorized, ForbiddenError, InternalError],
+    }).middleware(SessionAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("checkStatus", "/auth/passkey/check", {
+      success: PasskeyCheckStatus,
+      error: [Unauthorized, ForbiddenError, InternalError],
+    }).middleware(SessionAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("checkOptions", "/auth/passkey/check/options", {
+      success: PasskeyCheckOptionsResponse,
+      error: [Unauthorized, ForbiddenError, TooManyRequestsError, InternalError],
+    }).middleware(SessionAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("checkVerify", "/auth/passkey/check/verify", {
+      payload: PasskeyCheckVerifyRequest,
+      success: PasskeyCheckVerifyResponse,
+      error: [BadRequestError, Unauthorized, ForbiddenError, TooManyRequestsError, InternalError],
     }).middleware(SessionAuth),
   )
   .add(
@@ -592,7 +616,7 @@ export class AccountGroup extends HttpApiGroup.make("account")
   .add(
     HttpApiEndpoint.get("exportData", "/account/export", {
       success: AccountExportDocument,
-      error: [ForbiddenError, InternalError],
+      error: [ForbiddenError, PasskeyCheckRequired, InternalError],
     }),
   )
   .add(
@@ -605,7 +629,7 @@ export class AccountGroup extends HttpApiGroup.make("account")
     HttpApiEndpoint.get("exportFiles", "/account/export/files", {
       query: { archive: ArchiveIndexFromString },
       success: HttpApiSchema.StreamUint8Array({ contentType: "application/zip" }),
-      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+      error: [BadRequestError, ForbiddenError, PasskeyCheckRequired, NotFoundError, InternalError],
     }),
   )
   .add(
@@ -617,7 +641,7 @@ export class AccountGroup extends HttpApiGroup.make("account")
   .add(
     HttpApiEndpoint.post("scheduleDeletion", "/account/deletion", {
       success: AccountDeletionStatus,
-      error: [ConflictError, ForbiddenError, InternalError],
+      error: [ConflictError, ForbiddenError, PasskeyCheckRequired, InternalError],
     }),
   )
   .add(
@@ -636,7 +660,7 @@ export class AccountGroup extends HttpApiGroup.make("account")
     HttpApiEndpoint.post("createMcpToken", "/account/mcp-tokens", {
       payload: CreateMcpTokenRequest,
       success: CreateMcpTokenResponse,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [BadRequestError, ForbiddenError, PasskeyCheckRequired, ConflictError, InternalError],
     }),
   )
   .add(

@@ -96,8 +96,16 @@ export const EndedInRender = Context.Reference<boolean>("@leveret/web/EndedInRen
   defaultValue: () => false,
 });
 
-/** The paths that open, read or close a session. They work without a session. */
-const SESSION_PATHS: ReadonlyArray<string> = ["/auth/passkey/", "/auth/session", "/auth/logout"];
+/**
+ * The paths that open, read or close a session. They work without a session.
+ * A passkey check (`/auth/passkey/check`) needs the session of its page.
+ */
+const SESSION_PATHS: ReadonlyArray<string> = [
+  "/auth/passkey/register/",
+  "/auth/passkey/login/",
+  "/auth/session",
+  "/auth/logout",
+];
 
 /** The reads that send a body. */
 const BODY_READS: ReadonlyArray<string> = ["/workouts/today"];

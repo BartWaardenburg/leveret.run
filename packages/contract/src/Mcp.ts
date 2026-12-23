@@ -74,7 +74,10 @@ export const McpTokensDocument = Schema.Struct({
 
 export type McpTokensDocument = typeof McpTokensDocument.Type;
 
-/** Request body of `POST /account/mcp-tokens`. Without `scopes`, the token gets `DEFAULT_MCP_SCOPES`. */
+/**
+ * Request body of `POST /account/mcp-tokens`. Without `scopes`, the token gets `DEFAULT_MCP_SCOPES`.
+ * Each new token needs a passkey check, because it keeps its access after the session ends.
+ */
 export const CreateMcpTokenRequest = Schema.Struct({
   /**
    * The identifier that the client makes. A repeat conflicts, because the API

@@ -38,7 +38,7 @@ export const NO_ANSWER = "No answer";
 const SIGNED_OUT = "Signed out.";
 
 /** The message of each end of a write. */
-interface Ends<A, E, Stored, Refused, Conflicted, Missing> {
+export interface Ends<A, E, Stored, Refused, Conflicted, Missing> {
   readonly stored: (answer: A) => Stored;
   /** `error` tells the reasons apart that a page shows in its own way. */
   readonly refused: (reason: string, error: E | ApiUnavailable) => Refused;
@@ -64,6 +64,23 @@ const failedEnd = <A, E, Stored, Refused, Conflicted, Missing>(
     : refused(writeFailureText(error), error);
 };
 
+/**
+ * Runs the requests of a write and gives the message of its end. The requests
+ * have their own time limits, because the write also waits for the runner.
+ */
+export const sendUnlimited = <A, E, R, Stored, Refused, Conflicted = never, Missing = never>(
+  writer: Writer,
+  request: Effect.Effect<A, E | ApiUnavailable, R>,
+  ends: Ends<A, E, Stored, Refused, Conflicted, Missing>,
+): Effect.Effect<Stored | Refused | Conflicted | Missing, never, R> =>
+  request.pipe(
+    Effect.match({
+      onSuccess: ends.stored,
+      onFailure: (error) => failedEnd(writer, error, ends),
+    }),
+    asWriter(writer),
+  );
+
 /** Runs the requests of a write and gives the message of its end. `limit` holds for all requests together. */
 export const send = <A, E, R, Stored, Refused, Conflicted = never, Missing = never>(
   writer: Writer,
@@ -71,14 +88,7 @@ export const send = <A, E, R, Stored, Refused, Conflicted = never, Missing = nev
   ends: Ends<A, E, Stored, Refused, Conflicted, Missing>,
   limit?: Duration.Input,
 ): Effect.Effect<Stored | Refused | Conflicted | Missing, never, R> =>
-  request.pipe(
-    withAnswerLimit(limit),
-    Effect.match({
-      onSuccess: ends.stored,
-      onFailure: (error) => failedEnd(writer, error, ends),
-    }),
-    asWriter(writer),
-  );
+  sendUnlimited(writer, withAnswerLimit(limit)(request), ends);
 
 /**
  * The state of a write with a submission `S`: what the runner sent, with its
