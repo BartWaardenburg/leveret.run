@@ -139,6 +139,44 @@ private func feed(
     #expect(lap.paceSecPerKm(elapsedSec: 130, distanceM: 500) == 300)
 }
 
+/// Records `seconds` samples at 4 m/s up to `fast`, and at 5 m/s from there. Returns the lap pace at the end.
+private func lapPace(steps: [PreparedStep], seconds: Int, fastFrom fast: Int) -> Double? {
+    var recorder = WatchRunRecorder(identity: identity, steps: steps)
+    var splitter = DistanceSplitter()
+    var distance = 0.0
+    for second in 0...seconds {
+        if second > 0 { distance += second > fast ? 5 : 4 }
+        recorder.record(WatchRunSample(elapsedSec: Double(second), distanceM: distance))
+        splitter.record(elapsedSec: Double(second), distanceM: distance, powerW: nil)
+    }
+    return recorder.lapPaceSecPerKm(elapsedSec: Double(seconds), distanceM: distance, splitter: splitter)
+}
+
+@Test func theLapPaceOfAStepIsThePaceOfThatStep() {
+    let steps = [
+        PreparedStep(name: "Warm-up", kind: .warmUp, end: .time(seconds: 100), target: .none),
+        PreparedStep(name: "Rep 1 / 2", kind: .work, end: .distance(meters: 1000), target: .none),
+    ]
+    // The open kilometer holds 400 m of the warm-up at 4:10. The rep runs at 3:20.
+    #expect(lapPace(steps: steps, seconds: 200, fastFrom: 100) == 200)
+    #expect(lapPace(steps: steps, seconds: 105, fastFrom: 100) == nil)
+}
+
+@Test func theLapPaceOfALongStepIsThePaceOfTheOpenKilometer() {
+    let steps = [
+        PreparedStep(name: "Warm-up", kind: .warmUp, end: .time(seconds: 100), target: .none),
+        PreparedStep(name: "Long", kind: .work, end: .time(seconds: 4800), target: .none),
+    ]
+    // 250 s at 4 m/s make the first kilometer. The next one runs at 5 m/s.
+    #expect(lapPace(steps: steps, seconds: 300, fastFrom: 250) == 200)
+    // Before the first whole kilometer in the step, the lap starts at the step and not in the warm-up.
+    #expect(lapPace(steps: steps, seconds: 150, fastFrom: 100) == 200)
+}
+
+@Test func theLapPaceOfAnOpenRunIsThePaceOfTheOpenKilometer() {
+    #expect(lapPace(steps: [], seconds: 300, fastFrom: 250) == 200)
+}
+
 @Test func averagesSkipDroppedPowerAndHeartRateSamples() throws {
     var recorder = WatchRunRecorder(identity: identity, steps: intervalSteps)
     _ = feed(
