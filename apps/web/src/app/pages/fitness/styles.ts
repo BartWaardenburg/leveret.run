@@ -107,7 +107,7 @@ export const fitnessStyle = `
 .rr-fit-unfitted h3 { margin: 6px 0 0; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; }
 
 
-.rr-fit-bests { display: flex; align-items: center; gap: 28px; min-height: 64px; padding: 0 18px; }
+.rr-fit-bests { display: flex; align-items: center; gap: 28px; min-height: 64px; padding: 8px 18px; }
 .rr-fit-bests-name { display: flex; flex: 0 0 148px; flex-direction: column; gap: 4px; }
 .rr-fit-bests-list { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; margin: 0; }
 .rr-fit-best { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; padding-left: 16px; border-left: 1px solid var(--color-hairline); }

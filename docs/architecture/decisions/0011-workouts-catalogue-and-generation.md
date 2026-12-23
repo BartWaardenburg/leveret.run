@@ -88,7 +88,9 @@ The rules have the version `rules-v2`. A change of a rule or of a number changes
 - The first week starts from the mean load of the last 4 full weeks, or of the 2 or 3 full weeks that exist. With fewer it starts from 7 times the fitness. It is at least 80.
 - The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). A runner who starts above it can rise by 10 percent.
 - The taper weeks have 75 and 55 percent of the highest load. The race week has 40 percent, without the race.
+- The difference of a generation shows the budget of each week. The race week shows the load of its runs, because its runs do not fill the budget.
 - The fitness limits come after these numbers and can only lower a week. The calculation treats added load as load on the last day of the week, which is the strictest case.
+- The target time of the race is not an input of the rules. So a change of only the target time changes no run, and `stale` stays `false`.
 - A plan for the same race keeps its first Monday, so a new generation does not move the phases and the deload weeks.
 - A week that already started gets the part of its load for the run days that are left. When the week still asks for the same load, it keeps the runs that it still has. A run that the runner missed then does not make the other days longer.
 
@@ -189,6 +191,17 @@ The numbers 70, 28 and 2 are choices of Leveret.
 - The rest of the week counts the load of those runs. A planned run without a known load counts as 60.
 - A run keeps its place in the plan. A long run that the runner made short, moved to another week, skipped or did does not come back. The load of a done run counts on the day of its recording. The same holds for a hard run.
 - A run of the plan that the runner deletes can come back with a new identifier at the next generation. To keep a day free, skip the run.
+
+#### A run that does not read
+
+The server can fail to read a stored run, for example when its workout is not valid JSON. The generation and the workout for a day then follow these rules:
+
+- The run keeps its day, scheduled or recorded. The plan puts no second run there, and the workout for that day is empty.
+- The load of the run is unknown, and the server makes up no number. The week keeps 60 percent of its load free, which is the largest part that one run can have. The answer has no `weekLoadLeft`.
+- The run counts as a hard run and as a long run for the days around it. A run before the day also takes away `form`.
+- A run that the runner skipped takes no day and no load.
+- A run whose date does not read limits no day.
+- `unreadableIds` names each of these runs in the dry run, the apply and the workout for a day. The web shows their number.
 
 #### Slots and identifiers
 

@@ -69,9 +69,12 @@ export const importRequests = (startMs: number): ReadonlyArray<ImportRequest> =>
   {
     name: "a FIT file of a Strava export",
     path: "/imports/strava",
-    body: Effect.map(gzip(fitFile(startMs)), (bytes) => ({
-      activities: [{ path: "activities/1.fit.gz", dataBase64: Base64.encode(bytes) }],
-    })),
+    body: Effect.map(
+      Effect.suspend(() => gzip(fitFile(startMs))),
+      (bytes) => ({
+        activities: [{ path: "activities/1.fit.gz", dataBase64: Base64.encode(bytes) }],
+      }),
+    ),
   },
   {
     name: "a GPX file of a Strava export",

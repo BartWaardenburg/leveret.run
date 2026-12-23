@@ -266,9 +266,9 @@ describe("the review of a run", () => {
     it.effect("marks the run as a race and sends only that", () =>
       Effect.gen(function* () {
         const play = yield* open;
-        const race = HtmlLocator.role("switch", { name: "Race" });
+        const race = HtmlLocator.label("Race");
         yield* play.click(button("Edit run"));
-        yield* play.click(race);
+        yield* play.change(race, "yes");
         yield* play.click(button("Save changes"));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Run saved.");
         expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([

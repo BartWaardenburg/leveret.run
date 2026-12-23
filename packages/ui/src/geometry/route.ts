@@ -321,6 +321,10 @@ export interface ElevationProfile {
   readonly area: string;
   readonly minM: number;
   readonly maxM: number;
+  /** The altitude at the foot of the plot. Below `minM` when the run is almost flat. */
+  readonly axisMinM: number;
+  /** The altitude at the top of the plot. Above `maxM` when the run is almost flat. */
+  readonly axisMaxM: number;
   /** The distance of the run in `unit`. */
   readonly total: number;
   readonly unit: DistanceUnit;
@@ -407,6 +411,8 @@ export const elevationProfile = (
     area,
     minM: Math.round(low),
     maxM: Math.round(high),
+    axisMinM: Math.round(minM),
+    axisMaxM: Math.round(maxM),
     total: Math.round((total / METRES_PER_UNIT[unit]) * 100) / 100,
     unit,
   };

@@ -19,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { planInputProblem, toRunSummary } from "../http/documents.ts";
+import { idsKey, planInputProblem, toRunSummary } from "../http/documents.ts";
 import type { PlanBackend } from "../plan/service.ts";
 import { toPredictionDocument } from "../prediction/document.ts";
 import type {
@@ -131,9 +131,12 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     },
     run: (backend, userId, args) =>
       decodeArguments(ListRunsArguments, args, ({ limit }) =>
-        Effect.map(backend.listRuns(userId), ({ items: runs }) => ({
+        Effect.map(backend.listRuns(userId), ({ items: runs, unreadableIds }) => ({
           ok: true,
-          data: { runs: Arr.map(Arr.take(runs, limit ?? 20), runRow) },
+          data: {
+            runs: Arr.map(Arr.take(runs, limit ?? 20), runRow),
+            ...idsKey("unreadableIds", unreadableIds),
+          },
         })),
       ),
   },
@@ -178,6 +181,8 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
               : { latestWPrimeJoules: report.latestWPrimeJoules }),
             series: Arr.takeRight(Arr.fromIterable(report.series), 42),
             cpHistory: Arr.takeRight(Arr.fromIterable(report.cpHistory), 20),
+            ...idsKey("unreadableIds", report.unreadableIds),
+            ...idsKey("unreadableCpIds", report.unreadableCpIds),
           },
         })),
       ),

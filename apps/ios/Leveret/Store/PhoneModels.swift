@@ -3,8 +3,8 @@ import LeveretCore
 
 // The phone keeps its own Codable copies of the API documents. The JSON keys match
 // `packages/contract/openapi.json`, and every nullable field of the contract is an optional here.
-// The generated types of `LeveretAPI` leave out the nullable fields and refuse unknown keys,
-// so they cannot decode these documents.
+// The generated types of `LeveretAPI` refuse unknown keys, so a new key of the server breaks them.
+// These copies ignore an unknown key.
 
 /// The surface of a run.
 enum RunSurfaceChoice: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {

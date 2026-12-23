@@ -38,6 +38,17 @@ import { ariaFlag, oldBanner } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
+/** The race mark of the form: the goal race decides, or the runner. */
+const RaceChoice = Schema.Literals(["automatic", "yes", "no"]);
+
+type RaceChoice = typeof RaceChoice.Type;
+
+const RACE_NAMES: Readonly<Record<RaceChoice, string>> = {
+  automatic: "Automatic",
+  yes: "Yes",
+  no: "No",
+};
+
 /** The fields of the edit form. An empty text clears its field. */
 const RunForm = Schema.Struct({
   title: Schema.String,
@@ -46,7 +57,7 @@ const RunForm = Schema.Struct({
   effort: Schema.String,
   surface: Schema.String,
   note: Schema.String,
-  isRace: Schema.Boolean,
+  race: RaceChoice,
 });
 
 type RunForm = typeof RunForm.Type;
@@ -62,11 +73,12 @@ const formOf = (run: RunSummary): RunForm => ({
   effort: run.effort === undefined ? "" : String(run.effort),
   surface: run.surface ?? "",
   note: run.note ?? "",
-  isRace: run.isRace ?? false,
+  race: run.raceMark === "automatic" ? "automatic" : run.isRace === true ? "yes" : "no",
 });
 
 const isFamily = Schema.is(WorkoutFamily);
 const isSurface = Schema.is(RunSurface);
+const isRaceChoice = Schema.is(RaceChoice);
 
 /** The text of a field, or `null` when it is empty. */
 const textOrNull = (text: string): string | null => {
@@ -88,7 +100,7 @@ const runValues = (form: RunForm) => ({
   effort: effortOf(form.effort),
   surface: isSurface(form.surface) ? form.surface : null,
   note: textOrNull(form.note),
-  isRace: form.isRace,
+  race: form.race,
 });
 
 /** The fields of the form, in its order, with their names. */
@@ -99,7 +111,7 @@ const EDIT_FIELDS = [
   ["effort", "Effort"],
   ["surface", "Surface"],
   ["note", "Note"],
-  ["isRace", "Race"],
+  ["race", "Race"],
 ] as const;
 
 type EditField = (typeof EDIT_FIELDS)[number][0];
@@ -118,8 +130,20 @@ const differingFields = (left: RunForm, right: RunForm): ReadonlyArray<EditField
  * The patch of an edit: only the fields that differ from the form as it
  * opened. Another tab can change the other fields while the form is open.
  */
-export const runPatch = (form: RunForm, opened: RunForm): UpdateRunRequest =>
-  Struct.pick(runValues(form), differingFields(opened, form));
+export const runPatch = (form: RunForm, opened: RunForm): UpdateRunRequest => {
+  const fields = differingFields(opened, form);
+  const { race, ...values } = runValues(form);
+  return {
+    ...Struct.pick(
+      values,
+      Arr.filter(fields, (field) => field !== "race"),
+    ),
+    ...(Arr.contains(fields, "race") ? racePatch(race) : {}),
+  };
+};
+
+const racePatch = (race: RaceChoice): UpdateRunRequest =>
+  race === "automatic" ? { raceMark: "automatic" } : { isRace: race === "yes" };
 
 /** An edit of a run: the values and the change number that the form opened with, and the form. */
 const RunEdit = Schema.Struct({
@@ -165,7 +189,7 @@ const ControlsMessage = UiSchema.TaggedEnum({
   OpenedEditor: {},
   ClosedPanel: {},
   UpdatedField: { field: RunField, text: Schema.String },
-  ToggledRace: { isRace: Schema.Boolean },
+  ChoseRace: { race: RaceChoice },
   SubmittedEdit: {},
   SavedRun: {},
   ConflictedRun: { newer: RunSummary },
@@ -371,12 +395,23 @@ const editForm = (
               ControlsMessage.UpdatedField({ field: "note", text: value }),
             ),
         ),
-      h.label.class("rr-rv-race").children(
-        h.input
-          .attrs({ type: "checkbox", role: "switch", name: "isRace" })
-          .checked(form.isRace)
-          .on("change", ({ checked }) => ControlsMessage.ToggledRace({ isRace: checked })),
-        "Race",
+      h.div.class("rr-field").children(
+        h.label.attr("for", "run-race").children("Race"),
+        h.select
+          .class("rr-select")
+          .attrs({ id: "run-race", name: "race" })
+          .on("change", ({ value }) =>
+            isRaceChoice(value) ? ControlsMessage.ChoseRace({ race: value }) : undefined,
+          )
+          .children(
+            Arr.map(RaceChoice.literals, (race) =>
+              h.option
+                .key(race)
+                .attr("value", race)
+                .selected(race === form.race)
+                .children(RACE_NAMES[race]),
+            ),
+          ),
       ),
       h.div.class("rr-form-actions").children(
         h.button
@@ -506,7 +541,7 @@ const fieldTexts = (
   form: RunForm,
   shoes: ReadonlyArray<Shoe>,
 ): Readonly<Record<EditField, string>> => {
-  const { family, surface, effort, shoeId, title, note, isRace } = runValues(form);
+  const { family, surface, effort, shoeId, title, note, race } = runValues(form);
   const shoe = Option.map(
     Arr.findFirst(shoes, ({ id }) => id === shoeId),
     shoeName,
@@ -518,7 +553,7 @@ const fieldTexts = (
     effort: orNone(effort === null ? null : `${effort} of 5`),
     surface: orNone(surface === null ? null : SURFACE_NAMES[surface]),
     note: orNone(note),
-    isRace: isRace ? "Yes" : "No",
+    race: RACE_NAMES[race],
   };
 };
 
@@ -697,8 +732,8 @@ export const RunControls = Html.component({
         ),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, [field]: text } }) }),
-      ToggledRace: ($, { isRace }) =>
-        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, isRace } }) }),
+      ChoseRace: ($, { race }) =>
+        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, race } }) }),
       SubmittedEdit: ($) =>
         $.model.panel._tag === "Editing"
           ? saveEdit($, { userId: $.props.userId, runId: $.props.run.id }, $.model.edit)

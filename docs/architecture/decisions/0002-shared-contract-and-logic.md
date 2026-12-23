@@ -42,12 +42,18 @@ Spike D1-0 (measured, 2026-12-22) gave this result:
 
 - `Schema.StructWithRest` with a rest of `Schema.Unknown` writes an `allOf` beside the properties. It does not write a plain open object.
 - `OpenApi.Transform` on `LeveretApi` can remove the keyword from named schemas. The Swift types then ignore an unknown field. The watch needs no hand-written type.
-- The Swift generator skips a property with a `null` type and gives only a warning. The property is then absent from the Swift type.
+- The Swift generator skips a property with a `null` type and gives only a warning. The property is then absent from the Swift type. The type refuses each answer that has this property.
 
 The rules that follow:
 
 - `OPEN_DOCUMENT_SCHEMAS` in `PreparedRunV2.ts` names the open schemas: `PreparedRunSet`, `PreparedRunV2` and `WatchRoute`.
-- A document that a generated Swift type reads uses an absent key for an absent value, and never `null`.
+- A new document uses an absent key for an absent value, and never `null`.
+- An older document keeps its `null` values, because the installed clients read them. `DocumentTransform.ts` writes them in a form that the Swift generator reads:
+  - `anyOf: [X, null]` becomes `type: [X, "null"]`.
+  - A nullable reference becomes an optional key. `openapi.json` then does not show that the value can be `null`.
+- A generated Swift type leaves out a key without a value. A nullable key of a request is thus optional, and an absent key and `null` have the same result in a create request.
+- In an update request, an absent key keeps the stored value and `null` clears it. A generated Swift request cannot clear a value.
+- `packages/contract/vectors/api-answers.json` holds one full and one sparse answer of each endpoint. `apiAnswers.test.ts` compares them with the contract. `ApiAnswersVectorTests` decodes each one with its generated type. A new endpoint or key needs a change of this file.
 - `PreparedStep` stays closed, because version 1 shares it. A new field in a step needs a new version.
 - `PreparedRunSetVectorTests` decodes `prepared-run-set.json` with one extra key at each open level.
 

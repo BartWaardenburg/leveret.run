@@ -5,6 +5,7 @@
  * An absent value is an absent key and never `null`, as in `Workouts.ts`.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { GoalRace, PlanPhase, TrainingPlan } from "./Plan.ts";
 import { PreparedStep } from "./PreparedRun.ts";
 import { TemplateSource, WorkoutSource } from "./ScheduledRuns.ts";
@@ -43,12 +44,23 @@ export const TodaySuggestionDocument = Schema.Struct({
   version: Version,
   date: IsoDate,
   rulesVersion: Schema.NonEmptyString,
-  /** The form at the end of the day before. Absent without a recorded run. */
+  /**
+   * The form at the end of the day before. Absent without a recorded run, and
+   * when a run before the day does not read.
+   */
   form: Schema.optionalKey(Schema.Finite),
-  /** The load that the week of the day still has room for. Absent without a critical power. */
+  /**
+   * The load that the week of the day still has room for. Absent without a
+   * critical power, and when a run of the week does not read.
+   */
   weekLoadLeft: Schema.optionalKey(Schema.Finite),
   /** Empty when the day has its run, or when a day of rest fits better. */
   candidates: Schema.Array(WorkoutCandidate),
+  /**
+   * The scheduled and the recorded runs that the server could not read. Each
+   * one keeps its day. One without a day limits no day.
+   */
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "TodaySuggestionDocument" });
 
 export type TodaySuggestionDocument = typeof TodaySuggestionDocument.Type;
@@ -63,7 +75,7 @@ export const PlanWeekDiff = Schema.Struct({
   longKmAfter: Schema.Finite,
   runsBefore: Schema.Int,
   runsAfter: Schema.Int,
-  /** The scheduled runs that the generation does not touch. */
+  /** The scheduled runs that the generation does not touch, also the ones that do not read. */
   kept: Schema.Int,
   /** The rise of fitness in this week with the plan, in points. */
   fitnessRise: Schema.Finite,
@@ -125,6 +137,8 @@ export const GeneratePlanResponse = Schema.Struct({
   removed: Schema.Array(PlanRun),
   /** The plan with the new weeks. After a dry run, the store does not hold it. */
   plan: GeneratedPlan,
+  /** The runs that the server could not read, as in `TodaySuggestionDocument`. */
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "GeneratePlanResponse" });
 
 export type GeneratePlanResponse = typeof GeneratePlanResponse.Type;

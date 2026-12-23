@@ -4,7 +4,12 @@
  * (docs/architecture/decisions/0011-workouts-catalogue-and-generation.md).
  */
 import type { PlanRun } from "@leveret/contract/Generation";
-import type { StoredScheduledRun, WorkoutSource } from "@leveret/contract/ScheduledRuns";
+import type { PlanBlockWeek } from "@leveret/contract/Plan";
+import type {
+  ScheduledRunStatus,
+  StoredScheduledRun,
+  WorkoutSource,
+} from "@leveret/contract/ScheduledRuns";
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { computeFitnessSeries, type DailyFitnessPoint } from "@leveret/models/Fitness";
 import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
@@ -12,6 +17,7 @@ import { DAYS_PER_WEEK, hasShortHistory, MIN_START_LOAD } from "@leveret/models/
 import {
   distanceKmOf,
   type GeneratedRun,
+  type GeneratedWeek,
   type GenerationRunner,
   type KeptRun,
   LEVEL_WEEKS,
@@ -68,6 +74,16 @@ interface SlottedRun {
   readonly slot: string | null;
 }
 
+/** A scheduled or a recorded run whose row does not read. Its load and its kind are unknown. */
+export interface UnreadableRun {
+  readonly id: string;
+  /** `null` when the day does not read. The run then limits no day. */
+  readonly day: number | null;
+  /** The status of a scheduled run. One that does not read counts as planned. */
+  readonly status: ScheduledRunStatus | "recorded";
+  readonly slot: string | null;
+}
+
 /** What the store knows of the training of a runner. */
 export interface TrainingState {
   readonly context: PlanContext;
@@ -80,6 +96,8 @@ export interface TrainingState {
   readonly history: ReadonlyArray<TemplateRun>;
   /** The scheduled runs from the Monday of this week on, by their day or by their slot. */
   readonly scheduled: ReadonlyArray<SlottedRun>;
+  /** The scheduled runs of these days and the runs since the Monday before, without a row that reads. */
+  readonly unreadable: ReadonlyArray<UnreadableRun>;
   /** The slot of each stored run on any day. */
   readonly slots: ReadonlyArray<string>;
 }
@@ -112,15 +130,13 @@ const toRecorded = ({ day, durationSec, family, load, slot }: TrainingRun): Reco
   ...(slot === null ? {} : { slot: toDaySlot(slot) }),
 });
 
-/** Tells if a scheduled run is still to come: planned for today or later, and not replaced by a run of today. */
-const isToCome = (
-  { runs, today }: TrainingState,
-  { date, status }: StoredScheduledRun,
-): boolean => {
-  const day = epochDayOf(date);
-  const ranToday = Arr.some(runs, (run) => run.day === today);
-  return status === "planned" && (day > today || (day === today && !ranToday));
-};
+/** Tells if a planned run of a day still comes: today or later, and not replaced by a run of today. */
+const isDayToCome = ({ runs, today }: TrainingState, day: number): boolean =>
+  day > today || (day === today && !Arr.some(runs, (run) => run.day === today));
+
+/** Tells if a scheduled run is still to come. */
+const isToCome = (state: TrainingState, { date, status }: StoredScheduledRun): boolean =>
+  status === "planned" && isDayToCome(state, epochDayOf(date));
 
 /** Tells if a generation can change or remove a scheduled run. */
 export const isReplaceable = (state: TrainingState, run: StoredScheduledRun): boolean =>
@@ -176,6 +192,47 @@ const toKept = (state: TrainingState, entry: SlottedRun): KeptRun => {
     ...(slot === null ? {} : { slot: toDaySlot(slot) }),
   };
 };
+
+/**
+ * The runs that do not read, on the days that read. One that comes, or that
+ * the runner did, can be a hard and a long run, so it counts as both. Another
+ * one counts as its slot says.
+ */
+const unreadableKept = (state: TrainingState): ReadonlyArray<KeptRun> =>
+  Arr.flatMap(state.unreadable, ({ day, slot, status }) => {
+    if (day === null) {
+      return [];
+    }
+    const counts = status === "recorded" || (status === "planned" && isDayToCome(state, day));
+    const isSkipped = status === "skipped";
+    return [
+      {
+        day,
+        load: 0,
+        hasUnknownLoad: counts,
+        isHard: counts || isHardSlot(slot),
+        isLong: counts || isLongSlot(slot),
+        isSkipped,
+        isOver: !counts && !isSkipped,
+        ...(slot === null ? {} : { slot: toDaySlot(slot) }),
+      },
+    ];
+  });
+
+/** Tells if the form of a suggestion holds the load of each run before its day. */
+export const isFormKnown = ({ day, scheduled }: TodayInput): boolean =>
+  !Arr.some(scheduled, (run) => run.hasUnknownLoad === true && run.day < day);
+
+/** The number of runs that do not read from one day to another, both included. */
+export const unreadableBetween = (
+  { unreadable }: TrainingState,
+  first: number,
+  last: number,
+): number =>
+  Arr.filter(
+    unreadable,
+    ({ day, status }) => status !== "recorded" && day !== null && day >= first && day <= last,
+  ).length;
 
 const runnerOf = ({ context, wPrimeJoules }: TrainingState): GenerationRunner | null =>
   context.cpWatts === null
@@ -396,10 +453,13 @@ export const planInputOf = (
       runDayWeeks,
     ),
     recorded: Arr.filter(recorded, (run) => run.day >= monday - DAYS_PER_WEEK),
-    kept: Arr.map(
-      Arr.filter(scheduled, ({ run }) => !isReplaceable(state, run)),
-      (entry) => toKept(state, entry),
-    ),
+    kept: [
+      ...Arr.map(
+        Arr.filter(scheduled, ({ run }) => !isReplaceable(state, run)),
+        (entry) => toKept(state, entry),
+      ),
+      ...unreadableKept(state),
+    ],
     history,
     adaptations: plan?.adaptations ?? [],
     usedSlots: usedSlotsOf(state),
@@ -463,7 +523,7 @@ export const todayInputOf = (state: TrainingState, day: number): TodayInput => {
       (each) => each < day,
     ),
     recorded,
-    scheduled: Arr.filter(kept, (run) => !isExpected(run)),
+    scheduled: [...Arr.filter(kept, (run) => !isExpected(run)), ...unreadableKept(state)],
     history,
     adaptations: plan?.adaptations ?? [],
   };
@@ -525,6 +585,38 @@ export const differenceOf = (
     ),
   };
 };
+
+/** The planned load of the runs that the runner did not skip. */
+const scheduledLoad = (
+  { context: { cpWatts, speedMps } }: TrainingState,
+  runs: ReadonlyArray<SlottedRun>,
+): number =>
+  Arr.reduce(runs, 0, (sum, { run }) =>
+    run.status === "skipped"
+      ? sum
+      : sum + (plannedTotals(run.workout, cpWatts, speedMps).load ?? 0),
+  );
+
+/**
+ * The load of a week before and after a generation: the budget of the week.
+ * The rules fill no budget in the race week, so that week has the load of its
+ * runs. `kept` are the stored runs that the generation does not change.
+ */
+export const weekLoads = (
+  state: TrainingState,
+  { before, week }: { readonly before: PlanBlockWeek | undefined; readonly week: GeneratedWeek },
+  runs: { readonly stored: ReadonlyArray<SlottedRun>; readonly kept: ReadonlyArray<SlottedRun> },
+): { readonly before: number; readonly after: number } => ({
+  before: before?.phase === "race" ? scheduledLoad(state, runs.stored) : (before?.loadBudget ?? 0),
+  after:
+    week.phase === "race"
+      ? Arr.reduce(
+          week.runs,
+          scheduledLoad(state, runs.kept),
+          (sum, { totals }) => sum + (totals.load ?? 0),
+        )
+      : week.loadBudget,
+});
 
 /** A generated run in the answer. */
 export const toPlanRun = (id: string, { date, made }: SlottedPlanRun): PlanRun => ({

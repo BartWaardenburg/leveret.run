@@ -71,8 +71,12 @@ export interface RangeSummary {
   readonly avgGradePct: number | null;
 }
 
-/** The mean of the finite values from index `from` to `to`, or `null` without one. */
-const meanOf = (values: ReadonlyArray<number | null>, from: number, to: number): number | null => {
+/** The mean of the finite values from index `from` to `to`, both included, or `null` without one. */
+export const meanOf = (
+  values: ReadonlyArray<number | null>,
+  from: number,
+  to: number,
+): number | null => {
   let total = 0;
   let count = 0;
   for (let index = from; index <= to; index += 1) {
@@ -91,7 +95,11 @@ const meanOf = (values: ReadonlyArray<number | null>, from: number, to: number):
  * sample would cover a shorter span than the time of the range, and the pace
  * and the grade over it would be wrong.
  */
-const spanOf = (values: ReadonlyArray<number | null>, from: number, to: number): number | null => {
+export const spanOf = (
+  values: ReadonlyArray<number | null>,
+  from: number,
+  to: number,
+): number | null => {
   const first = finite(values[from]);
   const last = finite(values[to]);
   return first === null || last === null ? null : Math.max(0, last - first);

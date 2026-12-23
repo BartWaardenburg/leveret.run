@@ -103,6 +103,8 @@ final class FakeServer: HTTPSending {
     var passkeyAccount = "a"
     var isOffline = false
     var failures: [String: Failure] = [:]
+    /// The stored answers that the server gives in place of its own, by key.
+    var storedAnswers: [String: Data] = [:]
     private(set) var requests: [FakeRequest] = []
     private var signIns = 0
     /// The number of answers with the prepared runs. A later answer has a later time, as on the real server.
@@ -162,6 +164,7 @@ final class FakeServer: HTTPSending {
         if isOffline { throw URLError(.notConnectedToInternet) }
         let failure = failures.first { Self.matches($0.key, request.key) }?.value
         if case let .status(status) = failure { return (Data("{}".utf8), status) }
+        if let stored = storedAnswers.first(where: { Self.matches($0.key, request.key) })?.value { return (stored, 200) }
         let answer = try respond(to: request)
         if let key = holds.first(where: { Self.matches($0, request.key) }) {
             holds.remove(key)

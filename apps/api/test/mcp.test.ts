@@ -227,6 +227,30 @@ describe("MCP token lifecycle", () => {
     ),
   );
 
+  it.effect("creates one token for one identifier, and never repeats its text", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { accountsSql, account, createToken } = yield* setup;
+        const request = { id: "token-of-client", label: "Desk" };
+        const created = yield* createToken(request);
+        expect(created.token.id).toBe("token-of-client");
+        const repeat = yield* account("POST", "/account/mcp-tokens", request);
+        expect(repeat.status).toBe(409);
+        expect(yield* toJson(repeat.body)).not.toContain(created.plaintext);
+        expect(yield* accountsSql.query("SELECT id FROM mcp_tokens")).toEqual([
+          { id: "token-of-client" },
+        ]);
+        expect(
+          yield* accountsSql.query(
+            "SELECT detail FROM security_events WHERE kind = 'mcp_token_created'",
+          ),
+        ).toEqual([{ detail: "token-of-client" }]);
+        yield* account("DELETE", "/account/mcp-tokens/token-of-client");
+        expect((yield* account("POST", "/account/mcp-tokens", request)).status).toBe(409);
+      }),
+    ),
+  );
+
   it.effect("revokes every token when the account deletion is scheduled", () =>
     scoped(
       Effect.gen(function* () {

@@ -102,6 +102,22 @@ describe("the planned totals", () => {
     expect(plannedTotals(workout("test", watts), 250, 3).load).toBe(25);
   });
 
+  it("counts a power target with the limits that the watch gets", () => {
+    const easiest = step("work", "Walk", seconds(3600), {
+      type: "percentCp",
+      lowPct: 10,
+      highPct: 15,
+    });
+    // The watch gets 10 W to 10 W at a critical power of 50 W: 20 percent.
+    expect(plannedTotals(workout("easy", easiest), 50, null).load).toBe(4);
+    const hardest = step("work", "Sprint", seconds(3600), {
+      type: "watts",
+      minWatts: 3000,
+      maxWatts: 5000,
+    });
+    expect(plannedTotals(workout("reps", hardest), 1000, null).load).toBe(900);
+  });
+
   it("counts a step without a power target at 70 percent", () => {
     expect(plannedTotals(workout("easy", step("work", "Easy", seconds(3600))), 250, null)).toEqual({
       seconds: 3600,

@@ -11,7 +11,7 @@ import type { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { miniStrip } from "../../miniStrip.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
-import { ariaFlag, familyBadge } from "../../view.ts";
+import { ariaFlag, familyBadge, unreadableNotice } from "../../view.ts";
 import {
   balanceShare,
   hasBalance,
@@ -155,7 +155,11 @@ const savedGroup = (
 export type SavedList =
   | { readonly _tag: "Loading" }
   | { readonly _tag: "Failed" }
-  | { readonly _tag: "Loaded"; readonly workouts: ReadonlyArray<SavedWorkout> };
+  | {
+      readonly _tag: "Loaded";
+      readonly workouts: ReadonlyArray<SavedWorkout>;
+      readonly unreadableIds: ReadonlyArray<string> | undefined;
+    };
 
 /** The catalogue column: the column heads, the saved workouts and the templates. */
 export const catalogueColumn = (
@@ -172,6 +176,7 @@ export const catalogueColumn = (
         .attr("aria-hidden", "true")
         .children(h.span("Workout"), h.span("Time min"), h.span("W\u2032 low %")),
       h.h2.class("rr-prep-catalogue-head").children("Saved"),
+      saved._tag === "Loaded" ? unreadableNotice(h, "workout", saved.unreadableIds) : null,
       savedGroup(h, saved, chosen, physiology),
       h.h2.class("rr-prep-catalogue-head").children("Templates"),
       h.ul

@@ -97,7 +97,7 @@ const makeWorld = (sql: AccountsSql): PurgeWorld => {
 const seedUser = (
   sql: AccountsSql,
   userId: string,
-): Effect.Effect<void, AccountsStoreError | InternalError> =>
+): Effect.Effect<void, AccountsStoreError | ConflictError | InternalError> =>
   Effect.gen(function* () {
     yield* sql.batch([
       { sql: "INSERT INTO users (id, created_at) VALUES (?, ?)", params: [userId, 1] },

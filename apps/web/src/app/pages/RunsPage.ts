@@ -1,6 +1,7 @@
 import {
   type CpHistoryEntry,
   type FitnessReportDocument,
+  type RunListDocument,
   type RunSummary,
   RunSurface,
 } from "@leveret/contract/Runs";
@@ -40,7 +41,6 @@ import {
   keptResult,
   ListRuns,
   ListShoes,
-  shownRuns,
   shownSettings,
   shownValue,
 } from "../leveret.ts";
@@ -62,7 +62,15 @@ import {
   shoeName,
 } from "../runStats.ts";
 import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
-import { ariaFlag, familyBadge, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
+import {
+  ariaFlag,
+  familyBadge,
+  loading,
+  oldBanner,
+  pageHeading,
+  readFailure,
+  unreadableNotice,
+} from "../view.ts";
 
 /** The size and the number of bars of the run signature in a row, as in the run row of the Paper design. */
 const SIGNATURE = { width: 176, height: 34, bars: 44 };
@@ -109,6 +117,8 @@ const MISSING = "\u2013";
 
 /** The derived values of the runs list that each row reads. */
 interface ListContext {
+  /** The runs with a stored part that the server could not read. */
+  readonly incompleteIds: ReadonlyArray<string>;
   readonly loads: ReadonlyMap<string, RunLoad | null>;
   readonly bests: ReadonlyArray<BestEffort>;
   readonly cpByRun: ReadonlyMap<string, CpHistoryEntry>;
@@ -128,25 +138,29 @@ const highestHeartRate = (runs: ReadonlyArray<RunSummary>): number | null => {
   return values.length === 0 ? null : Math.max(...values);
 };
 
-/** The context of the rows from the runs and the fitness report, when it has loaded. */
+/** The context of the rows from the list and the fitness report, or `null` before the list has loaded. */
 const listContext = (
-  runs: ReadonlyArray<RunSummary>,
+  document: Pick<RunListDocument, "runs" | "incompleteIds"> | null,
   fitness: FitnessReportDocument | null,
   unit: DistanceUnit,
   timeZone: string,
-): ListContext => ({
-  loads: runLoads(runs, fitness === null ? [] : fitness.series),
-  bests: bestEfforts(runs),
-  cpByRun: new Map(
-    Arr.map(
-      fitness === null ? [] : fitness.cpHistory,
-      (entry): readonly [string, CpHistoryEntry] => [entry.runId, entry],
-    ),
-  ),
-  highestHeartRate: highestHeartRate(runs),
-  unit,
-  timeZone,
-});
+): ListContext | null =>
+  document === null
+    ? null
+    : {
+        incompleteIds: document.incompleteIds ?? [],
+        loads: runLoads(document.runs, fitness === null ? [] : fitness.series),
+        bests: bestEfforts(document.runs),
+        cpByRun: new Map(
+          Arr.map(
+            fitness === null ? [] : fitness.cpHistory,
+            (entry): readonly [string, CpHistoryEntry] => [entry.runId, entry],
+          ),
+        ),
+        highestHeartRate: highestHeartRate(document.runs),
+        unit,
+        timeZone,
+      };
 
 /**
  * The result pill of a run: the critical power of a test run, else the
@@ -251,6 +265,9 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
               })
               .children(title),
           ),
+          Arr.contains(context.incompleteIds, run.id)
+            ? h.span.class("rr-micro").children("Incomplete")
+            : null,
         ),
       h.div
         .class("rr-cell")
@@ -496,6 +513,16 @@ const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter, choices: FilterChoic
         .children(icon(h, "import", 14), "Import"),
     );
 
+/** The runs that match the filter, or `null` before the list has loaded. */
+const matchingRuns = (
+  runs: ReadonlyArray<RunSummary> | null,
+  context: ListContext | null,
+  filter: RunFilter,
+): ReadonlyArray<RunSummary> | null =>
+  runs === null || context === null
+    ? null
+    : Arr.filter(runs, (run) => matchesFilter(run, filter, context.bests));
+
 /** `true` when any filter narrows the runs list. */
 const hasActiveFilter = (filter: RunFilter): boolean =>
   Str.trim(filter.query) !== "" ||
@@ -643,20 +670,15 @@ export const RunsPage = Html.component({
     view: (h, model) => {
       const fitness = shownValue(h.queries.fitness);
       const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
-      const loaded = shownRuns(h.queries.runs);
-      const context =
-        loaded === null
-          ? null
-          : listContext(
-              loaded,
-              fitness,
-              unitOf(h.queries.settings),
-              timeZoneOf(shownSettings(h.queries.settings)),
-            );
-      const shown =
-        loaded === null || context === null
-          ? null
-          : Arr.filter(loaded, (run) => matchesFilter(run, model, context.bests));
+      const document = shownValue(h.queries.runs);
+      const loaded = document?.runs ?? null;
+      const context = listContext(
+        document,
+        fitness,
+        unitOf(h.queries.settings),
+        timeZoneOf(shownSettings(h.queries.settings)),
+      );
+      const shown = matchingRuns(loaded, context, model);
       return h.section.class("rr-page").children(
         runsHead(
           h,
@@ -665,6 +687,7 @@ export const RunsPage = Html.component({
           model,
         ),
         oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.shoes, h.queries.settings]),
+        unreadableNotice(h, "run", document?.unreadableIds),
         AsyncResult.match(keptResult(h.queries.runs), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

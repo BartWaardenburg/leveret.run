@@ -30,7 +30,7 @@ import { readMarker } from "./sessionMarker.ts";
 export const writerOf = (userId: string): Writer => ({ userId, session: readMarker() });
 
 /** The reason of a write that another device made impossible, on a page without a choice. */
-const CHANGED_ELSEWHERE = "Changed elsewhere";
+export const CHANGED_ELSEWHERE = "Changed elsewhere";
 
 /** The reason of a write whose answer did not reach the page. */
 export const NO_ANSWER = "No answer";

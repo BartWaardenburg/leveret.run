@@ -161,6 +161,20 @@ const sendText = (request: HttpClientRequest.HttpClientRequest) =>
     return { status: response.status, text, headers: response.headers };
   }).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie);
 
+class PageLoadingError extends Schema.TaggedError<PageLoadingError>()(
+  "@leveret/test/PageLoadingError",
+  { url: Schema.String },
+) {}
+
+/** Reads a page of the web until the server renders it with its data. */
+const readPage = (url: string, headers: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const page = yield* sendText(HttpClientRequest.setHeaders(HttpClientRequest.get(url), headers));
+    return Str.includes('aria-busy="true"')(page.text)
+      ? yield* new PageLoadingError({ url })
+      : page;
+  }).pipe(Effect.retry({ schedule: Schedule.spaced("250 millis"), times: 40 }), Effect.orDie);
+
 const sendBytes = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
@@ -420,9 +434,7 @@ test(
     expect(stillSignedIn.status).toBe(200);
 
     // The server render of a signed-in user reads the API with the cookie of the browser.
-    const emptyHome = yield* sendText(
-      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/`), cookie),
-    );
+    const emptyHome = yield* readPage(`${webUrl}/`, cookie);
     expect(emptyHome.status).toBe(200);
     expect(emptyHome.text).toContain('data-state="empty"');
     expect(emptyHome.text).toContain("No runs");
@@ -441,27 +453,18 @@ test(
     expect(imported.status).toBe(200);
     expect(imported.data.deduplicated).toBe(false);
 
-    const home = yield* sendText(
-      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/`), cookie),
-    );
+    const home = yield* readPage(`${webUrl}/`, cookie);
     expect(home.text).toContain("proxy.fit");
     expect(home.text).toContain(`href="/runs/${imported.data.runId}"`);
     expect(home.text).not.toContain("NaN");
 
-    const review = yield* sendText(
-      HttpClientRequest.setHeaders(
-        HttpClientRequest.get(`${webUrl}/runs/${imported.data.runId}`),
-        cookie,
-      ),
-    );
+    const review = yield* readPage(`${webUrl}/runs/${imported.data.runId}`, cookie);
     expect(review.status).toBe(200);
     expect(review.text).toContain('data-lane="power"');
     expect(review.text).toContain('data-lane="pace"');
     expect(review.text).not.toContain("NaN");
 
-    const fitness = yield* sendText(
-      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/fitness`), cookie),
-    );
+    const fitness = yield* readPage(`${webUrl}/fitness`, cookie);
     expect(fitness.status).toBe(200);
     expect(fitness.text).toContain("Critical power");
     expect(fitness.text).not.toContain("NaN");

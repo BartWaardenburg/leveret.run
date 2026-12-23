@@ -2,8 +2,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import { importRequests } from "./support/activities.ts";
 import { openPlanApi, openPlanApiWith } from "./support/plan.ts";
-import { recordAll, seasonRun } from "./support/prediction.ts";
+import { recordAll, seasonRace, seasonRun } from "./support/prediction.ts";
 import { recordingUpload } from "./support/runs.ts";
 
 const FULL = "full-token";
@@ -129,6 +130,135 @@ describe("a list with a stored row that does not read", () => {
   );
 });
 
+/** The answer of a path after a statement breaks a row of a store with three runs. */
+const answerAfter = Effect.fnUntraced(function* (
+  path: string,
+  statement: string,
+  setUp = "SELECT 1",
+) {
+  const { call, sql } = yield* openLists;
+  yield* Effect.orDie(sql.exec(setUp));
+  const { body: before } = yield* call(FULL, "GET", path);
+  yield* Effect.orDie(sql.exec(statement));
+  const { body, status } = yield* call(FULL, "GET", path);
+  expect(status, statement).toBe(200);
+  return { before, body };
+});
+
+describe("a value that comes from other rows when one does not read", () => {
+  for (const [statement, key] of [
+    ["UPDATE cp_history SET leveret_cp_watts = 9e999 WHERE run_id = 'run-102'", "unreadableCpIds"],
+    [
+      "UPDATE run_best_powers SET watts = 9e999 WHERE run_id = 'run-102' AND duration_sec = 300",
+      "unreadableCpIds",
+    ],
+    ["UPDATE runs SET load = 9e999 WHERE id = 'run-102'", "unreadableIds"],
+  ] as const) {
+    it.effect(`has a mark in the fitness: ${statement}`, () =>
+      Effect.gen(function* () {
+        const { before, body } = yield* answerAfter("/fitness", statement);
+        expect(before).not.toHaveProperty("unreadableIds");
+        expect(before).not.toHaveProperty("unreadableCpIds");
+        expect(body).toMatchObject({ [key]: ["run-102"] });
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect("has a mark at the distance of a record", () =>
+    Effect.gen(function* () {
+      const { before, body } = yield* answerAfter(
+        "/records",
+        "UPDATE best_efforts SET elapsed_seconds = 9e999 WHERE run_id = 'run-102'",
+        "UPDATE best_efforts SET distance_m = 5000",
+      );
+      expect(before).not.toHaveProperty("unreadableIds");
+      const marksOf = (document: unknown): ReadonlyArray<unknown> =>
+        Arr.flatMap(Object(document).distances, ({ distanceM, unreadableIds }) =>
+          unreadableIds === undefined ? [] : [{ distanceM, unreadableIds }],
+        );
+      expect(marksOf(before)).toEqual([]);
+      expect(marksOf(body)).toEqual([{ distanceM: 5000, unreadableIds: ["run-102"] }]);
+      expect(body).not.toHaveProperty("unreadableIds");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has a mark in the records for a distance that is not in the report", () =>
+    Effect.gen(function* () {
+      const { body } = yield* answerAfter(
+        "/records",
+        "UPDATE best_efforts SET elapsed_seconds = 9e999 WHERE run_id = 'run-102'",
+      );
+      expect(body).toMatchObject({ unreadableIds: ["run-102"] });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has a mark at a stretch without one of its attempts", () =>
+    Effect.gen(function* () {
+      const { before, body } = yield* answerAfter(
+        "/stretches",
+        "UPDATE stretch_attempts SET elapsed_seconds = 0 WHERE elapsed_seconds = 90 AND stretch_id = (SELECT id FROM stretches WHERE name = 'One')",
+      );
+      expect(before).not.toHaveProperty("incompleteIds");
+      const ids = Arr.flatMap(Object(before).stretches, ({ id, name }) =>
+        name === "One" ? [id] : [],
+      );
+      expect(ids).toHaveLength(1);
+      expect(body).toMatchObject({ incompleteIds: ids });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has a mark in the prediction for a setting of the critical power", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openLists;
+      yield* call(FULL, "PATCH", "/settings", { cpMode: "manual", manualCpWatts: 300 });
+      expect((yield* call(FULL, "GET", "/prediction")).body).not.toHaveProperty(
+        "unreadableCpDates",
+      );
+      const [row] = yield* Effect.orDie(sql.exec("SELECT max(date) AS date FROM cp_settings"));
+      yield* Effect.orDie(sql.exec("UPDATE cp_settings SET manual_cp_watts = 9e999"));
+      expect((yield* call(FULL, "GET", "/prediction")).body).toMatchObject({
+        unreadableCpDates: expect.arrayContaining([row?.["date"]]),
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is computed again for a day of the fitness", () =>
+    Effect.gen(function* () {
+      for (const value of ["load", "fitness", "fatigue", "form"]) {
+        const { before, body } = yield* answerAfter(
+          "/fitness",
+          `UPDATE fitness_daily SET ${value} = 9e999 WHERE date = (SELECT max(date) FROM fitness_daily)`,
+        );
+        expect(Object(before).series.length).toBeGreaterThan(2);
+        expect(body).toEqual(before);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  for (const [table, column] of [
+    ["predictions", "seconds"],
+    ["race_predictions", "actual_seconds"],
+  ]) {
+    it.effect(`is computed again for a row of ${table}`, () =>
+      Effect.gen(function* () {
+        const { call, sql } = yield* openPlanApi;
+        yield* recordAll(sql, [
+          ...Arr.map(Arr.range(90, 100), (index) => seasonRun(index)),
+          seasonRace(102, 2700),
+        ]);
+        yield* call(FULL, "PATCH", "/runs/run-102", { isRace: true });
+        const { body: before } = yield* call(FULL, "GET", "/prediction");
+        expect(yield* Effect.orDie(sql.exec(`SELECT * FROM ${table}`))).not.toEqual([]);
+        yield* Effect.orDie(sql.exec(`UPDATE ${table} SET ${column} = 9e999`));
+        const { body, status } = yield* call(FULL, "GET", "/prediction");
+        expect(status).toBe(200);
+        const { computedAt: _first, ...expected } = Object(before);
+        expect(body).toMatchObject(expected);
+      }).pipe(Effect.scoped),
+    );
+  }
+});
+
 describe("the shoes", () => {
   it.effect("show the distance of the other runs when one distance does not read", () =>
     Effect.gen(function* () {
@@ -220,4 +350,105 @@ describe("the prediction with stored rows that do not read", () => {
       }).pipe(Effect.scoped),
     );
   }
+});
+
+for (const { body, name, path } of importRequests(Date.parse("2026-12-21T07:00:00Z"))) {
+  describe(`a second import of ${name}`, () => {
+    for (const statement of [
+      "UPDATE runs SET effort = 99",
+      "UPDATE runs SET started_at = 9000000000000000, local_date = NULL",
+      "UPDATE runs SET signature_64 = '{'",
+    ]) {
+      it.effect(`finds the stored run that does not read: ${statement}`, () =>
+        Effect.gen(function* () {
+          const { call, sql } = yield* openPlanApiWith({ objects: new Map() });
+          const send = Effect.flatMap(body, (request) => call(FULL, "POST", path, request));
+          expect((yield* send).status).toBe(200);
+          const { body: list } = yield* call(FULL, "GET", "/runs");
+          const runId: string = Object(list).runs[0].id;
+          yield* Effect.orDie(sql.exec(statement));
+
+          const repeat = yield* send;
+          expect(repeat.status).toBe(200);
+          expect(repeat.body).toMatchObject(
+            path === "/imports/fit"
+              ? { runId: runId, deduplicated: true }
+              : { results: [{ status: "duplicate", runId }] },
+          );
+          expect(yield* Effect.orDie(sql.exec("SELECT id FROM runs"))).toHaveLength(1);
+
+          expect((yield* call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(200);
+          expect(yield* send).toMatchObject({
+            status: 200,
+            body:
+              path === "/imports/fit"
+                ? { deduplicated: false }
+                : { results: [{ status: "imported" }] },
+          });
+          expect((yield* call(FULL, "GET", "/fitness")).status).toBe(200);
+        }).pipe(Effect.scoped),
+      );
+    }
+  });
+}
+
+describe("a run with a day that no recording can have", () => {
+  for (const [day, name] of [
+    ["1990-02-01", "a FIT file"],
+    ["1990-02-01", "a FIT file of a Strava export"],
+    ["0050-02-01", "a GPX file of a Strava export"],
+    ["9998-02-01", "a GPX file of a Strava export"],
+  ] as const) {
+    it.effect(`is refused: ${name} of ${day}`, () =>
+      Effect.gen(function* () {
+        const { call } = yield* openPlanApi;
+        for (const request of importRequests(Date.parse(`${day}T07:00:00Z`))) {
+          if (request.name === name) {
+            const answer = yield* call(FULL, "POST", request.path, yield* request.body);
+            expect(answer).toMatchObject(
+              request.path === "/imports/fit"
+                ? { status: 400, body: { message: expect.stringContaining("2000-01-01") } }
+                : {
+                    status: 200,
+                    body: {
+                      results: [
+                        { status: "failed", reason: expect.stringContaining("2000-01-01") },
+                      ],
+                    },
+                  },
+            );
+          }
+        }
+        expect(yield* call(FULL, "GET", "/runs")).toMatchObject({
+          status: 200,
+          body: { runs: [] },
+        });
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect("is refused: a watch recording", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      const body = yield* recordingUpload("run-1", "sr.none.1", Date.parse("1990-02-01T07:00:00Z"));
+      const answer = yield* call("watch-token", "PUT", "/runs/run-1/recording", body);
+      expect(answer).toMatchObject({
+        status: 400,
+        body: { message: expect.stringContaining("2000-01-01") },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stays in the list and out of the daily series when it is stored", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApi;
+      yield* recordAll(sql, [
+        { ...seasonRun(100), startedAt: Date.parse("0150-02-01T07:00:00Z") },
+        seasonRun(101),
+      ]);
+      const { body } = yield* call(FULL, "GET", "/fitness");
+      expect(Object(body).series).toHaveLength(1);
+      expect(Object((yield* call(FULL, "GET", "/runs")).body).runs).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  );
 });

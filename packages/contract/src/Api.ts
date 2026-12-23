@@ -9,8 +9,6 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
-import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
   AccountDeletionStatus,
@@ -36,6 +34,7 @@ import {
   WatchPollRequest,
   WatchPollResponse,
 } from "./Auth.ts";
+import { swiftReadableDocument } from "./DocumentTransform.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -62,7 +61,7 @@ import { MapManifest } from "./Maps.ts";
 import { PutTrainingPlanRequest, TrainingPlanDocument } from "./Plan.ts";
 import { PredictionDocument } from "./Prediction.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
-import { OPEN_DOCUMENT_SCHEMAS, PreparedRunSet } from "./PreparedRunV2.ts";
+import { PreparedRunSet } from "./PreparedRunV2.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
 import { RecordsDocument } from "./Records.ts";
 import {
@@ -482,7 +481,7 @@ export class StretchesGroup extends HttpApiGroup.make("stretches")
     HttpApiEndpoint.post("create", "/stretches", {
       payload: CreateStretchRequest,
       success: StretchResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -499,7 +498,7 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
     HttpApiEndpoint.patch("update", "/settings", {
       payload: UpdateSettingsRequest,
       success: SettingsDocument,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -598,7 +597,7 @@ export class AccountGroup extends HttpApiGroup.make("account")
     HttpApiEndpoint.post("createMcpToken", "/account/mcp-tokens", {
       payload: CreateMcpTokenRequest,
       success: CreateMcpTokenResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .add(
@@ -609,30 +608,6 @@ export class AccountGroup extends HttpApiGroup.make("account")
     }),
   )
   .middleware(SessionAuth) {}
-
-const isObjectRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  Predicate.isObject(value);
-
-const openSchema = (name: string, schema: unknown): unknown =>
-  OPEN_DOCUMENT_SCHEMAS.has(name) && isObjectRecord(schema)
-    ? Rec.remove(schema, "additionalProperties")
-    : schema;
-
-/**
- * Removes `additionalProperties: false` from the schemas of
- * `OPEN_DOCUMENT_SCHEMAS`. With that keyword the generated Swift types refuse
- * an unknown field, so one new field breaks each installed watch build.
- */
-const openDocumentSchemas = (
-  spec: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> => {
-  const components = spec["components"];
-  if (!isObjectRecord(components) || !isObjectRecord(components["schemas"])) {
-    return spec;
-  }
-  const schemas = Rec.map(components["schemas"], (schema, name) => openSchema(name, schema));
-  return { ...spec, components: { ...components, schemas } };
-};
 
 /**
  * Gives a request that does not decode the body of a `BadRequestError` with
@@ -667,6 +642,6 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
     OpenApi.annotations({
       title: "Leveret API",
       version: "0.1.0",
-      transform: openDocumentSchemas,
+      transform: swiftReadableDocument,
     }),
   ) {}

@@ -11,6 +11,7 @@ import {
   areaPath,
   clockLabel,
   defaultLaneFrame,
+  type Domain,
   type LaneGeometry,
   type LaneKind,
   type Tick,
@@ -391,6 +392,17 @@ const sideLine = <M>(h: Html.H<M>, d: string, side: "over" | "under") =>
         "data-side": side,
       });
 
+/** `true` when each sample has the same value, so an area under the line is one block. */
+const isFlat = (values: ReadonlyArray<number | null>): boolean =>
+  Arr.dedupe(Arr.filter(values, (value) => value !== null)).length <= 1;
+
+/** The range of all targets, or `null` without a target. */
+const targetReach = (targets: ReadonlyArray<TargetSpan>): Domain | null =>
+  Arr.reduce(targets, null, (reach: Domain | null, { max, min }) => ({
+    min: Math.min(reach?.min ?? min, min),
+    max: Math.max(reach?.max ?? max, max),
+  }));
+
 /**
  * One lane: the micro label, the dotted grid, the wash under the heart
  * rate, the target bands behind the line, the measured line, the over and
@@ -410,7 +422,8 @@ const LaneView = <M>(
     lane.kind === "power" && targets.length > 0
       ? targetOverlay(lane, values, sampleSeconds, targets)
       : null;
-  const area = lane.kind === "heartRate" ? areaPath(lane.segments, lane.height) : "";
+  const area =
+    lane.kind === "heartRate" && !isFlat(values) ? areaPath(lane.segments, lane.height) : "";
   const inset = laneInsets[lane.kind];
   return h.g
     .key(`${lane.kind}-${index}`)
@@ -643,7 +656,13 @@ const chartFrame = (props: typeof TimeSeriesChartProps.Type): ChartFrame => {
   const duration = axisSeconds(props.lanes, sampleSeconds, props.durationSeconds);
   const lanes = Arr.map(props.lanes, (lane) =>
     timeSeriesLane(
-      { kind: lane.kind, values: lane.values, sampleSeconds, durationSeconds: duration },
+      {
+        kind: lane.kind,
+        values: lane.values,
+        sampleSeconds,
+        durationSeconds: duration,
+        reach: lane.kind === "power" ? targetReach(props.targets ?? []) : null,
+      },
       {
         ...defaultLaneFrame,
         width: plotWidth,

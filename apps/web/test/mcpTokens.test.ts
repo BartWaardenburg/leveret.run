@@ -134,7 +134,7 @@ describe("the MCP server card", () => {
 
         yield* play.expect(Locator.text(PLAINTEXT)).toExist();
         expect(yield* bodiesOf(sent(mcpApi, "POST"))).toStrictEqual([
-          { label: "Desk", scopes: ["read_runs", "write_plan"] },
+          { id: expect.any(String), label: "Desk", scopes: ["read_runs", "write_plan"] },
         ]);
         yield* play.expect(Locator.text("lvr_mcp_0123********")).toExist();
         expect(

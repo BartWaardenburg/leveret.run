@@ -594,6 +594,22 @@ const countOf = (document: AccountExportDocument) => ({
 
 type ListKey = keyof ReturnType<typeof countOf>;
 
+describe("a manual critical power outside the limits of a write", () => {
+  it.effect("shows as none in the settings and in the export", () =>
+    Effect.gen(function* () {
+      const { call, exported, sql } = yield* openFullAccount;
+      yield* Effect.orDie(sql.exec("UPDATE user_settings SET manual_cp_watts = 5"));
+      yield* Effect.orDie(sql.exec("UPDATE cp_settings SET manual_cp_watts = 5000"));
+      const shown = yield* call("full-token", "GET", "/settings");
+      expect(shown.body).toMatchObject({ settings: { cpMode: "manual", manualCpWatts: null } });
+      const document = yield* exported;
+      expect(document.settings).toMatchObject({ cpMode: "manual", manualCpWatts: null });
+      expect(document.criticalPowerSettings).toHaveLength(1);
+      expect(document.criticalPowerSettings?.[0]).not.toHaveProperty("manualCpWatts");
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("the content of the account export", () => {
   it.effect("holds each value that the runner entered or that a run gave", () =>
     Effect.gen(function* () {

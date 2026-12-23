@@ -14,6 +14,7 @@ import {
 } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { isCalendarDate, isTimeZone } from "../time/localDate.ts";
@@ -46,6 +47,7 @@ export const toRunSummary = (run: StoredRun): RunSummary => ({
   ...(run.efficiencyWPerBpm === null ? {} : { efficiencyWPerBpm: run.efficiencyWPerBpm }),
   ...(run.weather === null ? {} : { weather: run.weather }),
   isRace: run.isRace,
+  raceMark: run.raceMark,
   ...(run.scheduledRunId === null ? {} : { scheduledRunId: run.scheduledRunId }),
   localDate: run.localDate,
   timeZone: run.timeZone,
@@ -59,6 +61,23 @@ export const toRunSummary = (run: StoredRun): RunSummary => ({
   })),
   changeSeq: run.changeSeq,
 });
+
+/** An optional key with identifiers, absent without one. */
+export const idsKey = <Key extends string>(
+  key: Key,
+  ids: ReadonlyArray<string>,
+): { readonly [K in Key]?: ReadonlyArray<string> } =>
+  ids.length === 0 ? {} : Rec.singleton(key, ids);
+
+/** The key that names the presented items that lack a stored part. */
+export const incompleteKey = (
+  items: ReadonlyArray<{ readonly id: string }>,
+  incompleteIds: ReadonlyArray<string>,
+): { readonly incompleteIds?: ReadonlyArray<string> } =>
+  idsKey(
+    "incompleteIds",
+    Arr.filter(incompleteIds, (id) => Arr.some(items, (item) => item.id === id)),
+  );
 
 /** The items of a list that the contract accepts, and the key that names the others. */
 export const presentList = <Item extends { readonly id: string }, A>(
@@ -75,7 +94,7 @@ export const presentList = <Item extends { readonly id: string }, A>(
     return isValid(value) ? Result.succeed(value) : Result.fail(item.id);
   });
   const ids = [...unreadableIds, ...refusedIds];
-  return { items: presented, unreadable: ids.length === 0 ? {} : { unreadableIds: ids } };
+  return { items: presented, unreadable: idsKey("unreadableIds", ids) };
 };
 
 /** The first date of a plan that names no day of the calendar, or `null`. */

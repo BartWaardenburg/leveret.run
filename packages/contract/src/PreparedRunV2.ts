@@ -10,6 +10,7 @@
  * skips a property with a `null` type, so the watch would never see it.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { PreparedStep } from "./PreparedRun.ts";
 import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
@@ -75,6 +76,8 @@ export const PreparedRunSet = Schema.Struct({
   runs: Schema.Array(PreparedRunV2),
   /** Each route that a run of `runs` names, one time. */
   routes: Schema.Array(WatchRoute),
+  /** The `scheduledRunId` of each run from today to 6 days later that the server could not read. */
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "PreparedRunSet" });
 
 export type PreparedRunSet = typeof PreparedRunSet.Type;

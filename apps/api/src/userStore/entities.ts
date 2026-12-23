@@ -13,7 +13,7 @@ import {
   PowerSmoothingSec,
   TempUnit,
 } from "@leveret/contract/Settings";
-import { StretchAttempt } from "@leveret/contract/Stretches";
+import { type CreateStretchAttemptInput, StretchAttempt } from "@leveret/contract/Stretches";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { rankBestEfforts } from "@leveret/models/bestEfforts";
 import { computeEfficiency } from "@leveret/models/Load";
@@ -23,8 +23,12 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as Struct from "effect/Struct";
+import { usableCpWatts } from "../plan/effectiveCp.ts";
 import {
   type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
@@ -35,6 +39,7 @@ import {
   type StoredCreateShoeInput,
   type StoredCreateStretchInput,
   type StoredList,
+  type StoredPartList,
   type StoredRecordsReport,
   type StoredRoute,
   type StoredSettings,
@@ -43,6 +48,7 @@ import {
   type StoredUpdateSettingsInput,
   type StoredUpdateShoeInput,
   UserStoreError,
+  type SqlParam,
   type SqlRow,
   type StaleZoneFillError,
   type UserStoreMigrationError,
@@ -56,8 +62,10 @@ import {
   incrementChangeSeq,
   migrateStore,
   readableList,
-  readableRows,
+  readableRow,
+  readMetaInteger,
   readTimeZone,
+  textOf,
 } from "./store.ts";
 import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
 
@@ -203,24 +211,48 @@ export const getRecords = <R>(
   sql: UserStoreSql<R>,
   nowMs: number,
 ): Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const yearKey = Str.slice(0, 4)(localDateOf(nowMs, yield* readTimeZone(sql)));
-    const rows = yield* sql.exec(
-      "SELECT run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr FROM best_efforts",
-    );
-    const entries = yield* readableRows(rows, decodeBestEffort);
-
-    const ranked = rankBestEfforts(entries);
-    return {
-      year: Number(yearKey),
-      distances: Arr.map(ranked.distances, (bucket) => ({
-        distanceM: bucket.distanceM,
-        allTime: Arr.fromIterable(bucket.allTime),
-        currentYear: Arr.fromIterable(bucket.byYear[yearKey] ?? []),
-      })),
-    };
-  });
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const yearKey = Str.slice(0, 4)(localDateOf(nowMs, yield* readTimeZone(sql)));
+      const rows = yield* sql.exec(
+        "SELECT run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr FROM best_efforts",
+      );
+      const [entries, unreadable] = Arr.partition(
+        yield* Effect.forEach(rows, (row) =>
+          Effect.map(
+            readableRow(row, decodeBestEffort),
+            Result.fromOption(() => ({
+              distanceM: row["distance_m"],
+              runId: textOf(row["run_id"]),
+            })),
+          ),
+        ),
+        (result) => result,
+      );
+      const { distances } = rankBestEfforts(entries);
+      const runIdsAt = (isAt: (distance: SqlParam | undefined) => boolean): ReadonlyArray<string> =>
+        Arr.dedupe(
+          Arr.flatMap(unreadable, ({ distanceM, runId }) => (isAt(distanceM) ? [runId] : [])),
+        );
+      return {
+        year: Number(yearKey),
+        distances: Arr.map(distances, ({ allTime, byYear, distanceM }) => {
+          const unreadableIds = runIdsAt((distance) => distance === distanceM);
+          return {
+            distanceM,
+            allTime: Arr.fromIterable(allTime),
+            currentYear: Arr.fromIterable(byYear[yearKey] ?? []),
+            ...(unreadableIds.length === 0 ? {} : { unreadableIds }),
+          };
+        }),
+        unreadableIds: runIdsAt(
+          (distance) => !Arr.some(distances, ({ distanceM }) => distanceM === distance),
+        ),
+        changeSeq: yield* readMetaInteger(sql, "change_seq"),
+      };
+    }),
+  );
 
 const loadShoeMileageById = <R>(
   sql: UserStoreSql<R>,
@@ -612,10 +644,27 @@ export const decodeStretchAttempt = (raw: SqlRow): Effect.Effect<StretchAttempt,
     }),
   );
 
-/** Lists all Personal Stretches with the matched attempts that read. */
+const storedStretchOf = (
+  row: typeof RawStretchRow.Type,
+  attempts: ReadonlyArray<StretchAttempt>,
+): StoredStretch => ({
+  id: row.id,
+  name: row.name,
+  routeId: row.route_id,
+  distanceM: row.distance_m,
+  elevationGainM: row.elevation_gain_m,
+  avgGradePct: row.avg_grade_pct,
+  attempts,
+  changeSeq: row.change_seq,
+});
+
+/**
+ * Lists all Personal Stretches with the matched attempts that read.
+ * `incompleteIds` names the stretches of the other attempts.
+ */
 export const listStretches = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<StoredList<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredPartList<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const stretchRows = yield* sql.exec("SELECT * FROM stretches ORDER BY change_seq DESC");
@@ -624,141 +673,189 @@ export const listStretches = <R>(
     );
 
     const attemptsByStretch = new Map<string, Array<StretchAttempt>>();
-    for (const attempt of yield* readableRows(attemptRows, decodeStretchAttempt)) {
+    const attempts = yield* readableList(attemptRows, decodeStretchAttempt, "stretch_id");
+    for (const attempt of attempts.items) {
       const list = attemptsByStretch.get(attempt.stretchId) ?? [];
       list.push(attempt);
       attemptsByStretch.set(attempt.stretchId, list);
     }
 
-    return yield* readableList(stretchRows, (raw) =>
-      Effect.map(decodeRow(RawStretchRow, "listStretches.row", raw), (row): StoredStretch => ({
-        id: row.id,
-        name: row.name,
-        routeId: row.route_id,
-        distanceM: row.distance_m,
-        elevationGainM: row.elevation_gain_m,
-        avgGradePct: row.avg_grade_pct,
-        attempts: attemptsByStretch.get(row.id) ?? [],
-        changeSeq: row.change_seq,
-      })),
+    const stretches = yield* readableList(stretchRows, (raw) =>
+      Effect.map(decodeRow(RawStretchRow, "listStretches.row", raw), (row) =>
+        storedStretchOf(row, attemptsByStretch.get(row.id) ?? []),
+      ),
     );
+    return { ...stretches, incompleteIds: Arr.dedupe(attempts.unreadableIds) };
   });
 
-const validateStretchRefs = <R>(
+/** A new stretch, and the route and the runs that it names and that do not exist. */
+interface NewStretch {
+  /** The stretch without the missing route and without the attempts of missing runs. */
+  readonly stretch: Omit<StoredStretch, "changeSeq">;
+  readonly missing: ReadonlyArray<string>;
+}
+
+const attemptOf = (
+  stretchId: string,
+  index: number,
+  attempt: CreateStretchAttemptInput,
+): StretchAttempt => {
+  const { averagePowerW, averageHeartRateBpm } = attempt;
+  const efficiency =
+    averagePowerW === null || averageHeartRateBpm === null
+      ? null
+      : computeEfficiency(averagePowerW, averageHeartRateBpm);
+  return {
+    id: `${stretchId}_att_${index + 1}`,
+    stretchId,
+    runId: attempt.runId,
+    date: attempt.date,
+    elapsedSeconds: attempt.elapsedSeconds,
+    averagePowerW,
+    averageHeartRateBpm,
+    efficiencyWPerBpm: efficiency === null ? null : Math.round(efficiency * 1000) / 1000,
+  };
+};
+
+const newStretchOf = <R>(
   sql: UserStoreSql<R>,
-  routeId: string | null,
-  attempts: ReadonlyArray<NonNullable<StoredCreateStretchInput["attempts"]>[number]>,
-): Effect.Effect<void, UserStoreError, R> =>
+  id: string,
+  input: StoredCreateStretchInput,
+): Effect.Effect<NewStretch, UserStoreError, R> =>
   Effect.gen(function* () {
-    if (routeId !== null) {
-      const routeRows = yield* sql.exec("SELECT id FROM routes WHERE id = ?", [routeId]);
-      if (routeRows.length === 0) {
-        return yield* new UserStoreError({
-          operation: "createStretch.routeCheck",
-          message: `Route ${routeId} does not exist.`,
-        });
-      }
+    const routeId = input.routeId ?? null;
+    const routeExists =
+      routeId === null ||
+      (yield* sql.exec("SELECT id FROM routes WHERE id = ?", [routeId])).length > 0;
+    const attempts = Arr.map(input.attempts ?? [], (attempt, index) =>
+      attemptOf(id, index, attempt),
+    );
+    const runIds = new Set(
+      yield* Effect.filter(Arr.dedupe(Arr.map(attempts, ({ runId }) => runId)), (runId) =>
+        Effect.map(
+          sql.exec("SELECT id FROM runs WHERE id = ?", [runId]),
+          (rows) => rows.length > 0,
+        ),
+      ),
+    );
+    return {
+      stretch: {
+        id,
+        name: input.name,
+        routeId: routeExists ? routeId : null,
+        distanceM: input.distanceM,
+        elevationGainM: input.elevationGainM,
+        avgGradePct: input.avgGradePct,
+        attempts: Arr.filter(attempts, ({ runId }) => runIds.has(runId)),
+      },
+      missing: [
+        ...(routeExists ? [] : [`Route ${routeId}`]),
+        ...Arr.map(
+          Arr.filter(attempts, ({ runId }) => !runIds.has(runId)),
+          ({ runId }) => `Run ${runId}`,
+        ),
+      ],
+    };
+  });
+
+const byAttemptId = Arr.sort(Order.mapInput(Order.String, ({ id }: StretchAttempt) => id));
+
+/**
+ * The stored stretch of a repeated create, or `null` for a new identifier. The
+ * delete of a route or a run also changes the stretch, so the comparison leaves
+ * out what does not exist any more.
+ */
+const repeatedStretch = <R>(
+  sql: UserStoreSql<R>,
+  stretch: NewStretch["stretch"],
+): Effect.Effect<StoredStretch | null, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(yield* sql.exec("SELECT * FROM stretches WHERE id = ?", [stretch.id]));
+    if (Option.isNone(first)) {
+      return null;
     }
-    for (const attempt of attempts) {
-      const runRows = yield* sql.exec("SELECT id FROM runs WHERE id = ?", [attempt.runId]);
-      if (runRows.length === 0) {
-        return yield* new UserStoreError({
-          operation: "createStretch.runCheck",
-          message: `Run ${attempt.runId} does not exist.`,
-        });
-      }
-    }
+    const row = yield* decodeRow(RawStretchRow, "createStretch.stored", first.value);
+    const attemptRows = yield* sql.exec(
+      "SELECT * FROM stretch_attempts WHERE stretch_id = ? ORDER BY date DESC, change_seq DESC",
+      [stretch.id],
+    );
+    const attempts = yield* Effect.forEach(attemptRows, decodeStretchAttempt);
+    const stored = storedStretchOf(row, attempts);
+    return Equal.equals(
+      { ...stored, attempts: byAttemptId(attempts) },
+      { ...stretch, attempts: byAttemptId(stretch.attempts), changeSeq: stored.changeSeq },
+    )
+      ? stored
+      : yield* itemConflict("Stretch", stretch.id);
   });
 
 const insertStretchAttempt = <R>(
   sql: UserStoreSql<R>,
-  stretchId: string,
-  index: number,
-  attempt: NonNullable<StoredCreateStretchInput["attempts"]>[number],
+  attempt: StretchAttempt,
   changeSeq: number,
-): Effect.Effect<StretchAttempt, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const attemptId = `${stretchId}_att_${index + 1}`;
-    const rawEfficiency =
-      attempt.averagePowerW !== null && attempt.averageHeartRateBpm !== null
-        ? computeEfficiency(attempt.averagePowerW, attempt.averageHeartRateBpm)
-        : null;
-    const efficiencyWPerBpm =
-      rawEfficiency !== null ? Math.round(rawEfficiency * 1000) / 1000 : null;
+): Effect.Effect<unknown, UserStoreError, R> =>
+  sql.exec(
+    `INSERT INTO stretch_attempts (
+      id, stretch_id, run_id, date, elapsed_seconds,
+      average_power_w, average_heart_rate_bpm, efficiency_w_per_bpm, change_seq
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      attempt.id,
+      attempt.stretchId,
+      attempt.runId,
+      attempt.date,
+      attempt.elapsedSeconds,
+      attempt.averagePowerW,
+      attempt.averageHeartRateBpm,
+      attempt.efficiencyWPerBpm,
+      changeSeq,
+    ],
+  );
 
-    yield* sql.exec(
-      `INSERT INTO stretch_attempts (
-        id, stretch_id, run_id, date, elapsed_seconds,
-        average_power_w, average_heart_rate_bpm, efficiency_w_per_bpm, change_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        attemptId,
-        stretchId,
-        attempt.runId,
-        attempt.date,
-        attempt.elapsedSeconds,
-        attempt.averagePowerW,
-        attempt.averageHeartRateBpm,
-        efficiencyWPerBpm,
-        changeSeq,
-      ],
-    );
-
-    return {
-      id: attemptId,
-      stretchId,
-      runId: attempt.runId,
-      date: attempt.date,
-      elapsedSeconds: attempt.elapsedSeconds,
-      averagePowerW: attempt.averagePowerW,
-      averageHeartRateBpm: attempt.averageHeartRateBpm,
-      efficiencyWPerBpm,
-    };
-  });
-
-/** Creates a Personal Stretch along with optional initial attempts and W/bpm efficiency. */
+/**
+ * Creates a Personal Stretch with its first attempts. A repeat with the same
+ * identifier and content gives the stored stretch. Other content conflicts.
+ */
 export const createStretch = <R>(
   sql: UserStoreSql<R>,
   id: string,
   input: StoredCreateStretchInput,
-): Effect.Effect<StoredStretch, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredStretch, PlanWriteError | UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const { stretch, missing } = yield* newStretchOf(sql, id, input);
+      const stored = yield* repeatedStretch(sql, stretch);
+      if (stored !== null) {
+        return stored;
+      }
+      if (missing[0] !== undefined) {
+        return yield* new PlanWriteError({
+          code: "invalid",
+          message: `${missing[0]} does not exist.`,
+        });
+      }
       const changeSeq = yield* incrementChangeSeq(sql);
-      const routeId = input.routeId ?? null;
-      const inputAttempts = input.attempts ?? [];
-      yield* validateStretchRefs(sql, routeId, inputAttempts);
-
       yield* sql.exec(
         `INSERT INTO stretches (
           id, name, route_id, distance_m, elevation_gain_m, avg_grade_pct, change_seq
         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
-          input.name,
-          routeId,
-          input.distanceM,
-          input.elevationGainM,
-          input.avgGradePct,
+          stretch.name,
+          stretch.routeId,
+          stretch.distanceM,
+          stretch.elevationGainM,
+          stretch.avgGradePct,
           changeSeq,
         ],
       );
-
-      const attempts = yield* Effect.forEach(inputAttempts, (attempt, index) =>
-        insertStretchAttempt(sql, id, index, attempt, changeSeq),
+      yield* Effect.forEach(
+        stretch.attempts,
+        (attempt) => insertStretchAttempt(sql, attempt, changeSeq),
+        { discard: true },
       );
-
-      return {
-        id,
-        name: input.name,
-        routeId,
-        distanceM: input.distanceM,
-        elevationGainM: input.elevationGainM,
-        avgGradePct: input.avgGradePct,
-        attempts,
-        changeSeq,
-      };
+      return { ...stretch, changeSeq };
     }),
   );
 
@@ -781,7 +878,7 @@ export const getSettings = <R>(
       powerSmoothingSec: row.power_smoothing_sec,
       autoPauseEasy: row.auto_pause_easy !== 0,
       cpMode: row.cp_mode,
-      manualCpWatts: row.manual_cp_watts,
+      manualCpWatts: usableCpWatts(row.manual_cp_watts),
       timeZone: row.time_zone,
       zoneBoundariesPct: Arr.fromIterable(row.zone_boundaries_pct),
       changeSeq: row.change_seq,
@@ -808,63 +905,106 @@ const mergeSettings = (
   changeSeq,
 });
 
+/** Tells if a patch sets the time zone and no other value. */
+const isOnlyTimeZone = ({ timeZone, ...others }: StoredUpdateSettingsInput): boolean =>
+  timeZone !== undefined && Arr.every(Struct.keys(others), (key) => others[key] === undefined);
+
+/**
+ * Tells if the settings already hold a change, so nothing is left to write. A
+ * change from another number conflicts when it has other values. A time zone
+ * always writes, because it also fills the runs without one.
+ */
+const isStoredChange = (
+  current: StoredSettings,
+  patch: StoredUpdateSettingsInput,
+  baseChangeSeq: number,
+): Effect.Effect<boolean, PlanWriteError> => {
+  const holds = Equal.equals(current, mergeSettings(current, patch, current.changeSeq));
+  return holds || baseChangeSeq === current.changeSeq
+    ? Effect.succeed(holds && patch.timeZone === undefined)
+    : Effect.fail(
+        new PlanWriteError({
+          code: "conflict",
+          message: "The settings changed since this client read them. Read them again.",
+        }),
+      );
+};
+
+const writeSettings = <R>(
+  sql: UserStoreSql<R>,
+  next: StoredSettings,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const zoneBoundariesJson = yield* encodeJsonField(
+      ZoneBoundariesJsonSchema,
+      "updateSettings.zoneBoundaries",
+      next.zoneBoundariesPct,
+    );
+
+    yield* sql.exec(
+      `INSERT INTO user_settings (
+        id, distance_unit, power_display, temp_unit, power_smoothing_sec,
+        auto_pause_easy, cp_mode, manual_cp_watts, time_zone, zone_boundaries_pct, change_seq
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        distance_unit = excluded.distance_unit,
+        power_display = excluded.power_display,
+        temp_unit = excluded.temp_unit,
+        power_smoothing_sec = excluded.power_smoothing_sec,
+        auto_pause_easy = excluded.auto_pause_easy,
+        cp_mode = excluded.cp_mode,
+        manual_cp_watts = excluded.manual_cp_watts,
+        time_zone = excluded.time_zone,
+        zone_boundaries_pct = excluded.zone_boundaries_pct,
+        change_seq = excluded.change_seq`,
+      [
+        next.distanceUnit,
+        next.powerDisplay,
+        next.tempUnit,
+        next.powerSmoothingSec,
+        next.autoPauseEasy ? 1 : 0,
+        next.cpMode,
+        next.manualCpWatts,
+        next.timeZone,
+        zoneBoundariesJson,
+        next.changeSeq,
+      ],
+    );
+  });
+
 /**
  * Merges partial settings updates into the singleton `user_settings` row. A
  * patch with a time zone also gives that zone to each run without one.
+ * With a base change number, settings with another number and other values
+ * conflict, and a repeat of stored values writes nothing. The browser sends the
+ * time zone by itself, so a change of only the zone keeps the number.
  * `fill` holds the loads that the caller computed from the samples. The
  * write fails when the store changed after the caller read it.
  */
 export const updateSettings = <R>(
   sql: UserStoreSql<R>,
-  patch: StoredUpdateSettingsInput,
+  { baseChangeSeq, ...patch }: StoredUpdateSettingsInput,
   fill: ZoneFill | null = null,
 ): Effect.Effect<
   StoredSettings,
-  StaleZoneFillError | UserStoreError | UserStoreMigrationError,
+  PlanWriteError | StaleZoneFillError | UserStoreError | UserStoreMigrationError,
   R
 > =>
   sql.transaction(
     Effect.gen(function* () {
       const current = yield* getSettings(sql);
+      if (baseChangeSeq !== undefined && (yield* isStoredChange(current, patch, baseChangeSeq))) {
+        return current;
+      }
       const fillRuns =
         patch.timeZone === undefined ? [] : yield* freshFillRuns(sql, patch.timeZone, fill);
       const changeSeq = yield* incrementChangeSeq(sql);
-      const next = mergeSettings(current, patch, changeSeq);
-      const zoneBoundariesJson = yield* encodeJsonField(
-        ZoneBoundariesJsonSchema,
-        "updateSettings.zoneBoundaries",
-        next.zoneBoundariesPct,
+      const next = mergeSettings(
+        current,
+        patch,
+        isOnlyTimeZone(patch) ? current.changeSeq : changeSeq,
       );
-
-      yield* sql.exec(
-        `INSERT INTO user_settings (
-          id, distance_unit, power_display, temp_unit, power_smoothing_sec,
-          auto_pause_easy, cp_mode, manual_cp_watts, time_zone, zone_boundaries_pct, change_seq
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          distance_unit = excluded.distance_unit,
-          power_display = excluded.power_display,
-          temp_unit = excluded.temp_unit,
-          power_smoothing_sec = excluded.power_smoothing_sec,
-          auto_pause_easy = excluded.auto_pause_easy,
-          cp_mode = excluded.cp_mode,
-          manual_cp_watts = excluded.manual_cp_watts,
-          time_zone = excluded.time_zone,
-          zone_boundaries_pct = excluded.zone_boundaries_pct,
-          change_seq = excluded.change_seq`,
-        [
-          next.distanceUnit,
-          next.powerDisplay,
-          next.tempUnit,
-          next.powerSmoothingSec,
-          next.autoPauseEasy ? 1 : 0,
-          next.cpMode,
-          next.manualCpWatts,
-          next.timeZone,
-          zoneBoundariesJson,
-          changeSeq,
-        ],
-      );
+      yield* writeSettings(sql, next);
       yield* fillRunZones(sql, fillRuns, next.timeZone, changeSeq, fill?.loads ?? []);
       if (next.cpMode !== current.cpMode || next.manualCpWatts !== current.manualCpWatts) {
         const today = localDateOf(yield* Clock.currentTimeMillis, next.timeZone);

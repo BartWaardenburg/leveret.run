@@ -4,7 +4,7 @@
  * 12 characters, so the plaintext leaves the API one time, in the create
  * response. Each tool call adds a row to `mcp_audit`.
  */
-import { InternalError } from "@leveret/contract/Errors";
+import { ConflictError, InternalError } from "@leveret/contract/Errors";
 import {
   MCP_TOKEN_PREFIX,
   type McpAuditEntry,
@@ -43,11 +43,16 @@ export interface McpTokenService {
     },
     InternalError
   >;
+  /** Creates a token. An identifier that is in use conflicts: the text of its token is gone. */
   readonly create: (
     userId: string,
     label: string,
     scopes: ReadonlyArray<McpScope>,
-  ) => Effect.Effect<{ readonly token: McpToken; readonly plaintext: string }, InternalError>;
+    clientId?: string,
+  ) => Effect.Effect<
+    { readonly token: McpToken; readonly plaintext: string },
+    ConflictError | InternalError
+  >;
   readonly revoke: (
     userId: string,
     tokenId: string,
@@ -128,6 +133,20 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
       return row ?? null;
     });
 
+  /** The error of a refused insert: a conflict when a token has the identifier. */
+  const createFailure = (
+    id: string,
+    error: unknown,
+  ): Effect.Effect<never, ConflictError | InternalError> =>
+    Effect.gen(function* () {
+      const rows = yield* sql
+        .query("SELECT id FROM mcp_tokens WHERE id = ?", [id])
+        .pipe(Effect.mapError(toInternal));
+      return yield* rows.length === 0
+        ? toInternal(error)
+        : new ConflictError({ message: `MCP token ${id} exists. The API cannot repeat its text.` });
+    });
+
   return {
     list: (userId) =>
       Effect.gen(function* () {
@@ -162,12 +181,12 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
         };
       }),
 
-    create: (userId, label, scopes) =>
+    create: (userId, label, scopes, clientId) =>
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
         const plaintext = `${MCP_TOKEN_PREFIX}${randomId()}`;
         const tokenHash = yield* sha256HexString(plaintext).pipe(Effect.mapError(toInternal));
-        const id = `mcp_${Str.slice(0, 16)(randomId())}`;
+        const id = clientId ?? `mcp_${Str.slice(0, 16)(randomId())}`;
         const uniqueScopes = Arr.dedupe(scopes);
         const scopesJson = yield* Schema.encodeUnknownEffect(ScopesJson)(uniqueScopes).pipe(
           Effect.mapError(toInternal),
@@ -186,7 +205,7 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
               params: [randomId(), userId, nowMs, id],
             },
           ])
-          .pipe(Effect.mapError(toInternal));
+          .pipe(Effect.catch((error) => createFailure(id, error)));
         return {
           plaintext,
           token: {

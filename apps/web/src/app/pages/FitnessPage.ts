@@ -33,7 +33,14 @@ import {
 import { mainPrediction, predictionGap, raceName } from "../prediction.ts";
 import { AppRoute } from "../routes.ts";
 import { effortEligibility } from "../runStats.ts";
-import { ariaFlag, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
+import {
+  ariaFlag,
+  loading,
+  oldBanner,
+  pageHeading,
+  readFailure,
+  unreadableNotice,
+} from "../view.ts";
 import {
   cpHistoryCard,
   type PowerDuration,
@@ -146,6 +153,7 @@ const recordCell = (
       record === null
         ? h.span.class("rr-fit-best-meta").children("No effort")
         : h.a
+            .key("run")
             .class("rr-fit-best-meta")
             .attr("data-new", fresh ? "true" : undefined)
             .attr("href", AppRoute.RunReview.href({ params: { runId: record.runId } }))
@@ -154,6 +162,7 @@ const recordCell = (
                 ? [h.b.key("new").children("New"), " ", dayMonthText(record.date)]
                 : weekdayText(record.date),
             ),
+      unreadableNotice(h, "time", distance.unreadableIds),
     );
 };
 
@@ -198,6 +207,7 @@ const recordsStrip = (
         .children(
           h.h2.class("rr-card-title").children("Best efforts"),
           h.span.class("rr-micro").children("Elapsed time PRs"),
+          unreadableNotice(h, "time", records.unreadableIds),
         ),
       distances.length === 0
         ? h.p.class("rr-muted", "rr-fit-bests-list").children("No efforts yet.")
@@ -295,6 +305,8 @@ interface Hero {
   readonly value: string;
   readonly unit: string | null;
   readonly detail: { readonly text: string; readonly tone: Tone } | null;
+  /** The runs with a critical power that the server could not read. */
+  readonly unreadableIds?: ReadonlyArray<string> | undefined;
   readonly spark: ReadonlyArray<SparkPoint>;
   readonly color: string;
 }
@@ -324,6 +336,7 @@ const heroCell = <M>(h: Html.H<M>, hero: Hero) =>
                 .class("rr-fit-hero-detail")
                 .attr("data-tone", hero.detail.tone)
                 .children(hero.detail.text),
+          unreadableNotice(h, "criticalPower", hero.unreadableIds),
         ),
       hero.spark.length === 0
         ? null
@@ -372,6 +385,7 @@ const heroCard = <M>(
       value: active === null ? "-" : numberText(active.watts),
       unit: active === null ? null : "W",
       detail: active === null ? null : cpHeroDetail(active.source, newest),
+      unreadableIds: value.unreadableCpIds,
       spark: cpSparkPoints(cpByDay(days, value.cpHistory)),
       color: palette.ink,
     },
@@ -606,6 +620,7 @@ const report = (
     .class("rr-fit-body")
     .children(
       heroCard(h, value, days, active, newestRow),
+      unreadableNotice(h, "run", value.unreadableIds),
       days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
       dailyTable(h, days),
       h.div
@@ -615,7 +630,10 @@ const report = (
             h,
             rows,
             { efforts, checks, hasRuns: runs.length > 0 },
-            racePrediction(h, state.prediction, state.settings?.distanceUnit ?? "km"),
+            h.div.children(
+              unreadableNotice(h, "setting", shownValue(state.prediction)?.unreadableCpDates),
+              racePrediction(h, state.prediction, state.settings?.distanceUnit ?? "km"),
+            ),
           ),
           h.div
             .class("rr-fit-side")

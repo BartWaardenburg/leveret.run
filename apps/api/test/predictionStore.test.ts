@@ -439,8 +439,8 @@ describe("migration 11", () => {
       expect(yield* currentTables(old)).toEqual(yield* currentTables(current));
       const report = yield* getFitnessReport(current);
       expect(report.latestWPrimeJoules).toBeCloseTo(15_000, -3);
-      expect(yield* getFitnessReport(old)).toEqual(report);
-      expect(yield* getFitnessReport(old)).toEqual(report);
+      expect(yield* getFitnessReport(old)).toEqual({ ...report, changeSeq: expect.any(Number) });
+      expect(yield* getFitnessReport(old)).toEqual({ ...report, changeSeq: expect.any(Number) });
       expect((yield* getRun(old, "run-0"))?.isRace).toBe(false);
     }),
   );

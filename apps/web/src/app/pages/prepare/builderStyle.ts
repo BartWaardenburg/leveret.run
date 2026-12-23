@@ -1,9 +1,9 @@
 /**
  * The page rules of the route builder and the GPX export dialog. At
  * 1440 px the map and the strip fill the left column and the inspector is
- * 340 px wide on the right. The toolbar holds the top left corner, the
- * legend the top right corner, and the zoom buttons the bottom right
- * corner above the status and the attribution. Under 720 px the page is
+ * 340 px wide on the right. The toolbar holds the top left corner and the
+ * legend the top right corner. Without space for both, the legend goes below
+ * the toolbar. The zoom buttons hold the bottom right corner above the status and the attribution. Under 720 px the page is
  * one column, the toolbar scrolls sideways, and every target is 44 px or more.
  */
 
@@ -19,13 +19,15 @@ export const builderStyle = `
 .rr-builder-host { position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: 12px; }
 .rr-builder-host:focus-visible { outline: 2px solid var(--color-olive); outline-offset: -2px; }
 .rr-builder-host:focus-visible::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid var(--color-deep-heather); box-shadow: 0 0 0 4px #FFFFFFB3; }
-.rr-builder-toolbar { position: absolute; top: 16px; left: 16px; z-index: 2; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: var(--color-surface); box-shadow: ${PANEL_SHADOW}; max-width: calc(100% - 32px); overflow-x: auto; }
+.rr-builder-panels { position: absolute; top: 16px; left: 16px; right: 16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; pointer-events: none; }
+.rr-builder-panels > * { pointer-events: auto; }
+.rr-builder-toolbar { display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: var(--color-surface); box-shadow: ${PANEL_SHADOW}; max-width: 100%; box-sizing: border-box; overflow-x: auto; }
 .rr-builder-toolbar button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--color-ink); font: 500 12px/16px Figtree, system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
 .rr-builder-toolbar button:hover:not(:disabled) { background: var(--color-well); }
 .rr-builder-toolbar button[aria-pressed="true"] { background: var(--color-deep-olive); color: var(--color-paper); }
 .rr-builder-toolbar button:disabled { color: var(--color-tick); cursor: default; }
 .rr-builder-toolbar button:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 1px; }
-.rr-builder-legend { position: absolute; top: 16px; right: 16px; z-index: 2; padding: 10px 14px; border-radius: 10px; background: var(--color-surface); box-shadow: ${PANEL_SHADOW}; }
+.rr-builder-legend { margin-left: auto; padding: 10px 14px; border-radius: 10px; background: var(--color-surface); box-shadow: ${PANEL_SHADOW}; }
 .rr-builder-legend ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12px; }
 .rr-builder-legend li { display: flex; align-items: center; gap: 8px; }
 .rr-builder-legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; background: var(--color-deep-olive); }
@@ -82,7 +84,8 @@ export const builderStyle = `
 @media (max-width: 720px) {
   .rr-builder { grid-template-columns: minmax(0, 1fr); }
   .rr-builder-stage { height: min(60vh, 420px); }
-  .rr-builder-toolbar { left: 8px; right: 8px; top: 8px; max-width: none; flex-wrap: nowrap; }
+  .rr-builder-panels { left: 8px; right: 8px; top: 8px; }
+  .rr-builder-toolbar { flex: 1 1 100%; }
   .rr-builder-toolbar button { min-height: 44px; }
   .rr-builder-legend { display: none; }
   .rr-builder-stage .rr-map-zoom { right: 8px; }

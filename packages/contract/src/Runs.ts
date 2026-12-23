@@ -122,6 +122,8 @@ export const RunSummary = Schema.Struct({
    * with the goal race of the plan. The back-test of the prediction uses it.
    */
   isRace: Schema.optionalKey(Schema.Boolean),
+  /** Tells if the runner chose `isRace` or if it follows the goal race. */
+  raceMark: Schema.optionalKey(Schema.Literals(["automatic", "chosen"])),
   /** The scheduled run that this run completed. */
   scheduledRunId: Schema.optionalKey(EntityId),
   /** The calendar day of the start in `timeZone`. */
@@ -145,6 +147,8 @@ export const UpdateRunRequest = Schema.Struct({
   surface: Schema.optional(Schema.NullOr(RunSurface)),
   /** The choice of the runner. It holds after each later change of the goal or the run. */
   isRace: Schema.optional(Schema.Boolean),
+  /** Removes the choice of the runner, so the goal race decides. With `isRace` it gives 400. */
+  raceMark: Schema.optionalKey(Schema.Literal("automatic")),
   /**
    * The `changeSeq` of the run that the edit starts from. Another stored
    * number conflicts. An absent value writes on each stored run.
@@ -197,6 +201,12 @@ export const RunStepResult = Schema.Struct({
   plannedDistanceM: NullableNumber,
   plannedMinPowerW: NullableNumber,
   plannedMaxPowerW: NullableNumber,
+  /** The target of a step on heart rate. Absent for each other step. */
+  plannedMinHeartRateBpm: Schema.optionalKey(Schema.Finite),
+  plannedMaxHeartRateBpm: Schema.optionalKey(Schema.Finite),
+  /** The target of a step on pace, in seconds for each kilometer. Absent for each other step. */
+  plannedMinPaceSecPerKm: Schema.optionalKey(Schema.Finite),
+  plannedMaxPaceSecPerKm: Schema.optionalKey(Schema.Finite),
   inTargetPct: NullableNumber,
 }).annotate({ identifier: "RunStepResult" });
 
@@ -354,6 +364,18 @@ export const FitnessReportDocument = Schema.Struct({
   latestWPrimeJoules: Schema.optionalKey(Schema.Finite),
   series: Schema.Array(FitnessDailyPoint),
   cpHistory: Schema.Array(CpHistoryEntry),
+  /** The runs whose load or day the server could not read. `series` can lack their load. */
+  unreadableIds: UnreadableIds,
+  /**
+   * The runs whose critical power or power curve the server could not read.
+   * `latestCpWatts` can come from an earlier run.
+   */
+  unreadableCpIds: UnreadableIds,
+  /**
+   * The change number of the store at this read. Another number in another
+   * answer tells that the account changed between them.
+   */
+  changeSeq: Schema.optionalKey(Schema.Int),
 }).annotate({ identifier: "FitnessReportDocument" });
 
 export type FitnessReportDocument = typeof FitnessReportDocument.Type;

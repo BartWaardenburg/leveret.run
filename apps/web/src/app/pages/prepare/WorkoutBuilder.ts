@@ -1074,7 +1074,7 @@ const deleteSheet = (h: Html.H<BuilderMessage>, open: boolean, name: string) =>
 const savedList = (result: AsyncResult.AsyncResult<WorkoutListDocument, unknown>): SavedList => {
   const list = shownValue(result);
   if (list !== null) {
-    return { _tag: "Loaded", workouts: list.workouts };
+    return { _tag: "Loaded", workouts: list.workouts, unreadableIds: list.unreadableIds };
   }
   return AsyncResult.isFailure(result) ? { _tag: "Failed" } : { _tag: "Loading" };
 };

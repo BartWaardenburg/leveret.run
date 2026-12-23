@@ -553,10 +553,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .createStretch(id, input)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       getSettings: (userId) =>
         userStores
           .getByName(userId)
@@ -579,9 +576,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .updateSettings(patch, fill)
           .pipe(
             Effect.mapError((error) =>
-              Schema.is(StaleZoneFillError)(error)
-                ? error
-                : new InternalError({ message: String(error) }),
+              Schema.is(StaleZoneFillError)(error) ? error : planStoreFailure(error),
             ),
             Effect.provideContext(context),
           ),

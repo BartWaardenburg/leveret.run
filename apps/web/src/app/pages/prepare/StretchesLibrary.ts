@@ -48,8 +48,8 @@ import {
 } from "../../leveret.ts";
 import { keptForm } from "../../forms.ts";
 import { Writer } from "../../pageUser.ts";
-import { send, writerOf } from "../../write.ts";
-import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
+import { attemptAfter, attemptOf, isRepeat, MakeId, send, writerOf } from "../../write.ts";
+import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
 /** The text fields of the new stretch form, and the unit of the distance. */
@@ -80,6 +80,7 @@ const StretchesMessage = UiSchema.TaggedEnum({
   ClosedForm: {},
   UpdatedField: { field: FormField, text: Schema.String },
   SubmittedForm: {},
+  NamedStretch: { id: Schema.String, content: CreateStretchRequest },
   SavedStretch: { name: Schema.String },
   ChoseStretch: { stretchId: Schema.String },
   FailedStretch: { reason: Schema.String },
@@ -87,17 +88,20 @@ const StretchesMessage = UiSchema.TaggedEnum({
 
 type StretchesMessage = typeof StretchesMessage.Type;
 
+/** A new stretch that the runner sent. */
+const StretchCreate = attemptOf(CreateStretchRequest);
+
 /** Saves one Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStretch", {
-  args: { writer: Writer, payload: CreateStretchRequest },
+  args: { writer: Writer, attempt: StretchCreate },
   success: StretchesMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, payload }) =>
-        send(writer, client.stretches.create({ payload }), {
+      return ({ writer, attempt: { id, content } }) =>
+        send(writer, client.stretches.create({ payload: { ...content, id } }), {
           stored: ({ stretch }) => StretchesMessage.SavedStretch({ name: stretch.name }),
           refused: (reason) => StretchesMessage.FailedStretch({ reason }),
         });
@@ -940,6 +944,8 @@ export const StretchesLibrary = Html.component({
     state: FormState,
     saved: Schema.NullOr(Schema.String),
     chosen: Schema.NullOr(Schema.String),
+    /** The last stretch that the form sent. */
+    attempt: Schema.NullOr(StretchCreate),
   }),
   message: StretchesMessage,
   restore: (model) => ({ ...model, state: keptForm(model.state) }),
@@ -950,7 +956,13 @@ export const StretchesLibrary = Html.component({
   },
 })
   .make({
-    init: () => ({ form: emptyForm("km"), state: FormState.Closed(), saved: null, chosen: null }),
+    init: () => ({
+      form: emptyForm("km"),
+      state: FormState.Closed(),
+      saved: null,
+      chosen: null,
+      attempt: null,
+    }),
     update: {
       OpenedForm: ($) =>
         $.evolve({
@@ -964,14 +976,30 @@ export const StretchesLibrary = Html.component({
       SubmittedForm: ($) =>
         submitForm($.model.state, stretchRequest($.model.form), {
           ignore: () => $.evolve({}),
-          send: (request) =>
-            $.evolve({ state: FormState.Saving() }).run(
-              CreateStretch.make({ writer: writerOf($.props.userId), payload: request }),
-            ),
+          send: (content) => {
+            const next = $.evolve({ state: FormState.Saving() });
+            const { attempt } = $.model;
+            return isRepeat(attempt, content)
+              ? next.run(CreateStretch.make({ writer: writerOf($.props.userId), attempt }))
+              : next.run(
+                  MakeId.make().pipe(
+                    Command.map((id) => StretchesMessage.NamedStretch({ id, content })),
+                  ),
+                );
+          },
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
-      SavedStretch: ($, { name }) => $.evolve({ state: FormState.Closed(), saved: name }),
-      FailedStretch: ($, { reason }) => $.evolve({ state: FormState.Failed({ reason }) }),
+      NamedStretch: ($, { id, content }) =>
+        $.evolve({ attempt: () => ({ id, content }) }).run(
+          CreateStretch.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
+        ),
+      SavedStretch: ($, { name }) =>
+        $.evolve({ state: FormState.Closed(), saved: name, attempt: () => null }),
+      FailedStretch: ($, { reason }) =>
+        $.evolve({
+          state: FormState.Failed({ reason }),
+          attempt: (attempt) => attemptAfter(attempt, reason),
+        }),
       ChoseStretch: ($, { stretchId }) => $.evolve({ chosen: stretchId }),
     },
     view: (h, model) =>
@@ -983,6 +1011,8 @@ export const StretchesLibrary = Html.component({
             ? null
             : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
           oldBanner(h, [h.queries.stretches, h.queries.routes, h.queries.settings]),
+          unreadableNotice(h, "stretch", shownValue(h.queries.stretches)?.unreadableIds),
+          unreadableNotice(h, "attempt", shownValue(h.queries.stretches)?.incompleteIds),
           unsavedChanges(
             h,
             h.props.shown &&

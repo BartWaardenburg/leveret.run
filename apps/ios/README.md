@@ -143,7 +143,8 @@ A list of the server names each item that the server could not read in `unreadab
 
 - `ListAnswer` in `swift/LeveretCore` keeps the item that the phone has. An absent item without a name is deleted.
 - The offline map of an unreadable route stays, also when the phone does not have the route.
-- `GET /prepared-runs` and `GET /runs/next` do not name the items that they leave out. `UnreadablePlanItems` takes these runs and routes from the earlier document, so the watch keeps them.
+- The phone takes the names of the unreadable runs and routes for the watch from the lists. `UnreadablePlanItems` takes these runs and routes from the earlier document, so the watch keeps them. The phone does not use the names in `GET /prepared-runs`.
+- `ApiAnswerTests` reads the stored answers of each endpoint that the phone uses. An unknown key in an answer is no failure.
 - `ScheduledWindow` keeps an unreadable run of another week until the server answers for its day without its name.
 - A good read or write of one item removes its name.
 - `incompleteIds` names a run with a best power or a step that the server could not read. The phone keeps the best powers and the steps that it knows for the same recorded range, and shows `Incomplete`.

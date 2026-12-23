@@ -27,6 +27,7 @@ import { unsavedChanges } from "../../leaveGuard.ts";
 import { GetPlan, LeveretClient, PlanTag, ScheduleTag } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
 import { NO_ANSWER, send, writerOf } from "../../write.ts";
+import { unreadableNotice } from "../../view.ts";
 import { PHASE_NAMES } from "../../plan.ts";
 import { AppRoute } from "../../routes.ts";
 import { distanceNumber } from "../../units.ts";
@@ -311,6 +312,10 @@ const changedNotice = (
     ? null
     : h.p.attr("role", "alert").class("rr-alert").children("Changed elsewhere");
 
+/** The difference that a state of the dialog holds, or `null`. */
+const responseOf = (generation: Generation): GeneratePlanResponse | null =>
+  "response" in generation ? generation.response : null;
+
 /** The content of the dialog for its state. */
 const dialogBody = (
   h: Html.H<GenerateMessage>,
@@ -503,6 +508,7 @@ export const GenerateCard = Html.component({
                   .class("rr-dialog-body")
                   .children(
                     h.h2("Plan change"),
+                    unreadableNotice(h, "run", responseOf(generation)?.unreadableIds),
                     dialogBody(h, generation, { saved, unit }),
                     dialogActions(h, generation, saved),
                   )
