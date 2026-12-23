@@ -187,6 +187,91 @@ The phone shows `On Watch` and `Route on Watch` only after the watch reports tha
 
 After a sign-out, the phone sends a context with an empty `accountId`. The watch then removes the prepared runs and the routes of the account.
 
+## Simulators
+
+One simulator runs on the Mac at a time. This rule applies to the phone and the watch, and to each session and worktree on the Mac. A booted simulator uses some gigabytes of memory, and two or three of them next to a build fill the memory and the swap.
+
+Boot a simulator only through the guard, from the root of the repository:
+
+```sh
+node scripts/sim-run.mjs --device leveret-playtest-watch -- \
+  xcrun simctl io {udid} screenshot /tmp/watch.png
+```
+
+The guard does these steps:
+
+1. It takes the lock `~/Library/Caches/leveret/sim.lock`, a kernel file lock of `lockf`. A second run stops with exit code 75 while a run holds the lock.
+2. It refuses to boot when another simulator is booted, when macOS reports memory pressure, when less than 15% of the memory is free, or when the load is above 1.5 for each core. It also refuses when it cannot read one of these values.
+3. It boots the simulator one time and waits until the boot is complete. A failed boot ends the run.
+4. It runs the command. The command gets `LEVERET_SIM_UDID` and `LEVERET_SIM_NAME`, and the guard replaces `{udid}` and `{name}` in the arguments.
+5. It shuts the simulator down, also after a failed command, `Ctrl-C`, `SIGTERM` or `SIGHUP`. It reads the list of simulators to confirm the shutdown. Then it frees the lock.
+
+A signal during the boot stops the boot, and the command does not start.
+
+The guard ends with a failure when a shutdown, a delete or the list of simulators fails, also after a good command. `sim.lock.json` in the same directory then stays. This holder file names the simulator and the command of the run, and the next run completes the cleanup before it boots.
+
+After `SIGKILL` of the guard:
+
+- The command of the killed run keeps the lock until it ends. `node scripts/sim-run.mjs stop` ends that command.
+- The next run shuts down the simulator that the holder file names.
+- The guard refuses a lock directory that another user can write, and a holder file that is a link or that another user can write. The holder file names a process group to end and a simulator to delete.
+- The next run deletes a simulator only when its name in the list of simulators is the temporary name of the killed run (`leveret-sim-tmp-<pid>-<random>`).
+
+Rules:
+
+- Do not call `xcrun simctl boot`, and do not run an `xcodebuild` test action outside the guard. The Bash hook of Claude Code blocks the two. Other hosts have no hook, so follow the rule by hand.
+- Do not start a simulator in a loop. Exit code 75 means that the Mac is busy: wait, then run the guard again.
+- Check watch sizes one after the other. Give each size its own `--device`:
+
+  ```sh
+  node scripts/sim-run.mjs --device leveret-pages-40 --device leveret-pages-49 -- \
+    sh -c 'xcrun simctl io "$LEVERET_SIM_UDID" screenshot "/tmp/$LEVERET_SIM_NAME.png"'
+  ```
+
+  The guard shuts down the first size before it boots the next one. A failed command stops the sequence.
+- Use `--temp '<device type>'` for a simulator that the run does not need afterwards. The guard creates it and deletes it after the run.
+- For a tool that drives the simulator in more than one step, hold the simulator in the background. Point the tool at the same simulator, then stop the run:
+
+  ```sh
+  node scripts/sim-run.mjs --device leveret-playtest-phone --hold 900 &
+  node scripts/sim-run.mjs stop
+  ```
+
+  `--hold` shuts the simulator down after the given seconds when no `stop` comes.
+- `node scripts/sim-run.mjs status` shows the holder of the lock and each booted simulator. Without a holder of the lock, `stop` shuts down all simulators. `stop` fails when it cannot signal the holder.
+- A command that leaves a process in the background keeps the lock until that process ends.
+- Build the app before the run, with a `generic/platform=... Simulator` destination. A build needs no booted simulator.
+
+The limits come from the environment: `LEVERET_SIM_MAX_LOAD_PER_CORE`, `LEVERET_SIM_MIN_FREE_PERCENT` and `LEVERET_SIM_BOOT_TIMEOUT_S`. `--timeout <seconds>` sets the limit of the command, with a default of 1800.
+
+### Memory of one simulator
+
+macOS 27.2 with a version 27 simulator runtime does not share the dyld cache between the processes of a simulator. Each process then holds its own copy, and the simulator uses about 4 times the usual memory. A stock Apple Watch SE 3 simulator with watchOS 27.3 measured 5.3 GB on macOS 27.2. macOS 27.3 corrects this, so update macOS first. `simslim measure <udid>` prints a warning when a booted simulator has the problem.
+
+### Fewer simulator daemons (optional)
+
+[simslim](https://github.com/MobAI-App/simslim) turns off the background daemons of one simulator that an app under test does not use. It writes only `disabled.plist` of that simulator in `/private/var/tmp/com.apple.CoreSimulator.SimDevice.<udid>/`. It needs no `sudo`, and it does not change Xcode or a runtime. `simslim off <udid>` puts the simulator back.
+
+The gain on one Apple Watch SE 3 simulator with watchOS 27.3, 45 seconds after the boot, one run each on macOS 27.2:
+
+| Simulator | Processes | Memory |
+| --- | --- | --- |
+| Stock | 176 | 5.3 GB |
+| With the Leveret profile | 113 | 3.6 GB |
+
+`apps/ios/simslim.json` is the profile for Leveret. It keeps the daemons of HealthKit, the watch link, widgets and Live Activities, App Intents, associated domains, and the Apple Account and Keychain services that passkeys use. `simslim` never turns off `locationd` or the test daemons.
+
+1. Install it one time: `brew install mobai-app/tap/simslim`. The profile is checked with version 0.19.0.
+2. Add `--slim` to a run of the guard. The guard applies the profile before the boot:
+
+   ```sh
+   node scripts/sim-run.mjs --device leveret-playtest-watch --slim -- <command>
+   ```
+
+3. To put a simulator back, run `simslim off <udid>`.
+
+Do not start `simslim watch` or its Homebrew service. It changes each simulator on the Mac, also the simulators of other projects.
+
 ## Build
 
 Run these commands from the root of the repository. They need no signing team.
@@ -204,7 +289,7 @@ A device build needs a paid team. Automatic signing then adds the App Group, Ass
 
 ## Test
 
-`LeveretTests` runs `LeveretPhoneModel` against a fake server in memory. Each test gives the store its own transport, Keychain, folders, user defaults, clock and network state. During the tests, the app itself starts no session and no link. The command is in `docs/development/quality-gates.md`.
+`LeveretTests` runs `LeveretPhoneModel` against a fake server in memory. Each test gives the store its own transport, Keychain, folders, user defaults, clock and network state. During the tests, the app itself starts no session and no link. The command is in `docs/development/quality-gates.md`. It runs through the guard of the "Simulators" section.
 
 The other logic lives in the Swift packages. Run their tests with Swift Testing:
 

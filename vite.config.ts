@@ -82,8 +82,11 @@ export default defineConfig({
         // Standalone Node scripts run in hooks and CI using only Node built-ins without Effect.
         files: ["scripts/**/*.mjs"],
         rules: {
+          "effecttsgo/async-function": "off",
           "effecttsgo/global-console": "off",
           "effecttsgo/global-json": "off",
+          "effecttsgo/global-timers": "off",
+          "effecttsgo/new-promise": "off",
           "effecttsgo/node-builtin-import": "off",
           "effecttsgo/prefer-effect-array": "off",
           "effecttsgo/prefer-effect-record": "off",

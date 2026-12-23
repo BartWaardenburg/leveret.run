@@ -42,6 +42,7 @@ pnpm verify:full
 - `pnpm generate:agent-adapters`: regenerate `.claude/` and `.codex/` after changing `.agents/`.
 - `pnpm tokens:write`: write the CSS and Swift token files and `apps/ios/Leveret/Resources/leveret-map-style.json` after a change to `packages/tokens/src/tokens.ts` or `packages/tokens/src/mapStyle.ts`. Commit them with the change.
 - `pnpm ui:vectors:write`: write the shared geometry vectors in `packages/ui/vectors/` after a deliberate change to the chart geometry. The Swift charts read the same files.
+- `node scripts/sim-run.mjs status`: show the holder of the simulator lock and each booted simulator. `node scripts/sim-run.mjs stop` ends the run of the holder, or shuts down all simulators when no run holds the lock.
 - `pnpm env:scan`: run `varlock scan` against `.env.schema`.
 - `pnpm stack:dev`: start `alchemy dev` through Varlock with local state. The web Worker runs on `http://localhost:1338`, the origin of `WEBAUTHN_ORIGIN` in `.env.schema`. When that port is busy, Alchemy takes another port and the API refuses passkeys. Stop the process on the port, or set `WEBAUTHN_ORIGIN` to the printed web URL.
 - `tooling/dev-without-credentials.sh --stage <name>`: run `alchemy dev` without Cloudflare credentials. It takes `WEBAUTHN_ORIGIN` from `.env.schema` when the environment does not set it.
@@ -57,11 +58,12 @@ pnpm verify:full
 - The tests of the phone app. They need Xcode 27.3 and an iOS simulator, and they run the store against a fake server:
 
   ```bash
-  xcodebuild test -project apps/ios/Leveret.xcodeproj -scheme Leveret \
-    -destination 'platform=iOS Simulator,name=iPhone 17e' -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+  node scripts/sim-run.mjs --device 'iPhone 17e' -- sh -c 'xcodebuild test \
+    -project apps/ios/Leveret.xcodeproj -scheme Leveret -destination "platform=iOS Simulator,id=$LEVERET_SIM_UDID" \
+    -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO > /tmp/leveret-xcode.log 2>&1'
   ```
 
-  Boot the simulator first. If you do not, `xcodebuild` boots it and shuts it down in each run.
+  `scripts/sim-run.mjs` boots the simulator, runs the command, and shuts the simulator down. It allows one booted simulator on the Mac. The rules are in the "Simulators" section of `apps/ios/README.md`.
 
 The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
 

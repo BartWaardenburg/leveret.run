@@ -1,0 +1,6 @@
+{
+  "name": "leveret",
+  "description": "Keeps the services that Leveret uses: HealthKit, the watch link, widgets and Live Activities, App Intents, passkeys and the Keychain.",
+  "except": ["health", "connectivity", "messaging", "widgets", "web", "icloud"],
+  "keep": ["com.apple.linkd"]
+}
