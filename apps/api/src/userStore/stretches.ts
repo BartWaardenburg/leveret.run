@@ -98,11 +98,12 @@ export const decodeStretchAttempt = (raw: SqlRow): Effect.Effect<StretchAttempt,
 const ATTEMPTS = `SELECT a.* FROM stretch_attempts a LEFT JOIN runs r ON r.id = a.run_id`;
 const ATTEMPT_ORDER = `ORDER BY a.date DESC, r.started_at DESC, a.start_sec DESC, a.change_seq DESC`;
 
+/** The state of the search. A source without GPS gives no line, and waits for its elevation profile. */
 const matchingOf = (row: RawStretch, isPending: boolean): StretchMatching => {
-  if (row.line === null) {
-    return "none";
+  if (isPending) {
+    return "pending";
   }
-  return isPending ? "pending" : "done";
+  return row.line === null ? "none" : "done";
 };
 
 const storedStretchOf = (

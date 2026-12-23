@@ -14,6 +14,9 @@ const PROFILE_POINTS = 101;
 /** The longest way without an altitude that a profile bridges, in metres. */
 const PROFILE_GAP_M = 50;
 
+/** The shortest radius of a mean, in metres. Nearer to an end, rounding would decide the mean. */
+const MIN_RADIUS_M = 1;
+
 /** The part of the way that a profile can bridge at one place. */
 const PROFILE_GAP_SHARE = 0.1;
 
@@ -57,43 +60,68 @@ const samplesIn = (
   return { fromM, toM, samples };
 };
 
-/** The longest way between two known altitudes, or between one and an end. */
-const longestGapM = (samples: ReadonlyArray<ProfileSample>, fromM: number, toM: number): number => {
+/** The longest way between two known altitudes. */
+const longestGapM = (samples: ReadonlyArray<ProfileSample>): number => {
   let gap = 0;
-  let last = fromM;
+  let last = samples[0]?.distanceM ?? 0;
   for (const { distanceM } of samples) {
     gap = Math.max(gap, distanceM - last);
     last = distanceM;
   }
-  return Math.max(gap, toM - last);
+  return gap;
 };
 
 /**
- * The mean elevation of the samples around a place. The space is equal on both
- * sides, so a slope does not change the value, and an end keeps its own height.
+ * The area under the straight lines between the samples, from the first sample
+ * to each one.
  */
-const meanAround = (
-  samples: ReadonlyArray<ProfileSample>,
-  centerM: number,
-  radiusM: number,
-): number | null => {
+const areasOf = (samples: ReadonlyArray<ProfileSample>): ReadonlyArray<number> => {
+  const areas: Array<number> = [];
   let total = 0;
-  let count = 0;
-  for (const { distanceM, elevationM } of samples) {
-    if (Math.abs(distanceM - centerM) <= radiusM) {
-      total += elevationM;
-      count += 1;
+  let last = samples[0];
+  for (const sample of samples) {
+    if (last !== undefined) {
+      const wayM = sample.distanceM - last.distanceM;
+      total += (wayM * (sample.elevationM + last.elevationM)) / 2;
     }
+    areas.push(total);
+    last = sample;
   }
-  return count === 0 ? null : total / count;
+  return areas;
+};
+
+/** The area under the lines from the first sample to `atM`. */
+const areaTo = (
+  samples: ReadonlyArray<ProfileSample>,
+  areas: ReadonlyArray<number>,
+  atM: number,
+): number => {
+  let index = 0;
+  while (index + 1 < samples.length && (samples[index + 1]?.distanceM ?? Infinity) <= atM) {
+    index += 1;
+  }
+  const from = samples[index];
+  const to = samples[index + 1];
+  const area = areas[index] ?? 0;
+  if (from === undefined || to === undefined) {
+    return area;
+  }
+  const wayM = atM - from.distanceM;
+  const slope = (to.elevationM - from.elevationM) / (to.distanceM - from.distanceM);
+  return area + wayM * (from.elevationM + (slope * wayM) / 2);
 };
 
 const tenths = (value: number): number => Math.round(value * 10) / 10;
 
 /**
- * The elevation profile of a time range of a run, smoothed over 40 m, from the
- * start of the range. `null` when the samples do not give the altitude of the
- * whole range: no altitude, no distance, or a gap over 50 m and over 10% of the way.
+ * The elevation profile of a time range of a run, with distances from the
+ * start of the range. Each value is the mean over 40 m of the straight lines
+ * between the samples, so a gap keeps its slope. The space is equal on both
+ * sides of a value, so an end keeps its own height.
+ *
+ * `null` when the samples do not give the altitude of the whole range: no
+ * altitude, no distance, an end without altitude for more than 20 m, or a gap
+ * over 50 m and over 10% of the way.
  */
 export const stretchProfile = (
   columns: ProfileColumns,
@@ -105,19 +133,25 @@ export const stretchProfile = (
   if (first === undefined || last === undefined || last.distanceM <= first.distanceM) {
     return null;
   }
+  const startM = first.distanceM - fromM;
   const limitM = Math.max(PROFILE_GAP_M, (toM - fromM) * PROFILE_GAP_SHARE);
-  if (longestGapM(samples, fromM, toM) > limitM) {
+  if (Math.max(startM, toM - last.distanceM) > PROFILE_STEP_M || longestGapM(samples) > limitM) {
     return null;
   }
   const { distanceM, elevationM } = resampleProfile(samples, PROFILE_STEP_M, PROFILE_POINTS);
   const spanM = last.distanceM - first.distanceM;
+  const areas = areasOf(samples);
   const smooth: Array<number> = [];
+  const places: Array<number> = [];
   for (const [index, alongM] of distanceM.entries()) {
     const radiusM = Math.min(PROFILE_STEP_M, alongM, spanM - alongM);
-    const mean = meanAround(samples, first.distanceM + alongM, Math.max(0, radiusM));
-    smooth.push(mean === null ? (elevationM[index] ?? first.elevationM) : tenths(mean));
+    const centerM = first.distanceM + alongM;
+    const area =
+      areaTo(samples, areas, centerM + radiusM) - areaTo(samples, areas, centerM - radiusM);
+    places.push(tenths(startM + alongM));
+    smooth.push(radiusM >= MIN_RADIUS_M ? tenths(area / (2 * radiusM)) : (elevationM[index] ?? 0));
   }
-  return { distanceM, elevationM: smooth };
+  return { distanceM: places, elevationM: smooth };
 };
 
 /** The kind of ground of a stretch. */
@@ -127,21 +161,23 @@ export type StretchTerrain = "climb" | "descent" | "flat" | "rolling";
  * The terrain of a stretch. A climb has a mean grade of 1% or more, and a
  * descent of -1% or less. A flat stretch has a mean grade inside these limits
  * and a gain below 1% of its distance. The rest goes up and down, so it is
- * rolling: a loop over a hill has a mean grade of 0 and is not flat.
+ * rolling: a loop over a hill has a mean grade of 0 and is not flat. `null`
+ * without a distance, because the grade then has no meaning.
  */
 export const stretchTerrain = (stretch: {
   readonly avgGradePct: number;
   readonly elevationGainM: number;
   readonly distanceM: number;
-}): StretchTerrain => {
+}): StretchTerrain | null => {
+  if (stretch.distanceM <= 0) {
+    return null;
+  }
   if (stretch.avgGradePct >= TERRAIN_GRADE_PCT) {
     return "climb";
   }
   if (stretch.avgGradePct <= -TERRAIN_GRADE_PCT) {
     return "descent";
   }
-  const isHilly =
-    stretch.distanceM > 0 &&
-    (stretch.elevationGainM / stretch.distanceM) * 100 >= TERRAIN_GRADE_PCT;
+  const isHilly = (stretch.elevationGainM / stretch.distanceM) * 100 >= TERRAIN_GRADE_PCT;
   return isHilly ? "rolling" : "flat";
 };

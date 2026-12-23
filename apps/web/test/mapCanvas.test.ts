@@ -1,4 +1,6 @@
 import { describe, expect, it, layer } from "@effect/vitest";
+import type { PersonalStretch } from "@leveret/contract/Stretches";
+import { encodePolyline } from "@leveret/models/Route";
 import { MAP_ATTRIBUTION } from "@leveret/tokens/mapStyle";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -16,7 +18,7 @@ import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
 import { MapData, MAX_MAP_POINTS, routeMapData, runMapData } from "../src/app/map/mapData.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { handleWebRequest } from "../src/app/webRoutes.ts";
-import { apiRoutes, gpsRoutes, gpsRun, prepareRoutes } from "./apiFake.ts";
+import { apiRoutes, gpsRoutes, gpsRun, prepareRoutes, sampleStretch } from "./apiFake.ts";
 import { chartHost, dragSlots } from "./chartInput.ts";
 
 /** The session cookie of the browser in these tests. */
@@ -159,6 +161,39 @@ describe("the review map with tiles", () => {
           (line) => line.role === "highlight",
         );
         expect(highlight._tag === "Some" ? highlight.value.coordinates.length : 0).toBe(76);
+      }),
+    );
+  });
+});
+
+describe("the stretch map with tiles", () => {
+  // The outline has two equal parts, and the stretch is 1.2 km, so its first kilometre ends in the second part.
+  const stretch: PersonalStretch = {
+    ...sampleStretch,
+    distanceM: 1200,
+    line: encodePolyline([
+      { lat: 52.358, lon: 4.868 },
+      { lat: 52.362, lon: 4.87 },
+      { lat: 52.366, lon: 4.868 },
+    ]),
+  };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/map/manifest": tilesAnswer,
+    "/routes": { status: 200, body: { version: 1, routes: [] } },
+    "/stretches": { status: 200, body: { version: 1, stretches: [stretch] } },
+  });
+
+  layer(appTest("/prepare", api.layer), { buildPerTest: true })("test host", (it) => {
+    it.effect("has the distance marks of its drawing without tiles", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Stretches" }));
+        const [mount] = yield* mapMounts;
+        const marks = Arr.filter(mount?.args.data.marks ?? [], ({ kind }) => kind === "distance");
+        expect(Arr.map(marks, ({ label }) => label)).toStrictEqual(["1"]);
+        expect(marks[0]?.lat).toBeCloseTo(52.364667, 4);
+        expect(marks[0]?.lon).toBeCloseTo(4.868667, 4);
       }),
     );
   });

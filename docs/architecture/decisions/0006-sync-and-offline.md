@@ -278,7 +278,7 @@ An attempt is a pass of a run over the line of a stretch ([0010](0010-models.md)
 - After 12 failed tries, or for a run whose samples are gone, the pair stays as `unreadable`. `GET /stretches` then names the stretch in `incompleteIds`.
 - The search of the source run also stores the elevation profile of the stretch ([0010](0010-models.md)). Migration 20 queues each source run again, so a stretch without a profile gets one. A stretch without a source run has no profile.
 - The search does not raise a `changeSeq`, so it never makes an edit of the runner conflict.
-- `matching` in the stretch tells the state: `none` (no line), `pending` or `done`. The web reads the list again every 5 seconds while a stretch is `pending`.
+- `matching` in the stretch tells the state: `pending` (a run waits), `none` (no line, and no run waits) or `done`. The web reads the list again every 5 seconds while a stretch is `pending`.
 
 Rejected: a search in the request, because 3 000 reads of samples do not fit in the limits of one request. Rejected: a queue or a workflow, because a second system can lose the agreement with the rows of the user store.
 

@@ -247,8 +247,8 @@ With drift, the positions do not always show on which side of the end the runner
 
 `packages/models/src/StretchProfile.ts` gives the elevation profile and the terrain of a stretch.
 
-- The profile comes from the altitude and the distance of the source run. It has a sample each 20 m, or 101 samples for a longer stretch, and each value is a mean over 40 m.
-- A range without altitude, or with a gap over 50 m and over 10% of the way, has no profile.
+- The profile comes from the altitude and the distance of the source run. It has a sample each 20 m, or 101 samples for a longer stretch, and each value is a mean over 40 m of the straight lines between the samples. A gap thus keeps its slope.
+- A range has no profile without altitude, or with a gap over 50 m and over 10% of the way. It also has none when an end has no altitude for more than 20 m.
 - The web filters on the terrain:
 
 | Terrain | Mean grade | Gain, part of the distance |
@@ -259,6 +259,7 @@ With drift, the positions do not always show on which side of the end the runner
 | Rolling | Between -1% and 1% | 1% or more |
 
 - The limit of 1% is a choice, not a measured value. The filter has `All`, `Climbs` and `Flat`. A descent and a rolling stretch are only in `All`.
+- A stretch without a distance has no terrain, so it is only in `All`.
 - The terrain uses the grade and the gain that the stretch stores, so a stretch without a profile has a terrain too.
 
 ## Tests

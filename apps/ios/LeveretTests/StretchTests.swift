@@ -88,6 +88,40 @@ import Testing
         }
     }
 
+    /// The runner confirmed the delete of a stretch in use, so an archive on another device needs a new answer.
+    @Test func aStretchThatAnotherDeviceArchivedStays() async throws {
+        try await withItems { phone, server, _ in
+            let seen = try #require(phone.model.stretches.first)
+            #expect(phone.model.activeStretches.map(\.id) == ["hill"])
+            server.accounts["a"]?.stretches[0].archivedAt = 1_766_000_000_000
+            server.accounts["a"]?.stretches[0].changeSeq += 1
+
+            #expect(await !phone.model.deleteStretch(seen))
+            #expect(phone.model.errorMessage != nil)
+            #expect(server.accounts["a"]?.stretches.count == 1)
+            #expect(phone.model.stretches.first?.archivedAt == 1_766_000_000_000)
+            #expect(phone.model.activeStretches.isEmpty)
+
+            #expect(await phone.model.deleteStretch(try #require(phone.model.stretches.first)))
+            #expect(server.accounts["a"]?.stretches.isEmpty == true)
+        }
+    }
+
+    @Test func aStretchThatAnotherDeviceTookBackStays() async throws {
+        try await withPhone { phone, server in
+            var archived = Self.stretch()
+            archived.archivedAt = 1_766_000_000_000
+            server.accounts["a"]?.stretches = [archived]
+            await phone.signIn(as: "a")
+            let seen = try #require(phone.model.stretches.first)
+            #expect(phone.model.activeStretches.isEmpty)
+            server.accounts["a"]?.stretches[0].archivedAt = nil
+            server.accounts["a"]?.stretches[0].changeSeq += 1
+            #expect(await !phone.model.deleteStretch(seen))
+            #expect(phone.model.activeStretches.map(\.id) == ["hill"])
+        }
+    }
+
     @Test func thePhoneFollowsTheSearchUntilItsEnd() async throws {
         try await withPhone { phone, server in
             server.accounts["a"]?.stretches = [Self.stretch(.pending)]

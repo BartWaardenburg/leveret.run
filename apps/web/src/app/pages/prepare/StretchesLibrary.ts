@@ -166,6 +166,10 @@ const DELETE_STRETCH_BUTTON = Html.ref("StretchDelete", "button");
 const ARCHIVE_STRETCH_BUTTON = Html.ref("StretchArchive", "button");
 const KEEP_STRETCH_BUTTON = Html.ref("StretchKeep", "button");
 
+/** The control to focus when no stretch is left: the first field of the open form, or its button. */
+const emptyListFocus = (state: FormState) =>
+  state._tag === "Closed" ? focusWhenLost(NEW_STRETCH_BUTTON) : focusWhenLost(STRETCH_NAME_FIELD);
+
 /** A new stretch that the runner sent. */
 const StretchCreate = attemptOf(CreateStretchRequest);
 
@@ -1451,7 +1455,7 @@ export const StretchesLibrary = Html.component({
           notice: "Stretch deleted.",
           chosen: () => (shown === stretchId ? next : shown),
         }).run(
-          next === null ? focusWhenLost(NEW_STRETCH_BUTTON) : focusWhenLost(DELETE_STRETCH_BUTTON),
+          next === null ? emptyListFocus($.model.state) : focusWhenLost(DELETE_STRETCH_BUTTON),
         );
       },
       FailedDelete: ($, { stretchId, reason }) =>
@@ -1480,7 +1484,9 @@ export const StretchesLibrary = Html.component({
           action: (action) => endedAction(action, stretchId),
           notice: archived ? "Stretch archived." : "Stretch unarchived.",
           chosen: () => next,
-        }).run(focusWhenLost(next === null ? NEW_STRETCH_BUTTON : ARCHIVE_STRETCH_BUTTON));
+        }).run(
+          next === null ? emptyListFocus($.model.state) : focusWhenLost(ARCHIVE_STRETCH_BUTTON),
+        );
       },
       FailedArchive: ($, { stretchId, archived, reason }) =>
         $.evolve({

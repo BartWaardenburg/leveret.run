@@ -51,6 +51,8 @@ describe("stretchProfile", () => {
     ],
     ["no altitude at its end", run(200, (distanceM) => (distanceM > 700 ? null : 4))],
     ["no way", { elapsedSec: [0, 1, 2], distanceM: [0, 0, 0], altitudeM: [1, 2, 3] }],
+    ["no altitude in its first 100 m", run(200, (distanceM) => (distanceM < 100 ? null : 4))],
+    ["no altitude in its last 100 m", run(200, (distanceM) => (distanceM > 900 ? null : 4))],
     ["no distance", { elapsedSec: [0, 1], distanceM: [null, null], altitudeM: [1, 2] }],
     ["no sample", { elapsedSec: [], distanceM: [], altitudeM: [] }],
   ])("is unknown for a range with %s", (_, columns) => {
@@ -64,6 +66,33 @@ describe("stretchProfile", () => {
     );
     expect(profile?.elevationM.at(-1)).toBe(100);
   });
+
+  it("keeps the grade of a constant climb through a gap", () => {
+    const profile = stretchProfile(
+      run(200, (distanceM) => (distanceM > 400 && distanceM < 500 ? null : distanceM / 20)),
+      { startSec: 0, endSec: 200 },
+    );
+    const { distanceM = [], elevationM = [] } = profile ?? {};
+    const grades = Arr.map(Arr.range(1, distanceM.length - 1), (index) => {
+      const rise = (elevationM[index] ?? 0) - (elevationM[index - 1] ?? 0);
+      return (rise / ((distanceM[index] ?? 0) - (distanceM[index - 1] ?? 0))) * 100;
+    });
+    expect(grades).toHaveLength(50);
+    for (const grade of grades) {
+      expect(grade).toBeCloseTo(5, 6);
+    }
+  });
+
+  it("keeps each height at its own distance when the first altitude is late", () => {
+    const profile = stretchProfile(
+      run(200, (distanceM) => (distanceM < 15 ? null : distanceM / 5)),
+      { startSec: 0, endSec: 200 },
+    );
+    expect(profile?.distanceM[0]).toBe(15);
+    expect(profile?.elevationM[0]).toBe(3);
+    expect(profile?.distanceM.at(-1)).toBe(1000);
+    expect(profile?.elevationM.at(-1)).toBe(200);
+  });
 });
 
 describe("stretchTerrain", () => {
@@ -74,7 +103,8 @@ describe("stretchTerrain", () => {
     ["flat", { avgGradePct: 0.9, elevationGainM: 9, distanceM: 1000 }],
     ["flat", { avgGradePct: -0.9, elevationGainM: 0, distanceM: 1000 }],
     ["rolling", { avgGradePct: 0, elevationGainM: 10, distanceM: 1000 }],
-    ["flat", { avgGradePct: 0, elevationGainM: 0, distanceM: 0 }],
+    [null, { avgGradePct: 0, elevationGainM: 12, distanceM: 0 }],
+    [null, { avgGradePct: 4, elevationGainM: 12, distanceM: 0 }],
   ] as const)("is %s for %o", (terrain, stretch) => {
     expect(stretchTerrain(stretch)).toBe(terrain);
   });

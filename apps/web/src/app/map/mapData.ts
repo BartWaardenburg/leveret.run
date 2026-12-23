@@ -3,9 +3,16 @@
  * its mount, and the builders of that data from a run and from a saved route.
  */
 import type { MapRouteTone } from "@leveret/tokens/mapStyle";
-import { distanceMarks, type RoutePoint, type RouteTone } from "@leveret/ui/geometry/route";
-import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { cumulativeDistancesM } from "@leveret/models/Route";
+import {
+  distanceMarks,
+  distanceStep,
+  type RoutePoint,
+  type RouteTone,
+} from "@leveret/ui/geometry/route";
+import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /** The most points of all lines of one map. A longer run keeps every n-th sample. */
@@ -269,9 +276,79 @@ const highlightLines = (
   return lines;
 };
 
-/** The map of a saved route: one line in the route tone, the start and the finish. */
+interface GeoPosition {
+  readonly lat: number;
+  readonly lon: number;
+}
+
+/** A whole kilometre or mile on an outline: its place between the points `index - 1` and `index`. */
+export interface OutlineMark {
+  readonly distance: number;
+  readonly index: number;
+  readonly share: number;
+}
+
+/**
+ * The distance marks of a saved line, before its end. The distance along the
+ * outline is scaled to the saved distance, so the marks fall at its whole
+ * kilometres or miles.
+ */
+export const outlineMarks = (
+  points: ReadonlyArray<GeoPosition>,
+  distanceM: number,
+  unit: DistanceUnit,
+): ReadonlyArray<OutlineMark> => {
+  const along = cumulativeDistancesM(points);
+  const outline = along[along.length - 1] ?? 0;
+  if (outline <= 0 || distanceM <= 0) {
+    return [];
+  }
+  const total = distanceM / METRES_PER_UNIT[unit];
+  const step = distanceStep(total);
+  const marks: Array<OutlineMark> = [];
+  for (let distance = step; distance < total; distance += step) {
+    const target = (distance * outline) / total;
+    const index = Option.getOrElse(
+      Arr.findFirstIndex(along, (value) => value >= target),
+      () => 0,
+    );
+    const start = along[index - 1];
+    const end = along[index];
+    if (start !== undefined && end !== undefined && end > start) {
+      marks.push({ distance, index, share: (target - start) / (end - start) });
+    }
+  }
+  return marks;
+};
+
+/** The pins of the distance marks of a saved line. */
+const outlinePins = (
+  points: ReadonlyArray<GeoPosition>,
+  distanceM: number,
+  unit: DistanceUnit,
+): ReadonlyArray<Mark> =>
+  Arr.flatMap(outlineMarks(points, distanceM, unit), ({ distance, index, share }) => {
+    const from = points[index - 1];
+    const to = points[index];
+    return from === undefined || to === undefined
+      ? []
+      : [
+          {
+            kind: "distance" as const,
+            label: String(distance),
+            lon: from.lon + (to.lon - from.lon) * share,
+            lat: from.lat + (to.lat - from.lat) * share,
+          },
+        ];
+  });
+
+/**
+ * The map of a saved line: one line in the route tone, the start and the
+ * finish. With `length`, it also has a pin at each whole kilometre or mile.
+ */
 export const routeMapData = (
-  points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
+  points: ReadonlyArray<GeoPosition>,
+  length?: { readonly distanceM: number; readonly unit: DistanceUnit },
 ): MapData => {
   const positions = Arr.map(points, (point): Position => [point.lon, point.lat]);
   return {
@@ -279,7 +356,10 @@ export const routeMapData = (
       positions.length < MIN_LINE_POINTS
         ? []
         : [{ role: "line", tone: "route", coordinates: positions }],
-    marks: endMarks(positions),
+    marks: [
+      ...(length === undefined ? [] : outlinePins(points, length.distanceM, length.unit)),
+      ...endMarks(positions),
+    ],
     waypoints: [],
     bounds: boundsOf(positions),
   };

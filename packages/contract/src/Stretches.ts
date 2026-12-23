@@ -45,9 +45,9 @@ export const CreateStretchAttemptInput = Schema.Struct({
 export type CreateStretchAttemptInput = typeof CreateStretchAttemptInput.Type;
 
 /**
- * How far the search for attempts is.
+ * How far the search for attempts and for the elevation profile is.
  *
- * - `none`: the stretch has no line, so no run can match it.
+ * - `none`: the stretch has no line, so no run can match it, and no run waits.
  * - `pending`: some runs still wait for the search.
  * - `done`: the attempts are complete.
  */

@@ -262,6 +262,14 @@ describe("a stretch from a run", () => {
 
       const body = request("indoor", made.track);
       expect(yield* create(api, body)).toMatchObject({ matching: "none" });
+      yield* Effect.orDie(sql.exec("ALTER TABLE stretches DROP COLUMN elevation_profile"));
+      yield* Effect.orDie(sql.exec("ALTER TABLE stretches DROP COLUMN archived_at"));
+      yield* Effect.orDie(
+        sql.exec("UPDATE store_meta SET value = 19 WHERE key = 'schema_version'"),
+      );
+      expect((yield* api.only).matching).toBe("pending");
+      yield* api.search;
+      expect((yield* api.only).matching).toBe("none");
       const before = yield* attemptRows(sql);
       expect(before).toHaveLength(1);
       yield* trimRun(sql, "indoor", body.source.startSec + 20, 390);

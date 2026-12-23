@@ -212,6 +212,7 @@ final class LeveretPhoneModel {
     private var versions = AccountVersions()
     private(set) var shoes: [ShoeRecord] = []
     private(set) var routes: [RouteRecord] = []
+    /// All stretches, also the archived ones. A list shows ``activeStretches``.
     private(set) var stretches: [StretchRecord] = []
     private(set) var settings = SettingsRecord.defaults {
         didSet { predictionFactsDidChange() }
@@ -1946,7 +1947,11 @@ final class LeveretPhoneModel {
         }
     }
 
-    /// Deletes the stretch that the runner saw as `seen`. A stretch that another device renamed stays, and the conflict shows.
+    /// The stretches that are not in the archive.
+    var activeStretches: [StretchRecord] { stretches.filter { $0.archivedAt == nil } }
+
+    /// Deletes the stretch that the runner saw as `seen`. A stretch that another device renamed, archived or took back
+    /// stays, and the conflict shows. The runner then confirms the delete of the newer stretch.
     @discardableResult
     func deleteStretch(_ seen: StretchRecord) async -> Bool {
         let epoch = sessionEpoch
@@ -1972,10 +1977,10 @@ final class LeveretPhoneModel {
         for _ in 0..<Self.runSaveAttempts {
             do { return try await api.deleteStretch(id: seen.id, baseChangeSeq: base) } catch .conflict {}
             guard epoch == sessionEpoch else { return }
-            guard let newer = try await readAgain(.stretch(seen), api: api) else { throw .notFound }
+            guard case let .stretch(newer) = try await readAgain(.stretch(seen), api: api) else { throw .notFound }
             guard epoch == sessionEpoch else { return }
-            guard newer.name == seen.name else {
-                store(newer)
+            guard newer.name == seen.name, newer.archivedAt == seen.archivedAt else {
+                store(.stretch(newer))
                 break
             }
             base = newer.changeSeq

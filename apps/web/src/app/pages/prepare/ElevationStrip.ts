@@ -9,6 +9,7 @@ import { palette } from "@leveret/tokens/tokens";
 import { distanceStep } from "@leveret/ui/geometry/route";
 import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { distanceText } from "../../units.ts";
@@ -115,20 +116,32 @@ const bandRuns = (profile: ProfileLine, count: number): ReadonlyArray<BandRun> =
   return runs;
 };
 
-/** The step of the distance axis. A way under 2 units has a part of a unit, so the axis shows a scale. */
+/** The most steps on the axis of a way under 2 units. */
+const MAX_SHORT_STEPS = 5;
+
+/**
+ * The step of the distance axis in hundredths of a unit. A way under 2 units
+ * has a step of a part of a unit, so the axis shows a scale.
+ */
 const axisStep = (total: number): number =>
-  total < 1 ? 0.2 : total < 2 ? 0.5 : distanceStep(total);
+  total < 200
+    ? Option.getOrElse(
+        Arr.findFirst([1, 2, 5, 10, 20], (step) => total / step <= MAX_SHORT_STEPS),
+        () => 50,
+      )
+    : distanceStep(total / 100) * 100;
 
 /** The distance axis: a number at each step, at its share of the width. The first one has the unit. */
 const distanceAxis = <M>(h: Html.H<M>, plot: Plot, unit: DistanceUnit) => {
-  const total = plot.totalM / METRES_PER_UNIT[unit];
+  // Whole hundredths keep each division exact, so a tick at the end of the way stays.
+  const total = Math.max(1, Math.round((plot.totalM / METRES_PER_UNIT[unit]) * 100));
   const step = axisStep(total);
   return h.div.class("rr-builder-plot-x").children(
     Arr.map(Arr.range(0, Math.floor(total / step)), (index) =>
       h.span
         .key(String(index))
         .style({ left: `${((index * step * 100) / total).toFixed(2)}%` })
-        .children(index === 0 ? `0 ${unit}` : String(Number((index * step).toFixed(1)))),
+        .children(index === 0 ? `0 ${unit}` : String((index * step) / 100)),
     ),
   );
 };

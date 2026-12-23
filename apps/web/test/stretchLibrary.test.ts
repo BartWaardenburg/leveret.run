@@ -157,6 +157,19 @@ describe("the ground of a stretch", () => {
     { distanceUnit: "mi" },
   );
 
+  for (const [lengthM, ticks] of [
+    [600, "0 km0.20.40.6"],
+    [100, "0 km0.020.040.060.080.1"],
+    [30, "0 km0.010.020.03"],
+    [5000, "0 km12345"],
+  ] as const) {
+    stretchTest(
+      `has a tick at each step to the end of ${lengthM} m`,
+      [{ ...climb, elevation: { distanceM: [0, lengthM], elevationM: [2, 4] } }],
+      (play) => play.expect(axis).toHaveText(ticks),
+    );
+  }
+
   stretchTest("shows a dash without a profile, and no gain", [flat], (play) =>
     Effect.gen(function* () {
       yield* play.expect(image("Canal straight map")).toExist();
@@ -270,6 +283,24 @@ describe("the archive of the stretches", () => {
       yield* play.expect(button("New stretch")).toBeFocused();
     }),
   );
+
+  for (const [action, clicks] of [
+    ["archive", ["Archive Bridge climb"]],
+    ["delete", ["Delete Bridge climb", "Delete stretch"]],
+  ] as const) {
+    stretchTest(
+      `moves the focus to the open form after the ${action} of the last stretch`,
+      [climb],
+      (play) =>
+        Effect.gen(function* () {
+          yield* play.click(button("New stretch"));
+          yield* Effect.forEach(clicks, (name) => play.click(button(name)));
+          yield* TestHost.settle;
+          yield* play.expect(rows).toHaveCount(0);
+          yield* play.expect(HtmlLocator.role("textbox", { name: "Name" })).toBeFocused();
+        }),
+    );
+  }
 
   stretchTest(
     "keeps the stretch in the list when another device changed it",

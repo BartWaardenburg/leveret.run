@@ -39,7 +39,7 @@ struct RouteDetailView: View {
                     .leveretCard()
                 }
 
-                let stretches = model.stretches.filter { $0.routeId == route.id }
+                let stretches = model.activeStretches.filter { $0.routeId == route.id }
                 if !stretches.isEmpty || model.unreadableCount(.stretches) > 0 {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Stretches", trailing: "\(stretches.count)")

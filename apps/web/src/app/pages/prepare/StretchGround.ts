@@ -47,7 +47,7 @@ export const terrainIcon = <M>(h: Html.H<M>, stretch: PersonalStretch): Svg<M> =
     .attrs({ viewBox: "0 0 20 20", width: "20", height: "20", "aria-hidden": "true" })
     .children(
       h.path.attrs({
-        d: TERRAIN_PATHS[terrain],
+        d: terrain === null ? "" : TERRAIN_PATHS[terrain],
         fill: "none",
         stroke: isFlat ? palette.label : palette.ink,
         "stroke-width": isFlat ? "1.4" : "1.5",
@@ -73,7 +73,7 @@ const lineMap = <M>(h: Html.H<M>, stretch: PersonalStretch, line: string, unit: 
   return MapCanvas(h, {
     key: `map-${stretch.id}`,
     props: {
-      data: routeMapData(points),
+      data: routeMapData(points, { distanceM, unit }),
       interactive: "none",
       label: `${name} map`,
       frame: "card",
