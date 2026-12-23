@@ -45,7 +45,7 @@ a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight
 .rr-today-run + .rr-today-run { padding-top: 16px; border-top: 1px solid var(--color-hairline); }
 .rr-today-run h3 { margin: 0; font-size: 17px; line-height: 1.3; }
 .rr-today-run h3 a { color: inherit; }
-.rr-today-run .rr-prep-mini { display: block; width: 100%; height: 34px; }
+.rr-today-run .rr-prep-mini { display: block; width: min(100%, 428px); height: auto; }
 .rr-today-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr)); gap: 14px 40px; align-items: start; }
 .rr-today-last { margin: 0; font-size: 12px; }
 .rr-cal-lock { display: inline-flex; flex: none; align-self: center; color: var(--color-muted); }

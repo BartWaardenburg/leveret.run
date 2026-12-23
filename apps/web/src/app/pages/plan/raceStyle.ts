@@ -26,14 +26,14 @@ export const raceStyle = `
 .rr-race-mark { top: calc(100% + 5px); transform: translateX(-50%); }
 .rr-race-axis { top: calc(100% + 5px); right: calc(100% + 8px); font-weight: 600; }
 .rr-plan-split-table { width: max-content; min-width: 100%; }
-.rr-plan-split-table :is(th, td) { padding: 0 1.4em 0 0; text-align: left; white-space: nowrap; }
+.rr-plan-split-table :is(th, td) { padding: 0 18px 0 0; text-align: left; white-space: nowrap; }
 .rr-plan-split-table :is(th, td):first-child { position: sticky; left: 0; z-index: 1; padding-left: 18px; background: var(--color-surface); }
 .rr-plan-split-table :is(th, td):last-child { padding-right: 18px; }
 .rr-plan-split-table .rr-num { text-align: right; }
 .rr-plan-split-table thead th { height: 32px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-plan-split-table tbody > tr > * { height: 40px; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 1.231; font-variant-numeric: var(--font-numeric); }
 .rr-plan-split-table tfoot > tr > * { height: 42px; border-top: 1px solid var(--color-border); color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 1.231; font-variant-numeric: var(--font-numeric); }
-.rr-plan-split-table tfoot > tr > :is(th, td) { background: var(--color-ground); }
+.rr-plan-split-table tfoot > tr > :is(th, td):is(:first-child, *) { background: var(--color-ground); }
 .rr-plan-split-table :is(tbody th, .rr-plan-power, .rr-plan-total, .rr-plan-balance) { font-weight: 600; }
 .rr-plan-split-table :is(tbody, tfoot) .rr-plan-share { color: var(--color-muted); font-size: 12px; font-weight: 500; }
 .rr-plan-split-table tfoot .rr-plan-total { font-size: 14px; font-weight: 700; }

@@ -148,7 +148,7 @@ const targetLine = <M>(h: Html.H<M>, entry: WeekEntry, { display, unit }: WeekCo
     ? null
     : h.div
         .class("rr-cal-target")
-        .children(Str.trim(`${rowExtent(row)} ${rangeWithUnit(row.target)}`));
+        .children(`${rowExtent(row)} `, h.span.children(rangeWithUnit(row.target)));
 };
 
 /** The name of a run: a link to its review, or the button that opens the plan. */
