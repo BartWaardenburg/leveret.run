@@ -90,7 +90,7 @@ export const racePlanOf = (
   if (distance === null) {
     return null;
   }
-  const splits = raceSplits(distance);
+  const splits = raceSplits(distance, race.distanceKm);
   const parts = Arr.map(splits, ({ fromKm, toKm, share }) => ({
     distanceM: (toKm - fromKm) * 1000,
     share,
@@ -133,13 +133,14 @@ export const racePlanOf = (
   if (goal.emptyAtM === null && !isFaster) {
     return { verdict: "held", goal, target: goal };
   }
-  const predicted = raceAt(model.prediction.seconds);
+  // The runner reads whole seconds, so the splits and the W' are of the shown time.
+  const predicted = raceAt(Math.round(model.prediction.seconds));
   const held =
     predicted.emptyAtM === null || runner === null ? null : heldRaceSeconds(parts, economy, runner);
   return {
     verdict: goal.emptyAtM === null ? "faster" : "empty",
     goal,
-    target: held === null ? predicted : raceAt(held),
+    target: held === null ? predicted : raceAt(Math.ceil(held)),
   };
 };
 
@@ -226,7 +227,7 @@ export const raceCourse = (
             ? null
             : climbPerPart(
                 route.elevation,
-                Arr.map(raceSplits(distance), ({ toKm }) => toKm * 1000),
+                Arr.map(raceSplits(distance, race.distanceKm), ({ toKm }) => toKm * 1000),
               ),
       }),
     ),

@@ -34,9 +34,27 @@ interface Runner {
   readonly wPrimeJoules?: number;
   readonly prediction?: PredictionDocument | Answer;
   readonly settings?: Partial<UserSettings>;
+  /** The answer of the fitness, when it is not the report. */
+  readonly fitness?: Answer | ReadonlyArray<Answer>;
   /** `true` when the runner planned the route of the race on the race day. */
   readonly hasCourse?: boolean;
 }
+
+const fitnessOf = (wPrimeJoules: number | undefined): Answer => ({
+  status: 200,
+  body: {
+    version: 1,
+    latestCpWatts: 288,
+    ...(wPrimeJoules === undefined ? {} : { latestWPrimeJoules: wPrimeJoules }),
+    series: [],
+    cpHistory: [],
+  },
+});
+
+const failed: Answer = {
+  status: 500,
+  body: { _tag: "@leveret/contract/InternalError", message: "Internal error." },
+};
 
 const isAnswer = (value: PredictionDocument | Answer): value is Answer => "status" in value;
 
@@ -72,16 +90,7 @@ const pageTest = <E>(
       ...prepareRoutes,
       ...server.routes,
       "/prediction": isAnswer(prediction) ? prediction : { status: 200, body: prediction },
-      "/fitness": {
-        status: 200,
-        body: {
-          version: 1,
-          latestCpWatts: 288,
-          ...(wPrimeJoules === undefined ? {} : { latestWPrimeJoules: wPrimeJoules }),
-          series: [],
-          cpHistory: [],
-        },
-      },
+      "/fitness": runner.fitness ?? fitnessOf(wPrimeJoules),
       "/settings": {
         status: 200,
         body: { version: 1, settings: { ...sampleSettings, ...settings } },
@@ -236,15 +245,45 @@ describe("the race plan without a prediction", () => {
   pageTest(
     "has no splits when the prediction did not load",
     {
-      prediction: {
-        status: 500,
-        body: { _tag: "@leveret/contract/InternalError", message: "Internal error." },
-      },
+      prediction: failed,
     },
     (play) =>
       Effect.gen(function* () {
         yield* play.expect(card).toHaveText(/Finish rangeNot loaded/u);
         yield* play.expect(splits).toBeAbsent();
+      }),
+  );
+});
+
+describe("the W' of the race plan", () => {
+  const manual: PredictionDocument = { ...samplePrediction, cpSource: "manual" };
+
+  pageTest(
+    "is not the W' of the fit for a manual CP",
+    { goalSec: 5100, wPrimeJoules: 18_000, prediction: manual },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(splits).toHaveText(/1:41:40/u);
+        expect(headsOf(play)).not.toContain("W' left kJ");
+        expect(Locator.textOf(play.root.get(card))).not.toContain("W' empty");
+      }),
+  );
+
+  pageTest("is not necessary for a manual CP", { prediction: manual, fitness: failed }, (play) =>
+    play.expect(splits).toHaveText(/1:40:00/u),
+  );
+
+  pageTest(
+    "gives no split targets while it did not load, and gives them after a retry",
+    { fitness: [failed, fitnessOf(18_000)] },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(inCard(Locator.text("Not loaded"))).toExist();
+        yield* play.expect(card).toHaveText(/Finish range1:38:37 to 1:44:43/u);
+        yield* play.expect(splits).toBeAbsent();
+        yield* play.click(inCard(HtmlLocator.role("button", { name: "Retry" })));
+        yield* play.expect(splits).toHaveText(/1:40:00/u);
+        expect(headsOf(play)).toContain("W' left kJ");
       }),
   );
 });

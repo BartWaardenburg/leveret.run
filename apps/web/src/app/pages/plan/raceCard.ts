@@ -9,6 +9,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { clockText, numberText, signedClock } from "../../format.ts";
+import { OfflineBanner } from "../../OfflineBanner.ts";
 import { type PredictionGap, rangeTextOf } from "../../prediction.ts";
 import {
   type PacedRace,
@@ -28,6 +29,8 @@ interface RaceView {
   readonly model: RaceModel | null;
   /** Why there is no model, or `null`. */
   readonly gap: PredictionGap | null;
+  /** Why the W' is not known yet, or `null`. The W' decides about the goal. */
+  readonly balanceGap: "loading" | "failed" | null;
   readonly course: RaceCourse | null;
   readonly unit: DistanceUnit;
   readonly display: PowerDisplay;
@@ -178,32 +181,39 @@ const goalAgainstModel = <M>(
   );
 };
 
-/** The body of the card with a plan. A prediction that did not load gives no splits, because the goal is not checked. */
+/**
+ * The split targets with their time. A prediction or a W' that did not load
+ * gives none, because the goal is not checked.
+ */
+const splitsPart = <M>(
+  h: Html.H<M>,
+  { model, gap, balanceGap, unit, display }: RaceView,
+  { target }: RacePlan,
+): ReadonlyArray<View.Content<M>> =>
+  gap === "failed" || balanceGap === "failed"
+    ? []
+    : [
+        h.h3
+          .key("splits")
+          .class("rr-race-splits-title")
+          .children("Split targets ", h.span(`for ${clockText(target.seconds)}`)),
+        splitTable(h, { race: target, unit, display, wPrimeJoules: model?.wPrimeJoules ?? null }),
+      ];
+
+/** The body of the card with a plan. */
 const raceBody = <M>(
   h: Html.H<M>,
   view: RaceView,
   plan: RacePlan,
 ): ReadonlyArray<View.Content<M> | null> => {
-  const { model, gap, course, unit, display } = view;
+  const { model, balanceGap, course, unit } = view;
   const isRefused = plan.verdict === "empty" || plan.verdict === "faster";
   return [
+    balanceGap === "failed" ? OfflineBanner(h, { key: "balance", props: { loss: "list" } }) : null,
     raceFacts(h, view, plan),
     isRefused ? goalAgainstModel(h, plan, view) : null,
     model === null ? null : raceChart(h, { plan, model, route: course?.route ?? null, unit }),
-    ...(gap === "failed"
-      ? []
-      : [
-          h.h3
-            .key("splits")
-            .class("rr-race-splits-title")
-            .children("Split targets ", h.span(`for ${clockText(plan.target.seconds)}`)),
-          splitTable(h, {
-            race: plan.target,
-            unit,
-            display,
-            wPrimeJoules: model?.wPrimeJoules ?? null,
-          }),
-        ]),
+    ...splitsPart(h, view, plan),
   ];
 };
 
@@ -214,17 +224,18 @@ const raceBody = <M>(
  */
 export const raceCard = <M>(h: Html.H<M>, view: RaceView): View.Content<M> | null => {
   const plan = racePlanOf(view.race, view.model, view.course?.climbs ?? null);
+  const isLoading = view.gap === "loading" || view.balanceGap === "loading";
   return plan === null
     ? null
     : h.section
         .class("rr-card", "rr-plan-splits")
         .attrs({
           "aria-label": "Race power plan",
-          "aria-busy": view.gap === "loading" ? "true" : undefined,
+          "aria-busy": isLoading ? "true" : undefined,
         })
         .children(
           h.div.class("rr-plan-splits-head").children(h.h2("Race plan")),
-          view.gap === "loading"
+          isLoading
             ? h.div
                 .class("rr-plan-gap", "rr-race-loading")
                 .children(h.i.class("rr-skeleton"), h.i.class("rr-skeleton"))

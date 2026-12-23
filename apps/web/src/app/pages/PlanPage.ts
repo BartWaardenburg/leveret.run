@@ -425,7 +425,11 @@ const seasonPart = (
     : null;
 };
 
-/** What the model knows about the runner in a race, or `null` without a CP or a prediction. */
+/**
+ * What the model knows about the runner in a race, or `null` without a CP or a
+ * prediction. The W' belongs to the fitted CP. A manual CP can be on the scale
+ * of another power source, so it has no W', as on the phone.
+ */
 const raceModelOf = (
   race: GoalRace,
   document: PredictionDocument | null,
@@ -435,7 +439,28 @@ const raceModelOf = (
   const cpWatts = document?.cpWatts ?? null;
   return prediction === null || cpWatts === null
     ? null
-    : { cpWatts, prediction, wPrimeJoules: finite(fitness?.latestWPrimeJoules) };
+    : {
+        cpWatts,
+        prediction,
+        wPrimeJoules: isFitted(document) ? finite(fitness?.latestWPrimeJoules) : null,
+      };
+};
+
+/** Tells if the CP of a prediction comes from the fit, which also gives the W'. */
+const isFitted = (document: PredictionDocument | null): boolean => document?.cpSource === "fitted";
+
+/**
+ * Why the W' of the race plan is not there yet, or `null` when it is known,
+ * when the fit gives none, and when the CP has none.
+ */
+const balanceGap = (
+  document: PredictionDocument | null,
+  fitness: RaceReads["fitness"],
+): "loading" | "failed" | null => {
+  if (!isFitted(document) || shownValue(fitness) !== null) {
+    return null;
+  }
+  return AsyncResult.isFailure(fitness) ? "failed" : "loading";
 };
 
 /** The reads that only the race plan uses. */
@@ -463,8 +488,8 @@ const racePart = (
   raceCard(h, {
     race,
     model: raceModelOf(race, document, shownValue(reads.fitness)),
-    // The W' decides about the goal, so the card waits for it.
-    gap: gap ?? (AsyncResult.isInitial(reads.fitness) ? "loading" : null),
+    gap,
+    balanceGap: balanceGap(document, reads.fitness),
     course: courseOf(race, reads),
     unit,
     display: powerDisplayOf(settings, document?.cpWatts ?? null),

@@ -98,7 +98,41 @@ describe("racePlanOf", () => {
     expect(plan.verdict).toBe("empty");
     expect(plan.target.seconds).toBeGreaterThan(1200);
     expect(plan.target.emptyAtM).toBeNull();
-    expect(plan.target.leftJoules).toBeLessThan(50);
+    // The time is a whole number of seconds, so at most the work of one second is left.
+    expect(plan.target.leftJoules).toBeLessThan(plan.target.meanWatts ?? 0);
+  });
+
+  it("has a target in whole seconds that the W' holds", () => {
+    const short: RaceModel = {
+      cpWatts: 288,
+      wPrimeJoules: 6000,
+      prediction: predicted(5000, 1200, 300),
+    };
+    const { target } = planOf(goal(1190, 5), short);
+    expect(Number.isInteger(target.seconds)).toBe(true);
+    expect(target.emptyAtM).toBeNull();
+    // One second less is too fast, so the target is the shortest one.
+    const faster = { ...short.prediction, seconds: target.seconds - 1 };
+    const economy = 5000 / 1200 / 300;
+    const atFaster = planOf(goal(1190, 5), {
+      ...short,
+      prediction: { ...faster, powerWatts: 5000 / faster.seconds / economy },
+    });
+    expect(atFaster.target.seconds).toBe(target.seconds);
+  });
+
+  it("has the shown seconds of a predicted time with a fraction", () => {
+    const model = { ...half, prediction: predicted(21_097.5, 6000.4, 270) };
+    expect(planOf(goal(5100), model).target.seconds).toBe(6000);
+  });
+
+  it.each([20.9, 21.0975, 21.2])("ends the splits of a race of %s km at its finish", (km) => {
+    const { target } = planOf(goal(6000, km), half);
+    expect(Arr.reduce(target.splits, 0, (sum, { metres }) => sum + metres)).toBeCloseTo(
+      km * 1000,
+      6,
+    );
+    expect(target.splits[target.splits.length - 1]?.toKm).toBe(km);
   });
 
   it("judges by the range only without a fitted W'", () => {
