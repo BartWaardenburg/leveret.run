@@ -40,13 +40,30 @@ private let steps = [
     #expect(totals.averageHeartRateBpm == 150)
     #expect(totals.averageCadenceSpm == 180)
     let share = try #require(totals.inTargetShare)
-    // The share of a step has one decimal in percent, as the server stores it.
-    #expect(abs(share - 0.667) < 1e-12)
+    // The step has 66.7%, and the share of the run is in whole percents.
+    #expect(abs(share - 0.67) < 1e-12)
 
     let rep = try #require(finished.steps.first { $0.kind == .work })
     #expect(rep.zone == .inTarget)
     let repPace = try #require(rep.averagePaceSecPerKm)
     #expect(abs(repPace - 200) < 1e-9)
+}
+
+/// 23 of 40 readings are 57.5%. The web shows 58%, so the watch and the phone must show it too.
+@Test func aHalfPercentInTargetRoundsUpAsOnTheWeb() throws {
+    var recorder = WatchRunRecorder(identity: identity, steps: [
+        PreparedStep(name: "Rep", kind: .work, end: .time(seconds: 40), target: .power(minWatts: 280, maxWatts: 300)),
+    ])
+    for second in 0..<40 {
+        recorder.record(WatchRunSample(elapsedSec: Double(second), distanceM: Double(second) * 4, powerW: second < 23 ? 290 : 320))
+    }
+    let watch = try #require(RunTotals.of(try recorder.finish().recording).inTargetShare)
+    #expect((watch * 100).rounded() == 58)
+    let step = RunStepResult(
+        stepIndex: 0, name: "Rep", kind: .work, startedAtSec: 0, endedAtSec: 40, actualDurationSec: 40, actualDistanceM: 160, inTargetPct: 57.5
+    )
+    let phone = try #require(RunStepResult.inTargetShare([step]))
+    #expect((phone * 100).rounded() == 58)
 }
 
 @Test func theTotalsCountEachTargetInItsOwnMeasure() throws {
@@ -66,7 +83,7 @@ private let steps = [
     let finished = try recorder.finish()
     // Heart rate: 2 of 3 readings in the target. Pace: 2 of 3, because a speed of zero has no pace.
     let share = try #require(RunTotals.of(finished.recording).inTargetShare)
-    #expect(abs(share - 0.667) < 1e-12)
+    #expect(abs(share - 0.67) < 1e-12)
     #expect(finished.steps.map(\.zone) == [.inTarget, .inTarget, .none])
     #expect(finished.steps[0].measuredAverage == finished.steps[0].actualAvgHrBpm)
 }

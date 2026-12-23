@@ -184,11 +184,14 @@ struct StepScore {
     /// The share of the step in its target in percent, or `nil` for a step without a target or a reading.
     let inTargetPct: Double?
 
-    /// The share of a run from 0 to 1, or `nil` when no step counts.
+    /// The share of a run from 0 to 1 in whole percents, or `nil` when no step counts.
+    ///
+    /// The rounding is on the percentage, as on the web. As a fraction, 57.5% is 0.575, and that times 100 is less
+    /// than 57.5, so a view would show 57%.
     static func share(of steps: [StepScore]) -> Double? {
         let counted = steps.filter { ($0.isRep || steps.count == 1) && $0.inTargetPct != nil && $0.durationSec > 0 }
         let total = counted.reduce(0) { $0 + Double($1.durationSec) }
         guard total > 0 else { return nil }
-        return counted.reduce(0) { $0 + Double($1.durationSec) * ($1.inTargetPct ?? 0) } / total / 100
+        return (counted.reduce(0) { $0 + Double($1.durationSec) * ($1.inTargetPct ?? 0) } / total).rounded() / 100
     }
 }
