@@ -385,6 +385,7 @@ test(
     const setCookie = regVerify.headers["set-cookie"] ?? "";
     expect(Str.startsWith(`${SESSION_COOKIE_NAME}=`)(setCookie)).toBe(true);
     expect(Str.includes("HttpOnly")(setCookie)).toBe(true);
+    expect(setCookie).toContain("; Max-Age=31536000;");
     const cookie = { cookie: Str.split(";")(setCookie)[0] ?? "" };
 
     // Sign-in through the proxy also keeps the session token from the browser.

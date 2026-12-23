@@ -4,7 +4,7 @@
  */
 import { ACCOUNT_DOCUMENT_VERSION, type AccountDeletionStatus } from "@leveret/contract/Account";
 import { LeveretApi } from "@leveret/contract/Api";
-import { CurrentSession, SessionAuth, SessionCookieSecurity } from "@leveret/contract/Auth";
+import { CurrentSession } from "@leveret/contract/Auth";
 import {
   BadRequestError,
   ConflictError,
@@ -68,7 +68,6 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -118,6 +117,7 @@ import {
   settingsInputProblem,
   toRunSummary,
 } from "./documents.ts";
+import { clearSessionCookie, makeSessionAuthLayer, setSessionCookie } from "./sessionAuth.ts";
 import type { TileBackend } from "./tileRoutes.ts";
 import { DeletedRunIdError } from "../userStore/schema.ts";
 import type {
@@ -478,22 +478,6 @@ const planWriteFailure = (
   error._tag === "@leveret/api/PlanWriteError" && error.code === "conflict"
     ? new ConflictError({ message: error.message })
     : planReadFailure(error);
-
-const makeSessionAuthLayer = (auth: PasskeyAuthService): Layer.Layer<SessionAuth> =>
-  Layer.succeed(SessionAuth, {
-    cookie: (httpEffect, { credential }) =>
-      Effect.provideServiceEffect(
-        httpEffect,
-        CurrentSession,
-        auth.verifySessionToken(Redacted.value(credential)),
-      ),
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideServiceEffect(
-        httpEffect,
-        CurrentSession,
-        auth.verifySessionToken(Redacted.value(credential)),
-      ),
-  });
 
 const extractClientKey = (headers: Readonly<Record<string, string | undefined>>): string => {
   const cfIp = headers["cf-connecting-ip"];
@@ -877,13 +861,7 @@ export const makeApiRoutes = (
             deviceLabel: payload.deviceLabel,
             response: payload.response,
           });
-          yield* HttpApiBuilder.securitySetCookie(SessionCookieSecurity, result.sessionToken, {
-            httpOnly: true,
-            secure: backend.auth.secureCookie,
-            sameSite: "lax",
-            path: "/",
-            maxAge: 30 * 24 * 60 * 60,
-          });
+          yield* setSessionCookie(backend.auth, result.sessionToken);
           return result;
         }),
       )
@@ -895,13 +873,7 @@ export const makeApiRoutes = (
             deviceLabel: payload.deviceLabel,
             response: payload.response,
           });
-          yield* HttpApiBuilder.securitySetCookie(SessionCookieSecurity, result.sessionToken, {
-            httpOnly: true,
-            secure: backend.auth.secureCookie,
-            sameSite: "lax",
-            path: "/",
-            maxAge: 30 * 24 * 60 * 60,
-          });
+          yield* setSessionCookie(backend.auth, result.sessionToken);
           return result;
         }),
       )
@@ -916,13 +888,7 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           yield* backend.auth.logoutSession(session.tokenHash, session.userId);
-          yield* HttpApiBuilder.securitySetCookie(SessionCookieSecurity, "", {
-            httpOnly: true,
-            secure: backend.auth.secureCookie,
-            sameSite: "lax",
-            path: "/",
-            maxAge: 0,
-          });
+          yield* clearSessionCookie(backend.auth);
           return { ok: true as const };
         }),
       )

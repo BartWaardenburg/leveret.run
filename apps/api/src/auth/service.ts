@@ -32,6 +32,7 @@ import {
   randomWatchCode,
   sha256HexString,
 } from "./crypto.ts";
+import { EXTENSION_STEP_MS, sessionEnd } from "./sessionLife.ts";
 import {
   type AccountsSql,
   claimWatchLinkCode,
@@ -39,6 +40,7 @@ import {
   completeRegistrationBatch,
   consumeChallenge,
   consumeRateLimitBucket,
+  extendSession,
   findActiveSession,
   findPasskeyById,
   insertChallenge,
@@ -57,7 +59,6 @@ const WATCH_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const WATCH_CODE_MAX_PER_WINDOW = 10;
 const WATCH_CLAIM_MAX_PER_USER_WINDOW = 10;
 const WATCH_CLAIM_MAX_PER_IP_WINDOW = 20;
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const TransportLiteral = Schema.Literals([
   "ble",
@@ -179,6 +180,11 @@ export interface PasskeyAuthService {
     },
     BadRequestError | Unauthorized | InternalError
   >;
+  /**
+   * Finds the active session of a token and extends it when its end can move by
+   * more than one day. `expiresAt` is then the new end. The answer does not
+   * wait for the write.
+   */
   readonly verifySessionToken: (token: string) => Effect.Effect<
     {
       readonly userId: string;
@@ -248,10 +254,27 @@ const filterValidTransports = (raw: ReadonlyArray<string>): Array<typeof Transpo
   return out;
 };
 
+/** Runs work that the answer of the request does not wait for. */
+type RunInBackground = (work: Effect.Effect<void>) => Effect.Effect<void>;
+
+/**
+ * Stores the new end of a session. A failure is a log line: the session keeps
+ * its stored end, and the next request tries again.
+ */
+const storeSessionEnd = (
+  sql: AccountsSql,
+  tokenHash: string,
+  expiresAt: number,
+): Effect.Effect<void> =>
+  Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+    extendSession(sql, { tokenHash, expiresAt, nowMs }),
+  ).pipe(Effect.catchCause((cause) => Effect.logWarning("Session extension failed", cause)));
+
 /** Constructs the passkey authentication service for one request context. */
 export const makePasskeyAuthService = (
   sql: AccountsSql,
   config: WebAuthnConfig,
+  runInBackground: RunInBackground,
 ): PasskeyAuthService => {
   const expectedOrigins = Arr.fromIterable(config.origins);
 
@@ -367,7 +390,7 @@ export const makePasskeyAuthService = (
         const transports = credential.transports ?? [];
         const sessionToken = randomToken(32);
         const tokenHash = yield* sha256HexString(sessionToken).pipe(Effect.mapError(mapStoreError));
-        const expiresAt = nowMs + SESSION_TTL_MS;
+        const expiresAt = sessionEnd("full", nowMs, nowMs);
 
         yield* completeRegistrationBatch(sql, {
           userId,
@@ -484,7 +507,7 @@ export const makePasskeyAuthService = (
         const deviceLabel = input.deviceLabel ?? passkey.deviceLabel;
         const sessionToken = randomToken(32);
         const tokenHash = yield* sha256HexString(sessionToken).pipe(Effect.mapError(mapStoreError));
-        const expiresAt = nowMs + SESSION_TTL_MS;
+        const expiresAt = sessionEnd("full", nowMs, nowMs);
 
         yield* completeLoginBatch(sql, {
           passkeyId: passkey.id,
@@ -516,12 +539,17 @@ export const makePasskeyAuthService = (
         if (session === null) {
           return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
         }
+        const end = sessionEnd(session.scope, session.createdAt, nowMs);
+        const isDue = !session.deletionQueued && end - session.expiresAt > EXTENSION_STEP_MS;
+        if (isDue) {
+          yield* runInBackground(storeSessionEnd(sql, session.tokenHash, end));
+        }
         return {
           userId: session.userId,
           deviceId: session.deviceId,
           tokenHash: session.tokenHash,
           scope: session.scope,
-          expiresAt: session.expiresAt,
+          expiresAt: isDue ? end : session.expiresAt,
         };
       }),
 
@@ -604,7 +632,7 @@ export const makePasskeyAuthService = (
         const sessionTokenHash = yield* sha256HexString(sessionToken).pipe(
           Effect.mapError(mapStoreError),
         );
-        const sessionExpiresAt = nowMs + SESSION_TTL_MS;
+        const sessionExpiresAt = sessionEnd("watch", nowMs, nowMs);
 
         const claimed = yield* claimWatchLinkCode(sql, {
           code: normalizedCode,

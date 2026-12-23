@@ -7,6 +7,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { EXTENSION_STEP_MS } from "./sessionLife.ts";
 
 export type AccountsParam = string | number | null;
 type AccountsRow = Readonly<Record<string, unknown>>;
@@ -73,7 +74,7 @@ const SessionRow = Schema.Struct({
   scope: SessionScope,
   created_at: Schema.Finite,
   expires_at: Schema.Finite,
-  revoked_at: Schema.NullOr(Schema.Finite),
+  deletion_queued: Schema.Literals([0, 1]),
 });
 
 interface StoredSession {
@@ -83,6 +84,8 @@ interface StoredSession {
   readonly scope: SessionScope;
   readonly createdAt: number;
   readonly expiresAt: number;
+  /** The account waits for its deletion, so the end of the session stays. */
+  readonly deletionQueued: boolean;
 }
 
 const ClaimedWatchCodeRow = Schema.Struct({
@@ -316,7 +319,10 @@ export const findActiveSession = (
 ): Effect.Effect<StoredSession | null, AccountsStoreError> =>
   Effect.gen(function* () {
     const rows = yield* sql.query(
-      `SELECT token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at
+      `SELECT token_hash, user_id, device_id, scope, created_at, expires_at,
+         EXISTS (
+           SELECT 1 FROM account_deletion_queue q WHERE q.user_id = sessions.user_id
+         ) AS deletion_queued
        FROM sessions
        WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?
          AND NOT EXISTS (
@@ -337,8 +343,36 @@ export const findActiveSession = (
       scope: decoded.scope,
       createdAt: decoded.created_at,
       expiresAt: decoded.expires_at,
+      deletionQueued: decoded.deletion_queued === 1,
     };
   });
+
+/**
+ * Moves the end of a session to `expiresAt` in one statement. The conditions
+ * hold at the time of the write, so it changes nothing when:
+ *
+ * - the session was revoked or purged, or reached its end, by the clock of the
+ *   Worker (`nowMs`) or by the clock of the database, which also counts the
+ *   time that the statement waited;
+ * - another request already moved the end, or moved it further;
+ * - the account waits for its deletion.
+ */
+export const extendSession = (
+  sql: AccountsSql,
+  input: { readonly tokenHash: string; readonly expiresAt: number; readonly nowMs: number },
+): Effect.Effect<void, AccountsStoreError> =>
+  sql.execute(
+    `UPDATE sessions
+     SET expires_at = ?
+     WHERE token_hash = ?
+       AND revoked_at IS NULL
+       AND expires_at > max(?, CAST(unixepoch('subsec') * 1000 AS INTEGER))
+       AND expires_at < ?
+       AND NOT EXISTS (
+         SELECT 1 FROM account_deletion_queue q WHERE q.user_id = sessions.user_id
+       )`,
+    [input.expiresAt, input.tokenHash, input.nowMs, input.expiresAt - EXTENSION_STEP_MS],
+  );
 
 export const revokeSessionBatch = (
   sql: AccountsSql,
