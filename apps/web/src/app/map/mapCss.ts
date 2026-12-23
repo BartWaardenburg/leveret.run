@@ -27,6 +27,7 @@ export const mapCanvasStyle = `
 @media (max-width: 600px) {
   .rr-map[data-frame="review"][data-state="live"] { height: 220px; }
   .rr-map[data-frame="review"][data-state="live"] .rr-map-fallback { display: none; }
+  .rr-map .rr-map-mark[data-kind="distance"] { width: 22px; height: 22px; font-size: 11px; }
 }
 .rr-map-zoom { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; flex-direction: column; gap: 6px; }
 .rr-map-zoom button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: var(--color-surface); color: var(--color-ink); box-shadow: ${BUTTON_SHADOW}; font: 600 16px/1 Figtree, system-ui, sans-serif; cursor: pointer; }

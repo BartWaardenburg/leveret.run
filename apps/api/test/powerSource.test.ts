@@ -7,6 +7,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
+import * as Struct from "effect/Struct";
 import { getSettings, updateSettings } from "../src/userStore/entities.ts";
 import { getPrediction } from "../src/userStore/predictions.ts";
 import { type RecordRunInput, USER_STORE_MIGRATIONS } from "../src/userStore/schema.ts";
@@ -20,7 +21,14 @@ import {
   updateRun,
 } from "../src/userStore/store.ts";
 import { clockAt } from "./support/plan.ts";
-import { MADE_MODEL, NOW, predictionTables, recordAll, updateOf } from "./support/prediction.ts";
+import {
+  MADE_MODEL,
+  NOW,
+  predictionTables,
+  recordAll,
+  seasonDay,
+  updateOf,
+} from "./support/prediction.ts";
 import { curveOf, latestOf, sourceRun } from "./support/sources.ts";
 import { openMemoryStore } from "./support/userStore.ts";
 
@@ -270,7 +278,7 @@ describe("a manual critical power", () => {
   );
 });
 
-describe("migration 14", () => {
+describe("the migration of the power source and the critical power of a run", () => {
   /** A copy of `current` as a store of version 13. */
   const openVersion13 = (current: UserStoreSql) =>
     Effect.gen(function* () {
@@ -304,17 +312,23 @@ describe("migration 14", () => {
         sourceRun(2, "unknown", 280, { averagePowerW: null, powerW: [], bestPowers: [] }),
       ]);
       const old = yield* openVersion13(current);
-      expect(yield* migrateStore(old)).toEqual({ previousVersion: 13, currentVersion: 14 });
+      yield* old.exec("UPDATE runs SET change_seq = 0");
+      expect(yield* migrateStore(old)).toEqual({ previousVersion: 13, currentVersion: 15 });
       const rows = (sql: UserStoreSql) => sql.exec("SELECT * FROM runs ORDER BY id");
-      expect(yield* rows(old)).toEqual(yield* rows(current));
+      const withoutNumber = (sql: UserStoreSql) =>
+        Effect.map(
+          rows(sql),
+          Arr.map((row) => Struct.omit(row, ["change_seq"])),
+        );
+      expect(yield* withoutNumber(old)).toEqual(yield* withoutNumber(current));
+      expect(Arr.map(yield* rows(old), (row) => row["cp_watts"])).toEqual([270, 280, 280]);
       expect(Arr.map(yield* rows(old), (row) => row["power_source"])).toEqual([
         "pod",
         "unknown",
         "unknown",
       ]);
-      expect((yield* old.exec("SELECT value FROM store_meta WHERE key = 'change_seq'"))[0]).toEqual(
-        { value: 0 },
-      );
+      // The document of each run has a new value, so each run has a new number.
+      expect(Arr.map(yield* rows(old), (row) => row["change_seq"])).toEqual([1, 1, 1]);
     }),
   );
 
@@ -333,8 +347,131 @@ describe("migration 14", () => {
   );
 
   it("is the last migration", () => {
-    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(14);
+    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(15);
   });
+});
+
+describe("the critical power of a run", () => {
+  const cpOf = (sql: UserStoreSql, id: string) =>
+    Effect.map(getRun(sql, id), (run) => run?.cpWatts);
+  /** Sets a manual critical power on the day of the run with this index. */
+  const setOn = (
+    sql: UserStoreSql,
+    index: number,
+    patch: Parameters<typeof updateSettings<never>>[1],
+  ) =>
+    updateSettings(sql, patch).pipe(
+      Effect.provideService(Clock.Clock, clockAt(Date.parse(`${seasonDay(index)}T12:00:00Z`))),
+    );
+  const manual = { cpMode: "manual", manualCpWatts: 300 } as const;
+
+  it.effect("is on the scale of its own power source", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* updateSettings(sql, { powerSourceMode: "pod" });
+      yield* recordAll(sql, [
+        ...Arr.makeBy(3, (index) => sourceRun(index, "watch", 310)),
+        ...Arr.makeBy(3, (index) => sourceRun(3 + index, "pod", 270)),
+        sourceRun(6, "unknown", 270),
+      ]);
+      expect(yield* cpOf(sql, "run-2")).toBe(310);
+      expect(yield* cpOf(sql, "run-5")).toBe(270);
+      expect(yield* cpOf(sql, "run-6")).toBe(270);
+    }),
+  );
+
+  it.effect("is the setting of its day", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* recordAll(
+        sql,
+        Arr.makeBy(6, (index) => sourceRun(index, "pod", 270)),
+      );
+      const before = yield* getRun(sql, "run-3");
+      const set = yield* setOn(sql, 4, manual);
+      expect(yield* Effect.forEach(Arr.range(0, 5), (index) => cpOf(sql, `run-${index}`))).toEqual([
+        270, 270, 270, 270, 300, 300,
+      ]);
+      expect((yield* getRun(sql, "run-3"))?.changeSeq).toBe(before?.changeSeq);
+      expect((yield* getRun(sql, "run-4"))?.changeSeq).toBe(set.changeSeq);
+      yield* setOn(sql, 5, { cpMode: "auto" });
+      expect(yield* cpOf(sql, "run-4")).toBe(300);
+      expect(yield* cpOf(sql, "run-5")).toBe(270);
+      yield* recordAll(sql, [
+        sourceRun(4, "pod", 270, {
+          id: "late",
+          sourceId: "late",
+          startedAt: Date.parse(`${seasonDay(4)}T18:00:00Z`),
+        }),
+      ]);
+      expect(yield* cpOf(sql, "late")).toBe(300);
+    }),
+  );
+
+  it.effect("does not use a manual value on another scale", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* recordAll(sql, [
+        ...Arr.makeBy(5, (index) => sourceRun(index, "pod", 270)),
+        sourceRun(5, "watch", 310),
+        sourceRun(6, "watch", 310, { bestPowers: [] }),
+      ]);
+      yield* setOn(sql, 0, { ...manual, manualCpSource: "pod" });
+      expect(yield* cpOf(sql, "run-4")).toBe(300);
+      expect(yield* cpOf(sql, "run-6")).toBe(310);
+      yield* updateRun(sql, "run-6", { powerSource: "pod" });
+      expect(yield* cpOf(sql, "run-6")).toBe(300);
+    }),
+  );
+
+  it.effect("is absent without a fit and without a usable manual value", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* recordAll(sql, [sourceRun(0, "watch", 270, { bestPowers: [] })]);
+      expect(yield* cpOf(sql, "run-0")).toBe(null);
+      yield* setOn(sql, 0, { ...manual, manualCpSource: "pod" });
+      expect(yield* cpOf(sql, "run-0")).toBe(null);
+      yield* setOn(sql, 0, { manualCpSource: "watch" });
+      expect(yield* cpOf(sql, "run-0")).toBe(300);
+    }),
+  );
+
+  it.effect("comes into a store of version 14, with a new number for each run that gets one", () =>
+    Effect.gen(function* () {
+      const current = yield* openMemoryStore;
+      yield* recordAll(current, [
+        sourceRun(0, "pod", 270, { bestPowers: [] }),
+        ...Arr.makeBy(4, (index) => sourceRun(1 + index, "pod", 270)),
+        sourceRun(5, "watch", 310),
+      ]);
+      yield* setOn(current, 3, { ...manual, manualCpSource: "pod" });
+      const expected = yield* Effect.forEach(Arr.range(0, 5), (index) =>
+        cpOf(current, `run-${index}`),
+      );
+      expect(expected).toEqual([null, 270, 270, 300, 300, 310]);
+      yield* current.exec("ALTER TABLE runs DROP COLUMN cp_watts");
+      yield* current.exec("DROP TABLE removed_scheduled_runs");
+      yield* current.exec("UPDATE store_meta SET value = 14 WHERE key = 'schema_version'");
+      const loads = yield* current.exec("SELECT id, load, load_basis FROM runs ORDER BY id");
+      const [number] = yield* current.exec("SELECT value FROM store_meta WHERE key = 'change_seq'");
+      yield* migrateStore(current);
+      const runs = yield* Effect.forEach(Arr.range(0, 5), (index) =>
+        getRun(current, `run-${index}`),
+      );
+      expect(Arr.map(runs, (run) => run?.cpWatts)).toEqual(expected);
+      expect(Arr.map(runs, (run) => Number(run?.changeSeq) > Number(number?.["value"]))).toEqual([
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+      ]);
+      expect(yield* current.exec("SELECT id, load, load_basis FROM runs ORDER BY id")).toEqual(
+        loads,
+      );
+    }),
+  );
 });
 
 /** A repeatable sequence of made random numbers below `limit`. */
@@ -361,7 +498,7 @@ const modelValues = (sql: UserStoreSql) =>
     yield* getPrediction(sql, NOW, MADE_MODEL);
     return {
       runs: yield* sql.exec(
-        "SELECT id, power_source, load_base, load, load_basis FROM runs ORDER BY id",
+        "SELECT id, power_source, load_base, load, load_basis, cp_watts FROM runs ORDER BY id",
       ),
       fits: yield* sql.exec(
         "SELECT run_id, date, leveret_cp_watts, w_prime_joules FROM cp_history ORDER BY run_id",
@@ -403,7 +540,20 @@ describe("random writes", () => {
         // In half of the sequences only the runs change the active source.
         const staysAutomatic = seed % 2 === 0;
         let mode: PowerSourceMode = "auto";
-        for (const input of inputs) {
+        // From the middle of the runs on, the critical power of a pod run is the manual one.
+        const setManual = (store: UserStoreSql) =>
+          updateSettings(store, {
+            cpMode: "manual",
+            manualCpWatts: 301,
+            manualCpSource: "pod",
+          }).pipe(
+            Effect.provideService(Clock.Clock, clockAt(Date.parse(`${seasonDay(40)}T12:00:00Z`))),
+          );
+        const manualAt = random(inputs.length);
+        const setManualBefore = (index: number) =>
+          index === manualAt ? Effect.asVoid(setManual(sql)) : Effect.void;
+        for (const [index, input] of inputs.entries()) {
+          yield* setManualBefore(index);
           yield* recordAll(sql, [input]);
           live.set(input.id, input);
           const target = pick([...live.values()], input);
@@ -436,6 +586,7 @@ describe("random writes", () => {
         }
         const fresh = yield* openMemoryStore;
         yield* updateSettings(fresh, { powerSourceMode: mode });
+        yield* setManual(fresh);
         yield* recordAll(fresh, shuffled([...live.values()], random));
         const values = yield* modelValues(sql);
         expect(values).toEqual(yield* modelValues(fresh));

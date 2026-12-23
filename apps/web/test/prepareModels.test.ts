@@ -17,6 +17,7 @@ import { TEMPLATE_WORKOUTS } from "../src/app/pages/prepare/workoutEdit.ts";
 import {
   applyEdits,
   editsOf,
+  firstRecovery,
   hasBalance,
   hasRepeat,
   lowestBalance,
@@ -85,7 +86,7 @@ describe("the GPX import", () => {
     expect(result.ok && Math.abs(result.route.distanceM - 445)).toBeLessThan(5);
     expect(routeFromGpx("<gpx></gpx>", "empty.gpx")).toStrictEqual({
       ok: false,
-      reason: "The file has no track.",
+      reason: "The file has no route. Choose a .gpx file with a track or a route.",
     });
   });
   /** Eleven GPX points of one kind from (52, 5) north to (52.01, 5). */
@@ -144,6 +145,17 @@ describe("the training plan", () => {
 
 describe("the workout builder", () => {
   const physiology = { cpWatts: 250, wPrimeJoules: 20_000 };
+
+  it("gives back W' in the rests of the 5 x 3 min template, which have no target", () => {
+    const reps = Effect.runSync(instantiate("reps-vo2", {}));
+    const runner = { cpWatts: 280, wPrimeJoules: 15_000 };
+    expect(workoutVerdict(reps, runner)).toStrictEqual({ ok: true });
+    // Without the rests, 5 reps at 22.4 W above the CP use 20.2 kJ.
+    const low = lowestBalance(wPrimeTrace(reps, runner));
+    expect(low).toBeGreaterThan(1000);
+    expect(low).toBeLessThan(6000);
+    expect(firstRecovery(reps, runner)?.share).toBeGreaterThan(0.15);
+  });
 
   it("checks a distance step above the CP with the speed of the runner", () => {
     const interval: Workout = {

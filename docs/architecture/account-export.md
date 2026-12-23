@@ -56,7 +56,7 @@ An import or a delete between two downloads can move a run to another archive. E
 
 | Table | In the export |
 |---|---|
-| `runs`, `run_best_powers`, `run_step_results`, `best_efforts` | `runs`, with the check-in (shoe, effort, note), the race choice, the power source, the basis of the load, the trim and the summary before the trim |
+| `runs`, `run_best_powers`, `run_step_results`, `best_efforts` | `runs`, with the check-in (shoe, effort, note), the race choice, the power source, the critical power, the basis of the load, the trim and the summary before the trim |
 | `cp_history` | `criticalPowerHistory` |
 | `cp_settings` | `criticalPowerSettings`, with the power source of a manual value |
 | `predictions` | `predictions` |
@@ -64,6 +64,7 @@ An import or a delete between two downloads can move a run to another archive. E
 | `training_plan` | `plan` |
 | `workouts` | `workouts`, also the deleted ones |
 | `scheduled_runs` | `scheduledRuns` |
+| `removed_scheduled_runs` | `removedScheduledRuns`: the scheduled runs that the runner deleted in the last days, with the time of the delete |
 | `shoes` | `shoes` |
 | `routes` | `routes` |
 | `stretches`, `stretch_attempts` | `stretches` |
@@ -78,6 +79,7 @@ Some columns of an exported table stay out:
 |---|---|
 | `runs.original_object_key`, `runs.sample_object_key` | The place of a file in the object store. `files` names the file in the archive. |
 | `cp_history.id`, `cp_history.change_seq` | A key and a counter of the server. The date and the run name the row. |
+| `removed_scheduled_runs.day_run_ids` | The identifiers of the other scheduled runs of that day. A restore uses them. |
 | `stretch_attempts.change_seq` | A counter of the server. The stretch has its own. |
 | `user_settings.id`, `training_plan.id` | Always 1, because the table has one row. |
 

@@ -964,9 +964,7 @@ export const makeApiRoutes = (
             ),
           );
           const parsed = yield* parseFitBuffer(fitBytes).pipe(
-            Effect.mapError(
-              (error) => new BadRequestError({ message: `Invalid FIT file: ${error.message}` }),
-            ),
+            Effect.mapError((error) => new BadRequestError({ message: error.message })),
           );
 
           const refused = refusedStart(parsed.startedAtMs);

@@ -1,5 +1,4 @@
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { type Renderer, UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { NO_ANSWER } from "./write.ts";
@@ -29,13 +28,6 @@ export type Checked<Request> =
   | { readonly ok: true; readonly request: Request }
   | { readonly ok: false; readonly reason: string };
 
-/** A number that the runner typed, or `null` for empty or invalid text. */
-export const typedNumber = (text: string): number | null => {
-  const trimmed = Str.trim(text);
-  const value = Number(trimmed);
-  return trimmed === "" || !Number.isFinite(value) ? null : value;
-};
-
 /**
  * The next step of a submitted form. A form that saves already ignores the
  * submit, a complete form sends its request, and an incomplete form shows
@@ -59,7 +51,8 @@ export const submitForm = <Request, Next>(
 /**
  * One labelled text or number field of an add form. A `ref` names the input,
  * so a command can move the focus to it. `invalid` links an error message
- * with `aria-invalid` and `aria-describedby`.
+ * with `aria-invalid` and `aria-describedby`. `placeholder` is the value that
+ * an empty field stands for.
  */
 export const formInput = <Message>(
   h: Html.H<Message>,
@@ -68,6 +61,7 @@ export const formInput = <Message>(
   onInput: (text: string) => Message,
   ref?: Renderer.Ref<HTMLInputElement>,
   invalid?: { readonly describedBy: string },
+  placeholder?: string,
 ): Label<Message> =>
   h.label.class("rr-field").children(
     field.label,
@@ -80,6 +74,7 @@ export const formInput = <Message>(
         ...(invalid === undefined
           ? {}
           : { "aria-invalid": "true", "aria-describedby": invalid.describedBy }),
+        placeholder: placeholder === "" ? undefined : placeholder,
       })
       .value(value)
       .on("input", ({ value: text }) => onInput(text)),

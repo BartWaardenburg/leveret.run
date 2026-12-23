@@ -14,13 +14,13 @@ import {
   type Domain,
   type LaneGeometry,
   type LaneKind,
+  type LaneUnits,
   type Tick,
   laneUnit,
   laneY,
   timeSeriesLane,
   timeTicks,
 } from "../geometry/timeSeries.ts";
-import type { DistanceUnit } from "../geometry/units.ts";
 
 const Lane = Schema.Struct({
   kind: Schema.Literals(["power", "heartRate", "pace"]),
@@ -72,7 +72,8 @@ export type ChartRange = typeof ChartRange.Type;
  * the time axis spans, the planned power targets, the named steps for the
  * hover readout, the legend entries, and the selected range that the chart
  * shades. A pace lane holds seconds per `distanceUnit`, which is `km` when
- * it is absent. The axis spans at least the samples, so a view that draws a
+ * it is absent, and a power lane and its targets hold `powerUnit`, which is
+ * `W` when it is absent. The axis spans at least the samples, so a view that draws a
  * workout strip above the chart can give both the same time axis.
  */
 const TimeSeriesChartProps = Schema.Struct({
@@ -87,6 +88,7 @@ const TimeSeriesChartProps = Schema.Struct({
   width: Schema.optional(Schema.Finite),
   selection: Schema.optional(Schema.NullOr(ChartRange)),
   distanceUnit: Schema.optional(Schema.Literals(["km", "mi"])),
+  powerUnit: Schema.optional(Schema.Literals(["W", "% CP"])),
 });
 
 /** The place of the plot on the screen, in pixels of the viewport. */
@@ -204,8 +206,17 @@ const laneNames: Readonly<Record<LaneKind, string>> = {
 const shortNames: Readonly<Record<LaneKind, string>> = { ...laneNames, heartRate: "HR" };
 
 /** The micro label of a lane, at the top left of the lane (Paper: `POWER W`). */
-const laneLabel = (kind: LaneKind, unit: DistanceUnit): string =>
-  `${shortNames[kind]} ${laneUnit(kind, unit)}`;
+const laneLabel = (kind: LaneKind, units: LaneUnits): string =>
+  `${shortNames[kind]} ${laneUnit(kind, units)}`;
+
+/** The units of the lanes: kilometres and watts, unless the props name others. */
+const unitsOf = ({
+  distanceUnit,
+  powerUnit,
+}: Pick<typeof TimeSeriesChartProps.Type, "distanceUnit" | "powerUnit">): LaneUnits => ({
+  distance: distanceUnit ?? "km",
+  power: powerUnit ?? "W",
+});
 
 /** The height of each lane, in pixels. Power carries the target, so it is tallest. */
 const laneHeights: Readonly<Record<LaneKind, number>> = {
@@ -229,7 +240,7 @@ const laneTickCounts: Readonly<Record<LaneKind, number>> = {
 };
 
 /** The y of the micro label of a lane below the top of the lane, in pixels. */
-const LANE_LABEL_Y = 9;
+const LANE_LABEL_Y = 14;
 
 /** The layout of the chart, in pixels. */
 export const chartLayout = {
@@ -242,7 +253,7 @@ export const chartLayout = {
 const MAX_HOVER_SLOTS = 160;
 
 /** The size of the axis text, in pixels. */
-const AXIS_FONT = "8.5";
+const AXIS_FONT = "11";
 
 /** The dotted grid line of a lane: ink at a low alpha. */
 const GRID_STROKE = "rgb(31 29 26 / 13%)";
@@ -333,7 +344,7 @@ const laneGrid = <M>(h: Html.H<M>, lane: LaneGeometry) =>
         .key(String(tick.value))
         .children(
           gridLine(h, lane.width, tick.position),
-          label(h, -8, coordinate(tick.position + 3), "end", tick.label, false),
+          label(h, -8, coordinate(tick.position + 4), "end", tick.label, false),
         ),
   );
 
@@ -416,7 +427,7 @@ const LaneView = <M>(
   values: ReadonlyArray<number | null>,
   sampleSeconds: number,
   targets: ReadonlyArray<TargetSpan>,
-  distanceUnit: DistanceUnit,
+  units: LaneUnits,
 ) => {
   const overlay =
     lane.kind === "power" && targets.length > 0
@@ -429,7 +440,7 @@ const LaneView = <M>(
     .key(`${lane.kind}-${index}`)
     .attrs({ transform: `translate(${chartLayout.left} ${top})`, "data-lane": lane.kind })
     .children(
-      label(h, -chartLayout.left, LANE_LABEL_Y, "start", laneLabel(lane.kind, distanceUnit), true),
+      label(h, -chartLayout.left, LANE_LABEL_Y, "start", laneLabel(lane.kind, units), true),
       h.g
         .attr("transform", `translate(0 ${inset.top})`)
         .children(
@@ -526,8 +537,8 @@ const sampleAt = (values: ReadonlyArray<number | null>, index: number): number |
   Option.getOrElse(Arr.get(values, index), () => null);
 
 /** The text of one value of a lane in the hover readout. */
-const readoutValue = (kind: LaneKind, value: number | null, distanceUnit: DistanceUnit): string => {
-  const unit = laneUnit(kind, distanceUnit);
+const readoutValue = (kind: LaneKind, value: number | null, units: LaneUnits): string => {
+  const unit = laneUnit(kind, units);
   if (value === null) {
     return `- ${unit}`;
   }
@@ -661,6 +672,7 @@ const chartFrame = (props: typeof TimeSeriesChartProps.Type): ChartFrame => {
         values: lane.values,
         sampleSeconds,
         durationSeconds: duration,
+        powerUnit: props.powerUnit,
         reach: lane.kind === "power" ? targetReach(props.targets ?? []) : null,
       },
       {
@@ -1258,7 +1270,7 @@ const chartFoot = <M>(
                 readoutValue(
                   lane.kind,
                   sampleAt(laneValues(frame, index), hover.index),
-                  props.distanceUnit ?? "km",
+                  unitsOf(props),
                 ),
               ),
             ),
@@ -1427,7 +1439,7 @@ export const TimeSeriesChartView = Html.component({
                 laneValues(frame, index),
                 frame.sampleSeconds,
                 targets,
-                h.props.distanceUnit ?? "km",
+                unitsOf(h.props),
               ),
             ),
             boundaryLines(h, frame, h.props.boundaries ?? []),

@@ -167,6 +167,31 @@ describe("the generation of the plan", () => {
   );
 
   pageTest(
+    "lists the added, changed and removed runs by date",
+    (server) => {
+      const { added } = server.generation;
+      const onDays = (days: ReadonlyArray<string>) =>
+        Arr.flatMap(days, (date) => Arr.map(added, (run) => ({ ...run, id: `run-${date}`, date })));
+      const days = onDays(["2027-01-03", "2026-12-24", "2026-12-26"]);
+      server.generation = {
+        ...server.generation,
+        added: days,
+        changed: Arr.map(days, (before) => ({ before, after: { ...before, name: "Easy" } })),
+        removed: days,
+      };
+    },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.click(button("Build plan"));
+        for (const name of ["Added", "Changed", "Removed"]) {
+          yield* play
+            .expect(inDialog(HtmlLocator.role("table", { name })))
+            .toHaveText(/24 Dec.*26 Dec.*3 Jan/su);
+        }
+      }),
+  );
+
+  pageTest(
     "shows the new difference when the plan changed in the meantime",
     () => undefined,
     (play, server) =>

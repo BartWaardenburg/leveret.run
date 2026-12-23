@@ -99,7 +99,10 @@ describe("a runner who follows the plan in the store", () => {
       const budgets: Array<number> = [];
       for (const [index, date] of DAYS.entries()) {
         if (index % 7 === 5) {
-          budgets.push((yield* generate(sql, morningOf(date))).weeks[0]?.loadAfter ?? 0);
+          const { plan, weeks } = yield* generate(sql, morningOf(date));
+          const monday = weeks[0]?.weekStart;
+          const [week] = Arr.filter(plan.blockWeeks, ({ startDate }) => startDate === monday);
+          budgets.push(week?.loadBudget ?? 0);
         }
         yield* doDay(sql, date, 0.7);
       }

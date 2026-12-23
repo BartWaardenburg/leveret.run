@@ -19,8 +19,8 @@ describe("timeSeriesLane", () => {
     const lane = timeSeriesLane({ kind: "power", values: [200, 250, 300] }, frame);
     expect(lane.domain).toStrictEqual({ min: 200, max: 300 });
     expect(lane.path).toBe("M0 50L50 25L100 0");
-    expect(labels(lane.yTicks)).toStrictEqual(["200", "250", "300"]);
-    expect(Arr.map(lane.yTicks, (tick) => tick.position)).toStrictEqual([50, 25, 0]);
+    expect(labels(lane.yTicks)).toStrictEqual(["200", "225", "250", "275", "300"]);
+    expect(Arr.map(lane.yTicks, (tick) => tick.position)).toStrictEqual([50, 37.5, 25, 12.5, 0]);
   });
 
   it("splits the line at a gap and never draws across it", () => {
@@ -48,12 +48,12 @@ describe("timeSeriesLane", () => {
       { x: 0, y: 50 },
       { x: 100, y: 0 },
     ]);
-    expect(labels(lane.yTicks)).toStrictEqual(["4:00", "4:30", "5:00"]);
+    expect(labels(lane.yTicks)).toStrictEqual(["4:00", "4:15", "4:30", "4:45", "5:00"]);
   });
 
   it("gives a flat series a span around its value", () => {
     const lane = timeSeriesLane({ kind: "power", values: Arr.replicate(250, 10) }, frame);
-    expect(lane.domain).toStrictEqual({ min: 230, max: 270 });
+    expect(lane.domain).toStrictEqual({ min: 220, max: 280 });
     expect(new Set(Arr.map(lane.segments[0] ?? [], (point) => point.y))).toStrictEqual(
       new Set([25]),
     );
@@ -71,15 +71,43 @@ describe("timeSeriesLane", () => {
     );
   });
 
-  it("gives a flat series of zeros a span of at least 1", () => {
+  it("starts the span of a flat series of zeros at zero", () => {
     const lane = timeSeriesLane({ kind: "power", values: [0, 0, 0] }, frame);
-    expect(lane.domain).toStrictEqual({ min: -0.5, max: 0.5 });
+    expect(lane.domain).toStrictEqual({ min: 0, max: 40 });
     expect(badNumbers(lane)).toStrictEqual([]);
+  });
+
+  it("has two ticks or more between the edges of each lane", () => {
+    const starts = { power: [0, 87, 243], heartRate: [61, 142.5], pace: [201, 333] } as const;
+    for (const kind of ["power", "heartRate", "pace"] as const) {
+      for (const start of starts[kind]) {
+        for (const spread of [0, 1, 7, 13, 21, 38, 55, 90, 140, 400, 1100]) {
+          for (const yTickCount of [2, 3, 4]) {
+            const lane = timeSeriesLane(
+              { kind, values: [start, start + spread] },
+              { ...frame, yTickCount },
+            );
+            const inner = Arr.filter(
+              lane.yTicks,
+              ({ position }) => position > 0.5 && position < 49.5,
+            );
+            expect(inner.length, `${kind} ${start} +${spread}`).toBeGreaterThanOrEqual(2);
+            expect(inner.length).toBeLessThanOrEqual(5);
+          }
+        }
+      }
+    }
+  });
+
+  it("draws a change of 1 bpm as a small step", () => {
+    const lane = timeSeriesLane({ kind: "heartRate", values: [142, 143] }, frame);
+    const [from, to] = Arr.map(lane.segments[0] ?? [], ({ y }) => y);
+    expect(Math.abs((from ?? 0) - (to ?? 0))).toBeLessThanOrEqual(frame.height / 20);
   });
 
   it("draws a single sample as a dot", () => {
     const lane = timeSeriesLane({ kind: "heartRate", values: [142] }, frame);
-    expect(lane.path).toBe("M0 20h0");
+    expect(lane.path).toBe("M0 30h0");
     expect(lane.durationSeconds).toBe(0);
     expect(labels(lane.xTicks)).toStrictEqual(["0:00"]);
   });

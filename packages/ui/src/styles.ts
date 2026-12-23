@@ -42,15 +42,15 @@ const ROW_TINT = "#F7F5F0";
  * the column widths of the run row of the Paper design.
  */
 const RUN_COLUMNS =
-  "[date] 96px [run] minmax(0, 1fr) [family] 100px [signature] 196px [km] 72px [time] 78px [pace] 80px [power] 76px [hr] 72px [result] 148px [load] 92px";
+  "[date] 96px [run] minmax(0, 1fr) [family] 100px [signature] 196px [km] 72px [time] 78px [pace] 80px [power] 92px [hr] 72px [result] 156px [load] 92px";
 
 /** The column template of the runs list without the signature, on a mid-size screen. */
 const RUN_COLUMNS_MID =
-  "[date] 96px [run] minmax(0, 1fr) [family] 100px [km] 72px [time] 78px [pace] 80px [power] 76px [hr] 72px [result] 148px [load] 92px";
+  "[date] 96px [run] minmax(0, 1fr) [family] 100px [km] 72px [time] 78px [pace] 80px [power] 92px [hr] 72px [result] 156px [load] 92px";
 
 /** The column template of the runs list on a small laptop screen. */
 const RUN_COLUMNS_SMALL =
-  "[date] 88px [run] minmax(0, 1fr) [km] 64px [time] 72px [power] 64px [hr] 64px [result] 140px [load] 84px";
+  "[date] 88px [run] minmax(0, 1fr) [km] 64px [time] 72px [power] 88px [hr] 64px [result] 156px [load] 84px";
 
 /**
  * The runs list with a card per run in place of table columns. A narrow
@@ -247,6 +247,8 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-cell-date time { color: var(--color-label); font-size: 11px; line-height: 1.182; }
 .rr-run-row:hover .rr-cell-date time, .rr-run-row:focus-within .rr-cell-date time { color: var(--color-muted); }
 .rr-cell[data-col="run"] { display: grid; gap: 3px; padding-right: 16px; }
+.rr-run-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rr-run-title .rr-badge { flex: none; }
 .rr-run-name { margin: 0; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.214; text-overflow: ellipsis; white-space: nowrap; }
 .rr-run-name a { color: var(--color-ink); text-decoration: none; }
 .rr-run-name a::after { content: ""; position: absolute; inset: 0; }
@@ -310,6 +312,9 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .rr-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .rr-chart-scroll { overflow-x: auto; padding-bottom: 2px; }
+/* A right-to-left scroll box starts at its right end, so a chart of past days opens at its newest day. */
+[data-open="newest"] { direction: rtl; }
+[data-open="newest"] > * { direction: ltr; }
 /* The edge with more content fades. A box without overflow has no scroll timeline, so it has no fade. */
 @property --rr-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --rr-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
@@ -325,6 +330,11 @@ textarea.rr-input { padding: 8px 12px; }
     mask-image: linear-gradient(to right, transparent, #000 var(--rr-fade-start), #000 calc(100% - var(--rr-fade-end)), transparent);
     animation: rr-scroll-cue linear both;
     animation-timeline: scroll(self inline);
+  }
+  .rr-chart-scroll[data-open="newest"] {
+    animation-direction: reverse;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--rr-fade-end)), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--rr-fade-end)), transparent);
   }
 }
 @supports not (animation-timeline: scroll(self inline)) {
@@ -388,8 +398,8 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-dropzone:focus-within { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-dropzone-title { font-size: 16px; font-weight: 600; color: var(--color-ink); }
 .rr-dropzone input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.rr-file-status { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
-.rr-file-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.rr-file-status { display: inline-flex; align-items: baseline; gap: 8px; font-weight: 500; white-space: normal; }
+.rr-file-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 .rr-code-input { width: 100%; min-height: 72px; padding: 10px 16px; border: 0; border-radius: var(--radius-lg); background: var(--color-paper); color: var(--color-deep-olive); font-family: var(--font-sans); font-size: 36px; font-weight: 600; letter-spacing: 0.28em; text-indent: 0.28em; text-align: center; text-transform: uppercase; font-variant-numeric: var(--font-numeric); box-shadow: var(--shadow-control); }
 .rr-code-input:focus-visible { outline: none; box-shadow: ${FOCUS_RING}; }

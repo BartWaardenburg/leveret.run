@@ -9,7 +9,7 @@ import { GetSession, sessionUserId } from "../leveret.ts";
 import { RunPasskeyCeremony } from "../passkeyCeremony.ts";
 import { AppRoute } from "../routes.ts";
 import { apiAlert, loading } from "../view.ts";
-import { faceGlyph, optionCard, stepCard, syncEmblem, watchEmblem } from "./onboardingView.ts";
+import { optionCard, stepCard, syncEmblem, watchEmblem } from "./onboardingView.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -78,14 +78,14 @@ export const SignInPage = Html.component({
         AsyncResult.isSuccess(h.queries.session) &&
         sessionUserId(h.queries.session.value) !== null;
       return h.section.class("rr-page", "rr-onb").children(
-        h.div.class("rr-onb-head").children(h.h1.children("Three short steps, then you run.")),
+        h.div.class("rr-onb-head").children(h.h1.children("Welcome to Leveret")),
         h.div.class("rr-onb-steps").children(
           stepCard(h, {
             step: 1,
             heading: "h2",
             state: signedIn ? "done" : "todo",
             emblem: leveretMark(h, 56),
-            title: "Welcome to Leveret",
+            title: "Sign in",
             body: checking
               ? loading(h)
               : AsyncResult.match(h.queries.session, {
@@ -100,9 +100,6 @@ export const SignInPage = Html.component({
                             .disabled(working)
                             .on("click", SignInMessage.ClickedSignIn())
                             .children(icon(h, "passkey", 18), "Sign in with passkey"),
-                          h.p
-                            .class("rr-onb-note")
-                            .children(faceGlyph(h), "Face ID, Touch ID or a security key"),
                           h.button
                             .attr("type", "button")
                             .class("rr-onb-secondary")

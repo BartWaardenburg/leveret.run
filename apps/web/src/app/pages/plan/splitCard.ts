@@ -12,7 +12,7 @@ import {
   raceDistanceOf,
   raceSplits,
 } from "../../plan.ts";
-import { paceNumber, shortDistance } from "../../units.ts";
+import { paceNumber, type PowerDisplay, shortDistance } from "../../units.ts";
 
 /** A plan distance in the unit without a trailing `.0`. A plan stores its distances in km. */
 const planDistance = (km: number, unit: DistanceUnit): string => shortDistance(km * 1000, unit);
@@ -42,11 +42,17 @@ const splitMetrics = (
 const cpShare = (watts: number | null, cpWatts: number | null): number | null =>
   watts === null || cpWatts === null || cpWatts <= 0 ? null : (watts / cpWatts) * 100;
 
-/** The column heads of the split targets, with the numeric columns aligned to the right. */
-const splitColumns = (unit: DistanceUnit): ReadonlyArray<readonly [string, boolean]> => [
+/**
+ * The column heads of the split targets, with the numeric columns aligned to
+ * the right. A runner who reads powers in percent of CP has no column in watts.
+ */
+const splitColumns = (
+  unit: DistanceUnit,
+  { unit: powerUnit }: PowerDisplay,
+): ReadonlyArray<readonly [string, boolean]> => [
   ["Segment", false],
   ["Fuel", false],
-  ["Target W", true],
+  ...(powerUnit === "W" ? [["Target W", true] as const] : []),
   ["% CP", true],
   [`Est. pace /${unit}`, true],
   ["Split", true],
@@ -112,14 +118,22 @@ const splitRows = (
 };
 
 /** One row of the split targets. A split above the CP shows in deep heather. */
-const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number, unit: DistanceUnit) =>
+const splitRow = <M>(
+  h: Html.H<M>,
+  row: SplitRow,
+  index: number,
+  unit: DistanceUnit,
+  display: PowerDisplay,
+) =>
   h.tr
     .key(String(index))
     .attr("data-over", row.share !== null && row.share > 100 ? "true" : undefined)
     .children(
       h.th.attr("scope", "row").children(row.label),
       h.td.children(Arr.map(row.gels, (gel) => h.span.key(gel).class("rr-plan-gel").children(gel))),
-      h.td.class("rr-num", "rr-plan-power").children(numberText(row.watts)),
+      display.unit === "W"
+        ? h.td.class("rr-num", "rr-plan-power").children(numberText(row.watts))
+        : null,
       h.td.class("rr-num", "rr-plan-share").children(shareText(row.share)),
       h.td.class("rr-num").children(paceNumber(paceSecPerKm(row.speed), unit)),
       h.td.class("rr-num").children(clockText(row.seconds)),
@@ -132,8 +146,8 @@ const splitTotal = <M>(
   distance: RaceDistance,
   rows: ReadonlyArray<SplitRow>,
   targetSec: number | null,
-  cpWatts: number | null,
   unit: DistanceUnit,
+  display: PowerDisplay,
 ) => {
   const gels = Arr.reduce(rows, 0, (sum, row) => sum + row.gels.length);
   const work = Arr.reduce(rows, 0, (sum, row) => sum + (row.watts ?? 0) * (row.seconds ?? 0));
@@ -144,8 +158,12 @@ const splitTotal = <M>(
   return h.tr(
     h.th.attr("scope", "row").children("Total and average"),
     h.td(`${planDistance(km, unit)} ${unit}${gelText}`),
-    h.td.class("rr-num", "rr-plan-power").children(numberText(averageWatts)),
-    h.td.class("rr-num", "rr-plan-share").children(shareText(cpShare(averageWatts, cpWatts))),
+    display.unit === "W"
+      ? h.td.class("rr-num", "rr-plan-power").children(numberText(averageWatts))
+      : null,
+    h.td
+      .class("rr-num", "rr-plan-share")
+      .children(shareText(cpShare(averageWatts, display.cpWatts))),
     h.td.class("rr-num").children(paceNumber(targetSec === null ? null : targetSec / km, unit)),
     h.td,
     h.td.class("rr-num", "rr-plan-total").children(clockText(targetSec)),
@@ -162,15 +180,15 @@ export const splitCard = <M>(
   h: Html.H<M>,
   race: GoalRace,
   economy: number | null,
-  cpWatts: number | null,
   unit: DistanceUnit,
+  display: PowerDisplay,
 ): View.Content<M> | null => {
   const distance = raceDistanceOf(race.distanceKm * 1000);
   if (distance === null) {
     return null;
   }
   const targetSec = goalSeconds(race);
-  const rows = splitRows(distance, targetSec, economy, cpWatts, unit);
+  const rows = splitRows(distance, targetSec, economy, display.cpWatts, unit);
   return h.section
     .class("rr-card", "rr-plan-splits")
     .attr("aria-label", "Race power plan")
@@ -186,7 +204,7 @@ export const splitCard = <M>(
             .children(
               h.thead(
                 h.tr(
-                  Arr.map(splitColumns(unit), ([label, numeric]) =>
+                  Arr.map(splitColumns(unit, display), ([label, numeric]) =>
                     h.th
                       .key(label)
                       .attr("scope", "col")
@@ -195,8 +213,8 @@ export const splitCard = <M>(
                   ),
                 ),
               ),
-              h.tbody(Arr.map(rows, (row, index) => splitRow(h, row, index, unit))),
-              h.tfoot(splitTotal(h, distance, rows, targetSec, cpWatts, unit)),
+              h.tbody(Arr.map(rows, (row, index) => splitRow(h, row, index, unit, display))),
+              h.tfoot(splitTotal(h, distance, rows, targetSec, unit, display)),
             ),
         ),
     );

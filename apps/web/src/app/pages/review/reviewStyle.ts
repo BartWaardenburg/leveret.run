@@ -4,6 +4,7 @@
  * The page appends this sheet after the shared Reed Rhythm sheet, so a rule
  * here wins over a shared rule of the same weight.
  */
+import { screenText } from "../../screenText.ts";
 
 /** The card shadow and the hairline ring of a Paper button. */
 const BUTTON_SHADOW = "0 0 0 1px #1F1D1A1A, 0 1px 2px #1F1D1A12";
@@ -15,8 +16,14 @@ const FIELD_FOCUS = "0 0 0 1.5px var(--color-olive), 0 0 0 4px #56633F24";
 const MICRO =
   "font-size: 10px; font-weight: 500; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase;";
 
+/** The width of the streams chart, in pixels (Paper: 1296). CSS scales it to the card. */
+export const CHART_WIDTH = 1296;
+
 /** The smallest width of the streams chart, in pixels. A narrower card scrolls the chart sideways. */
 const STREAMS_MIN_WIDTH = 720;
+
+/** The streams chart below this width has room for fewer step names, in pixels. */
+const NARROW_CHART = 1100;
 
 export const reviewStyle = `
 .rr-review { gap: 12px; }
@@ -134,7 +141,11 @@ export const reviewStyle = `
 .rr-rv-elevation { display: flex; flex-direction: column; gap: 6px; }
 
 .rr-rv-streams { padding: 13px 16px 12px; container: streams / inline-size; }
-.rr-rv-streams-body { min-width: ${STREAMS_MIN_WIDTH}px; }
+.rr-rv-streams-body { min-width: ${STREAMS_MIN_WIDTH}px; container: streams-body / inline-size; }
+.rr-rv-streams-body text { font-size: ${screenText(CHART_WIDTH)}; }
+@container streams-body (width < ${NARROW_CHART}px) {
+  .rr-rv-streams-body text[data-tight] { display: none; }
+}
 .rr-rv-touch { display: none; }
 /* The chart is wider than its viewport here: a finger pans it, until the toggle gives the horizontal drag to the chart. */
 @container streams (width < ${STREAMS_MIN_WIDTH}px) {
@@ -193,9 +204,17 @@ export const reviewStyle = `
   .rr-rv-readouts[data-layout="gauge-compare"] .rr-rv-compare { grid-column: 1 / -1; }
   .rr-rv-readouts[data-layout="plain-compare"] { grid-template-columns: minmax(0, 1fr); }
   .rr-rv-route-body { grid-template-columns: minmax(0, 1fr); }
+  .rr-rv-target svg { width: 160px; height: auto; }
 }
 
+/* A phone shows the streams at their own size, and sets the text of the other charts to 11 px on the screen. */
 @media (max-width: 760px) {
+  .rr-rv-streams-body { min-width: ${CHART_WIDTH}px; }
+  .rr-rv-gauge text { font-size: 11px; }
+  .rr-rv-route-map, .rr-rv-elevation { container-type: inline-size; }
+  .rr-rv-route-map text { font-size: ${screenText(916)}; }
+  .rr-rv-elevation text { font-size: ${screenText(360)}; }
+  .rr-rv-elevation svg { overflow: visible; }
   .rr-rv-head { grid-template-columns: minmax(0, 1fr); }
   .rr-rv-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
   .rr-rv-actions .rr-actions { justify-content: flex-start; }

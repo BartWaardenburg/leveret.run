@@ -1,6 +1,7 @@
 /** The sheet that plans a run on a day: the fields of `runForm.ts` and the actions of the run. */
+import type { PowerDisplay } from "../../units.ts";
 import type { SavedRoute } from "@leveret/contract/Routes";
-import type { ScheduledRun } from "@leveret/contract/ScheduledRuns";
+import type { ScheduledRun, ScheduledRunOperation } from "@leveret/contract/ScheduledRuns";
 import type { SavedWorkout, TemplateParam } from "@leveret/contract/Workouts";
 import { TEMPLATES } from "@leveret/workouts";
 import * as Arr from "effect/Array";
@@ -21,6 +22,7 @@ import {
   storeText,
   templateOption,
 } from "./runForm.ts";
+import { keptChange, type NewerWeek, runVersions } from "./runVersions.ts";
 import { cancelButton, dateField, type DayRange, routeField, sheet } from "./scheduleFields.ts";
 
 /** What the runner does in the sheet. */
@@ -35,6 +37,10 @@ export const SheetMessage = UiSchema.TaggedEnum({
   /** Lets the next generation of the plan change the run again. */
   Unlocked: {},
   Removed: {},
+  /** Leaves the newer run of another device as it is. */
+  TookNewer: {},
+  /** Puts the change of the runner on the newer run. */
+  KeptMine: {},
   Closed: {},
 });
 
@@ -49,6 +55,10 @@ interface SheetContext {
   readonly write: ScheduleWrite;
   /** `true` while the last read of the week failed, so no new write is possible. */
   readonly old: boolean;
+  /** The runs that a refused write meets, or `null` while they load. */
+  readonly newer: NewerWeek | null;
+  /** How the runner reads the powers of a workout. */
+  readonly display: PowerDisplay;
 }
 
 /** The unit of a parameter, as its label shows it. */
@@ -153,6 +163,59 @@ const runActions = <M>(
 const canStore = (form: RunForm, { write, old, runs, range }: SheetContext): boolean =>
   write._tag === "Failed" || (!old && operationsOf(form, runs, range) !== null);
 
+/** Tells if the change of the runner can still go over the newer run, or if that is not known yet. */
+const isKeepable = (kept: ReturnType<typeof keptChange> | null): boolean =>
+  kept === null || kept.operations !== null;
+
+/** The button that stores the change of the runner over the newer run. */
+const mineButton = <M>(h: Html.H<M>, disabled: boolean, message: M) =>
+  h.button
+    .key("mine")
+    .attr("type", "button")
+    .class("rr-button")
+    .disabled(disabled)
+    .on("click", message)
+    .children("Use my change");
+
+/** The choice between the change of the runner and the newer run of another device. */
+const versionsSheet = <M>(
+  h: Html.H<M>,
+  form: RunForm,
+  operations: ReadonlyArray<ScheduledRunOperation>,
+  { saved, routes, old, newer, display }: SheetContext,
+  send: (message: SheetMessage) => M,
+): View.Content<M> => {
+  const kept = newer === null ? null : keptChange(form, operations, newer, form.id);
+  const canKeep = isKeepable(kept);
+  return sheet(
+    h,
+    {
+      title: form.run?.workout.name ?? "Plan a run",
+      isSending: false,
+      body: [
+        old ? OfflineBanner(h, { key: "week", props: { loss: "old" } }) : null,
+        runVersions(h, {
+          kept,
+          opened: form.run,
+          runs: newer?.runs ?? [],
+          names: { saved, routes, display },
+        }),
+      ],
+      failure: null,
+      actions: [
+        h.button
+          .key("newer")
+          .attr("type", "button")
+          .class("rr-button", canKeep && "rr-button-quiet")
+          .on("click", send(SheetMessage.TookNewer()))
+          .children("Use newer run"),
+        ...(canKeep ? [mineButton(h, old || kept === null, send(SheetMessage.KeptMine()))] : []),
+      ],
+    },
+    send(SheetMessage.Closed()),
+  );
+};
+
 /** The sheet of the open form, or a closed sheet without one. */
 export const runSheet = <M>(
   h: Html.H<M>,
@@ -165,6 +228,9 @@ export const runSheet = <M>(
   }
   const { fields, run } = form;
   const { write } = context;
+  if (write._tag === "Conflicted") {
+    return versionsSheet(h, form, write.submission.operations, context, send);
+  }
   const isRetry = write._tag === "Failed";
   const isSending = write._tag === "Sending";
   const workout = chosenWorkout(form, context.saved);

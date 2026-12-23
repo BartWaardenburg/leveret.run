@@ -51,8 +51,8 @@ describe("a scheduled run that does not read", () => {
         );
       const free = yield* dryRun(yield* openTrainedStore);
       const limited = yield* dryRun(yield* openWith("2026-12-25", BROKEN));
-      const [week] = free.weeks;
-      expect(loadOf(limited.added)).toBeLessThanOrEqual((week?.loadAfter ?? 0) / 2);
+      const [week] = free.plan.blockWeeks;
+      expect(loadOf(limited.added)).toBeLessThanOrEqual((week?.loadBudget ?? 0) / 2);
       expect(loadOf(limited.added)).toBeLessThan(loadOf(free.added));
     }).pipe(Effect.scoped),
   );

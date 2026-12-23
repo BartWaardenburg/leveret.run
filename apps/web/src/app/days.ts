@@ -23,7 +23,7 @@ export const DeviceTimeZone = Context.Reference<string>("@leveret/web/DeviceTime
 });
 
 /** The moment of `epochMs` as if the wall clock of a time zone were UTC. An unknown zone counts as UTC. */
-export const wallClock = (epochMs: number, timeZone: string): number =>
+const wallClock = (epochMs: number, timeZone: string): number =>
   Number.isFinite(epochMs)
     ? Option.match(DateTime.makeZoned(epochMs, { timeZone }), {
         onNone: () => epochMs,

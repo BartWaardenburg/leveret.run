@@ -8,7 +8,19 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-/** The archive is not a ZIP file, uses a feature that the reader does not support, or is damaged. */
+const NOT_ZIP = "This is not a ZIP file. Choose the ZIP of the export.";
+
+/** The text of an archive or a compressed file that ends too early or does not decompress. */
+export const DAMAGED = "The file is damaged or incomplete. Download it again.";
+
+/** The text of a file inside an archive that is larger than the limit. */
+const tooLarge = (maxBytes: number): string =>
+  `A file in the archive is larger than ${Math.floor(maxBytes / (1024 * 1024))} MB. Remove it and try again.`;
+
+/**
+ * The archive is not a ZIP file, uses a feature that the reader does not
+ * support, or is damaged. The import page shows the message.
+ */
 export class ZipError extends Schema.TaggedError<ZipError>()("@leveret/ingest/ZipError", {
   message: Schema.String,
 }) {}
@@ -45,7 +57,7 @@ export const zipSourceFromBytes = (bytes: Uint8Array): ZipSource => ({
   size: bytes.byteLength,
   read: (offset, length) =>
     offset < 0 || offset + length > bytes.byteLength
-      ? Effect.fail(new ZipError({ message: "The archive is shorter than its directory says." }))
+      ? Effect.fail(new ZipError({ message: DAMAGED }))
       : Effect.succeed(bytes.subarray(offset, offset + length)),
 });
 
@@ -100,8 +112,7 @@ export const decompressBytes = (
     for (;;) {
       const next = yield* Effect.tryPromise({
         try: () => reader.read(),
-        catch: (error) =>
-          new ZipError({ message: `The ${format} data is damaged: ${String(error)}` }),
+        catch: () => new ZipError({ message: DAMAGED }),
       });
       if (next.done) {
         return concatChunks(chunks, total);
@@ -110,7 +121,7 @@ export const decompressBytes = (
       if (total > maxBytes) {
         yield* Effect.ignore(Effect.tryPromise(() => reader.cancel()));
         return yield* new ZipError({
-          message: `The ${format} data expands to more than ${maxBytes} bytes.`,
+          message: tooLarge(maxBytes),
         });
       }
       chunks.push(next.value);
@@ -132,7 +143,7 @@ const findEndOfDirectory = (
       return Effect.succeed({ index, view });
     }
   }
-  return Effect.fail(new ZipError({ message: "The file is not a ZIP archive." }));
+  return Effect.fail(new ZipError({ message: NOT_ZIP }));
 };
 
 const readZip64Location = (
@@ -144,13 +155,13 @@ const readZip64Location = (
     const locatorIndex = eocdIndex - 20;
     const view = viewOf(tail);
     if (locatorIndex < 0 || view.getUint32(locatorIndex, true) !== ZIP64_LOCATOR_SIGNATURE) {
-      return yield* new ZipError({ message: "The ZIP64 directory locator is missing." });
+      return yield* new ZipError({ message: DAMAGED });
     }
     const recordOffset = readU64(view, locatorIndex + 8);
     const record = yield* source.read(recordOffset, 56);
     const recordView = viewOf(record);
     if (recordView.getUint32(0, true) !== ZIP64_EOCD_SIGNATURE) {
-      return yield* new ZipError({ message: "The ZIP64 directory record is damaged." });
+      return yield* new ZipError({ message: DAMAGED });
     }
     return {
       entryCount: readU64(recordView, 32),
@@ -162,7 +173,7 @@ const readZip64Location = (
 const readDirectoryLocation = (source: ZipSource): Effect.Effect<DirectoryLocation, ZipError> =>
   Effect.gen(function* () {
     if (source.size < EOCD_MIN_LENGTH) {
-      return yield* new ZipError({ message: "The file is not a ZIP archive." });
+      return yield* new ZipError({ message: NOT_ZIP });
     }
     const tailLength = Math.min(source.size, EOCD_MIN_LENGTH + MAX_COMMENT_LENGTH + 20);
     const tailStart = source.size - tailLength;
@@ -224,7 +235,7 @@ export const readZipEntries = (
     let index = 0;
     for (let count = 0; count < location.entryCount; count += 1) {
       if (index + 46 > directory.byteLength || view.getUint32(index, true) !== CENTRAL_SIGNATURE) {
-        return yield* new ZipError({ message: "The ZIP directory is damaged." });
+        return yield* new ZipError({ message: DAMAGED });
       }
       const flags = view.getUint16(index + 8, true);
       const method = view.getUint16(index + 10, true);
@@ -260,7 +271,7 @@ export const readZipEntry = (
     const header = yield* source.read(entry.localHeaderOffset, 30);
     const view = viewOf(header);
     if (view.getUint32(0, true) !== LOCAL_SIGNATURE) {
-      return yield* new ZipError({ message: `The entry ${entry.path} is damaged.` });
+      return yield* new ZipError({ message: DAMAGED });
     }
     const dataStart =
       entry.localHeaderOffset + 30 + view.getUint16(26, true) + view.getUint16(28, true);
@@ -268,7 +279,7 @@ export const readZipEntry = (
     if (entry.method === METHOD_STORED) {
       if (data.byteLength > maxBytes) {
         return yield* new ZipError({
-          message: `The entry ${entry.path} holds more than ${maxBytes} bytes.`,
+          message: tooLarge(maxBytes),
         });
       }
       return data;
@@ -277,6 +288,6 @@ export const readZipEntry = (
       return yield* decompressBytes(data, "deflate-raw", maxBytes);
     }
     return yield* new ZipError({
-      message: `The entry ${entry.path} uses compression method ${entry.method}.`,
+      message: "The ZIP uses a compression that Leveret cannot read. Download it again.",
     });
   });

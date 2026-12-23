@@ -28,6 +28,7 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import { isStoreClosed } from "./closed.ts";
+import { forgetRemovedRuns } from "./scheduledRuns.ts";
 import { migrateStore, recordRun, recordWatchRecording } from "./store.ts";
 
 /** A file that an upload is going to write. */
@@ -54,6 +55,8 @@ const placeholders = (values: ReadonlyArray<unknown>): string =>
 /**
  * Records the files of an upload before its first write. Gives the files of
  * earlier uploads and deletes that nothing uses, for the caller to remove.
+ * An upload also forgets the scheduled runs that a restore can no longer
+ * bring back, because a runner who only runs makes no other write.
  */
 export const openUpload = <R>(
   sql: UserStoreSql<R>,
@@ -63,6 +66,7 @@ export const openUpload = <R>(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
       const nowMs = yield* Clock.currentTimeMillis;
+      yield* forgetRemovedRuns(sql, nowMs);
       const rows = yield* sql.exec(
         `UPDATE run_files SET state = 'dropped' WHERE key IN (
            SELECT key FROM run_files WHERE state <> 'kept' AND delete_after <= ?

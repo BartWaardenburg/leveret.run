@@ -17,6 +17,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -175,7 +176,8 @@ const weeksTable = <M>(
       ? [before === null ? "" : PHASE_NAMES[before], PHASE_NAMES[phase]]
       : [PHASE_NAMES[phase]];
   };
-  const long = (km: number): string => distanceNumber(km * 1000, unit, 1);
+  // 0 stands for a week without a known distance.
+  const long = (km: number): string => (km === 0 ? "" : distanceNumber(km * 1000, unit, 1));
   return compareTable(h, {
     label: "Plan change",
     columns: [
@@ -209,7 +211,10 @@ const weeksTable = <M>(
   });
 };
 
-/** The runs that the difference adds or removes. */
+/** Runs from the first day to the last one. */
+const byDate = Order.mapInput(Order.String, ({ date }: PlanRun) => date);
+
+/** The runs that the difference adds or removes, by date. */
 const runsTable = <M>(h: Html.H<M>, label: string, runs: ReadonlyArray<PlanRun>) =>
   runs.length === 0
     ? null
@@ -217,7 +222,7 @@ const runsTable = <M>(h: Html.H<M>, label: string, runs: ReadonlyArray<PlanRun>)
         label,
         columns: [label, "Workout", "Time min", "Load"],
         strong: [0],
-        rows: Arr.map(runs, ({ id, date, name, totals }) => ({
+        rows: Arr.map(Arr.sort(runs, byDate), ({ id, date, name, totals }) => ({
           key: id,
           name: dayMonthText(date),
           cells: [
@@ -228,7 +233,7 @@ const runsTable = <M>(h: Html.H<M>, label: string, runs: ReadonlyArray<PlanRun>)
         })),
       });
 
-/** The runs that get another day or workout. */
+/** The runs that get another day or workout, by the day that they had. */
 const changedTable = <M>(h: Html.H<M>, { changed }: GeneratePlanResponse) =>
   changed.length === 0
     ? null
@@ -236,18 +241,24 @@ const changedTable = <M>(h: Html.H<M>, { changed }: GeneratePlanResponse) =>
         label: "Changed",
         columns: ["Changed", "Workout", "New day", "New workout", "Load change"],
         strong: [1, 2],
-        rows: Arr.map(changed, ({ before, after }) => ({
-          key: before.id,
-          name: dayMonthText(before.date),
-          cells: [
-            before.name,
-            dayMonthText(after.date),
-            after.name,
-            before.totals.load === undefined || after.totals.load === undefined
-              ? ""
-              : signedWhole(after.totals.load - before.totals.load),
-          ],
-        })),
+        rows: Arr.map(
+          Arr.sort(
+            changed,
+            Order.mapInput(byDate, (change: (typeof changed)[number]) => change.before),
+          ),
+          ({ before, after }) => ({
+            key: before.id,
+            name: dayMonthText(before.date),
+            cells: [
+              before.name,
+              dayMonthText(after.date),
+              after.name,
+              before.totals.load === undefined || after.totals.load === undefined
+                ? ""
+                : signedWhole(after.totals.load - before.totals.load),
+            ],
+          }),
+        ),
       });
 
 /** The number and the state of the plan, for a change that no week and no run shows. */

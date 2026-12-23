@@ -8,10 +8,8 @@
  * rows depend only on the stored runs and settings, and not on their order.
  */
 import { PredictionRefusal } from "@leveret/contract/Prediction";
-import { PowerSource } from "@leveret/contract/Recording";
 import { RunPowerSource } from "@leveret/contract/Runs";
 import type { GoalRace } from "@leveret/contract/Plan";
-import { CpMode } from "@leveret/contract/Settings";
 import { IsoDate } from "@leveret/contract/Workouts";
 import {
   isPredictedDistance,
@@ -37,6 +35,7 @@ import { effectiveCpWatts } from "../plan/effectiveCp.ts";
 import { addDays, localDateOf, StoredMoment } from "../time/localDate.ts";
 import { getPlan } from "./plan.ts";
 import { readActiveSource } from "./activeSource.ts";
+import { cpSettingOn, CpSettingRow, readCpSettingRows } from "./cpSettings.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import { isRaceRun, RaceChoice } from "./raceMark.ts";
 import {
@@ -97,13 +96,6 @@ const EffortRow = Schema.Struct({
   run_id: Schema.String,
   distance_m: Schema.Finite,
   elapsed_seconds: Schema.Finite,
-});
-
-const CpSettingRow = Schema.Struct({
-  date: IsoDate,
-  cp_mode: CpMode,
-  manual_cp_watts: NullableFinite,
-  manual_cp_source: Schema.NullOr(PowerSource),
 });
 
 const CpSource = Schema.Literals(["manual", "fitted"]);
@@ -247,35 +239,19 @@ const loadHistoryRuns = <R>(
     });
   });
 
-type CpSetting = typeof CpSettingRow.Type;
-
 /** The settings that read, and the days of the other ones. */
 const readCpSettings = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<StoredList<CpSetting>, UserStoreError, R> =>
-  Effect.flatMap(
-    sql.exec(
-      "SELECT date, cp_mode, manual_cp_watts, manual_cp_source FROM cp_settings ORDER BY date ASC",
-    ),
-    (rows) =>
-      readableList(rows, (row) => decodeRow(CpSettingRow, "predictions.cpSettings", row), "date"),
+): Effect.Effect<StoredList<typeof CpSettingRow.Type>, UserStoreError, R> =>
+  Effect.flatMap(readCpSettingRows(sql), (rows) =>
+    readableList(rows, (row) => decodeRow(CpSettingRow, "predictions.cpSettings", row), "date"),
   );
 
 /** The critical power in use on a day: the setting of that day, or the fitted one before each setting. */
 const chooseCpFrom =
-  (settings: ReadonlyArray<CpSetting>, active: MeasuredPowerSource | null) =>
+  (settings: ReadonlyArray<typeof CpSettingRow.Type>, active: MeasuredPowerSource | null) =>
   (date: string, fittedCpWatts: number | null): CpChoice | null => {
-    const setting = Option.match(
-      Arr.findLast(settings, (entry) => entry.date <= date),
-      {
-        onNone: () => ({ cpMode: "auto" as const, manualCpWatts: null, source: null }),
-        onSome: (entry) => ({
-          cpMode: entry.cp_mode,
-          manualCpWatts: entry.manual_cp_watts,
-          source: entry.manual_cp_source,
-        }),
-      },
-    );
+    const setting = cpSettingOn(settings)(date);
     const watts = effectiveCpWatts(setting, fittedCpWatts);
     if (watts === null) {
       return null;

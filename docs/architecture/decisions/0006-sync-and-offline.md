@@ -191,7 +191,7 @@ The runner can take back the choice of a race with `raceMark: "automatic"`. The 
 - After a 409 the web reads the settings again. It sends the change again while no other client changed the same value.
 - Without the key, the write replaces the stored values.
 
-The identifier of a scheduled run is never used again:
+No other run gets the identifier of a deleted scheduled run:
 
 - A delete leaves a tombstone with the identifier, the time and the `changeSeq` of the delete.
 - A write to a deleted identifier gives 409, also in a batch.
@@ -199,6 +199,18 @@ The identifier of a scheduled run is never used again:
 - A delete of an unknown identifier gives 200 and leaves a tombstone too. A later create with that identifier gives 409.
 - A delete with an old revision gives 409.
 - The lists do not show the tombstones. The purge of the account removes them.
+
+A `restore` operation of a batch brings a deleted scheduled run back:
+
+- A delete by the runner moves the row to `removed_scheduled_runs`. The next schedule write or upload after 7 days forgets the row, and the tombstone stays. A row that does not decode is not kept, and a generation keeps no run that it removes.
+- The operation names the revision that the delete named. The run comes back with its identifier, origin, lock, slot, day, status and workout, and the revision goes up by one.
+- A repeat gives 200, and the server writes nothing. After a later delete, a repeat of the first restore gives 409.
+- A deleted saved workout does not stop a restore, because the run has its own copy. A planned run of today or later follows its saved workout again.
+- A route that is gone leaves the run without a route. A recorded run that is gone makes the run `planned`.
+- Another run can take the place of the deleted one: its slot, its recorded run or its day. The restore then gives 409. A run that was already on that day does not count.
+- The restored row removes the tombstone. A late repeat of the delete names an old revision and gives 409.
+
+A client does not need this operation. The purge of the account removes the kept rows, and the account export holds them.
 
 A deleted saved workout keeps its row and its revision. A delete names its `baseRevision`, so a repeated delete cannot remove a workout that the runner restored.
 

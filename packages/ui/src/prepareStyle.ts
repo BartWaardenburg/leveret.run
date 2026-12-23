@@ -109,7 +109,7 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-step-table th:nth-child(1) { width: 190px; padding-left: 36px; }
 .rr-prep-step-table th:nth-child(2) { width: 110px; }
 .rr-prep-step-table th:nth-child(3) { width: 186px; }
-.rr-prep-step-table th:is(:nth-child(4), :nth-child(5)), .rr-prep-step-table .rr-prep-watts { width: 72px; text-align: right; }
+.rr-prep-step-table .rr-prep-watts { width: 72px; text-align: right; }
 .rr-prep-step-table td { height: 40px; padding: 4px 8px; vertical-align: middle; white-space: nowrap; }
 .rr-prep-step-table tbody > tr:not(.rr-prep-repeat-head) td { border-bottom: 1px solid var(--color-hairline); }
 .rr-prep-step-table tr[data-edited] td { background: ${WORK_ROW_TINT}; }
@@ -251,6 +251,11 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
   .rr-prep-stretch-head dl > div:first-child { padding-left: 0; }
   .rr-prep-stretch-head dd { font-size: 18px; }
   .rr-prep-stretch-form { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .rr-prep-eff .rr-prep-eff-chart { width: auto; min-width: 0; max-width: none; }
+  .rr-prep-eff-chart text, .rr-prep-time, .rr-prep-steps-count, .rr-prep-steps-cp, .rr-prep-balance-y, .rr-prep-balance-rep, .rr-prep-balance-floor, .rr-prep-balance-safety { font-size: 11px; }
 }
 
 @media (max-width: 480px) {

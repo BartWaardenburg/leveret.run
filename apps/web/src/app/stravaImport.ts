@@ -12,6 +12,7 @@ import {
   STRAVA_ACTIVITIES_CSV,
 } from "@leveret/ingest/StravaArchive";
 import {
+  DAMAGED,
   readZipEntries,
   readZipEntry,
   ZipError,
@@ -41,10 +42,10 @@ export const fileZipSource = (file: Blob): ZipSource => ({
   size: file.size,
   read: (offset, length) =>
     offset < 0 || offset + length > file.size
-      ? Effect.fail(new ZipError({ message: "The archive is shorter than its directory says." }))
+      ? Effect.fail(new ZipError({ message: DAMAGED }))
       : HtmlFiles.readAsBytes(file.slice(offset, offset + length)).pipe(
           Effect.mapError(
-            () => new ZipError({ message: "The browser could not read the archive." }),
+            () => new ZipError({ message: "The browser cannot read the file. Choose it again." }),
           ),
         ),
 });
@@ -165,6 +166,11 @@ export const importStravaArchive = <E>(
     const byPath = new Map(Arr.map(entries, (entry): [string, ZipEntry] => [entry.path, entry]));
     const activities = yield* readActivities(source, byPath.get(STRAVA_ACTIVITIES_CSV));
     const plan = planStravaArchive(activities, Arr.fromIterable(byPath.keys()));
+    if (plan.length === 0) {
+      return yield* new ZipError({
+        message: "The ZIP has no activities. Choose the ZIP of a Strava export.",
+      });
+    }
     const { uploads, tooLarge } = plannedUploads(plan, byPath);
     const local: StravaImportTotals = {
       imported: 0,

@@ -1,5 +1,6 @@
 import { GoalRace, TrainingPlan } from "@leveret/contract/Plan";
 import type { PredictionDocument } from "@leveret/contract/Prediction";
+import type { UserSettings } from "@leveret/contract/Settings";
 import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
@@ -21,6 +22,7 @@ import {
   ListScheduledRuns,
   shownValue,
   userQueryArgs,
+  shownSettings,
 } from "../leveret.ts";
 import {
   addDays,
@@ -46,7 +48,7 @@ import {
 import { afterAnswer, keptWrite } from "../write.ts";
 import { predictionFor, predictionGap, speedPerWatt } from "../prediction.ts";
 import { plannedLoadOf, todayOf } from "../scheduled.ts";
-import { unitOf } from "../units.ts";
+import { powerDisplayOf, unitOf } from "../units.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
 import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
 import { GenerateCard } from "./plan/GenerateCard.ts";
@@ -421,6 +423,7 @@ const splitPart = (
   race: GoalRace | null,
   document: PredictionDocument | null,
   unit: DistanceUnit,
+  settings: UserSettings | null,
 ) =>
   race === null
     ? null
@@ -428,8 +431,8 @@ const splitPart = (
         h,
         race,
         speedPerWatt(predictionFor(document, race.distanceKm * 1000)),
-        document?.cpWatts ?? null,
         unit,
+        powerDisplayOf(settings, document?.cpWatts ?? null),
       );
 
 /** The goal race with its prediction, or its open form. */
@@ -697,7 +700,7 @@ const PlanEditor = Html.component({
                 : adaptCard(h, view, (message) => PlanMessage.Adapt({ message })),
               CpUpdateCard(h, { key: `cp-update-${userId}`, props: { userId } }),
             ),
-          splitPart(h, goalRace, document, unit),
+          splitPart(h, goalRace, document, unit, shownSettings(settings)),
           unsavedChanges(h, shown && isUnsaved(model, unit)),
         );
     },

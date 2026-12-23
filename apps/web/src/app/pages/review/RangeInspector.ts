@@ -12,7 +12,7 @@ import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { clockText, numberText } from "../../format.ts";
-import { distanceNumber, paceNumber } from "../../units.ts";
+import { distanceNumber, paceNumber, type PowerDisplay, powerNumber } from "../../units.ts";
 import type { RangeSummary } from "../../rangeInspector.ts";
 
 /**
@@ -146,6 +146,7 @@ export const selectionStrip = (
   sheetOpen: boolean,
   trim: TrimView,
   unit: DistanceUnit,
+  display: PowerDisplay,
   old: boolean,
 ): Section => {
   const hasDistance = summary.distanceM !== null && summary.distanceM > 0;
@@ -164,7 +165,7 @@ export const selectionStrip = (
           readout(h, "Selected", distanceNumber(summary.distanceM, unit), unit),
           readout(h, "Time", clockText(summary.durationSec), ""),
           readout(h, "Pace", paceNumber(summary.paceSecPerKm, unit), `/${unit}`),
-          readout(h, "Power", numberText(summary.averagePowerW), "W"),
+          readout(h, "Power", powerNumber(summary.averagePowerW, display), display.unit),
           readout(h, "HR", numberText(summary.averageHeartRateBpm), "bpm"),
           readout(h, "Efficiency", numberText(efficiencyOf(summary), 2), "W/bpm"),
           readout(h, "Cadence", numberText(summary.averageCadenceSpm), "spm"),
@@ -208,8 +209,6 @@ export const selectionStrip = (
         : h.p
             .class("rr-muted", "rr-selection-note")
             .attr("data-no-distance", "")
-            .children(
-              "No distance at the start or end of this range, so it has no pace, grade or stretch.",
-            ),
+            .children("No distance in this range"),
     );
 };

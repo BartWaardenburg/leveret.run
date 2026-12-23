@@ -8,13 +8,41 @@ import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { finite } from "../../format.ts";
+import { type PowerDisplay, powerIn } from "../../units.ts";
 import { meanOf, MIN_RANGE_SEC, spanOf } from "../../rangeInspector.ts";
 
-/** A planned power range, in watts. */
+/** A planned power range, in watts or as the display counts it. */
 export interface PowerRange {
   readonly min: number;
   readonly max: number;
 }
+
+/**
+ * A run with its powers and its power targets as the display counts them. The
+ * shares in target and the heart rate stay the same. The efficiency and the
+ * saved values of a run need the detail in watts.
+ */
+export const shownDetail = (detail: RunDetailDocument, display: PowerDisplay): RunDetailDocument =>
+  display.unit === "W"
+    ? detail
+    : {
+        ...detail,
+        run: { ...detail.run, averagePowerW: powerIn(detail.run.averagePowerW, display) },
+        columns: {
+          ...detail.columns,
+          powerW: Arr.map(detail.columns.powerW, (watts) => powerIn(watts, display)),
+        },
+        ...(detail.stepResults === undefined
+          ? {}
+          : {
+              stepResults: Arr.map(detail.stepResults, (step) => ({
+                ...step,
+                averagePowerW: powerIn(step.averagePowerW, display),
+                plannedMinPowerW: powerIn(step.plannedMinPowerW, display),
+                plannedMaxPowerW: powerIn(step.plannedMaxPowerW, display),
+              })),
+            }),
+      };
 
 /** The share of the samples under, in and over the target, in percent. */
 interface TargetShares {

@@ -111,6 +111,20 @@ describe("the Strava export import in the browser", () => {
         ),
       );
       expect(error._tag).toBe("@leveret/ingest/ZipError");
+      expect(error.message).toBe("This is not a ZIP file. Choose the ZIP of the export.");
+    }),
+  );
+
+  it.effect("tells that a ZIP without activities is not a Strava export", () =>
+    Effect.gen(function* () {
+      const emptyZip = new Uint8Array(22);
+      emptyZip.set([0x50, 0x4b, 0x05, 0x06]);
+      const error = yield* Effect.flip(
+        importStravaArchive(fileZipSource(new Blob([emptyZip])), (activities) =>
+          Effect.succeed(reply(activities, "duplicate")),
+        ),
+      );
+      expect(error.message).toBe("The ZIP has no activities. Choose the ZIP of a Strava export.");
     }),
   );
 

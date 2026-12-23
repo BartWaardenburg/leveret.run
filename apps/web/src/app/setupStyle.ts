@@ -49,7 +49,6 @@ const settingsRules = `
 .rr-set-title { margin: 0; color: var(--color-ink); font-family: var(--font-sans); font-size: 16px; font-weight: 600; line-height: 20px; }
 .rr-set-flush { margin: 10px 0 0; }
 .rr-set-empty { margin: 0; padding: 9px 0; border-top: 1px solid var(--color-hairline); color: var(--color-muted); font-size: 12px; font-weight: 500; }
-.rr-set-card-foot { margin: 0; padding-top: 12px; border-top: 1px solid var(--color-hairline); color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
 .rr-set-card-note { margin: 10px 0 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; text-align: center; }
 
 .rr-set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--color-hairline); }
@@ -193,8 +192,6 @@ const settingsRules = `
 span.rr-set-session-end { color: var(--color-label); }
 button.rr-set-session-end:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 
-.rr-set-privacy { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
-.rr-set-privacy-glyph { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 18px; background: color-mix(in srgb, var(--color-olive) 14%, transparent); color: var(--color-deep-olive); }
 .rr-set-facts { margin: 14px 0 0; }
 .rr-set-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 9px 0; border-top: 1px solid var(--color-hairline); font-size: 12px; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 .rr-set-facts dt { color: var(--color-muted); font-weight: 500; }

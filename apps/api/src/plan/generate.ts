@@ -4,7 +4,6 @@
  * (docs/architecture/decisions/0011-workouts-catalogue-and-generation.md).
  */
 import type { PlanRun } from "@leveret/contract/Generation";
-import type { PlanBlockWeek } from "@leveret/contract/Plan";
 import type {
   ScheduledRunStatus,
   StoredScheduledRun,
@@ -17,7 +16,6 @@ import { DAYS_PER_WEEK, hasShortHistory, MIN_START_LOAD } from "@leveret/models/
 import {
   distanceKmOf,
   type GeneratedRun,
-  type GeneratedWeek,
   type GenerationRunner,
   type KeptRun,
   LEVEL_WEEKS,
@@ -223,7 +221,7 @@ const unreadableKept = (state: TrainingState): ReadonlyArray<KeptRun> =>
 export const isFormKnown = ({ day, scheduled }: TodayInput): boolean =>
   !Arr.some(scheduled, (run) => run.hasUnknownLoad === true && run.day < day);
 
-/** The number of runs that do not read from one day to another, both included. */
+/** The number of planned and done runs that do not read from one day to another, both included. */
 export const unreadableBetween = (
   { unreadable }: TrainingState,
   first: number,
@@ -231,7 +229,8 @@ export const unreadableBetween = (
 ): number =>
   Arr.filter(
     unreadable,
-    ({ day, status }) => status !== "recorded" && day !== null && day >= first && day <= last,
+    ({ day, status }) =>
+      status !== "recorded" && status !== "skipped" && day !== null && day >= first && day <= last,
   ).length;
 
 const runnerOf = ({ context, wPrimeJoules }: TrainingState): GenerationRunner | null =>
@@ -586,36 +585,19 @@ export const differenceOf = (
   };
 };
 
-/** The planned load of the runs that the runner did not skip. */
-const scheduledLoad = (
-  { context: { cpWatts, speedMps } }: TrainingState,
-  runs: ReadonlyArray<SlottedRun>,
-): number =>
-  Arr.reduce(runs, 0, (sum, { run }) =>
-    run.status === "skipped"
-      ? sum
-      : sum + (plannedTotals(run.workout, cpWatts, speedMps).load ?? 0),
-  );
+/** What the calendar shows of the scheduled runs of a week. */
+interface WeekVolume {
+  readonly load: number;
+  /** The distance of the longest run, or 0 without a known distance. */
+  readonly longKm: number;
+  readonly runs: number;
+}
 
-/**
- * The load of a week before and after a generation: the budget of the week.
- * The rules fill no budget in the race week, so that week has the load of its
- * runs. `kept` are the stored runs that the generation does not change.
- */
-export const weekLoads = (
-  state: TrainingState,
-  { before, week }: { readonly before: PlanBlockWeek | undefined; readonly week: GeneratedWeek },
-  runs: { readonly stored: ReadonlyArray<SlottedRun>; readonly kept: ReadonlyArray<SlottedRun> },
-): { readonly before: number; readonly after: number } => ({
-  before: before?.phase === "race" ? scheduledLoad(state, runs.stored) : (before?.loadBudget ?? 0),
-  after:
-    week.phase === "race"
-      ? Arr.reduce(
-          week.runs,
-          scheduledLoad(state, runs.kept),
-          (sum, { totals }) => sum + (totals.load ?? 0),
-        )
-      : week.loadBudget,
+/** The volume of runs as the calendar sums them: a run without a load or a distance adds none. */
+export const weekVolume = (totals: ReadonlyArray<GeneratedRun["totals"]>): WeekVolume => ({
+  load: Arr.reduce(totals, 0, (sum, { load }) => sum + (load ?? 0)),
+  longKm: Math.max(0, ...Arr.map(totals, ({ distanceM }) => (distanceM ?? 0) / 1000)),
+  runs: totals.length,
 });
 
 /** A generated run in the answer. */

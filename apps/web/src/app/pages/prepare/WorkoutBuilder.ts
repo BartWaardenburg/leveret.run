@@ -26,13 +26,22 @@ import {
   ListWorkouts,
   shownValue,
   userQueryArgs,
+  shownSettings,
 } from "../../leveret.ts";
+import {
+  type PowerDisplay,
+  powerDisplayOf,
+  powerIn,
+  powerNumber,
+  withPowerUnit,
+} from "../../units.ts";
 import { blockColor, blockMiddle } from "../../miniStrip.ts";
 import {
   isStored,
   REFETCH_BUDGET,
   type ScheduleAnswer,
   ScheduleWrite,
+  seenOn,
   sendSubmission,
   type Submission,
   todayOf,
@@ -71,6 +80,7 @@ import {
   isSheetChanged,
   plannedDay,
   planSubmission,
+  planWrite,
   scheduleSheet,
   ScheduleSheet,
 } from "./scheduleSheet.ts";
@@ -236,7 +246,7 @@ const editedOutline = <M>(
  * dashed CP line, a bracket over each repeat, an outline around the edited
  * work step, and the names of the first and the last step.
  */
-const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number) => {
+const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number, display: PowerDisplay) => {
   const blocks = plannedBlocks(built);
   const spans = blockSpans(blocks);
   const total = Arr.reduce(blocks, 0, (sum, block) => sum + block.seconds);
@@ -248,7 +258,7 @@ const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number) => {
   );
   return h.div
     .class("rr-prep-steps")
-    .attrs({ role: "img", "aria-label": structureLine(built) })
+    .attrs({ role: "img", "aria-label": structureLine(built, display) })
     .children(
       h.svg
         .attrs({
@@ -430,24 +440,47 @@ const kindCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
     item.name,
   );
 
+/** The low and the high target of a step in percent of CP, or `null` when the step has none. */
+const bandShares = (item: WorkoutStep, display: PowerDisplay): readonly [number, number] | null => {
+  if (item.target.type === "percentCp") {
+    return [item.target.lowPct, item.target.highPct];
+  }
+  if (item.target.type !== "watts" || display.unit === "W") {
+    return null;
+  }
+  const low = powerIn(item.target.minWatts, display);
+  const high = powerIn(item.target.maxWatts, display);
+  return low === null || high === null ? null : [Math.round(low), Math.round(high)];
+};
+
 /** The low and the high target of a step as plain text. */
-const targetCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
-  item.target.type === "percentCp"
-    ? h.span
+const targetCell = <M>(h: Html.H<M>, item: WorkoutStep, display: PowerDisplay) => {
+  const shares = bandShares(item, display);
+  return shares === null
+    ? h.span.class("rr-prep-target").children("-")
+    : h.span
         .class("rr-prep-target")
         .children(
-          h.b(numberText(item.target.lowPct, Number.isInteger(item.target.lowPct) ? 0 : 1)),
+          h.b(numberText(shares[0], Number.isInteger(shares[0]) ? 0 : 1)),
           h.span.children("to"),
-          h.b(numberText(item.target.highPct, Number.isInteger(item.target.highPct) ? 0 : 1)),
+          h.b(numberText(shares[1], Number.isInteger(shares[1]) ? 0 : 1)),
           h.small("%"),
-        )
-    : h.span.class("rr-prep-target").children("-");
+        );
+};
 
 /** The end of a step as plain text: the time, the distance, or `-` for the button. */
 const endCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
   item.end.type === "seconds"
     ? [clockText(item.end.seconds), h.small(" min")]
     : [item.end.type === "meters" ? endText(item) : "-"];
+
+/** The size of the end of a step: seconds, metres, or 0 for the button. */
+const endSize = ({ end }: WorkoutStep): number => {
+  if (end.type === "seconds") {
+    return end.seconds;
+  }
+  return end.type === "meters" ? end.meters : 0;
+};
 
 /**
  * One row of the step table. The first work step is the edited step: its
@@ -460,16 +493,9 @@ const stepRow = (
   item: WorkoutStep,
   edited: boolean,
   cpWatts: number,
+  display: PowerDisplay,
 ) => {
   const unit = workLengthUnit(context.base);
-  const length =
-    unit === null
-      ? 0
-      : (item.end.type === "seconds"
-          ? item.end.seconds
-          : item.end.type === "meters"
-            ? item.end.meters
-            : 0) / unit.size;
   return h.tr
     .key(key)
     .attr("data-edited", edited ? "true" : undefined)
@@ -477,7 +503,14 @@ const stepRow = (
       h.td(kindCell(h, item)),
       h.td(
         edited && unit !== null
-          ? numberField(h, context, "workLength", `Work (${unit.label})`, length, unit.label)
+          ? numberField(
+              h,
+              context,
+              "workLength",
+              `Work (${unit.label})`,
+              endSize(item) / unit.size,
+              unit.label,
+            )
           : h.span.class("rr-prep-plain").children(...endCell(h, item)),
       ),
       h.td(
@@ -496,14 +529,16 @@ const stepRow = (
                   "%",
                 ),
               )
-          : targetCell(h, item),
+          : targetCell(h, item, display),
       ),
-      Arr.map(bandWatts(item, cpWatts), (watts, index) =>
-        h.td
-          .key(index === 0 ? "from" : "to")
-          .class("rr-prep-watts")
-          .children(watts),
-      ),
+      display.unit === "W"
+        ? Arr.map(bandWatts(item, cpWatts), (watts, index) =>
+            h.td
+              .key(index === 0 ? "from" : "to")
+              .class("rr-prep-watts")
+              .children(watts),
+          )
+        : null,
       h.td.class("rr-prep-note").children(cpNote(item)),
     );
 };
@@ -523,7 +558,8 @@ const repeatText = (steps: ReadonlyArray<WorkoutStep>, count: number): string | 
 
 /**
  * The step table of the builder: a row per step, and a group with the
- * repeat count and the time of the block for each repeat.
+ * repeat count and the time of the block for each repeat. The targets are in
+ * percent of CP. A runner who reads powers in watts also gets them in watts.
  */
 const stepTable = (
   h: Html.H<BuilderMessage>,
@@ -531,6 +567,7 @@ const stepTable = (
   built: Workout,
   editsRepeat: boolean,
   cpWatts: number,
+  display: PowerDisplay,
 ) => {
   let editedSeen = false;
   const isEdited = (item: WorkoutStep): boolean => {
@@ -550,8 +587,11 @@ const stepTable = (
           h.th.attr("scope", "col").children("Kind"),
           h.th.attr("scope", "col").children("Duration"),
           h.th.attr("scope", "col").children("Target % CP"),
-          h.th.attr("scope", "col").children("From W"),
-          h.th.attr("scope", "col").children("To W"),
+          display.unit === "W"
+            ? Arr.map(["From W", "To W"], (label) =>
+                h.th.key(label).attr("scope", "col").class("rr-prep-watts").children(label),
+              )
+            : null,
           h.th.attr("scope", "col").children(h.span.class("rr-visually-hidden").children("Note")),
         ),
       ),
@@ -559,7 +599,9 @@ const stepTable = (
         if (element.type === "step") {
           return h.tbody
             .key(`e${index}`)
-            .children(stepRow(h, context, `s${index}`, element, isEdited(element), cpWatts));
+            .children(
+              stepRow(h, context, `s${index}`, element, isEdited(element), cpWatts, display),
+            );
         }
         const editable = editsRepeat && !repeatSeen;
         repeatSeen = true;
@@ -571,7 +613,7 @@ const stepTable = (
               .class("rr-prep-repeat-head")
               .children(
                 h.td
-                  .attr("colspan", "6")
+                  .attr("colspan", display.unit === "W" ? "6" : "4")
                   .children(
                     h.span
                       .class("rr-prep-repeat-chip")
@@ -583,7 +625,7 @@ const stepTable = (
                   ),
               ),
             ...Arr.map(element.steps, (item, inner) =>
-              stepRow(h, context, `s${index}-${inner}`, item, isEdited(item), cpWatts),
+              stepRow(h, context, `s${index}-${inner}`, item, isEdited(item), cpWatts, display),
             ),
           );
       }),
@@ -798,6 +840,7 @@ const balanceCard = <M>(
   physiology: Physiology,
   cpSource: CpSource | "default",
   wPrimeSource: "fitted" | "default",
+  display: PowerDisplay,
 ) => {
   const verdict = workoutVerdict(built, physiology);
   const timed = timedWorkout(built, physiology);
@@ -844,7 +887,7 @@ const balanceCard = <M>(
             : readout(
                 h,
                 "Stress case",
-                `${numberText(stress)} W per rep, ${STRESS_OVER_WATTS} W over the band`,
+                `${withPowerUnit(powerNumber(stress, display), display.unit)} per rep, ${withPowerUnit(powerNumber(STRESS_OVER_WATTS, display), display.unit)} over the band`,
               ),
           recoveryReadout(h, timed, physiology),
           readout(h, "Finish", pctText(finish)),
@@ -857,6 +900,12 @@ const balanceCard = <M>(
         : null,
     );
 };
+
+/** The unit of the powers of the builder, with the CP of the runner. */
+const builderDisplay = (
+  { cp }: RunnerPhysiology,
+  settings: Parameters<typeof shownSettings>[0],
+): PowerDisplay => powerDisplayOf(shownSettings(settings), cp?.watts ?? null);
 
 const BuilderModel = Schema.Struct({
   now: Schema.NullOr(Schema.Finite),
@@ -987,6 +1036,7 @@ const builderCard = (
   edit: WorkoutEdit,
   physiology: Physiology,
   blocks: BuilderBlocks,
+  display: PowerDisplay,
 ) => {
   const built = builtWorkout(edit);
   return h.section
@@ -1008,7 +1058,7 @@ const builderCard = (
       h.div
         .class("rr-prep-steps-wrap")
         .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
-        .children(stepChart(h, built, physiology.cpWatts)),
+        .children(stepChart(h, built, physiology.cpWatts, display)),
       h.div
         .class("rr-prep-step-table-wrap")
         .children(
@@ -1018,6 +1068,7 @@ const builderCard = (
             built,
             hasRepeat(edit.base),
             physiology.cpWatts,
+            display,
           ),
         ),
     );
@@ -1042,9 +1093,14 @@ const builderRunner = ({ cp, fittedWPrimeJ, speedPerWatt }: RunnerPhysiology): B
 });
 
 /** The W' card, or `null` for a workout whose balance is not known. */
-const builderBalance = <M>(h: Html.H<M>, built: Workout, runner: BuilderRunner) =>
+const builderBalance = <M>(
+  h: Html.H<M>,
+  built: Workout,
+  runner: BuilderRunner,
+  display: PowerDisplay,
+) =>
   hasBalance(timedWorkout(built, runner.physiology))
-    ? balanceCard(h, built, runner.physiology, runner.cpSource, runner.wPrimeSource)
+    ? balanceCard(h, built, runner.physiology, runner.cpSource, runner.wPrimeSource, display)
     : null;
 
 /** The question before a delete. */
@@ -1154,7 +1210,9 @@ const planAnswered = (
   if (model.schedule?.visit !== model.plan.submission.visit) {
     return { ...model, plan: ScheduleWrite.Idle() };
   }
-  return plan._tag === "Idle" ? planned(model) : { ...model, plan };
+  return plan._tag === "Idle"
+    ? planned(model)
+    : { ...model, plan, schedule: { ...model.schedule, seen: null } };
 };
 
 /** The model after the week has the workout. */
@@ -1170,6 +1228,35 @@ const withSchedule = (model: BuilderModel, change: Partial<ScheduleSheet>): Buil
   model.schedule === null || model.plan._tag === "Sending"
     ? model
     : { ...model, schedule: { ...model.schedule, ...change }, plan: ScheduleWrite.Idle() };
+
+/** Tells if the day of the open sheet has loaded for the first time, or again after a conflict. */
+const isDayNew = (
+  { schedule, plan }: BuilderModel,
+  day: AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>,
+): boolean =>
+  schedule !== null &&
+  schedule.seen === null &&
+  plan._tag !== "Sending" &&
+  AsyncResult.isSuccess(day) &&
+  !day.waiting;
+
+/** The model with the loaded day as the runner sees it in the sheet. */
+const withSeenDay = (
+  model: BuilderModel,
+  {
+    day,
+    settings,
+  }: {
+    readonly day: AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>;
+    readonly settings: Parameters<typeof todayOf>[1];
+  },
+): BuilderModel => {
+  const { schedule } = model;
+  const date = plannedDay(schedule, todayOf(model.now, settings));
+  return schedule === null || date === null || !AsyncResult.isSuccess(day)
+    ? model
+    : { ...model, schedule: { ...schedule, seen: { replaces: seenOn(day.value.runs, date) } } };
+};
 
 /** Tells if a read of the day holds the plan whose answer was lost. */
 const isPlanStored = (
@@ -1359,35 +1446,51 @@ export const WorkoutBuilder = Html.component({
           : $.set({
               ...withoutSchedule($.model),
               visits: visit,
-              schedule: { visit, id, date: null, routeId: "" },
+              schedule: { visit, id, date: null, routeId: "", seen: null },
             });
       },
-      ChoseDate: ($, { date }) => $.set(withSchedule($.model, { date })),
+      ChoseDate: ($, { date }) => $.set(withSchedule($.model, { date, seen: null })),
+      SawDay: ($) => $.set(withSeenDay($.model, $.queries)),
       ChoseRoute: ($, { routeId }) => $.set(withSchedule($.model, { routeId })),
       ConfirmedSchedule: ($) => {
-        const { edit, schedule, plan, submissions, now } = $.model;
+        const { edit, schedule, submissions, now } = $.model;
+        const context = {
+          today: todayOf(now, $.queries.settings),
+          day: $.queries.day,
+          source: planSource(edit, $.queries.workouts),
+          write: $.model.plan,
+        };
         const submission =
-          schedule === null
-            ? null
-            : planSubmission(
-                schedule,
-                {
-                  today: todayOf(now, $.queries.settings),
-                  day: $.queries.day,
-                  source: planSource(edit, $.queries.workouts),
-                  write: plan,
-                },
-                submissions + 1,
-              );
-        return submission === null
-          ? $.evolve({})
-          : $.evolve({
-              submissions: Math.max(submissions, submission.id),
-              plan: () => ScheduleWrite.Sending({ submission }),
-            }).run(sendPlan($.props.userId, submission));
+          schedule === null ? null : planSubmission(schedule, context, submissions + 1);
+        if (schedule === null || submission === null) {
+          return $.evolve({});
+        }
+        const plan = planWrite(schedule, submission, context);
+        const next = $.evolve({
+          submissions: Math.max(submissions, submission.id),
+          plan: () => plan,
+          schedule: () => ({ ...schedule, seen: plan._tag === "Sending" ? schedule.seen : null }),
+        });
+        return plan._tag === "Sending" ? next.run(sendPlan($.props.userId, submission)) : next;
       },
-      AnsweredSchedule: ($, { submissionId, answer }) =>
-        $.set(planAnswered($.model, submissionId, answer)),
+      AnsweredSchedule: ($, { submissionId, answer }) => {
+        const next = $.set(planAnswered($.model, submissionId, answer));
+        return answer._tag === "Conflicted"
+          ? next.run(
+              MakeId.make().pipe(
+                Command.map((id) => BuilderMessage.NamedAgain({ submissionId, id })),
+              ),
+            )
+          : next;
+      },
+      NamedAgain: ($, { submissionId, id }) => {
+        const { schedule, plan } = $.model;
+        return schedule !== null &&
+          plan._tag === "Conflicted" &&
+          plan.submission.id === submissionId
+          ? $.evolve({ schedule: () => ({ ...schedule, id }) })
+          : $.evolve({});
+      },
       FoundPlan: ($) => $.set(isPlanStored($.model, $.queries.day) ? planned($.model) : $.model),
       ClosedSchedule: ($) => $.set(withoutSchedule($.model)),
     },
@@ -1398,6 +1501,11 @@ export const WorkoutBuilder = Html.component({
           "read-list",
           Stream.sync(() => BuilderMessage.ReadList()),
         ),
+      isDayNew(model, queries.day) &&
+        Subscription.make(
+          "saw-day",
+          Stream.sync(() => BuilderMessage.SawDay()),
+        ),
       isPlanStored(model, queries.day) &&
         Subscription.make(
           "found-plan",
@@ -1407,7 +1515,9 @@ export const WorkoutBuilder = Html.component({
     view: (h, model) => {
       const { runs, fitness, prediction, settings, workouts, routes, day } = h.queries;
       const { edit } = model;
-      const runner = builderRunner(runnerPhysiology(runs, fitness, prediction, settings));
+      const measured = runnerPhysiology(runs, fitness, prediction, settings);
+      const runner = builderRunner(measured);
+      const display = builderDisplay(measured, settings);
       const source = planSource(edit, workouts);
       return h.section
         .class("rr-prep-workouts")
@@ -1418,8 +1528,14 @@ export const WorkoutBuilder = Html.component({
             .class("rr-prep-builder-column")
             .children(
               oldBanner(h, [runs, fitness, prediction, settings, workouts]),
-              builderCard(h, edit, runner.physiology, builderBlocks(model, source, workouts)),
-              builderBalance(h, builtWorkout(edit), runner),
+              builderCard(
+                h,
+                edit,
+                runner.physiology,
+                builderBlocks(model, source, workouts),
+                display,
+              ),
+              builderBalance(h, builtWorkout(edit), runner, display),
             ),
           scheduleSheet(
             h,

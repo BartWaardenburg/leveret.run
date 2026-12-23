@@ -30,6 +30,7 @@ import {
   suggestToday,
   type TemplateRun,
 } from "@leveret/workouts";
+import { plannedTotals } from "@leveret/workouts/Totals";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -56,7 +57,7 @@ import {
   type TrainingState,
   type UnreadableRun,
   unreadableBetween,
-  weekLoads,
+  weekVolume,
 } from "../plan/generate.ts";
 import { idsKey } from "../http/documents.ts";
 import { stepsOf } from "../plan/present.ts";
@@ -377,29 +378,33 @@ const blockWeeksOf = (
   return [...past, ...Arr.map(weeks, toBlockWeek)];
 };
 
+/**
+ * The change of one week in the numbers of the calendar: the planned runs
+ * that the runner did not skip, before the generation and after its write.
+ */
 const toWeekDiff = (state: TrainingState, week: GeneratedWeek): PlanWeekDiff => {
   const weekStart = formatEpochDayToIsoDate(week.start);
   const nextWeek = addDays(weekStart, DAYS_PER_WEEK);
-  const [before] = Arr.filter(
-    state.plan?.blockWeeks ?? [],
-    ({ startDate }) => startDate === weekStart,
-  );
+  const { cpWatts, speedMps } = state.context;
   const stored = Arr.filter(
-    state.scheduled,
-    ({ run }) => run.date >= weekStart && run.date < nextWeek,
+    Arr.map(state.scheduled, ({ run }) => run),
+    ({ date, status }) => status !== "skipped" && date >= weekStart && date < nextWeek,
   );
-  const kept = Arr.filter(stored, ({ run }) => !isReplaceable(state, run));
+  const kept = Arr.filter(stored, (run) => !isReplaceable(state, run));
+  const totalsOf = (runs: ReadonlyArray<StoredScheduledRun>) =>
+    Arr.map(runs, ({ workout }) => plannedTotals(workout, cpWatts, speedMps));
+  const before = weekVolume(totalsOf(stored));
+  const after = weekVolume([...totalsOf(kept), ...Arr.map(week.runs, ({ totals }) => totals)]);
   const unreadable = unreadableBetween(state, week.start, week.start + DAYS_PER_WEEK - 1);
-  const load = weekLoads(state, { before, week }, { stored, kept });
   return {
     weekStart,
     phase: week.phase,
-    loadBefore: load.before,
-    loadAfter: load.after,
-    longKmBefore: before?.longRunKm ?? 0,
-    longKmAfter: week.longRunKm,
-    runsBefore: stored.length + unreadable,
-    runsAfter: kept.length + unreadable + week.runs.length,
+    loadBefore: before.load,
+    loadAfter: after.load,
+    longKmBefore: before.longKm,
+    longKmAfter: after.longKm,
+    runsBefore: before.runs + unreadable,
+    runsAfter: after.runs + unreadable,
     kept: kept.length + unreadable,
     fitnessRise: round(week.fitnessRise, 10),
   };

@@ -7,7 +7,14 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import { addDays } from "../../plan.ts";
-import { planRun, replacedRun, type ScheduleWrite, type Submission } from "../../scheduled.ts";
+import {
+  planRun,
+  replacedRun,
+  replacesUnseen,
+  ScheduleWrite,
+  SeenRun,
+  type Submission,
+} from "../../scheduled.ts";
 import { writeFailure } from "../../write.ts";
 import {
   cancelButton,
@@ -29,6 +36,8 @@ export const ScheduleSheet = Schema.Struct({
   date: Schema.NullOr(Schema.String),
   /** The identifier of the route, or an empty text for no route. */
   routeId: Schema.String,
+  /** The chosen day as the runner saw it first, or `null` until it loads. */
+  seen: Schema.NullOr(Schema.Struct({ replaces: Schema.NullOr(SeenRun) })),
 });
 
 export type ScheduleSheet = typeof ScheduleSheet.Type;
@@ -90,6 +99,21 @@ export const planSubmission = (
         operations: [planRun(day.value.runs, { id: view.id, date, source, routeId })],
       };
 };
+
+/**
+ * The write state of a submission of the sheet. A plan that replaces a run
+ * the runner did not see waits for a second press, without a request.
+ */
+export const planWrite = (
+  { date, seen }: ScheduleSheet,
+  submission: typeof Submission.Type,
+  { today, day, write }: ScheduleContext,
+): ScheduleWrite =>
+  write._tag !== "Failed" &&
+  AsyncResult.isSuccess(day) &&
+  replacesUnseen(day.value.runs, date ?? today ?? "", seen?.replaces ?? null)
+    ? ScheduleWrite.Conflicted({ submission })
+    : ScheduleWrite.Sending({ submission });
 
 /** The text of the primary button. */
 const planText = (view: ScheduleSheet, { today, day, write }: ScheduleContext): string => {

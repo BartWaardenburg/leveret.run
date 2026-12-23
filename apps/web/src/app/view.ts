@@ -50,6 +50,14 @@ export const familyBadge = <M>(h: Html.H<M>, family: WorkoutFamily): Span<M> =>
     })
     .children(FAMILY_NAMES[family]);
 
+/** The badge of a race, in ink beside the badge of the family. */
+export const raceBadge = <M>(h: Html.H<M>): Span<M> =>
+  h.span
+    .class("rr-badge")
+    .attr("data-race", "true")
+    .style({ background: colorValue("ink"), color: colorValue("paper") })
+    .children("Race");
+
 /** A boolean as the value of an ARIA state such as `aria-pressed`. */
 export const ariaFlag = (on: boolean): "true" | "false" => (on ? "true" : "false");
 

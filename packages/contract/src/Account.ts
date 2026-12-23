@@ -9,6 +9,7 @@ import {
   ExportedCriticalPowerSetting,
   ExportedPlan,
   ExportedPrediction,
+  ExportedRemovedRun,
   ExportedRoute,
   ExportedRun,
   ExportedScheduledRun,
@@ -75,6 +76,8 @@ export const AccountExportDocument = Schema.Struct({
   /** The saved workouts with the deleted ones. */
   workouts: Schema.Array(ExportedWorkout),
   scheduledRuns: Schema.Array(ExportedScheduledRun),
+  /** The scheduled runs that the runner deleted and that the server can still bring back. */
+  removedScheduledRuns: Schema.optionalKey(Schema.Array(ExportedRemovedRun)),
   /**
    * The stored predictions for each distance, oldest first. The archive of
    * an older server has none.

@@ -74,7 +74,7 @@ The server refuses a workout outside these limits with 400. The read of a stored
 
 The limit of the weekly rise comes from the fitness model: a rise of fitness above 5 to 7 points per week for 4 weeks is too much (verified, Coggan). Leveret takes the low end: at most 5 points in one week, and at most 18 points in 4 weeks. The 18 is a choice.
 
-The rules have the version `rules-v2`. A change of a rule or of a number changes the version. A stored plan of another version is `stale`, and its course does not count. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
+The rules have the version `rules-v3`. A change of a rule or of a number changes the version. A stored plan of another version is `stale`, and its course does not count. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
 
 **Each number in the sections below is a choice of Leveret, without a source, unless the text names one.** Load and fitness have the scale of `packages/models`: one hour at critical power has a load of 100.
 
@@ -88,7 +88,7 @@ The rules have the version `rules-v2`. A change of a rule or of a number changes
 - The first week starts from the mean load of the last 4 full weeks, or of the 2 or 3 full weeks that exist. With fewer it starts from 7 times the fitness. It is at least 80.
 - The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). A runner who starts above it can rise by 10 percent.
 - The taper weeks have 75 and 55 percent of the highest load. The race week has 40 percent, without the race.
-- The difference of a generation shows the budget of each week. The race week shows the load of its runs, because its runs do not fill the budget.
+- The difference of a generation shows the planned runs of each week as the calendar shows them after an apply: their load, the longest one and their number. A skipped run does not count. The budget of a week is in the plan and not in the difference, because the runs of a week do not always fill it.
 - The fitness limits come after these numbers and can only lower a week. The calculation treats added load as load on the last day of the week, which is the strictest case.
 - The target time of the race is not an input of the rules. So a change of only the target time changes no run, and `stale` stays `false`.
 - A plan for the same race keeps its first Monday, so a new generation does not move the phases and the deload weeks.
@@ -186,11 +186,12 @@ The numbers 70, 28 and 2 are choices of Leveret.
 #### The runs of the runner
 
 - A scheduled run has an `origin`: `user` or `plan`. Only a `plan` run has a lock.
-- Each change that a client makes to a run of the plan sets `locked: true`: the day, the workout, the route or the status. `locked: false` in `PUT /scheduled-runs/:scheduledRunId` gives the run back to the plan.
+- Each change that a client makes to a run of the plan sets `locked: true`: the day, the workout, the route or the link to a recorded run. A skip and its restore keep the lock as it was, because a generation never changes a skipped run. `locked: false` in `PUT /scheduled-runs/:scheduledRunId` gives the run back to the plan.
 - A generation never changes or removes a `user` run, a locked run, a done or skipped run, a run of the past, or the run of today when the runner already ran today.
 - The rest of the week counts the load of those runs. A planned run without a known load counts as 60.
 - A run keeps its place in the plan. A long run that the runner made short, moved to another week, skipped or did does not come back. The load of a done run counts on the day of its recording. The same holds for a hard run.
 - A run of the plan that the runner deletes can come back with a new identifier at the next generation. To keep a day free, skip the run.
+- A restore of a deleted run ([0006](0006-sync-and-offline.md)) brings back the same run with its slot, so the next generation finds nothing to add. After a generation filled the slot, the restore gives 409.
 
 #### A run that does not read
 
@@ -209,7 +210,7 @@ The server can fail to read a stored run, for example when its workout is not va
 - Two runs never have the same slot. A unique index in the store guards this.
 - A slot that stays keeps its identifier. A change of its day or workout raises the revision and takes the route away.
 - A slot that goes leaves a tombstone, as a delete by the runner does.
-- A new slot gets `plan.<generation>.<Monday>.<name>`. An identifier that a run had is never used again.
+- A new slot gets `plan.<generation>.<Monday>.<name>`. No other run gets an identifier that a run had.
 
 #### Dates
 
@@ -262,6 +263,8 @@ The same checks run for a rule result and a language model result:
 4. The compiled run has a total time and a distance that fit the route, when the run has a route.
 
 A generated workout that fails a check does not reach the runner.
+
+A step without a power target counts at 70 percent of critical power, for the load and for the balance of `W'`. So a rest without a target gives back `W'`. `UNTARGETED_INTENSITY` in `packages/workouts/src/Intensity.ts` holds the number.
 
 The server does not refuse a saved workout of the runner because of `W'`. The model can be wrong or old, and it is the workout of the runner. A client can show a warning.
 

@@ -41,8 +41,17 @@ const WorkoutStripProps = Schema.Struct({
 /** The look of a strip. */
 type StripVariant = "blocks" | "flush";
 
-/** The text of a block of the flush strip (Paper: 8.5 px, 600, 0.08 em tracking). */
-const FLUSH_LABEL = { size: 8.5, characterWidth: 6.2, tracking: "0.08em" } as const;
+/**
+ * The text of a block of the flush strip. A page that scales the strip down
+ * keeps the text at its size on the screen, so the text needs more of its
+ * block: `tightWidth` is the width of a character at the smallest scale.
+ */
+const FLUSH_LABEL = {
+  size: 11,
+  characterWidth: 7.6,
+  tightWidth: 13.7,
+  tracking: "0.02em",
+} as const;
 
 /** The font size of a block label, in pixels. */
 const LABEL_SIZE = 11;
@@ -79,6 +88,10 @@ export const blockLines = (
     : [label];
 };
 
+/** `true` when a line of the flush strip fits in a block with this width for each character. */
+const flushFits = (text: string, width: number, characterWidth: number): boolean =>
+  text.length * characterWidth + 2 * LABEL_PADDING <= width;
+
 /** The one line of a block of the flush strip, or `null` when it does not fit. */
 const flushLine = (step: Pick<StripStep, "label" | "detail">, width: number): string | null => {
   const text = Str.toUpperCase(
@@ -86,9 +99,7 @@ const flushLine = (step: Pick<StripStep, "label" | "detail">, width: number): st
       ? (step.label ?? "")
       : `${step.label ?? ""} ${step.detail}`,
   );
-  return text !== "" && text.length * FLUSH_LABEL.characterWidth + 2 * LABEL_PADDING <= width
-    ? text
-    : null;
+  return text !== "" && flushFits(text, width, FLUSH_LABEL.characterWidth) ? text : null;
 };
 
 /** The label of a block of the flush strip, centred in the block. */
@@ -97,12 +108,14 @@ const flushText = <M>(h: Html.H<M>, block: StripBlock, line: string, height: num
     .key(`label-${block.step}`)
     .attrs({
       x: String(coordinate(block.x + block.width / 2)),
-      y: String(coordinate(height / 2 + FLUSH_LABEL.size / 3)),
+      y: String(coordinate(height / 2)),
       "text-anchor": "middle",
+      "dominant-baseline": "central",
       fill: palette[stepKindTextColors[block.kind]],
       "font-size": String(FLUSH_LABEL.size),
       "font-weight": "600",
       "letter-spacing": FLUSH_LABEL.tracking,
+      "data-tight": flushFits(line, block.width, FLUSH_LABEL.tightWidth) ? undefined : "",
       "font-family": fontStack("sans"),
       "aria-hidden": "true",
     })

@@ -140,7 +140,10 @@ const fileProfile = (points: ReadonlyArray<TrackPoint>): ElevationProfile | null
 export const routeFromGpx = (text: string, filename: string): GpxImport => {
   const points = gpxPoints(text);
   if (points.length < MIN_POINTS) {
-    return { ok: false, reason: "The file has no track." };
+    return {
+      ok: false,
+      reason: "The file has no route. Choose a .gpx file with a track or a route.",
+    };
   }
   const distanceM = pathDistanceM(points);
   const elevation = fileProfile(points);

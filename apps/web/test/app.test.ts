@@ -260,7 +260,11 @@ describe("the app on the test host", () => {
           files: [new File([new Uint8Array([1])], "bad.fit")],
         });
         yield* play
-          .expect(Locator.text("Failed: Stryd CP must be a positive number of watts."))
+          .expect(
+            Locator.text(
+              "Failed: The Stryd CP is not a number above 0. Correct it or leave it empty.",
+            ),
+          )
           .toExist();
         const posts = Arr.drop(posted(importApi), before);
         expect(posts).toStrictEqual([]);
@@ -278,7 +282,11 @@ describe("the app on the test host", () => {
           ],
         });
         yield* play.expect(Locator.text("Failed: The file is empty.")).toExist();
-        yield* play.expect(Locator.text("Failed: The file is larger than 12 MB.")).toExist();
+        yield* play
+          .expect(
+            Locator.text("Failed: The file is larger than 12 MB. Choose the file of one run."),
+          )
+          .toExist();
         expect(Arr.drop(posted(importApi), before)).toStrictEqual([]);
       }),
     );
@@ -299,9 +307,7 @@ describe("the app on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(
-              HtmlLocator.role("heading", { name: "Three short steps, then you run.", level: 1 }),
-            )
+            .expect(HtmlLocator.role("heading", { name: "Welcome to Leveret", level: 1 }))
             .toExist();
           yield* play.expect(HtmlLocator.role("navigation", { name: "Main" })).toBeAbsent();
           yield* play.expect(HtmlLocator.role("link", { name: "Leveret" })).toExist();
@@ -312,7 +318,7 @@ describe("the app on the test host", () => {
           // The cards name each step and its action, without sentences.
           expect(
             Arr.map(play.root.all(Locator.tag("p")), (text) => Locator.textOf(text)),
-          ).toStrictEqual(["Face ID, Touch ID or a security key"]);
+          ).toStrictEqual([]);
           yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
         }),
     );

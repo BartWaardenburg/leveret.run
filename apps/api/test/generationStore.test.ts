@@ -23,6 +23,7 @@ import {
   getPreparedSource,
 } from "../src/userStore/scheduledRuns.ts";
 import {
+  type PlanContext,
   type DeletedRunIdError,
   PlanWriteError,
   type UserStoreError,
@@ -194,7 +195,7 @@ describe("an apply", () => {
       expect(plan).toEqual(applied.plan);
       expect(plan?.generation).toEqual({
         generatedAt: NOW,
-        rulesVersion: "rules-v2",
+        rulesVersion: "rules-v3",
         revision: 1,
         stale: false,
       });
@@ -362,7 +363,7 @@ describe("a new generation", () => {
             (run) => run.id,
           ),
         ),
-      ).toEqual(new Set([moved.id, skipped.id, edited.id, withRoute.id]));
+      ).toEqual(new Set([moved.id, edited.id, withRoute.id]));
       // A shorter race changes most of the plan.
       yield* setPlan(sql, { ...HALF_MARATHON, distanceKm: 10 });
       const next = yield* generate(sql);
@@ -531,7 +532,7 @@ describe("a new generation", () => {
       );
       expect((yield* readPlan(sql))?.generation?.course).toBeUndefined();
       const next = yield* generate(sql);
-      expect(next.rulesVersion).toBe("rules-v2");
+      expect(next.rulesVersion).toBe("rules-v3");
       expect(next.plan.blockWeeks).toEqual(first.plan.blockWeeks);
       expect((yield* readPlan(sql))?.generation?.course).toBeDefined();
     }).pipe(at),
@@ -688,6 +689,28 @@ describe("a run of the plan", () => {
     }).pipe(at),
   );
 
+  it.effect("has the lock of before a skip after its restore", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql);
+      const [open, other] = openRuns(yield* allRuns(sql));
+      if (open === undefined || other === undefined) {
+        return expect.unreachable();
+      }
+      const [locked] = (yield* put(sql, other.id, editOf(other, { locked: true }))).runs;
+      if (locked === undefined) {
+        return expect.unreachable();
+      }
+      for (const run of [open, locked]) {
+        const [skipped] = (yield* put(sql, run.id, editOf(run, { status: "skipped" }))).runs;
+        const restore = editOf(run, { status: "planned", baseRevision: run.revision + 1 });
+        const [restored] = (yield* put(sql, run.id, restore)).runs;
+        expect([skipped?.status, restored?.status]).toEqual(["skipped", "planned"]);
+        expect(restored?.locked).toBe(run.locked);
+      }
+    }).pipe(at),
+  );
+
   it.effect("has a lock only when the plan made it", () =>
     Effect.gen(function* () {
       const sql = yield* openTrainedStore;
@@ -823,6 +846,55 @@ describe("the history before a plan", () => {
         Effect.map(suggestForDay(sql, null, NOW), (answer) => answer?.weekLoadLeft);
       expect(yield* loadLeftOf(yield* storeWith([1, 2, 3]))).toBeGreaterThan(290);
       expect(yield* loadLeftOf(yield* storeWith([1]))).toBeLessThan(120);
+    }).pipe(at),
+  );
+});
+
+describe("the weeks of the difference", () => {
+  /** The planned runs of a week that the runner did not skip, as the calendar shows them. */
+  const calendarWeek = (
+    runs: ReadonlyArray<StoredScheduledRun>,
+    { cpWatts, speedMps }: PlanContext,
+    weekStart: string,
+  ) => {
+    const totals = Arr.map(
+      Arr.filter(
+        runs,
+        ({ date, status }) =>
+          status !== "skipped" && date >= weekStart && date < addDays(weekStart, 7),
+      ),
+      ({ workout }) => plannedTotals(workout, cpWatts, speedMps),
+    );
+    return {
+      load: Arr.reduce(totals, 0, (sum, { load }) => sum + (load ?? 0)),
+      longKm: Math.max(0, ...Arr.map(totals, ({ distanceM }) => (distanceM ?? 0) / 1000)),
+      runs: totals.length,
+    };
+  };
+
+  it.effect("are the runs of the calendar before and after the apply", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql);
+      const [first] = Arr.filter(yield* allRuns(sql), ({ date }) => date > addDays(TODAY, 7));
+      const { id, date } = Option.getOrThrow(Option.fromNullishOr(first));
+      yield* sql.exec("UPDATE scheduled_runs SET status = 'skipped' WHERE id = ?", [id]);
+      yield* setPlan(sql, { ...HALF_MARATHON, date: addDays(HALF_MARATHON.date, -14) });
+      const context = yield* getPlanContext(sql, NOW);
+      const before = yield* allRuns(sql);
+      const { weeks } = yield* generate(sql);
+      const after = yield* allRuns(sql);
+      expect(Arr.some(weeks, ({ weekStart }) => weekStart <= date)).toBe(true);
+      for (const week of weeks) {
+        const old = calendarWeek(before, context, week.weekStart);
+        const next = calendarWeek(after, context, week.weekStart);
+        expect(week.loadBefore, week.weekStart).toBeCloseTo(old.load, 6);
+        expect(week.loadAfter, week.weekStart).toBeCloseTo(next.load, 6);
+        expect(week.longKmBefore, week.weekStart).toBeCloseTo(old.longKm, 6);
+        expect(week.longKmAfter, week.weekStart).toBeCloseTo(next.longKm, 6);
+        expect([week.runsBefore, week.runsAfter], week.weekStart).toEqual([old.runs, next.runs]);
+        expect(week.kept, week.weekStart).toBeLessThanOrEqual(week.runsAfter);
+      }
     }).pipe(at),
   );
 });

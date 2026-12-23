@@ -5,6 +5,7 @@ import {
   type RunSummary,
   RunSurface,
 } from "@leveret/contract/Runs";
+import type { UserSettings } from "@leveret/contract/Settings";
 import type { Shoe } from "@leveret/contract/Shoes";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { effortMeter, heartRateMicroBar, resultPill } from "@leveret/ui/components/EffortView";
@@ -12,6 +13,7 @@ import { icon } from "@leveret/ui/components/icons";
 import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import { RunSignatureView } from "@leveret/ui/components/RunSignatureView";
 import { effortLevel, heartRateBar } from "@leveret/ui/geometry/effort";
+import type { PowerUnit } from "@leveret/ui/geometry/timeSeries";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -34,6 +36,7 @@ import {
   timeText,
 } from "../format.ts";
 import { clockSubscription } from "../clock.ts";
+import { runPowerDisplay } from "../criticalPower.ts";
 import { runClock, timeZoneOf } from "../days.ts";
 import {
   GetFitness,
@@ -63,10 +66,19 @@ import {
   shoeName,
   onActiveScale,
 } from "../runStats.ts";
-import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
+import {
+  distanceNumber,
+  distanceText,
+  paceNumber,
+  type PowerDisplay,
+  powerNumber,
+  UNIT_HEADS,
+  withPowerUnit,
+} from "../units.ts";
 import {
   ariaFlag,
   familyBadge,
+  raceBadge,
   loading,
   oldBanner,
   pageHeading,
@@ -127,6 +139,9 @@ interface ListContext {
   readonly cpByRun: ReadonlyMap<string, CpHistoryEntry>;
   readonly highestHeartRate: number | null;
   readonly unit: DistanceUnit;
+  /** The unit of the power column. A run without a CP shows watts with their unit. */
+  readonly powerUnit: PowerUnit;
+  readonly display: (run: RunSummary) => PowerDisplay;
   readonly timeZone: string;
 }
 
@@ -145,10 +160,11 @@ const highestHeartRate = (runs: ReadonlyArray<RunSummary>): number | null => {
 const listContext = (
   document: Pick<RunListDocument, "runs" | "incompleteIds"> | null,
   fitness: FitnessReportDocument | null,
-  unit: DistanceUnit,
+  settings: UserSettings | null,
   timeZone: string,
-): ListContext | null =>
-  document === null
+): ListContext | null => {
+  const display = (run: RunSummary): PowerDisplay => runPowerDisplay(run, settings);
+  return document === null
     ? null
     : {
         incompleteIds: document.incompleteIds ?? [],
@@ -161,9 +177,12 @@ const listContext = (
           ),
         ),
         highestHeartRate: highestHeartRate(document.runs),
-        unit,
+        unit: settings?.distanceUnit ?? "km",
+        powerUnit: Arr.some(document.runs, (run) => display(run).unit === "% CP") ? "% CP" : "W",
+        display,
         timeZone,
       };
+};
 
 /**
  * The result pill of a run: the critical power of a test run, else the
@@ -176,9 +195,15 @@ const resultOf = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
     return resultPill(h, "cp", `${numberText(cpWatts)} W`, "CP");
   }
   const best = personalBest(run, context.bests);
+  const display = context.display(run);
   return best === null || best.watts === null
     ? h.span.class("rr-none").children(MISSING)
-    : resultPill(h, "pr", `${best.watts} W`, `${best.name} PR`);
+    : resultPill(
+        h,
+        "pr",
+        withPowerUnit(powerNumber(best.watts, display), display.unit),
+        `${best.name} PR`,
+      );
 };
 
 /** A number cell with a visually hidden name and unit for assistive technology. */
@@ -199,6 +224,15 @@ const numberCell = <M>(
       value,
       unit === "" ? null : h.span.class("rr-visually-hidden").children(` ${unit}`),
     );
+
+/** The power of a row. A power in another unit than the head has its unit beside it. */
+const powerCell = <M>(h: Html.H<M>, run: RunSummary, { display, powerUnit }: ListContext) => {
+  const shown = display(run);
+  const power = powerNumber(run.averagePowerW, shown);
+  return shown.unit === powerUnit || run.averagePowerW === null
+    ? numberCell(h, "power", "Power", power, powerUnit)
+    : numberCell(h, "power", "Power", withPowerUnit(power, shown.unit), "");
+};
 
 /**
  * One readout of a row on a narrow screen: the number with its unit below.
@@ -234,7 +268,8 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
   const distance = distanceNumber(run.distanceM, unit);
   const duration = clockText(run.durationSec);
   const pace = paceNumber(paceSecPerKm(run.averageSpeedMps), unit);
-  const power = numberText(run.averagePowerW);
+  const display = context.display(run);
+  const power = powerNumber(run.averagePowerW, display);
   const bpm = numberText(run.averageHeartRateBpm);
   const title = runTitle(run);
   return h.li
@@ -255,13 +290,16 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
         .class("rr-cell")
         .attr("data-col", "run")
         .children(
-          h.h3.class("rr-run-name").children(
-            h.a
-              .attrs({
-                href: AppRoute.RunReview.href({ params: { runId: run.id } }),
-                title,
-              })
-              .children(title),
+          h.div.class("rr-run-title").children(
+            h.h3.class("rr-run-name").children(
+              h.a
+                .attrs({
+                  href: AppRoute.RunReview.href({ params: { runId: run.id } }),
+                  title,
+                })
+                .children(title),
+            ),
+            run.isRace === true ? raceBadge(h) : null,
           ),
           Arr.contains(context.incompleteIds, run.id)
             ? h.span.class("rr-micro").children("Incomplete")
@@ -287,7 +325,7 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
       numberCell(h, "distance", "Distance", distance, unit, true),
       numberCell(h, "time", "Time", duration, ""),
       numberCell(h, "pace", "Pace", pace, `per ${unit}`),
-      numberCell(h, "power", "Power", power, "W"),
+      powerCell(h, run, context),
       h.div
         .class("rr-cell", "rr-cell-num", "rr-cell-hr")
         .attr("data-col", "hr")
@@ -312,14 +350,17 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
           narrowStat(h, "distance", "Distance", distance, unit),
           narrowStat(h, "time", "Time", duration, ""),
           narrowStat(h, "pace", "Pace", pace, `/${unit}`),
-          narrowStat(h, "power", "Power", power, "W"),
+          narrowStat(h, "power", "Power", power, display.unit),
           narrowStat(h, "hr", "Heart rate", bpm, "bpm"),
         ),
     );
 };
 
 /** The column heads that the week cards share. Assistive technology reads the names in each cell. */
-const columnHeads = (unit: DistanceUnit): ReadonlyArray<readonly [string, string, boolean]> => [
+const columnHeads = ({
+  unit,
+  powerUnit,
+}: ListContext): ReadonlyArray<readonly [string, string, boolean]> => [
   ["date", "Date", false],
   ["run", "Run", false],
   ["family", "Family", false],
@@ -327,18 +368,18 @@ const columnHeads = (unit: DistanceUnit): ReadonlyArray<readonly [string, string
   ["distance", UNIT_HEADS[unit], true],
   ["time", "Time", true],
   ["pace", `Pace /${unit}`, true],
-  ["power", "Power W", true],
+  ["power", `Power ${powerUnit}`, true],
   ["hr", "HR bpm", true],
   ["result", "Result", false],
   ["load", "Load", true],
 ];
 
-const columnHead = <M>(h: Html.H<M>, unit: DistanceUnit) =>
+const columnHead = <M>(h: Html.H<M>, context: ListContext) =>
   h.div
     .class("rr-runs-head", "rr-runs-grid")
     .attr("aria-hidden", "true")
     .children(
-      Arr.map(columnHeads(unit), ([column, label, numeric]) =>
+      Arr.map(columnHeads(context), ([column, label, numeric]) =>
         h.span
           .key(column)
           .attr("data-col", column)
@@ -617,7 +658,7 @@ const runsList = (
           .attr("aria-label", "Runs")
           .attr("role", "group")
           .children(
-            columnHead(h, context.unit),
+            columnHead(h, context),
             Arr.map(groupByWeek(shown), (week) => weekCard(h, week, context, now)),
           ),
   );
@@ -669,7 +710,7 @@ export const RunsPage = Html.component({
       const context = listContext(
         document,
         fitness,
-        unitOf(h.queries.settings),
+        shownSettings(h.queries.settings),
         timeZoneOf(shownSettings(h.queries.settings)),
       );
       const shown = matchingRuns(loaded, context, model);

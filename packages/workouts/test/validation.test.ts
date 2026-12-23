@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { WORKOUT_VERSION, type Workout } from "@leveret/contract/Workout";
+import { WORKOUT_VERSION, type Workout, type WorkoutStep } from "@leveret/contract/Workout";
 import * as Effect from "effect/Effect";
 import { THRESHOLD_5X4M_WORKOUT } from "../src/Catalogue.ts";
 import { validateWorkout } from "../src/Validation.ts";
@@ -165,6 +165,52 @@ describe("workout validation (ADR 0011)", () => {
         ],
       };
       yield* validateWorkout(feasibleRepeats, runner);
+    }),
+  );
+
+  it.effect("gives back W' in a rest without a target, as in a rest at 70 % of CP", () =>
+    Effect.gen(function* () {
+      const reps = (rest: WorkoutStep): Workout => ({
+        version: WORKOUT_VERSION,
+        id: "untargeted-rests",
+        name: "8 x 1 min",
+        family: "reps",
+        elements: [
+          {
+            type: "repeat",
+            count: 8,
+            steps: [
+              {
+                type: "step",
+                kind: "work",
+                name: "Rep",
+                end: { type: "seconds", seconds: 60 },
+                target: { type: "percentCp", lowPct: 115, highPct: 115 },
+              },
+              rest,
+            ],
+          },
+        ],
+      });
+      const rest: WorkoutStep = {
+        type: "step",
+        kind: "recovery",
+        name: "Rest",
+        end: { type: "seconds", seconds: 120 },
+        target: { type: "none" },
+      };
+      // The reps use 21 600 J of a W' of 15 000 J, so the rests must give a part back.
+      yield* validateWorkout(reps(rest), runner);
+      yield* validateWorkout(
+        reps({ ...rest, target: { type: "percentCp", lowPct: 70, highPct: 70 } }),
+        runner,
+      );
+
+      // A rest on distance has a time only with the speed of the runner.
+      const jog: WorkoutStep = { ...rest, end: { type: "meters", meters: 300 } };
+      const error = yield* Effect.flip(validateWorkout(reps(jog), runner));
+      expect(error.code).toBe("w-prime-depleted");
+      yield* validateWorkout(reps(jog), { ...runner, speedPerWatt: 0.01 });
     }),
   );
 

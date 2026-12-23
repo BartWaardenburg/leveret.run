@@ -1,16 +1,17 @@
 /**
- * The distances and paces of every page in the unit that the runner chose in
- * the settings. The data stays metric: the callers pass metres and seconds
- * per kilometre, and only the text on the screen changes. The names of races
+ * The distances, paces and powers of every page in the unit that the runner chose in
+ * the settings. The data stays metric: the callers pass metres, seconds per
+ * kilometre and watts, and only the text on the screen changes. The names of races
  * and records, and the GPX files, do not use this module.
  */
-import type { SettingsDocument } from "@leveret/contract/Settings";
+import type { SettingsDocument, UserSettings } from "@leveret/contract/Settings";
+import type { PowerUnit } from "@leveret/ui/geometry/timeSeries";
 import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { clockText, numberText } from "./format.ts";
-import { typedNumber } from "./forms.ts";
+import * as Schema from "effect/Schema";
+import { clockText, numberText, typedNumber } from "./format.ts";
 
 /** The unit of a column of distances, as its head shows it. */
 export const UNIT_HEADS: Readonly<Record<DistanceUnit, string>> = { km: "Km", mi: "Mi" };
@@ -65,6 +66,57 @@ export const paceIn = (secPerKm: number | null, unit: DistanceUnit): number | nu
 /** A pace in seconds per kilometre as `m:ss` per unit, or `-`. */
 export const paceNumber = (secPerKm: number | null, unit: DistanceUnit): string =>
   clockText(paceIn(secPerKm, unit));
+
+/**
+ * How a page shows the powers of one run or one workout: in watts, or in
+ * percent of a critical power. Without a critical power it shows watts.
+ */
+export interface PowerDisplay {
+  readonly unit: PowerUnit;
+  /** The critical power of the run or of the workout, or `null` without one. */
+  readonly cpWatts: number | null;
+}
+
+/** Powers in watts, for a reader without a setting. */
+export const IN_WATTS: PowerDisplay = { unit: "W", cpWatts: null };
+
+/** The schema of `PowerDisplay`, for the props of a component. */
+export const PowerDisplayProps = Schema.Struct({
+  unit: Schema.Literals(["W", "% CP"]),
+  cpWatts: Schema.NullOr(Schema.Finite),
+});
+
+/** Tells if the runner chose powers in percent of the critical power. */
+const showsCpShare = (settings: Pick<UserSettings, "powerDisplay"> | null): boolean =>
+  settings?.powerDisplay === "percent_cp";
+
+/** The display of the settings with the critical power of a run or a workout. */
+export const powerDisplayOf = (
+  settings: Pick<UserSettings, "powerDisplay"> | null,
+  cpWatts: number | null,
+): PowerDisplay => ({
+  unit: showsCpShare(settings) && cpWatts !== null && cpWatts > 0 ? "% CP" : "W",
+  cpWatts,
+});
+
+/** A power in watts as the display counts it, or `null` for a missing power. */
+export const powerIn = (
+  watts: number | null | undefined,
+  { unit, cpWatts }: PowerDisplay,
+): number | null => {
+  if (watts === null || watts === undefined || !Number.isFinite(watts)) {
+    return null;
+  }
+  return unit === "W" ? watts : cpWatts === null ? null : (watts / cpWatts) * 100;
+};
+
+/** A power as a whole number without its unit, or `-`. */
+export const powerNumber = (watts: number | null | undefined, display: PowerDisplay): string =>
+  numberText(powerIn(watts, display));
+
+/** A number or a range of powers with its unit, such as `285 W` or `98-102% CP`. */
+export const withPowerUnit = (text: string, unit: PowerUnit): string =>
+  unit === "W" ? `${text} W` : `${text}${unit}`;
 
 /** The values of the live units sample: an easy pace in s/km, a mild day in °C, and a steady power. */
 const UNITS_SAMPLE = { paceSecPerKm: 312, tempC: 18, powerW: 242 };

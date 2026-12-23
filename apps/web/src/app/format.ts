@@ -12,6 +12,13 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { type RunStart, runClock } from "./days.ts";
 
+/** A number that the runner typed, with a decimal point or a decimal comma, or `null` for empty or invalid text. */
+export const typedNumber = (text: string): number | null => {
+  const trimmed = Str.trim(text);
+  const value = Number(Str.replace(/^([^.,]*),([^.,]*)$/u, "$1.$2")(trimmed));
+  return trimmed === "" || !Number.isFinite(value) ? null : value;
+};
+
 /** The text of a missing value in a table cell. */
 const MISSING = "-";
 

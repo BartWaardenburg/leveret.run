@@ -148,6 +148,14 @@ export const ExportedScheduledRun = Schema.Struct({
 
 export type ExportedScheduledRun = typeof ExportedScheduledRun.Type;
 
+/** A scheduled run that the runner deleted. The server keeps it for some days, for an undo. */
+export const ExportedRemovedRun = Schema.Struct({
+  ...ExportedScheduledRun.fields,
+  removedAt: EpochMillis,
+}).annotate({ identifier: "ExportedRemovedRun" });
+
+export type ExportedRemovedRun = typeof ExportedRemovedRun.Type;
+
 /** One week of a generated plan as the next generation reads it. */
 const PlanCourseWeek = Schema.Struct({
   start: Schema.Finite,

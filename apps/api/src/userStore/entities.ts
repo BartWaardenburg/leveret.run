@@ -67,6 +67,7 @@ import {
   readableRow,
   readMetaInteger,
   readTimeZone,
+  recomputeCpAndLoadFromDate,
   recomputeModels,
   textOf,
 } from "./store.ts";
@@ -958,6 +959,7 @@ const writeManualCp = <R>(
   current: StoredSettings,
   patch: StoredUpdateSettingsInput,
   next: StoredSettings,
+  changeSeq: number,
 ): Effect.Effect<StoredSettings, UserStoreError, R> =>
   Effect.gen(function* () {
     const source =
@@ -973,6 +975,8 @@ const writeManualCp = <R>(
       const today = localDateOf(yield* Clock.currentTimeMillis, next.timeZone);
       yield* recordCpSetting(sql, today, next);
       yield* recordManualCpSource(sql, today, source);
+      // The runs from today on have the critical power of the new setting.
+      yield* recomputeCpAndLoadFromDate(sql, yield* readActiveSource(sql), today, changeSeq);
     }
     return withManualCpSource(next, source);
   });
@@ -1085,7 +1089,7 @@ export const updateSettings = <R>(
         yield* recomputeModels(sql, { activeBefore, fromDate: null, changeSeq });
       }
       yield* fillRunZones(sql, fillRuns, next.timeZone, changeSeq, fill?.loads ?? []);
-      return yield* writeManualCp(sql, current, patch, next);
+      return yield* writeManualCp(sql, current, patch, next, changeSeq);
     }),
   );
 

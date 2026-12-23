@@ -376,6 +376,7 @@ describe("a new item of the library", () => {
       yield* play.click(button("New stretch"));
       yield* play.type(HtmlLocator.label("Name"), "Hill");
       yield* play.type(HtmlLocator.label("Distance (km)"), "0.65");
+      yield* play.type(HtmlLocator.label("Gain (m)"), "18");
       server.next = "stores in silence";
       yield* play.click(button("Save stretch"));
       yield* noTime;

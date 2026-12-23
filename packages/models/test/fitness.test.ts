@@ -8,6 +8,7 @@ import {
   FITNESS_MODEL_VERSION,
   nextAverage,
   restFitness,
+  seriesThrough,
 } from "../src/Fitness.ts";
 
 describe("the fitness update", () => {
@@ -108,5 +109,36 @@ describe("the fitness after rest days", () => {
       form: -10,
     });
     expect(restFitness({ fitness: 40, fatigue: 50 }, Number.NaN).form).toBe(-10);
+  });
+});
+
+describe("the series up to today", () => {
+  const series = computeFitnessSeries([
+    { date: "2026-12-18", load: 90 },
+    { date: "2026-12-20", load: 60 },
+  ]);
+
+  it("adds a day with no load for each day after the newest run", () => {
+    const longer = seriesThrough(series, "2026-12-23");
+    // The model itself gives the same days when it reads loads of 0.
+    const expected = computeFitnessSeries([
+      { date: "2026-12-18", load: 90 },
+      { date: "2026-12-20", load: 60 },
+      { date: "2026-12-23", load: 0 },
+    ]);
+    expect(longer).toHaveLength(expected.length);
+    for (const [index, day] of longer.entries()) {
+      expect(day.date).toBe(expected[index]?.date);
+      expect(day.load).toBe(expected[index]?.load);
+      expect(day.fitness).toBeCloseTo(expected[index]?.fitness ?? Number.NaN, 10);
+      expect(day.form).toBeCloseTo(expected[index]?.form ?? Number.NaN, 10);
+    }
+  });
+
+  it("keeps a series that already has today, and an empty one", () => {
+    expect(seriesThrough(series, "2026-12-20")).toBe(series);
+    expect(seriesThrough(series, "2026-12-01")).toBe(series);
+    expect(seriesThrough(series, "today")).toBe(series);
+    expect(seriesThrough([], "2026-12-23")).toStrictEqual([]);
   });
 });

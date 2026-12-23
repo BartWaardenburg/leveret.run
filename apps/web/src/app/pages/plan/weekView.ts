@@ -2,6 +2,7 @@
  * The view of the week card: the days of two weeks as cards with the planned
  * and the done values, and the table of the sums of both weeks.
  */
+import type { ScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { Workout, WorkoutFamily } from "@leveret/contract/Workout";
 import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
@@ -46,6 +47,8 @@ interface WeekActions<M> {
   readonly open: (id: string) => M;
   /** Makes the recorded run of a day the done run of its workout. */
   readonly link: (date: string) => M;
+  /** Brings the removed run back. */
+  readonly undo: M;
 }
 
 /** What the cards of the week share. */
@@ -59,6 +62,8 @@ export interface WeekContext<M> {
   readonly linkBlocked: boolean;
   /** `true` when a planned run cannot be read. It can be on each day, so no day is a rest day. */
   readonly hasUnreadable: boolean;
+  /** The run that the runner just removed, or `null`. */
+  readonly removed: ScheduledRun | null;
   readonly actions: WeekActions<M>;
 }
 
@@ -200,6 +205,25 @@ const entryCard = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: Wee
       linkButton(h, day, entry, context),
     );
 
+/** The removed run on its day, with the button that brings it back. */
+const removedCard = <M>(
+  h: Html.H<M>,
+  { workout }: ScheduledRun,
+  { blocked, actions }: WeekContext<M>,
+) =>
+  h.div
+    .key("removed")
+    .class("rr-cal-removed")
+    .children(
+      h.span.children(h.s(workout.name), h.span.class("rr-cal-tag").children("Removed")),
+      h.button
+        .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .attr("type", "button")
+        .disabled(blocked)
+        .on("click", actions.undo)
+        .children("Undo", h.span.class("rr-visually-hidden").children(` remove ${workout.name}`)),
+    );
+
 /** The short name of a day, such as `Mon 21`. */
 const dayName = (date: string): string =>
   Arr.join(Arr.take(Str.split(" ")(rowDayText(dateMillis(date) ?? 0)), 2), " ");
@@ -247,6 +271,7 @@ const dayCard = <M>(h: Html.H<M>, day: WeekDay, context: WeekContext<M>) =>
               .children("Add"),
           )
         : Arr.map(day.entries, (entry) => entryCard(h, day, entry, context)),
+      context.removed?.date === day.date ? removedCard(h, context.removed, context) : null,
     );
 
 /** One week: its name, its dates and its seven days. */

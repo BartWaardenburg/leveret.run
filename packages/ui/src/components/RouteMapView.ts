@@ -57,7 +57,8 @@ const northArrow = <M>(h: Html.H<M>, frame: RouteFrame) =>
     h.svgText
       .attrs({
         x: "0",
-        y: "16",
+        y: "9.6",
+        dy: "0.75em",
         "text-anchor": "middle",
         "font-size": MICRO_FONT,
         "font-weight": "600",

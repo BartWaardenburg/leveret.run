@@ -33,7 +33,7 @@ const RIBBON = [ListRuns, GetFitness, GetSettings];
 export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.Target>>> = {
   Home: [...RIBBON, ListShoes],
   Runs: [...RIBBON, ListShoes],
-  RunReview: [GetRun, ListRuns, GetSettings, ListShoes],
+  RunReview: [GetRun, ListRuns, GetSettings, GetFitness, ListShoes],
   Import: RIBBON,
   Fitness: [...RIBBON, GetRecords, GetPrediction],
   Prepare: [...RIBBON, GetPrediction, ListRoutes, ListStretches, ListWorkouts, ListScheduledRuns],

@@ -971,6 +971,8 @@ extension Components {
             public var workouts: [Components.Schemas.ExportedWorkout]
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/scheduledRuns`.
             public var scheduledRuns: [Components.Schemas.ExportedScheduledRun]
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/removedScheduledRuns`.
+            public var removedScheduledRuns: [Components.Schemas.ExportedRemovedRun]?
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/predictions`.
             public var predictions: [Components.Schemas.ExportedPrediction]?
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/criticalPowerHistory`.
@@ -996,6 +998,7 @@ extension Components {
             ///   - runs:
             ///   - workouts:
             ///   - scheduledRuns:
+            ///   - removedScheduledRuns:
             ///   - predictions:
             ///   - criticalPowerHistory:
             ///   - criticalPowerSettings:
@@ -1013,6 +1016,7 @@ extension Components {
                 runs: [Components.Schemas.ExportedRun],
                 workouts: [Components.Schemas.ExportedWorkout],
                 scheduledRuns: [Components.Schemas.ExportedScheduledRun],
+                removedScheduledRuns: [Components.Schemas.ExportedRemovedRun]? = nil,
                 predictions: [Components.Schemas.ExportedPrediction]? = nil,
                 criticalPowerHistory: [Components.Schemas.ExportedCriticalPower]? = nil,
                 criticalPowerSettings: [Components.Schemas.ExportedCriticalPowerSetting]? = nil,
@@ -1030,6 +1034,7 @@ extension Components {
                 self.runs = runs
                 self.workouts = workouts
                 self.scheduledRuns = scheduledRuns
+                self.removedScheduledRuns = removedScheduledRuns
                 self.predictions = predictions
                 self.criticalPowerHistory = criticalPowerHistory
                 self.criticalPowerSettings = criticalPowerSettings
@@ -1048,6 +1053,7 @@ extension Components {
                 case runs
                 case workouts
                 case scheduledRuns
+                case removedScheduledRuns
                 case predictions
                 case criticalPowerHistory
                 case criticalPowerSettings
@@ -1097,6 +1103,10 @@ extension Components {
                     [Components.Schemas.ExportedScheduledRun].self,
                     forKey: .scheduledRuns
                 )
+                self.removedScheduledRuns = try container.decodeIfPresent(
+                    [Components.Schemas.ExportedRemovedRun].self,
+                    forKey: .removedScheduledRuns
+                )
                 self.predictions = try container.decodeIfPresent(
                     [Components.Schemas.ExportedPrediction].self,
                     forKey: .predictions
@@ -1132,6 +1142,7 @@ extension Components {
                     "runs",
                     "workouts",
                     "scheduledRuns",
+                    "removedScheduledRuns",
                     "predictions",
                     "criticalPowerHistory",
                     "criticalPowerSettings",
@@ -1500,39 +1511,41 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun`.
-        public struct ExportedScheduledRun: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/id`.
+        /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun`.
+        public struct ExportedRemovedRun: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/id`.
             public var id: Swift.String
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/date`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/date`.
             public var date: Swift.String
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/source`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/source`.
             public var source: Components.Schemas.WorkoutSource
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/workout`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/workout`.
             public var workout: Components.Schemas.Workout
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/workoutRevision`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/workoutRevision`.
             public var workoutRevision: Swift.Int?
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/routeId`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/routeId`.
             public var routeId: Swift.String?
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/status`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/status`.
             public var status: Components.Schemas.ScheduledRunStatus
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/runId`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/runId`.
             public var runId: Swift.String?
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/origin`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/origin`.
             public var origin: Components.Schemas.ScheduledRunOrigin?
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/locked`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/locked`.
             public var locked: Swift.Bool?
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/revision`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/revision`.
             public var revision: Swift.Int
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/updatedAt`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/updatedAt`.
             public var updatedAt: Swift.Int64
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/changeSeq`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/changeSeq`.
             public var changeSeq: Swift.Int
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/createdAt`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/createdAt`.
             public var createdAt: Swift.Int64
-            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/planSlot`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/planSlot`.
             public var planSlot: Swift.String?
-            /// Creates a new `ExportedScheduledRun`.
+            /// - Remark: Generated from `#/components/schemas/ExportedRemovedRun/removedAt`.
+            public var removedAt: Swift.Int64
+            /// Creates a new `ExportedRemovedRun`.
             ///
             /// - Parameters:
             ///   - id:
@@ -1550,6 +1563,7 @@ extension Components {
             ///   - changeSeq:
             ///   - createdAt:
             ///   - planSlot:
+            ///   - removedAt:
             public init(
                 id: Swift.String,
                 date: Swift.String,
@@ -1565,7 +1579,8 @@ extension Components {
                 updatedAt: Swift.Int64,
                 changeSeq: Swift.Int,
                 createdAt: Swift.Int64,
-                planSlot: Swift.String? = nil
+                planSlot: Swift.String? = nil,
+                removedAt: Swift.Int64
             ) {
                 self.id = id
                 self.date = date
@@ -1582,6 +1597,7 @@ extension Components {
                 self.changeSeq = changeSeq
                 self.createdAt = createdAt
                 self.planSlot = planSlot
+                self.removedAt = removedAt
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -1599,6 +1615,7 @@ extension Components {
                 case changeSeq
                 case createdAt
                 case planSlot
+                case removedAt
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -1662,6 +1679,10 @@ extension Components {
                     Swift.String.self,
                     forKey: .planSlot
                 )
+                self.removedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .removedAt
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "id",
                     "date",
@@ -1677,7 +1698,8 @@ extension Components {
                     "updatedAt",
                     "changeSeq",
                     "createdAt",
-                    "planSlot"
+                    "planSlot",
+                    "removedAt"
                 ])
             }
         }
@@ -2557,6 +2579,187 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun`.
+        public struct ExportedScheduledRun: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/date`.
+            public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/source`.
+            public var source: Components.Schemas.WorkoutSource
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/workout`.
+            public var workout: Components.Schemas.Workout
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/workoutRevision`.
+            public var workoutRevision: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/routeId`.
+            public var routeId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/status`.
+            public var status: Components.Schemas.ScheduledRunStatus
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/runId`.
+            public var runId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/origin`.
+            public var origin: Components.Schemas.ScheduledRunOrigin?
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/locked`.
+            public var locked: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/revision`.
+            public var revision: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/updatedAt`.
+            public var updatedAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/createdAt`.
+            public var createdAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/ExportedScheduledRun/planSlot`.
+            public var planSlot: Swift.String?
+            /// Creates a new `ExportedScheduledRun`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - date:
+            ///   - source:
+            ///   - workout:
+            ///   - workoutRevision:
+            ///   - routeId:
+            ///   - status:
+            ///   - runId:
+            ///   - origin:
+            ///   - locked:
+            ///   - revision:
+            ///   - updatedAt:
+            ///   - changeSeq:
+            ///   - createdAt:
+            ///   - planSlot:
+            public init(
+                id: Swift.String,
+                date: Swift.String,
+                source: Components.Schemas.WorkoutSource,
+                workout: Components.Schemas.Workout,
+                workoutRevision: Swift.Int? = nil,
+                routeId: Swift.String? = nil,
+                status: Components.Schemas.ScheduledRunStatus,
+                runId: Swift.String? = nil,
+                origin: Components.Schemas.ScheduledRunOrigin? = nil,
+                locked: Swift.Bool? = nil,
+                revision: Swift.Int,
+                updatedAt: Swift.Int64,
+                changeSeq: Swift.Int,
+                createdAt: Swift.Int64,
+                planSlot: Swift.String? = nil
+            ) {
+                self.id = id
+                self.date = date
+                self.source = source
+                self.workout = workout
+                self.workoutRevision = workoutRevision
+                self.routeId = routeId
+                self.status = status
+                self.runId = runId
+                self.origin = origin
+                self.locked = locked
+                self.revision = revision
+                self.updatedAt = updatedAt
+                self.changeSeq = changeSeq
+                self.createdAt = createdAt
+                self.planSlot = planSlot
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case date
+                case source
+                case workout
+                case workoutRevision
+                case routeId
+                case status
+                case runId
+                case origin
+                case locked
+                case revision
+                case updatedAt
+                case changeSeq
+                case createdAt
+                case planSlot
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.date = try container.decode(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                self.source = try container.decode(
+                    Components.Schemas.WorkoutSource.self,
+                    forKey: .source
+                )
+                self.workout = try container.decode(
+                    Components.Schemas.Workout.self,
+                    forKey: .workout
+                )
+                self.workoutRevision = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .workoutRevision
+                )
+                self.routeId = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .routeId
+                )
+                self.status = try container.decode(
+                    Components.Schemas.ScheduledRunStatus.self,
+                    forKey: .status
+                )
+                self.runId = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.origin = try container.decodeIfPresent(
+                    Components.Schemas.ScheduledRunOrigin.self,
+                    forKey: .origin
+                )
+                self.locked = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .locked
+                )
+                self.revision = try container.decode(
+                    Swift.Int.self,
+                    forKey: .revision
+                )
+                self.updatedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .updatedAt
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                self.createdAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .createdAt
+                )
+                self.planSlot = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .planSlot
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "date",
+                    "source",
+                    "workout",
+                    "workoutRevision",
+                    "routeId",
+                    "status",
+                    "runId",
+                    "origin",
+                    "locked",
+                    "revision",
+                    "updatedAt",
+                    "changeSeq",
+                    "createdAt",
+                    "planSlot"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ExportedWorkout`.
         public struct ExportedWorkout: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ExportedWorkout/id`.
@@ -2717,6 +2920,8 @@ extension Components {
             public var load: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/ExportedRun/loadBasis`.
             public var loadBasis: Components.Schemas.RunLoadBasis?
+            /// - Remark: Generated from `#/components/schemas/ExportedRun/cpWatts`.
+            public var cpWatts: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/ExportedRun/powerSource`.
             public var powerSource: Components.Schemas.RunPowerSource?
             /// - Remark: Generated from `#/components/schemas/ExportedRun/family`.
@@ -2791,6 +2996,7 @@ extension Components {
             ///   - strydCpWatts:
             ///   - load:
             ///   - loadBasis:
+            ///   - cpWatts:
             ///   - powerSource:
             ///   - family:
             ///   - title:
@@ -2833,6 +3039,7 @@ extension Components {
                 strydCpWatts: Swift.Double? = nil,
                 load: Swift.Double? = nil,
                 loadBasis: Components.Schemas.RunLoadBasis? = nil,
+                cpWatts: Swift.Double? = nil,
                 powerSource: Components.Schemas.RunPowerSource? = nil,
                 family: Components.Schemas.WorkoutFamily? = nil,
                 title: Swift.String? = nil,
@@ -2875,6 +3082,7 @@ extension Components {
                 self.strydCpWatts = strydCpWatts
                 self.load = load
                 self.loadBasis = loadBasis
+                self.cpWatts = cpWatts
                 self.powerSource = powerSource
                 self.family = family
                 self.title = title
@@ -2918,6 +3126,7 @@ extension Components {
                 case strydCpWatts
                 case load
                 case loadBasis
+                case cpWatts
                 case powerSource
                 case family
                 case title
@@ -3009,6 +3218,10 @@ extension Components {
                 self.loadBasis = try container.decodeIfPresent(
                     Components.Schemas.RunLoadBasis.self,
                     forKey: .loadBasis
+                )
+                self.cpWatts = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .cpWatts
                 )
                 self.powerSource = try container.decodeIfPresent(
                     Components.Schemas.RunPowerSource.self,
@@ -3127,6 +3340,7 @@ extension Components {
                     "strydCpWatts",
                     "load",
                     "loadBasis",
+                    "cpWatts",
                     "powerSource",
                     "family",
                     "title",
@@ -10159,6 +10373,8 @@ extension Components {
             case PutScheduledRunOperation(Components.Schemas.PutScheduledRunOperation)
             /// - Remark: Generated from `#/components/schemas/ScheduledRunOperation/case2`.
             case DeleteScheduledRunOperation(Components.Schemas.DeleteScheduledRunOperation)
+            /// - Remark: Generated from `#/components/schemas/ScheduledRunOperation/case3`.
+            case RestoreScheduledRunOperation(Components.Schemas.RestoreScheduledRunOperation)
             public init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -10169,6 +10385,12 @@ extension Components {
                 }
                 do {
                     self = .DeleteScheduledRunOperation(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .RestoreScheduledRunOperation(try .init(from: decoder))
                     return
                 } catch {
                     errors.append(error)
@@ -10185,7 +10407,62 @@ extension Components {
                     try value.encode(to: encoder)
                 case let .DeleteScheduledRunOperation(value):
                     try value.encode(to: encoder)
+                case let .RestoreScheduledRunOperation(value):
+                    try value.encode(to: encoder)
                 }
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RestoreScheduledRunOperation`.
+        public struct RestoreScheduledRunOperation: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RestoreScheduledRunOperation/type`.
+            @frozen public enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case restore = "restore"
+            }
+            /// - Remark: Generated from `#/components/schemas/RestoreScheduledRunOperation/type`.
+            public var _type: Components.Schemas.RestoreScheduledRunOperation._TypePayload
+            /// - Remark: Generated from `#/components/schemas/RestoreScheduledRunOperation/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RestoreScheduledRunOperation/baseRevision`.
+            public var baseRevision: Swift.Int
+            /// Creates a new `RestoreScheduledRunOperation`.
+            ///
+            /// - Parameters:
+            ///   - _type:
+            ///   - id:
+            ///   - baseRevision:
+            public init(
+                _type: Components.Schemas.RestoreScheduledRunOperation._TypePayload,
+                id: Swift.String,
+                baseRevision: Swift.Int
+            ) {
+                self._type = _type
+                self.id = id
+                self.baseRevision = baseRevision
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _type = "type"
+                case id
+                case baseRevision
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._type = try container.decode(
+                    Components.Schemas.RestoreScheduledRunOperation._TypePayload.self,
+                    forKey: ._type
+                )
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.baseRevision = try container.decode(
+                    Swift.Int.self,
+                    forKey: .baseRevision
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "type",
+                    "id",
+                    "baseRevision"
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/DeleteScheduledRunOperation`.
@@ -12113,6 +12390,8 @@ extension Components {
             public var load: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RunSummary/loadBasis`.
             public var loadBasis: Components.Schemas.RunLoadBasis?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/cpWatts`.
+            public var cpWatts: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RunSummary/powerSource`.
             public var powerSource: Components.Schemas.RunPowerSource?
             /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
@@ -12173,6 +12452,7 @@ extension Components {
             ///   - strydCpWatts:
             ///   - load:
             ///   - loadBasis:
+            ///   - cpWatts:
             ///   - powerSource:
             ///   - family:
             ///   - title:
@@ -12208,6 +12488,7 @@ extension Components {
                 strydCpWatts: Swift.Double? = nil,
                 load: Swift.Double? = nil,
                 loadBasis: Components.Schemas.RunLoadBasis? = nil,
+                cpWatts: Swift.Double? = nil,
                 powerSource: Components.Schemas.RunPowerSource? = nil,
                 family: Components.Schemas.WorkoutFamily? = nil,
                 title: Swift.String? = nil,
@@ -12243,6 +12524,7 @@ extension Components {
                 self.strydCpWatts = strydCpWatts
                 self.load = load
                 self.loadBasis = loadBasis
+                self.cpWatts = cpWatts
                 self.powerSource = powerSource
                 self.family = family
                 self.title = title
@@ -12279,6 +12561,7 @@ extension Components {
                 case strydCpWatts
                 case load
                 case loadBasis
+                case cpWatts
                 case powerSource
                 case family
                 case title
@@ -12363,6 +12646,10 @@ extension Components {
                 self.loadBasis = try container.decodeIfPresent(
                     Components.Schemas.RunLoadBasis.self,
                     forKey: .loadBasis
+                )
+                self.cpWatts = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .cpWatts
                 )
                 self.powerSource = try container.decodeIfPresent(
                     Components.Schemas.RunPowerSource.self,
@@ -12453,6 +12740,7 @@ extension Components {
                     "strydCpWatts",
                     "load",
                     "loadBasis",
+                    "cpWatts",
                     "powerSource",
                     "family",
                     "title",

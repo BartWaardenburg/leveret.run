@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -32,7 +33,7 @@ import {
   updateRun,
 } from "../src/userStore/store.ts";
 import { putWorkout } from "../src/userStore/workouts.ts";
-import { repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
+import { clockAt, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
 import { runInput } from "./support/runs.ts";
 import { makeMemorySql, openMemoryStore } from "./support/userStore.ts";
 
@@ -47,7 +48,7 @@ describe("user store SQLite migrations and change counter", () => {
         schemaVersion: LATEST_SCHEMA_VERSION,
         changeSeq: 1,
       });
-      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 14, currentVersion: 14 });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 15, currentVersion: 15 });
     }).pipe(Effect.scoped),
   );
 
@@ -88,7 +89,15 @@ describe("user store SQLite migrations and change counter", () => {
       );
       yield* sql.exec("UPDATE store_meta SET value = 4 WHERE key = 'change_seq'");
 
-      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 9, currentVersion: 14 });
+      // The manual critical power counts from the day of the migration on, so the old run has none.
+      const atMigration = Effect.provideService(
+        Clock.Clock,
+        clockAt(Date.parse("2026-10-20T06:00:00.000Z")),
+      );
+      expect(yield* atMigration(migrateStore(sql))).toEqual({
+        previousVersion: 9,
+        currentVersion: 15,
+      });
 
       expect(yield* getRun(sql, "old-run")).toMatchObject({
         id: "old-run",
@@ -100,6 +109,7 @@ describe("user store SQLite migrations and change counter", () => {
         bestPowers: [{ durationSec: 300, watts: 310 }],
         timeZone: "UTC",
         localDate: "2026-10-18",
+        cpWatts: null,
         changeSeq: 4,
       });
       expect(yield* getSettings(sql)).toMatchObject({

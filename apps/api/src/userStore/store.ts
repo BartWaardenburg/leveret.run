@@ -72,6 +72,8 @@ import {
   type StoredFit,
   type StoredPowerCurve,
 } from "./activeSource.ts";
+import { effectiveCpWatts } from "../plan/effectiveCp.ts";
+import { cpSettingOn, type DayCpSetting, FITTED_CP, readUsableCpSettings } from "./cpSettings.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./predictionState.ts";
 import { isRaceRun, RaceChoice, type RaceGoal, raceMarkOf, readRaceGoal } from "./raceMark.ts";
 import { closeUserStore } from "./closed.ts";
@@ -130,6 +132,7 @@ const RawRunRow = Schema.Struct({
   race_choice: Schema.NullOr(RaceChoice),
   power_source: RunPowerSource,
   load_basis: Schema.NullOr(RunLoadBasis),
+  cp_watts: NullableFinite,
 });
 
 const RawRunCandidateRow = Schema.Struct({
@@ -522,6 +525,17 @@ interface StoredLoad {
   readonly averagePowerW: number | null;
 }
 
+/** What gives the critical power of a run on its day. */
+interface CpSources {
+  readonly active: MeasuredPowerSource | null;
+  readonly fits: CpFits;
+  readonly settingOn: (date: string) => DayCpSetting;
+}
+
+/** Tells if two power sources have one scale. A source that is not known has each scale. */
+const isSameScale = (one: MeasuredPowerSource | null, other: MeasuredPowerSource | null): boolean =>
+  one === null || other === null || one === other;
+
 /** The load of a run with one decimal, and what it comes from. */
 interface RunLoad {
   readonly load: number;
@@ -559,6 +573,25 @@ const loadCandidates = (
         averagePowerW,
       }
     : { ownCpWatts, strydCpWatts, otherCpWatts, averagePowerW };
+};
+
+/**
+ * The critical power in use on the day of a run, on the scale of its power
+ * source: the manual value of that day when it has this scale, else the fit
+ * of the source. `null` without one of these.
+ */
+const cpInUse = (
+  stored: StoredLoad,
+  date: string,
+  { active, fits, settingOn }: CpSources,
+): number | null => {
+  const setting = settingOn(date);
+  const runScale = stored.powerSource === "unknown" ? active : stored.powerSource;
+  const { ownCpWatts } = loadCandidates(stored, date, fits, active);
+  return effectiveCpWatts(
+    isSameScale(runScale, setting.source ?? active) ? setting : FITTED_CP,
+    ownCpWatts,
+  );
 };
 
 /**
@@ -1026,6 +1059,7 @@ const hydrateRun = (
       powerSource: raw.power_source,
       load: raw.load,
       loadBasis: raw.load_basis,
+      cpWatts: raw.cp_watts,
       signature64,
       bestPowers,
       stepResults,
@@ -1287,6 +1321,7 @@ const RunCpRecomputeRow = Schema.Struct({
   ...ModelRunRow.fields,
   leveret_cp_watts: NullableFinite,
   w_prime_joules: NullableFinite,
+  cp_watts: NullableFinite,
 });
 
 const writeStoredFit = <R>(
@@ -1311,17 +1346,23 @@ const isReachedFrom = (date: string, fromDate: string | null): boolean =>
     parseIsoDateToEpochDay(date) ?? Number.NaN,
   );
 
+/** The values of a run that a computation gives. */
+interface RunModelValues extends RunLoad {
+  readonly cpWatts: number | null;
+}
+
 /**
- * Stores the fit of a run and its load when one of them changed, and gives
- * `true` then. The run document holds the load, its basis and the effect on
- * the prediction, which uses the fit. So another value of these gives the run
- * the new `change_seq`. No run document holds W'.
+ * Stores the fit of a run, its load and its critical power when one of them
+ * changed, and gives `true` then. The run document holds the load, its basis,
+ * the critical power and the effect on the prediction, which uses the fit. So
+ * another value of these gives the run the new `change_seq`. No run document
+ * holds W'.
  */
 const writeRefit = <R>(
   sql: UserStoreSql<R>,
   row: typeof RunCpRecomputeRow.Type,
   fit: StoredFit,
-  { basis, load }: RunLoad,
+  { basis, cpWatts, load }: RunModelValues,
   changeSeq: number,
 ): Effect.Effect<boolean, UserStoreError, R> =>
   Effect.gen(function* () {
@@ -1330,14 +1371,13 @@ const writeRefit = <R>(
     if (!sameFit) {
       yield* writeStoredFit(sql, row.id, fit, changeSeq);
     }
-    const sameRun = sameCp && load === row.load && basis === row.load_basis;
+    const sameRun =
+      sameCp && load === row.load && basis === row.load_basis && cpWatts === row.cp_watts;
     if (!sameRun) {
-      yield* sql.exec("UPDATE runs SET load = ?, load_basis = ?, change_seq = ? WHERE id = ?", [
-        load,
-        basis,
-        changeSeq,
-        row.id,
-      ]);
+      yield* sql.exec(
+        "UPDATE runs SET load = ?, load_basis = ?, cp_watts = ?, change_seq = ? WHERE id = ?",
+        [load, basis, cpWatts, changeSeq, row.id],
+      );
     }
     return !(sameFit && sameRun);
   });
@@ -1351,7 +1391,7 @@ const writeRefit = <R>(
  * value changed. A run or a fit that does not decode stays as it is, and
  * `GET /fitness` names it.
  */
-const recomputeCpAndLoadFromDate = <R>(
+export const recomputeCpAndLoadFromDate = <R>(
   sql: UserStoreSql<R>,
   active: MeasuredPowerSource | null,
   fromDate: string | null,
@@ -1361,10 +1401,11 @@ const recomputeCpAndLoadFromDate = <R>(
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
     const fits = yield* loadCpFits(sql, active, fromDate);
+    const settingOn = cpSettingOn(yield* readUsableCpSettings(sql));
     const runRows = yield* sql.exec(
       `SELECT r.id, r.started_at, r.local_date, r.load_base, r.duration_sec, r.stryd_cp_watts,
               r.average_power_w, r.power_source, r.load, r.load_basis, c.leveret_cp_watts,
-              c.w_prime_joules
+              c.w_prime_joules, r.cp_watts
        FROM runs r
        LEFT JOIN cp_history c ON c.run_id = r.id
        WHERE ${FROM_DAY}
@@ -1390,7 +1431,8 @@ const recomputeCpAndLoadFromDate = <R>(
         const load = keepsLoad
           ? { load: row.load, basis: row.load_basis }
           : storedRunLoad(stored, runDate, fits, active);
-        const wrote = yield* writeRefit(sql, row, fit, load, changeSeq);
+        const cpWatts = cpInUse(stored, runDate, { active, fits, settingOn });
+        const wrote = yield* writeRefit(sql, row, fit, { ...load, cpWatts }, changeSeq);
         changed = changed || wrote;
       }
     }
@@ -1527,6 +1569,9 @@ const PREDICTION_VERSION = 11;
 /** The version that adds the power source and the load basis. */
 const POWER_SOURCE_VERSION = 14;
 
+/** The version that adds the critical power of each run. */
+const RUN_CP_VERSION = 15;
+
 /**
  * Names the basis of each stored load from the order of `chooseLoadBasis`.
  * An older store has one scale, so no load is an estimate from another one.
@@ -1564,7 +1609,7 @@ const fillManualCpSource = <R>(
  * Fills the values that need code. Version 11 gets the load bases, the day of
  * a manual critical power, and the change numbers of the runs that match the
  * stored goal. Version 14 gets the load bases by name, the fit of each run and the source of
- * a manual critical power.
+ * a manual critical power. Version 15 gets the critical power of each run.
  */
 const completeMigration = <R>(
   sql: UserStoreSql<R>,
@@ -1580,12 +1625,14 @@ const completeMigration = <R>(
     }
     if (crosses(POWER_SOURCE_VERSION)) {
       yield* fillLoadBasis(sql);
+      yield* fillManualCpSource(sql, yield* readActiveSource(sql));
+    }
+    if (crosses(RUN_CP_VERSION)) {
       const active = yield* readActiveSource(sql);
       if (yield* recomputeCpAndLoadFromDate(sql, active, null, nextChangeSeq, true)) {
         yield* markPredictionsStale(sql, FIRST_PREDICTION_DAY);
         changed = true;
       }
-      yield* fillManualCpSource(sql, active);
     }
     if (changed) {
       yield* recomputeFitnessDaily(sql, yield* incrementChangeSeq(sql));

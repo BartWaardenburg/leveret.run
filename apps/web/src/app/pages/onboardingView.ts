@@ -116,26 +116,6 @@ export const watchEmblem = <M>(h: H<M>): Svg<M> =>
     }),
   );
 
-/** The Face ID glyph of the note below the sign-in button. */
-export const faceGlyph = <M>(h: H<M>): Svg<M> =>
-  h.svg.attrs({ viewBox: "0 0 44 44", width: "16", height: "16", "aria-hidden": "true" }).children(
-    h.path.attrs({
-      d: "M4 13V9a5 5 0 0 1 5-5h4M31 4h4a5 5 0 0 1 5 5v4M40 31v4a5 5 0 0 1-5 5h-4M13 40H9a5 5 0 0 1-5-5v-4",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "3.4",
-      "stroke-linecap": "round",
-    }),
-    h.path.attrs({
-      d: "M15 16v3M29 16v3M22 16v8h-2M16 30c3.5 3 8.5 3 12 0",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "3.4",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-    }),
-  );
-
 /** The chevron at the end of an option card. */
 const chevron = <M>(h: H<M>): Svg<M> =>
   h.svg.attrs({ viewBox: "0 0 20 20", width: "20", height: "20", "aria-hidden": "true" }).children(
