@@ -7892,7 +7892,10 @@
             "minimum": 0
           },
           "elevationGainM": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0
           },
           "shape": {
@@ -9160,6 +9163,9 @@
           },
           "route": {
             "$ref": "#/components/schemas/SavedRoute"
+          },
+          "deduplicated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -9194,7 +9200,10 @@
             "minimum": 0
           },
           "elevationGainM": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0
           },
           "shape": {
@@ -9244,7 +9253,6 @@
         },
         "required": [
           "distanceM",
-          "elevationGainM",
           "shape",
           "polyline",
           "controlPoints"
@@ -9488,7 +9496,10 @@
             "minimum": 0
           },
           "elevationGainM": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0
           },
           "shape": {
@@ -9540,7 +9551,6 @@
         "required": [
           "name",
           "distanceM",
-          "elevationGainM",
           "shape",
           "polyline"
         ],

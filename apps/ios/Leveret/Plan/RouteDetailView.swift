@@ -26,7 +26,7 @@ struct RouteDetailView: View {
                 RouteMapSurface(points: route.points).frame(height: 260)
                 AdaptiveRow {
                     Readout(value: RunFormat.distance(meters: route.distanceM, unit: model.units), unit: model.units.symbol, label: "Distance")
-                    Readout(value: RunFormat.whole(route.elevationGainM), unit: "m", label: "Climb")
+                    Readout(value: route.elevationGainM.map(RunFormat.whole) ?? "-", unit: route.elevationGainM == nil ? nil : "m", label: "Climb")
                     Readout(value: route.shape.title, label: "Shape", size: 17)
                 }
                 .leveretCard()

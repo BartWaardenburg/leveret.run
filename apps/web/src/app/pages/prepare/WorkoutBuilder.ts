@@ -3,6 +3,8 @@ import type { Workout, WorkoutStep } from "@leveret/contract/Workout";
 import { MAX_WORKOUT_NAME_LENGTH, type WorkoutListDocument } from "@leveret/contract/Workouts";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -33,6 +35,7 @@ import {
   powerDisplayOf,
   powerIn,
   powerNumber,
+  unitOf,
   withPowerUnit,
 } from "../../units.ts";
 import { blockColor, blockMiddle } from "../../miniStrip.ts";
@@ -107,6 +110,7 @@ import {
   withName,
   withoutEmptyName,
   WorkoutEdit,
+  hasAutoName,
   WorkoutSubmission,
   WorkoutWrite,
 } from "./workoutEdit.ts";
@@ -1015,7 +1019,7 @@ const builderActions = (
 };
 
 /** The name field of the workout: the typed name, or the name of the structure. */
-const nameField = (h: Html.H<BuilderMessage>, edit: WorkoutEdit, built: Workout) =>
+const nameField = (h: Html.H<BuilderMessage>, edit: WorkoutEdit, name: string) =>
   h.input
     .class("rr-input", "rr-prep-builder-name")
     .attrs({
@@ -1024,9 +1028,9 @@ const nameField = (h: Html.H<BuilderMessage>, edit: WorkoutEdit, built: Workout)
       "aria-label": "Workout name",
       autocomplete: "off",
       maxlength: String(MAX_WORKOUT_NAME_LENGTH),
-      placeholder: built.name,
+      placeholder: name,
     })
-    .value(edit.name ?? built.name)
+    .value(edit.name ?? name)
     .on("input", ({ value }) => BuilderMessage.TypedName({ text: value }))
     .on("blur", BuilderMessage.LeftName());
 
@@ -1037,14 +1041,16 @@ const builderCard = (
   physiology: Physiology,
   blocks: BuilderBlocks,
   display: PowerDisplay,
+  unit: DistanceUnit,
 ) => {
   const built = builtWorkout(edit);
+  const name = shownName(built, unit, hasAutoName(edit));
   return h.section
     .class("rr-card", "rr-prep-builder")
-    .attr("aria-label", built.name)
+    .attr("aria-label", name)
     .children(
       h.div.class("rr-prep-builder-head").children(
-        nameField(h, edit, built),
+        nameField(h, edit, name),
         isTimed(built)
           ? h.span
               .key("time")
@@ -1518,12 +1524,13 @@ export const WorkoutBuilder = Html.component({
       const measured = runnerPhysiology(runs, fitness, prediction, settings);
       const runner = builderRunner(measured);
       const display = builderDisplay(measured, settings);
+      const unit = unitOf(settings);
       const source = planSource(edit, workouts);
       return h.section
         .class("rr-prep-workouts")
         .attr("aria-label", "Workouts")
         .children(
-          catalogueColumn(h, savedList(workouts), chosenRow(edit), runner.physiology),
+          catalogueColumn(h, savedList(workouts), chosenRow(edit), runner.physiology, unit),
           h.div
             .class("rr-prep-builder-column")
             .children(
@@ -1534,6 +1541,7 @@ export const WorkoutBuilder = Html.component({
                 runner.physiology,
                 builderBlocks(model, source, workouts),
                 display,
+                unit,
               ),
               builderBalance(h, builtWorkout(edit), runner, display),
             ),
@@ -1544,7 +1552,11 @@ export const WorkoutBuilder = Html.component({
             shownValue(routes)?.routes ?? [],
             edit.write._tag === "Conflicted",
           ),
-          deleteSheet(h, h.props.shown && model.deleting, builtWorkout(edit).name),
+          deleteSheet(
+            h,
+            h.props.shown && model.deleting,
+            shownName(builtWorkout(edit), unit, hasAutoName(edit)),
+          ),
           leaveDialog(h, h.props.shown && model.next !== null, {
             stay: BuilderMessage.StayedOnWorkout(),
             leave: BuilderMessage.LeftWorkout(),

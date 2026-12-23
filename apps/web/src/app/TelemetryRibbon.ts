@@ -13,7 +13,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
 import { dayIn, newestRun, runClock, timeZoneOf } from "./days.ts";
-import { finite, numberText, rowDayText, shortDayText } from "./format.ts";
+import { finite, numberText, rowDayText, shortDayText, MISSING } from "./format.ts";
 import {
   GetFitness,
   GetSettings,
@@ -40,7 +40,6 @@ const SYNC_TEXT: Readonly<Record<SyncState, string>> = {
 };
 
 /** The text of a value that is not loaded yet. */
-const MISSING = "-";
 
 /** One cell of the ribbon: an uppercase micro label and the value in ink. */
 const cell = <M>(h: Html.H<M>, key: string, label: string, value: string | ValueText) =>

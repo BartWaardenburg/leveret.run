@@ -135,7 +135,9 @@ const savedView = (h: Html.H<SheetMessage>, name: string) =>
     .class("rr-form-actions")
     .children(
       h.p.attr("role", "status").class("rr-status").children(`Saved: ${name}`),
-      h.a.attr("href", AppRoute.Prepare.href()).children("Open Stretches in Prepare"),
+      h.a
+        .attr("href", AppRoute.Prepare.href({ search: { tab: "stretches" } }))
+        .children("Open Stretches in Prepare"),
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-quiet", "rr-button-sm")

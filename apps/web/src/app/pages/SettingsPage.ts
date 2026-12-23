@@ -318,7 +318,7 @@ const syncCard = <M>(h: Html.H<M>) =>
     .attr("aria-label", "Devices & import")
     .children(
       h.div.class("rr-set-card-head").children(settingsTitle(h, "Devices & import")),
-      syncRow(h, "watch", "Apple Watch", "Runs sync on their own", {
+      syncRow(h, "watch", "Apple Watch", "Automatic sync", {
         href: AppRoute.Watch.href(),
         label: "Pair Apple Watch",
       }),

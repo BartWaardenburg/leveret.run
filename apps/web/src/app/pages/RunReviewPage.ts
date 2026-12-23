@@ -6,6 +6,7 @@ import {
   type RunSummary,
   RunTrimRange,
 } from "@leveret/contract/Runs";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import { palette } from "@leveret/tokens/tokens";
 import {
   elevationChart,
@@ -69,6 +70,7 @@ import {
   keptResult,
   LeveretClient,
   ListRuns,
+  ListWorkouts,
   RunsTag,
   ShoesTag,
   shownRuns,
@@ -131,6 +133,7 @@ import {
   pageHeading,
   readFailure,
 } from "../view.ts";
+import { savedWorkoutsOf } from "../plannedName.ts";
 
 /** The width of the plot area of the streams chart, in pixels. */
 const PLOT_WIDTH = CHART_WIDTH - chartLayout.left - chartLayout.right;
@@ -785,6 +788,8 @@ interface PageState {
   readonly tempUnit: TempUnit;
   /** The server could not read a best power or a step of the run. */
   readonly incomplete: boolean;
+  /** The saved workouts, which tell the typed names. */
+  readonly saved: ReadonlyArray<SavedWorkout>;
 }
 
 /** The done and the planned reps of a run that left its plan. */
@@ -801,6 +806,7 @@ const reviewTitle = <M>(
   detail: RunDetailDocument,
   steps: ReturnType<typeof reviewSteps>,
   plan: ReadonlyArray<PlannedStep>,
+  saved: ReadonlyArray<SavedWorkout>,
   unit: DistanceUnit,
   tempUnit: TempUnit,
 ) => {
@@ -818,7 +824,7 @@ const reviewTitle = <M>(
             .children(startLine(runClock(run))),
         ),
       h.h1(runTitle(run)),
-      detail.planned === undefined ? null : plannedLine(h, detail.planned),
+      detail.planned === undefined ? null : plannedLine(h, detail.planned, saved, unit),
       detail.planned === undefined ? null : doneLine(h, plan),
       steadyLine(h, detail, steps),
       run.weather === undefined ? null : weatherLine(h, run.weather, tempUnit, unit),
@@ -964,7 +970,7 @@ const review = (
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
       .children(
-        reviewTitle(h, detail, steps, plan, unit, page.tempUnit),
+        reviewTitle(h, detail, steps, plan, page.saved, unit, page.tempUnit),
         RunControls(h, {
           key: `controls-${run.id}`,
           props: {
@@ -1067,6 +1073,12 @@ export const RunReviewPage = Html.component({
     },
     runs: { query: ListRuns, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
+    workouts: {
+      query: ListWorkouts,
+      // Only the name of the planned workout needs the list.
+      args: ({ props, queries }) =>
+        shownValue(queries.run)?.planned === undefined ? undefined : { userId: props.userId },
+    },
   },
 })
   .make({
@@ -1148,6 +1160,7 @@ export const RunReviewPage = Html.component({
         const name = runTitle(detail.run);
         const text = gpxFromRun({
           startedAt: detail.run.startedAt,
+          cutStartSec: detail.trim?.startSec,
           name,
           elapsedSec: detail.columns.elapsedSec,
           lat: detail.columns.lat,
@@ -1206,6 +1219,7 @@ export const RunReviewPage = Html.component({
                 shownValue(h.queries.runs)?.incompleteIds ?? [],
                 value.run.id,
               ),
+              saved: savedWorkoutsOf(h.queries.workouts),
             },
           );
         },
@@ -1217,6 +1231,7 @@ export const RunReviewPage = Html.component({
         GetRun.layer,
         GetRunComparison.layer,
         ListRuns.layer,
+        ListWorkouts.layer,
         GetSettings.layer,
         GetFitness.layer,
         TrimRun.layer,

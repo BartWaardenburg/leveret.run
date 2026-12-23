@@ -99,7 +99,7 @@ const drawnOutAndBack = (route: SavedRoute, line: ReadonlyArray<GeoPoint>): bool
 const lossOf = (route: SavedRoute): number => {
   const elevations = route.elevation?.elevationM ?? [];
   const rise = (elevations[elevations.length - 1] ?? 0) - (elevations[0] ?? 0);
-  return Math.max(0, route.elevationGainM - rise);
+  return Math.max(0, (route.elevationGainM ?? 0) - rise);
 };
 
 /** The builder state and the answer that show a saved route as it is stored. */
@@ -135,7 +135,7 @@ export const openedRoute = (
       watchPolyline: route.watchPolyline,
       legs,
       distanceM: route.distanceM,
-      elevationGainM: route.elevationGainM,
+      elevationGainM: route.elevationGainM ?? 0,
       elevationLossM: lossOf(route),
       elevation: route.elevation ?? { source: "synthetic", distanceM: [], elevationM: [] },
     },

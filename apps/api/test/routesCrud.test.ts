@@ -608,6 +608,9 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
         expect(decodePolyline(imported.route.watchPolyline)).toHaveLength(2);
         expect(imported.route.controlPoints).toStrictEqual([]);
         expect(imported.route.elevation).toBeNull();
+        // A client without a profile sends 0 for a climb that it does not know.
+        expect(imported.route.elevationGainM).toBeNull();
+        expect(drawn.route.elevationGainM).toBe(0);
 
         const listed = (yield* listRoutes(sql)).items;
         const stored = Option.getOrUndefined(
@@ -619,7 +622,65 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("stores and lists no climb for a synthetic profile", () =>
+  it.effect("stores one route for two imports of one line at the same time", () =>
+    Effect.gen(function* () {
+      const db = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(":memory:")),
+        (opened) => Effect.sync(() => opened.close()),
+      );
+      const sql = makeMemorySql(db);
+      const app = HttpRouter.toWebHandler(
+        makeApiRoutes(makeSqliteBackend(sql)).pipe(Layer.provide(HttpServer.layerServices)),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+      const line = [
+        { lat: 52.3731, lon: 4.8926 },
+        { lat: 52.3786, lon: 4.8926 },
+      ];
+      const post = (body: object) =>
+        Effect.gen(function* () {
+          // The climb is absent, as in the JSON of a Swift client that does not know it.
+          const text = yield* toJson({
+            distanceM: 611,
+            shape: "point_to_point",
+            polyline: encodePolyline(line),
+            ...body,
+          });
+          const response = yield* Effect.promise(() =>
+            app.handler(
+              new Request("http://localhost/routes", {
+                method: "POST",
+                headers: authHeaders,
+                body: text,
+              }),
+            ),
+          );
+          expect(response.status).toBe(200);
+          return yield* Schema.decodeUnknownEffect(RouteResponse)(
+            yield* Effect.promise(() => response.json()),
+          );
+        });
+      // A drawn route on the same line is another route.
+      yield* post({ id: "drawn", name: "Drawn", controlPoints: line });
+      const answers = yield* Effect.all(
+        [post({ id: "one", name: "One" }), post({ id: "two", name: "Two" })],
+        { concurrency: "unbounded" },
+      );
+      const [first, second] = answers;
+      expect(second.route).toStrictEqual(first.route);
+      expect(first.route.elevationGainM).toBeNull();
+      expect(Arr.filter(answers, ({ deduplicated }) => deduplicated === true)).toHaveLength(1);
+      // The repeat of the stored route is its own answer, not a duplicate.
+      const repeat = yield* post({ id: first.route.id, name: first.route.name });
+      expect(repeat.route).toStrictEqual(first.route);
+      expect(repeat.deduplicated).toBeUndefined();
+      const listed = (yield* listRoutes(sql)).items;
+      expect(Arr.map(listed, ({ id }) => id)).toStrictEqual([first.route.id, "drawn"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stores and lists an unknown climb for a synthetic profile", () =>
     Effect.gen(function* () {
       const db = yield* Effect.acquireRelease(
         Effect.sync(() => new DatabaseSync(":memory:")),
@@ -661,7 +722,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
       const { route } = yield* Schema.decodeUnknownEffect(RouteResponse)(
         yield* Effect.promise(() => created.json()),
       );
-      expect(route.elevationGainM).toBe(0);
+      expect(route.elevationGainM).toBeNull();
       expect(route.elevation).toStrictEqual(synthetic);
 
       const list = yield* Effect.promise(() =>
@@ -670,7 +731,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
       const listed = yield* Schema.decodeUnknownEffect(RouteListDocument)(
         yield* Effect.promise(() => list.json()),
       );
-      expect(Arr.map(listed.routes, (saved) => saved.elevationGainM)).toStrictEqual([0]);
+      expect(Arr.map(listed.routes, (saved) => saved.elevationGainM)).toStrictEqual([null]);
     }).pipe(Effect.scoped),
   );
 });

@@ -4,6 +4,7 @@
  */
 import type { ScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { Workout, WorkoutFamily } from "@leveret/contract/Workout";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
@@ -12,7 +13,7 @@ import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { rangeText } from "../../dateText.ts";
-import { numberText, rowDayText, signedWhole } from "../../format.ts";
+import { numberText, rowDayText, signedWhole, MISSING } from "../../format.ts";
 import { blockColor } from "../../miniStrip.ts";
 import { addDays, dateMillis } from "../../plan.ts";
 import { AppRoute } from "../../routes.ts";
@@ -21,6 +22,7 @@ import { rangeWithUnit, rowExtent, stepRows, workRow } from "../../stepRows.ts";
 import { distanceNumber, type PowerDisplay } from "../../units.ts";
 import { headCell, numberCell, type ValueText } from "../../view.ts";
 import { plannedBlocks } from "../../workoutCatalogue.ts";
+import { plannedName } from "../../plannedName.ts";
 import { rampOf, type WeekDay, type WeekEntry, type WeekTotals } from "./week.ts";
 
 /** The families in the order of the legend. */
@@ -55,6 +57,8 @@ interface WeekActions<M> {
 /** What the cards of the week share. */
 export interface WeekContext<M> {
   readonly unit: DistanceUnit;
+  /** The saved workouts, which tell the typed names. */
+  readonly saved: ReadonlyArray<SavedWorkout>;
   /** How the targets show. */
   readonly display: PowerDisplay;
   /** `true` while no change is possible. */
@@ -70,19 +74,19 @@ export interface WeekContext<M> {
   readonly actions: WeekActions<M>;
 }
 
-/** A known value as text, or an empty text. */
+/** A known value as text, or the sign for no value. */
 const known = (value: number | null | undefined, text: (value: number) => string): string =>
-  value === null || value === undefined ? "" : text(value);
+  value === null || value === undefined ? MISSING : text(value);
 
-/** A known load with the mark of an estimate, or an empty text. */
+/** A known load with the mark of an estimate, or the sign for no value. */
 const loadCell = (load: RunLoad | null): string | ValueText =>
-  load === null ? "" : { text: numberText(load.value), estimated: load.estimated };
+  load === null ? MISSING : { text: numberText(load.value), estimated: load.estimated };
 
-/** The change in percent between two loads, or an empty text without both. */
+/** The change in percent between two loads, or the sign for no value without both. */
 const rampCell = (before: RunLoad | null, after: RunLoad | null): string | ValueText => {
   const ramp = rampOf(before?.value ?? null, after?.value ?? null);
   return ramp === null
-    ? ""
+    ? MISSING
     : {
         text: signedWhole(ramp),
         estimated: before?.estimated === true || after?.estimated === true,
@@ -230,20 +234,22 @@ const entryCard = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: Wee
 const removedCard = <M>(
   h: Html.H<M>,
   { workout }: ScheduledRun,
-  { blocked, actions }: WeekContext<M>,
-) =>
-  h.div
+  { blocked, actions, saved, unit }: WeekContext<M>,
+) => {
+  const name = plannedName(workout, saved, unit);
+  return h.div
     .key("removed")
     .class("rr-cal-removed")
     .children(
-      h.span.children(h.s(workout.name), h.span.class("rr-cal-tag").children("Removed")),
+      h.span.children(h.s(name), h.span.class("rr-cal-tag").children("Removed")),
       h.button
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .attr("type", "button")
         .disabled(blocked)
         .on("click", actions.undo)
-        .children("Undo", h.span.class("rr-visually-hidden").children(` remove ${workout.name}`)),
+        .children("Undo", h.span.class("rr-visually-hidden").children(` remove ${name}`)),
     );
+};
 
 /** The short name of a day, such as `Mon 21`. */
 const dayName = (date: string): string =>

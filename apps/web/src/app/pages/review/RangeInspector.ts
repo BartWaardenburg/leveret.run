@@ -111,7 +111,7 @@ const trimConfirmation = (
           },
         ],
       }),
-      h.p.class("rr-muted").children("Original recording is kept."),
+      h.p.class("rr-muted").children("Original recording kept"),
       h.div.class("rr-actions").children(
         h.button
           .attr("type", "button")

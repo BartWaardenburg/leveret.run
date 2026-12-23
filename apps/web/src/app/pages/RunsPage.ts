@@ -35,6 +35,7 @@ import {
   runTitle,
   signatureBars,
   timeText,
+  MISSING,
 } from "../format.ts";
 import { clockSubscription } from "../clock.ts";
 import { runPowerDisplay } from "../criticalPower.ts";
@@ -69,7 +70,6 @@ import {
 } from "../runStats.ts";
 import {
   distanceNumber,
-  distanceText,
   paceNumber,
   type PowerDisplay,
   powerNumber,
@@ -130,9 +130,6 @@ const surfaceChoice = (value: string): typeof SurfaceFilter.Type =>
 
 /** The filters of the runs list that no choice narrows. */
 const NO_FILTER: RunFilter = { query: "", family: ALL, shoe: ALL, surface: ALL, bestsOnly: false };
-
-/** The text of a missing value in a row, as the run row of the Paper design shows it. */
-const MISSING = "\u2013";
 
 /** The derived values of the runs list that each row reads. */
 interface ListContext {
@@ -426,8 +423,9 @@ const columnHead = <M>(h: Html.H<M>, context: ListContext) =>
     );
 
 /**
- * The head bar of a week: its name and its days in uppercase, and the
- * number of runs, the distance, the time and the load of its runs.
+ * The head bar of a week: its name and its days in uppercase, the number of
+ * runs, and the distance, the time and the load in the columns of its runs.
+ * The unit shows on a narrow screen, which has no column heads.
  */
 const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: number | null) => {
   const count = week.runs.length;
@@ -435,7 +433,7 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: num
   const seconds = Arr.reduce(week.runs, 0, (sum, run) => sum + Math.max(0, run.durationSec));
   const load = sumLoads(Arr.map(week.runs, (run) => context.loads.get(run.id)));
   return h.div
-    .class("rr-week-head")
+    .class("rr-week-head", "rr-runs-grid")
     .children(
       h.h2
         .attr("id", `week-${week.key}`)
@@ -443,12 +441,20 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: num
       h.p
         .class("rr-week-sum")
         .children(
-          h.span(`${count} ${count === 1 ? "run" : "runs"}`),
+          h.span.attr("data-col", "runs").children(`${count} ${count === 1 ? "run" : "runs"}`),
           " ",
-          h.b(distanceText(distance, context.unit, 1)),
+          h.span
+            .attr("data-col", "distance")
+            .children(
+              h.b(distanceNumber(distance, context.unit)),
+              h.span.class("rr-week-unit").children(` ${context.unit}`),
+            ),
           " ",
-          h.b(hoursText(seconds)),
-          load === null ? null : [" ", h.span("Load ", loadText(h, load))],
+          h.span.attr("data-col", "time").children(h.b(hoursText(seconds))),
+          " ",
+          h.span
+            .attr("data-col", "load")
+            .children(h.span.class("rr-week-unit").children("Load "), loadText(h, load)),
         ),
     );
 };

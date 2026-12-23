@@ -254,7 +254,7 @@ describe("the range inspector of a run review", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: Water tower climb");
         const link = play.root.get(HtmlLocator.role("link", { name: "Open Stretches in Prepare" }));
-        expect(link.attrs?.["href"]).toBe("/prepare");
+        expect(link.attrs?.["href"]).toBe("/prepare?tab=stretches");
         const posts = Arr.drop(sent(api, "POST"), before);
         expect(urlsOf(posts)).toStrictEqual(["http://api.test/stretches"]);
         expect(yield* bodiesOf(posts)).toStrictEqual([
@@ -283,6 +283,34 @@ describe("the range inspector of a run review", () => {
         const text = file === undefined ? "" : yield* Effect.promise(() => file.text());
         expect(text).toContain("<name>Dike &amp; tower</name>");
         expect(Str.split("<trkpt ")(text).length - 1).toBe(300);
+      }),
+    );
+  });
+});
+
+describe("the GPX file of a trimmed run", () => {
+  const detail = { ...gpsDetail, trim: { startSec: 723, endSec: 1023 }, canRestore: true };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    ...gpsRoutes,
+    [`/runs/${gpsRun.id}`]: { status: 200, body: detail },
+  });
+
+  layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("gives each point the clock time at which the runner was there", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Export GPX" }));
+        yield* TestHost.settle;
+        const [file] = yield* TestFiles.downloads;
+        const text = file === undefined ? "" : yield* Effect.promise(() => file.text());
+        const times = Arr.map(
+          Arr.fromIterable(Str.matchAll(/<time>([^<]+)<\/time>/gu)(text)),
+          (match) => Date.parse(match[1] ?? ""),
+        );
+        const start = gpsRun.startedAt + 723_000;
+        // The time of the file, then the time of the first and of the last point.
+        expect([times[0], times[1], times.at(-1)]).toStrictEqual([start, start, start + 299_000]);
       }),
     );
   });
@@ -517,7 +545,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
         yield* play
           .expect(HtmlLocator.role("group", { name: "Zone shift preview" }))
           .toHaveText(
-            "Zone shift previewRange WNow fromNow toNew fromNew toZ4256275280301Applies to future workouts only",
+            "Zone shift previewRange WNow fromNow toNew fromNew toZ4256275280301Future workouts only",
           );
       }),
     );

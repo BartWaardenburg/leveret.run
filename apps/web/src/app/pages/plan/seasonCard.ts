@@ -76,21 +76,35 @@ interface SeasonView {
 /** The first week of a new change when the plan holds it and it is not over. */
 const DEFAULT_CHANGE_WEEK = 5;
 
-/** The weeks that a plan change can start: each week of the block after the current week. */
-const changeWeeks = (
-  weeks: ReadonlyArray<PlanBlockWeek>,
-  today: string | null,
-): ReadonlyArray<number> => {
-  const current = activeWeekNumber(weeks, today);
+/**
+ * The weeks that a plan change can start: each week of the block after the
+ * current week. A runner does not plan an illness, so that change can also
+ * start in the current week.
+ */
+const changeWeeks = ({ block, today, draft }: SeasonView): ReadonlyArray<number> => {
+  const current = activeWeekNumber(block.weeks, today);
+  const first = draft.kind === "illness" && today !== null ? current : current + 1;
   return Arr.filter(
-    Arr.map(seasonOf(weeks), (week) => week.week),
-    (week) => week > current,
+    Arr.map(seasonOf(block.weeks), (week) => week.week),
+    (week) => week >= first,
   );
 };
 
+/** The first day of a change in a week: its Monday, or today for a week that started. */
+const changeStart = ({ block, today }: SeasonView, week: number): string | null => {
+  const monday = weekStart(block.weeks, week);
+  return monday !== null &&
+    today !== null &&
+    today > monday &&
+    week === weekOfDate(block.weeks, today)
+    ? today
+    : monday;
+};
+
 /** The first week of the change: the chosen week, else week 5, else the first week that is left. */
-const changeWeek = ({ block, today, draft }: SeasonView): number | null => {
-  const options = changeWeeks(block.weeks, today);
+const changeWeek = (view: SeasonView): number | null => {
+  const { draft } = view;
+  const options = changeWeeks(view);
   return (
     Option.getOrNull(
       Arr.findFirst(
@@ -103,10 +117,10 @@ const changeWeek = ({ block, today, draft }: SeasonView): number | null => {
   );
 };
 
-/** The adaptation that the adapt card previews or applies, from the start of its week. */
+/** The adaptation that the adapt card previews or applies. */
 export const proposalOf = (view: SeasonView): PlanAdaptation | null => {
   const week = changeWeek(view);
-  const start = week === null ? null : weekStart(view.block.weeks, week);
+  const start = week === null ? null : changeStart(view, week);
   const { kind } = view.draft;
   return start === null
     ? null
@@ -461,7 +475,7 @@ const changeTrigger = <M>(h: Html.H<M>, view: SeasonView, send: (message: AdaptM
             : undefined,
         )
         .children(
-          Arr.map(changeWeeks(view.block.weeks, view.today), (week) =>
+          Arr.map(changeWeeks(view), (week) =>
             h.option
               .key(String(week))
               .attr("value", String(week))

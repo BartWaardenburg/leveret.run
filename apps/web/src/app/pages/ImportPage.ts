@@ -116,41 +116,52 @@ const UPLOAD_LIMIT = "2 minutes";
 /** The time for all batches of a Strava export. Each batch has its own `UPLOAD_LIMIT`. */
 const ARCHIVE_LIMIT = "2 hours";
 
-/** Reads one FIT file in the browser and posts it to the API as base64. */
-class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitFile", {
+/** A chosen FIT file with the key of its row. */
+const FitUpload = Schema.Struct({ key: Schema.String, file: Schema.instanceOf(File) });
+
+/**
+ * Reads the chosen FIT files in the browser and posts them to the API as
+ * base64, one after the other. The queries read the runs again one time,
+ * after the last file: a refresh for each file stops the refresh before it.
+ */
+class ImportFitFiles extends Command.Service<ImportFitFiles>()("leveret/ImportFitFiles", {
   args: {
     writer: Writer,
-    key: Schema.String,
-    file: Schema.instanceOf(File),
+    uploads: Schema.Array(FitUpload),
     strydCpWatts: Schema.NullOr(Schema.Finite),
   },
   success: ImportMessage,
   mode: "queue",
+  stream: true,
   invalidates: () => [RunsTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       const timeZone = yield* DeviceTimeZone;
-      return ({ writer, key, file, strydCpWatts }) =>
-        send(
-          writer,
-          Effect.flatMap(HtmlFiles.readAsBytes(file), (bytes) =>
-            client.imports.importFit({
-              payload: {
-                filename: file.name === "" ? "run.fit" : file.name,
-                fitBase64: bytesToBase64(bytes),
-                timeZone,
-                ...(strydCpWatts === null ? {} : { strydCpWatts }),
+      return ({ writer, uploads, strydCpWatts }) =>
+        Stream.fromIterable(uploads).pipe(
+          Stream.mapEffect(({ key, file }) =>
+            send(
+              writer,
+              Effect.flatMap(HtmlFiles.readAsBytes(file), (bytes) =>
+                client.imports.importFit({
+                  payload: {
+                    filename: file.name === "" ? "run.fit" : file.name,
+                    fitBase64: bytesToBase64(bytes),
+                    timeZone,
+                    ...(strydCpWatts === null ? {} : { strydCpWatts }),
+                  },
+                }),
+              ),
+              {
+                stored: ({ runId, deduplicated }) =>
+                  ImportMessage.SucceededImportFit({ key, runId, deduplicated }),
+                refused: (reason) => ImportMessage.FailedImportFit({ key, reason }),
               },
-            }),
+              UPLOAD_LIMIT,
+            ),
           ),
-          {
-            stored: ({ runId, deduplicated }) =>
-              ImportMessage.SucceededImportFit({ key, runId, deduplicated }),
-            refused: (reason) => ImportMessage.FailedImportFit({ key, reason }),
-          },
-          UPLOAD_LIMIT,
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -434,21 +445,18 @@ export const ImportPage = Html.component({
           nextKey: $.model.nextKey + files.length,
           rows: (current) => [...rows, ...current],
         });
-        const watts = cp.ok ? cp.watts : null;
-        return next.run(
-          ...Arr.filterMap(chosen, ({ file, key, reason }) =>
-            reason === null
-              ? Result.succeed(
-                  ImportFitFile.make({
-                    writer: writerOf($.props.userId),
-                    key,
-                    file,
-                    strydCpWatts: watts,
-                  }),
-                )
-              : Result.failVoid,
-          ),
+        const uploads = Arr.filterMap(chosen, ({ file, key, reason }) =>
+          reason === null ? Result.succeed({ key, file }) : Result.failVoid,
         );
+        return uploads.length === 0
+          ? next
+          : next.run(
+              ImportFitFiles.make({
+                writer: writerOf($.props.userId),
+                uploads,
+                strydCpWatts: cp.ok ? cp.watts : null,
+              }),
+            );
       },
       SucceededImportFit: ($, { key, runId, deduplicated }) =>
         $.evolve({
@@ -522,7 +530,7 @@ export const ImportPage = Html.component({
             h.span
               .class("rr-imp-detail")
               .attr("aria-hidden", "true")
-              .children("Drop .fit files or choose them, up to 12 MB each"),
+              .children(".fit, up to 12 MB each"),
             h.span.class("rr-imp-choose").attr("aria-hidden", "true").children("Choose files"),
             h.input
               .attrs({
@@ -564,7 +572,7 @@ export const ImportPage = Html.component({
             h.span
               .class("rr-imp-detail")
               .attr("aria-hidden", "true")
-              .children("Drop the ZIP of a Strava account export or choose it"),
+              .children("Account export ZIP"),
             h.span.class("rr-imp-choose").attr("aria-hidden", "true").children("Choose export"),
             h.input
               .attrs({
@@ -581,7 +589,7 @@ export const ImportPage = Html.component({
         model.rows.length === 0
           ? null
           : h.div
-              .class("rr-imp-card", "rr-table-wrap")
+              .class("rr-imp-card", "rr-imp-results", "rr-table-wrap")
               .attrs({ tabindex: "0", role: "region", "aria-label": "Import results" })
               .children(
                 h.table
@@ -600,7 +608,10 @@ export const ImportPage = Html.component({
                         h.tr
                           .key(row.key)
                           .children(
-                            rowHead(h).style({ fontWeight: "500" }).children(row.name),
+                            rowHead(h)
+                              .class("rr-imp-file")
+                              .style({ fontWeight: "500" })
+                              .children(row.name),
                             statusCell(h, row),
                             h.td.children(
                               row.runId === null
@@ -622,6 +633,6 @@ export const ImportPage = Html.component({
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(ImportFitFile.layer, ImportStravaFile.layer, CancelStravaImport.layer),
+      Layer.mergeAll(ImportFitFiles.layer, ImportStravaFile.layer, CancelStravaImport.layer),
     ),
   );

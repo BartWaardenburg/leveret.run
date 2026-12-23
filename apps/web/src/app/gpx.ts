@@ -156,7 +156,10 @@ export const routeFromGpx = (text: string, filename: string): GpxImport => {
     route: {
       name: gpxName(text) ?? fileTitle(filename),
       distanceM: Math.round(distanceM),
-      elevationGainM: Math.round(elevationGainM(Arr.map(points, (point) => point.ele))),
+      elevationGainM:
+        elevation === null
+          ? null
+          : Math.round(elevationGainM(Arr.map(points, (point) => point.ele))),
       shape: routeShape(points, distanceM),
       polyline: encodePolyline(thinned(points)),
       ...(elevation === null ? {} : { elevation }),
@@ -182,6 +185,8 @@ const xmlText = (text: string): string =>
 /** The columns of a run that the GPX export reads. */
 interface RunTrack {
   readonly startedAt: number;
+  /** The seconds that a trim cut off the start. `elapsedSec` counts from there, and `startedAt` does not move. */
+  readonly cutStartSec?: number | undefined;
   readonly name: string;
   readonly elapsedSec: ReadonlyArray<number>;
   readonly lat: ReadonlyArray<number | null>;
@@ -225,6 +230,10 @@ export const hasGpsTrack = (
   return false;
 };
 
+/** The clock time of a sample in epoch milliseconds. */
+const clockAt = ({ startedAt, cutStartSec = 0 }: RunTrack, elapsedSec: number): number =>
+  startedAt + (cutStartSec + elapsedSec) * 1000;
+
 /** One `trkpt` line of the export: the position, the elevation, and the time. */
 const trackPoint = (track: RunTrack, index: number): string | null => {
   const point = gpsPoint(track.lat[index], track.lon[index]);
@@ -233,7 +242,7 @@ const trackPoint = (track: RunTrack, index: number): string | null => {
   }
   const ele = track.altitudeM[index];
   const seconds = track.elapsedSec[index];
-  const time = seconds === undefined ? null : isoText(track.startedAt + seconds * 1000);
+  const time = seconds === undefined ? null : isoText(clockAt(track, seconds));
   const eleTag =
     ele === null || ele === undefined || !Number.isFinite(ele)
       ? ""
@@ -255,7 +264,7 @@ export const gpxFromRun = (track: RunTrack): string | null => {
     return null;
   }
   const name = xmlText(track.name);
-  const time = isoText(track.startedAt);
+  const time = isoText(clockAt(track, 0));
   return Arr.join(
     [
       '<?xml version="1.0" encoding="UTF-8"?>',

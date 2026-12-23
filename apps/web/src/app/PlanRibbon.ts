@@ -12,7 +12,7 @@ import { Html } from "effect/ui/html";
 import { clockSubscription } from "./clock.ts";
 import { effectiveCp } from "./criticalPower.ts";
 import { dayIn, timeZoneOf } from "./days.ts";
-import { clockText, numberText } from "./format.ts";
+import { clockText, numberText, MISSING } from "./format.ts";
 import {
   GetFitness,
   GetPlan,
@@ -27,7 +27,6 @@ import { PlanSave, type PlanSaveState } from "./planSave.ts";
 import { predictionFor, raceName, rangeTextOf } from "./prediction.ts";
 
 /** The text of a value that is not loaded yet. */
-const MISSING = "-";
 
 /** The readouts of the plan ribbon. A value that is not loaded yet is `-`. */
 interface PlanReadouts {

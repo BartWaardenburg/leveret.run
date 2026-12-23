@@ -113,7 +113,7 @@ describe("the elevation of a GPX import", () => {
       name: parsed.route.name,
       polyline: parsed.route.polyline,
       distanceM: parsed.route.distanceM,
-      elevationGainM: parsed.route.elevationGainM,
+      elevationGainM: parsed.route.elevationGainM ?? null,
       controlPoints: [],
       elevation,
     });
@@ -125,7 +125,7 @@ describe("the elevation of a GPX import", () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.route.elevation).toBeUndefined();
-      expect(parsed.route.elevationGainM).toBe(0);
+      expect(parsed.route.elevationGainM).toBeNull();
     }
   });
 });

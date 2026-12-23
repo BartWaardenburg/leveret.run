@@ -5,6 +5,8 @@
  */
 import type { Workout } from "@leveret/contract/Workout";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -87,6 +89,7 @@ const catalogueCard = (
   base: Workout,
   chosen: boolean,
   physiology: Physiology,
+  name: string,
 ) => {
   const check = hasBalance(timedWorkout(base, physiology)) ? wPrimeCheck(base, physiology) : null;
   return h.li.key(row.id).children(
@@ -98,9 +101,7 @@ const catalogueCard = (
         h.span
           .class("rr-prep-workout-head")
           .children(
-            h.span
-              .class("rr-prep-workout-name")
-              .children(h.b(base.name), familyBadge(h, base.family)),
+            h.span.class("rr-prep-workout-name").children(h.b(name), familyBadge(h, base.family)),
             timeCell(h, base),
             check === null ? h.b : floorCell(h, base, check.tone, check.floor),
           ),
@@ -118,6 +119,7 @@ const savedGroup = (
   saved: SavedList,
   chosen: CatalogueRow,
   physiology: Physiology,
+  unit: DistanceUnit,
 ): View.Content<BuilderMessage> => {
   if (saved._tag === "Failed") {
     return OfflineBanner(h, { key: "workouts", props: { loss: "list" } });
@@ -139,13 +141,14 @@ const savedGroup = (
     : h.ul
         .attr("aria-label", "Saved")
         .children(
-          Arr.map(saved.workouts, ({ id, workout }) =>
+          Arr.map(saved.workouts, ({ autoName, id, workout }) =>
             catalogueCard(
               h,
               { kind: "saved", id },
               workout,
               chosen.kind === "saved" && chosen.id === id,
               physiology,
+              shownName(workout, unit, autoName),
             ),
           ),
         );
@@ -167,6 +170,7 @@ export const catalogueColumn = (
   saved: SavedList,
   chosen: CatalogueRow,
   physiology: Physiology,
+  unit: DistanceUnit,
 ): View.Content<BuilderMessage> =>
   h.div
     .class("rr-prep-catalogue")
@@ -177,7 +181,7 @@ export const catalogueColumn = (
         .children(h.span("Workout"), h.span("Time min"), h.span("W\u2032 low %")),
       h.h2.class("rr-prep-catalogue-head").children("Saved"),
       saved._tag === "Loaded" ? unreadableNotice(h, "workout", saved.unreadableIds) : null,
-      savedGroup(h, saved, chosen, physiology),
+      savedGroup(h, saved, chosen, physiology, unit),
       h.h2.class("rr-prep-catalogue-head").children("Templates"),
       h.ul
         .attr("aria-label", "Templates")
@@ -189,6 +193,7 @@ export const catalogueColumn = (
               workout,
               chosen.kind === "template" && chosen.id === id,
               physiology,
+              shownName(workout, unit),
             ),
           ),
         ),

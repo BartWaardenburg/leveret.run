@@ -72,6 +72,7 @@ describe("the prediction of the goal race", () => {
           .toExist();
         yield* play.expect(table("Goal needs")).toHaveText(/Time1:41:401:40:00\u22121:40/u);
         yield* play.expect(table("Goal needs")).toHaveText(/CP W288293\+5/u);
+        yield* play.expect(table("Goal needs")).toHaveText(/Pace \/km4:494:44\u22120:05/u);
         yield* play.expect(table("Methods")).toHaveText(/Riegel1:42:40Daniels1:43:10/u);
         yield* play.expect(inGoal(Locator.text("Range from 3 races"))).toExist();
         yield* play.expect(table("Own races")).toBeAbsent();
@@ -94,6 +95,7 @@ describe("the prediction of the goal race", () => {
     it.effect("links to the settings without a CP", () =>
       Effect.gen(function* () {
         const play = yield* open;
+        yield* play.expect(table("Goal needs")).toHaveText(/Time-1:40:00-Pace/u);
         yield* play
           .expect(inGoal(HtmlLocator.role("link", { name: "No CP" })))
           .toHaveAttribute("href", "/settings");

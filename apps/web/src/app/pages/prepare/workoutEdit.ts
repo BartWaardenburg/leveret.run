@@ -171,7 +171,7 @@ export const builtWorkout = (edit: WorkoutEdit): Workout => {
 };
 
 /** `true` when the name of the workout follows its structure. */
-const hasAutoName = (edit: WorkoutEdit): boolean => typedName(edit) === null;
+export const hasAutoName = (edit: WorkoutEdit): boolean => typedName(edit) === null;
 
 /** `true` when the edit differs from the document that the runner opened. */
 export const isEdited = (edit: WorkoutEdit): boolean => {

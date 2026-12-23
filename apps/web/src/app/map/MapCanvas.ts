@@ -26,6 +26,7 @@ import { Html } from "effect/ui/html";
 import { GetMapManifest } from "../leveret.ts";
 import { mapScale, zoomButtons } from "./mapControls.ts";
 import { MapData } from "./mapData.ts";
+import { shownMarks } from "./shownMarks.ts";
 import type { LeveretMap, LeveretMapModule, MapEvent, MapStyle } from "./protocol.ts";
 
 /** The URL of the map entry. `vite.config.ts` writes the entry under this name. */
@@ -161,6 +162,7 @@ export const LeveretMapMount = Mount.makeStream(
                   gestureText: GESTURE_TEXT,
                   afterTileLimit: (run) =>
                     Effect.runCallback(Effect.andThen(Effect.sleep(TILE_LIMIT), Effect.sync(run))),
+                  shownMarks,
                 },
                 args.data,
                 (event) => {

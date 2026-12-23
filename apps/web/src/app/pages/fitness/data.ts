@@ -4,7 +4,12 @@
  * day, and the fit and the efforts behind each critical power.
  */
 import type { CpHistoryEntry, FitnessDailyPoint, RunSummary } from "@leveret/contract/Runs";
-import { type CpProvenanceEffort, computeCpProvenance } from "@leveret/models/cpProvenance";
+import { fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
+import {
+  type CpProvenanceEffort,
+  computeCpProvenance,
+  type DatedRunPowerCurve,
+} from "@leveret/models/cpProvenance";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -185,6 +190,24 @@ export interface CpFit {
   readonly effortCount: number;
 }
 
+/** The power curve of each run with a day. */
+const powerCurves = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<DatedRunPowerCurve> =>
+  Arr.flatMap(runs, (run) => {
+    const date = runDay(run);
+    return date === null
+      ? []
+      : [
+          {
+            date,
+            runId: run.id,
+            points: Arr.map(run.bestPowers, (best) => ({
+              durationSeconds: best.durationSec,
+              watts: best.watts,
+            })),
+          },
+        ];
+  });
+
 /** The fit of the loaded runs up to and with one ISO day. */
 const fitOn = (runs: ReadonlyArray<RunSummary>, iso: string): CpFit | null =>
   criticalPowerFit(
@@ -203,9 +226,15 @@ const matchingFit = (fit: CpFit | null, cpWatts: number | null): CpFit | null =>
     ? null
     : fit;
 
+/** One CP of the history that the page shows, with its run. */
+export interface CpPoint extends CpProvenance {
+  /** The change in whole watts against the CP that the page shows before it, or `null` for the first one. */
+  readonly change: number | null;
+}
+
 /** One row of the CP history with the fit that gives its CP. */
 export interface CpRow {
-  readonly provenance: CpProvenance;
+  readonly provenance: CpPoint;
   readonly fit: CpFit | null;
   /** The day of the CP before this one, or `null` for the first CP. */
   readonly previousDate: string | null;
@@ -213,7 +242,7 @@ export interface CpRow {
 
 /** The rows of the CP history, newest first, each with its fit and the day of the CP before it. */
 const cpRows = (
-  rows: ReadonlyArray<CpProvenance>,
+  rows: ReadonlyArray<CpPoint>,
   runs: ReadonlyArray<RunSummary>,
 ): ReadonlyArray<CpRow> =>
   Arr.map(rows, (provenance, index) => {
@@ -252,26 +281,11 @@ const cpEfforts = (
   asOf: string,
   previousAsOf: string | null,
 ): ReadonlyArray<CpEffort> => {
-  const curves = Arr.flatMap(runs, (run) => {
-    const date = runDay(run);
-    return date === null
-      ? []
-      : [
-          {
-            date,
-            runId: run.id,
-            points: Arr.map(run.bestPowers, (best) => ({
-              durationSeconds: best.durationSec,
-              watts: best.watts,
-            })),
-          },
-        ];
-  });
   const families = new Map(
     Arr.map(runs, (run): readonly [string, boolean] => [run.id, run.family === "test"]),
   );
   const result = computeCpProvenance(
-    curves,
+    powerCurves(runs),
     asOf,
     previousAsOf === null ? {} : { previousAsOfDate: previousAsOf },
   );
@@ -363,20 +377,83 @@ export const cpDetailText = (
       };
 };
 
+/** The Leveret CP of a history entry in whole watts, as the page shows it, or `null`. */
+const shownCp = ({ entry }: CpProvenance): number | null => {
+  const watts = finite(entry.leveretCpWatts);
+  return watts === null ? null : Math.round(watts);
+};
+
+/** The CP of the fit on a day, optionally without one run, or `null` without a fit. */
+const fittedCp = (
+  curves: ReadonlyArray<DatedRunPowerCurve>,
+  date: string,
+  withoutRunId?: string,
+): number | null => {
+  const fit = fitCriticalPowerFromWindow(
+    Arr.filter(curves, ({ runId }) => runId !== withoutRunId),
+    date,
+  );
+  return fit.status === "fitted" ? fit.cpWatts : null;
+};
+
 /**
- * The points of the CP history, newest first: each CP that differs from the
- * CP before it. The history holds one entry per run, so most entries repeat
- * the CP. A history without a Leveret CP keeps every entry with a Stryd CP.
+ * The run that raised or lowered the CP on its day. Each run of a day holds
+ * the CP of the whole day. The fit takes the best effort at each duration, so
+ * the run behind the CP is the one whose efforts move the fit most. A run
+ * without which there is no fit comes before all others.
  */
-export const cpPoints = (rows: ReadonlyArray<CpProvenance>): ReadonlyArray<CpProvenance> =>
-  Arr.some(rows, (row) => finite(row.entry.leveretCpWatts) !== null)
-    ? Arr.filter(
-        rows,
-        (row) =>
-          finite(row.entry.leveretCpWatts) !== null &&
-          (row.change === null || Math.round(row.change) !== 0),
-      )
-    : Arr.filter(rows, (row) => finite(row.entry.strydCpWatts) !== null);
+const runBehind = (
+  first: CpProvenance,
+  rows: ReadonlyArray<CpProvenance>,
+  curves: ReadonlyArray<DatedRunPowerCurve>,
+): CpProvenance => {
+  const { date } = first.entry;
+  const cp = shownCp(first);
+  const day = Arr.filter(rows, (row) => row.entry.date === date && shownCp(row) === cp);
+  const fitted = day.length < 2 ? null : fittedCp(curves, date);
+  if (fitted === null) {
+    return first;
+  }
+  const weightOf = ({ entry }: CpProvenance): number => {
+    const without = fittedCp(curves, date, entry.runId);
+    return without === null ? Number.POSITIVE_INFINITY : Math.abs(fitted - without);
+  };
+  return Arr.reduce(day, first, (best, row) => (weightOf(row) > weightOf(best) ? row : best));
+};
+
+/**
+ * The points of the CP history, newest first: each CP that differs in whole
+ * watts from the point before it. The history holds one entry per run, so
+ * most entries repeat the CP. The change is the difference between the two
+ * shown values. `runs` give the efforts behind each CP. A history without a Leveret CP keeps every entry with a
+ * Stryd CP.
+ */
+export const cpPoints = (
+  rows: ReadonlyArray<CpProvenance>,
+  runs: ReadonlyArray<RunSummary>,
+): ReadonlyArray<CpPoint> => {
+  const fitted = Arr.filter(rows, (row) => shownCp(row) !== null);
+  if (fitted.length === 0) {
+    return Arr.map(
+      Arr.filter(rows, (row) => finite(row.entry.strydCpWatts) !== null),
+      (row) => ({ ...row, change: null }),
+    );
+  }
+  const curves = powerCurves(runs);
+  const points: Array<CpPoint> = [];
+  let before: number | null = null;
+  for (const row of Arr.reverse(fitted)) {
+    const cp = shownCp(row);
+    if (cp !== null && cp !== before) {
+      points.push({
+        ...runBehind(row, fitted, curves),
+        change: before === null ? null : cp - before,
+      });
+      before = cp;
+    }
+  }
+  return Arr.reverse(points);
+};
 
 /**
  * The rows with the fit of all loaded runs on the newest CP, when that fit
@@ -403,7 +480,7 @@ export const withCurrentFit = (
 export const newestCpChange = (history: ReadonlyArray<CpHistoryEntry>): number | null =>
   Option.match(
     Arr.findFirst(
-      cpPoints(cpProvenance(history, [])),
+      cpPoints(cpProvenance(history, []), []),
       (row) => finite(row.entry.leveretCpWatts) !== null,
     ),
     { onNone: () => null, onSome: (row) => row.change },
@@ -451,7 +528,7 @@ export const reportCpRows = (
   runs: ReadonlyArray<RunSummary>,
   cpWatts: number | null,
 ): ReadonlyArray<CpRow> =>
-  withCurrentFit(cpRows(cpPoints(cpProvenance(history, runs)), runs), runs, cpWatts);
+  withCurrentFit(cpRows(cpPoints(cpProvenance(history, runs), runs), runs), runs, cpWatts);
 
 /**
  * The efforts behind the newest CP. None without runs, and none when the

@@ -517,7 +517,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 17;
+export const LATEST_SCHEMA_VERSION = 18;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -553,6 +553,8 @@ export const LATEST_SCHEMA_VERSION = 17;
  * an older store has no line, because its attempts do not tell where in the run they are. A later
  * version of the search needs a migration that puts each pair in `stretch_matches` again.
  * Version 17 adds the lap mark to `run_step_results`. A step of an older store is a step of a plan.
+ * Version 18 makes the climb of `routes` nullable. A route of an older store with a synthetic profile,
+ * or with neither a profile nor a climb, has an unknown climb.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -993,5 +995,19 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
     version: 17,
     statements: [`ALTER TABLE run_step_results ADD COLUMN is_lap INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 18,
+    statements: [
+      // A new column takes the values, because SQLite cannot drop NOT NULL from a column.
+      `ALTER TABLE routes ADD COLUMN climb_m REAL`,
+      `UPDATE routes SET climb_m = elevation_gain_m
+        WHERE CASE
+          WHEN elevation_profile IS NULL THEN elevation_gain_m > 0
+          ELSE elevation_profile NOT LIKE '%"source":"synthetic"%'
+        END`,
+      `ALTER TABLE routes DROP COLUMN elevation_gain_m`,
+      `ALTER TABLE routes RENAME COLUMN climb_m TO elevation_gain_m`,
+    ],
   },
 ];

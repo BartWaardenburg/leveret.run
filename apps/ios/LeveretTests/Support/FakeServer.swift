@@ -570,7 +570,8 @@ final class FakeServer: HTTPSending {
     private struct NewRouteBody: Decodable {
         let id: String?
         let name, polyline: String
-        let distanceM, elevationGainM: Double
+        let distanceM: Double
+        let elevationGainM: Double?
         let shape: RouteShapeChoice
     }
 

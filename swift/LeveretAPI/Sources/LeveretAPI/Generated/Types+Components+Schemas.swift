@@ -5382,7 +5382,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/SavedRoute/distanceM`.
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/SavedRoute/elevationGainM`.
-            public var elevationGainM: Swift.Double
+            public var elevationGainM: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/SavedRoute/shape`.
             public var shape: Components.Schemas.RouteShape
             /// - Remark: Generated from `#/components/schemas/SavedRoute/surfaceBreakdown`.
@@ -5421,7 +5421,7 @@ extension Components {
                 id: Swift.String,
                 name: Swift.String,
                 distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
+                elevationGainM: Swift.Double? = nil,
                 shape: Components.Schemas.RouteShape,
                 surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry],
                 waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry],
@@ -5475,7 +5475,7 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
-                self.elevationGainM = try container.decode(
+                self.elevationGainM = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .elevationGainM
                 )
@@ -7916,21 +7916,27 @@ extension Components {
             public var version: Components.Schemas.RouteResponse.VersionPayload
             /// - Remark: Generated from `#/components/schemas/RouteResponse/route`.
             public var route: Components.Schemas.SavedRoute
+            /// - Remark: Generated from `#/components/schemas/RouteResponse/deduplicated`.
+            public var deduplicated: Swift.Bool?
             /// Creates a new `RouteResponse`.
             ///
             /// - Parameters:
             ///   - version:
             ///   - route:
+            ///   - deduplicated:
             public init(
                 version: Components.Schemas.RouteResponse.VersionPayload,
-                route: Components.Schemas.SavedRoute
+                route: Components.Schemas.SavedRoute,
+                deduplicated: Swift.Bool? = nil
             ) {
                 self.version = version
                 self.route = route
+                self.deduplicated = deduplicated
             }
             public enum CodingKeys: String, CodingKey {
                 case version
                 case route
+                case deduplicated
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -7942,9 +7948,14 @@ extension Components {
                     Components.Schemas.SavedRoute.self,
                     forKey: .route
                 )
+                self.deduplicated = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .deduplicated
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
-                    "route"
+                    "route",
+                    "deduplicated"
                 ])
             }
         }
@@ -8002,7 +8013,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/distanceM`.
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/elevationGainM`.
-            public var elevationGainM: Swift.Double
+            public var elevationGainM: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/shape`.
             public var shape: Components.Schemas.RouteShape
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/surfaceBreakdown`.
@@ -8034,7 +8045,7 @@ extension Components {
             ///   - preference:
             public init(
                 distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
+                elevationGainM: Swift.Double? = nil,
                 shape: Components.Schemas.RouteShape,
                 surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
                 waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
@@ -8073,7 +8084,7 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
-                self.elevationGainM = try container.decode(
+                self.elevationGainM = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .elevationGainM
                 )
@@ -8564,7 +8575,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/distanceM`.
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/elevationGainM`.
-            public var elevationGainM: Swift.Double
+            public var elevationGainM: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/shape`.
             public var shape: Components.Schemas.RouteShape
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/surfaceBreakdown`.
@@ -8600,7 +8611,7 @@ extension Components {
                 id: Swift.String? = nil,
                 name: Swift.String,
                 distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
+                elevationGainM: Swift.Double? = nil,
                 shape: Components.Schemas.RouteShape,
                 surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
                 waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
@@ -8651,7 +8662,7 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
-                self.elevationGainM = try container.decode(
+                self.elevationGainM = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .elevationGainM
                 )

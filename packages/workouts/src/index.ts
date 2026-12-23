@@ -22,7 +22,7 @@ export {
 } from "./Errors.ts";
 export { stepWatts } from "./Intensity.ts";
 export { extentProblem } from "./Limits.ts";
-export { structureName } from "./Name.ts";
+export { shownName, structureName } from "./Name.ts";
 export {
   advanceStepMachine,
   createStepMachineState,

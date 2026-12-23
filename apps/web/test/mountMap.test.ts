@@ -4,6 +4,7 @@ import { leveretMapStyle } from "@leveret/tokens/mapStyle";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { MapData } from "../src/app/map/mapData.ts";
+import { shownMarks } from "../src/app/map/shownMarks.ts";
 import type { LeveretMapModule, MapEvent, MapOptions } from "../src/app/map/protocol.ts";
 
 /**
@@ -59,6 +60,11 @@ const fake = (() => {
     panBy(offset: readonly [number, number]): void {
       this.pans.push(offset);
     }
+    /** The pixels of one degree. */
+    scale = 1000;
+    project([lng, lat]: readonly [number, number]): { readonly x: number; readonly y: number } {
+      return { x: lng * this.scale, y: lat * this.scale };
+    }
     getZoom(): number {
       return 10;
     }
@@ -72,6 +78,12 @@ const fake = (() => {
   }
 
   class FakeMarker {
+    static readonly instances: Array<FakeMarker> = [];
+    readonly element: HTMLElement;
+    constructor(options: { readonly element: HTMLElement }) {
+      this.element = options.element;
+      FakeMarker.instances.push(this);
+    }
     setLngLat(): this {
       return this;
     }
@@ -82,6 +94,9 @@ const fake = (() => {
       return this;
     }
     remove(): void {}
+    getElement(): HTMLElement {
+      return this.element;
+    }
     getLngLat(): { readonly lng: number; readonly lat: number } {
       return { lng: 5, lat: 52 };
     }
@@ -156,6 +171,7 @@ const options = (interactive: MapOptions["interactive"]): MapOptions => ({
       waiting.delete(run);
     };
   },
+  shownMarks,
 });
 
 /** The roles of the lines of one GeoJSON write. */
@@ -199,6 +215,7 @@ describe("the map mount", () => {
     vi.resetModules();
     vi.doMock("maplibre-gl", () => fake);
     fake.Map.instances.length = 0;
+    fake.Marker.instances.length = 0;
     waiting.clear();
     FakeIntersectionObserver.instances.length = 0;
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
@@ -225,6 +242,43 @@ describe("the map mount", () => {
       expect(target?.isStyleLoaded()).toBe(false);
       map.setData(route(COORDINATES));
       expect(writtenRoles(source?.writes.at(-1))).toStrictEqual(["line"]);
+    }),
+  );
+
+  it.effect("hides a distance pin under another mark until the zoom sets them apart", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const map = mount(mapModule, "view");
+      const target = yield* lastMap;
+      target?.fire("style.load");
+      const pin = (label: string, lon: number) =>
+        ({ kind: "distance", label, lon, lat: 52 }) as const;
+      map.setData({
+        ...route(COORDINATES),
+        marks: [
+          pin("1", 5.05),
+          pin("2", 5.1),
+          pin("3", 5.055),
+          pin("4", 5.005),
+          { ...pin("", 5), kind: "start" },
+          pin("5", 5.205),
+          { ...pin("", 5.2), kind: "finish" },
+        ],
+      });
+      const shown = () =>
+        Arr.map(
+          Arr.filter(
+            fake.Marker.instances.slice(-7),
+            ({ element }) => element.style.visibility !== "hidden",
+          ),
+          ({ element }) => element.textContent,
+        );
+      expect(shown()).toStrictEqual(["1", "2", "", ""]);
+      if (target !== undefined) {
+        target.scale = 10_000;
+      }
+      target?.fire("zoom");
+      expect(shown()).toStrictEqual(["1", "2", "3", "4", "", "5", ""]);
     }),
   );
 

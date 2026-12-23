@@ -126,6 +126,20 @@ const created = <A extends { readonly id: string }>(
     },
   );
 
+/** The stored route of a create. `id` is for a request without one. */
+const newRoute = ({ preference, ...values }: CreateRouteRequest, id: string): SavedRoute => ({
+  ...sampleRoute,
+  ...values,
+  id: values.id ?? id,
+  controlPoints: values.controlPoints ?? [],
+  surfaceBreakdown: values.surfaceBreakdown ?? [],
+  waytypeBreakdown: values.waytypeBreakdown ?? [],
+  watchPolyline: values.watchPolyline ?? "",
+  elevationGainM: values.elevationGainM ?? null,
+  elevation: values.elevation ?? null,
+  ...(preference === undefined ? {} : { preference }),
+});
+
 export const libraryServer = (): LibraryServer => {
   let made = 0;
   const write = (store: () => Answer): Answer => {
@@ -159,22 +173,7 @@ export const libraryServer = (): LibraryServer => {
       "POST /routes": ({ body }) =>
         write(() => {
           const request = decode(CreateRouteRequest, body);
-          const { preference, ...values } = request;
-          const next = created(
-            server.routes,
-            {
-              ...sampleRoute,
-              ...values,
-              id: request.id ?? `server-${(made += 1)}`,
-              controlPoints: request.controlPoints ?? [],
-              surfaceBreakdown: request.surfaceBreakdown ?? [],
-              waytypeBreakdown: request.waytypeBreakdown ?? [],
-              watchPolyline: request.watchPolyline ?? "",
-              elevation: request.elevation ?? null,
-              ...(preference === undefined ? {} : { preference }),
-            },
-            request,
-          );
+          const next = created(server.routes, newRoute(request, `server-${(made += 1)}`), request);
           if (next === null) {
             return conflict;
           }
@@ -193,7 +192,7 @@ export const libraryServer = (): LibraryServer => {
                 ? {}
                 : {
                     distanceM: drawing.distanceM,
-                    elevationGainM: drawing.elevationGainM,
+                    elevationGainM: drawing.elevationGainM ?? null,
                     shape: drawing.shape,
                     polyline: drawing.polyline,
                     controlPoints: drawing.controlPoints,

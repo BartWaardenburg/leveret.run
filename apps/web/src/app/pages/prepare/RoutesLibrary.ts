@@ -74,6 +74,7 @@ export const SHAPE_NAMES: Readonly<Record<RouteShape, string>> = {
 const Notice = UiSchema.TaggedEnum({
   None: {},
   Saved: { name: Schema.String },
+  Exists: { name: Schema.String },
   Deleted: {},
   Failed: { reason: Schema.String },
 });
@@ -83,6 +84,8 @@ type Notice = typeof Notice.Type;
 const RoutesMessage = UiSchema.TaggedEnum({
   ChoseGpx: { files: Schema.Array(Schema.instanceOf(File)) },
   SavedRoute: { name: Schema.String },
+  /** The library holds a route with the line of the file. */
+  KnownRoute: { name: Schema.String },
   FailedRoute: { reason: Schema.String },
   /** The identifier is for the route of a file that the page did not send before. */
   NamedGpx: { id: Schema.String, file: Schema.instanceOf(File) },
@@ -102,8 +105,9 @@ type RoutesMessage = typeof RoutesMessage.Type;
 
 /**
  * Reads one GPX file in the browser and saves its route with `POST /routes`.
+ * The API saves nothing for a file with the line of an imported route.
  * A file without elevations gets its profile from `POST /routes/elevation`.
- * A synthetic profile saves no climb. When that call fails, the route saves
+ * A synthetic profile saves an unknown climb. When that call fails, the route saves
  * without a profile.
  */
 class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGpxRoute", {
@@ -121,7 +125,9 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
                 ...route,
                 elevation: answer.elevation,
                 elevationGainM:
-                  answer.elevation.source === "synthetic" ? 0 : Math.round(answer.elevationGainM),
+                  answer.elevation.source === "synthetic"
+                    ? null
+                    : Math.round(answer.elevationGainM),
               })),
               Effect.orElseSucceed(() => route),
             )
@@ -139,8 +145,12 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
               return RoutesMessage.FailedRoute({ reason: NO_DISTANCE });
             }
             const payload = yield* withProfile(parsed.route);
-            const { route } = yield* client.routes.create({ payload: { ...payload, id } });
-            return RoutesMessage.SavedRoute({ name: route.name });
+            const { deduplicated, route } = yield* client.routes.create({
+              payload: { ...payload, id },
+            });
+            return deduplicated === true
+              ? RoutesMessage.KnownRoute({ name: route.name })
+              : RoutesMessage.SavedRoute({ name: route.name });
           }),
           {
             stored: (message) => message,
@@ -710,7 +720,9 @@ const routeCard = (
                 unit,
                 stretchCount === null ? null : stretchesText(stretchCount),
               ),
-              fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
+              route.elevationGainM === null
+                ? fact(h, "Climb", numberText(null), "", null)
+                : fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
               timeFact(h, route, speedMps, unit),
             ),
           breakdownRow(h, "Surface", route.surfaceBreakdown),
@@ -719,7 +731,7 @@ const routeCard = (
     );
 
 /**
- * The outcome line of a failed write or a delete, or `null`. A saved import
+ * The outcome line of a failed write or a delete, or `null`. A saved import or a duplicate
  * shows in the import bar. A route that the builder saved shows here until
  * the next write.
  */
@@ -730,6 +742,7 @@ const noticeLine = <M>(h: Html.H<M>, notice: Notice, built: string | null) => {
         ? null
         : h.p.attr("role", "status").class("rr-status").children(`Route saved: ${built}`);
     case "Saved":
+    case "Exists":
       return null;
     case "Deleted":
       return h.p.attr("role", "status").class("rr-status").children("Route deleted.");
@@ -769,19 +782,20 @@ const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice)
                   importing ? "Importing" : "Drop .gpx file or ",
                   importing ? null : h.span.class("rr-prep-link").children("browse"),
                 ),
-              h.small("GPX 1.1 tracks and routes."),
             ),
           h.input
             .attrs({ id: GPX_INPUT_ID, type: "file", accept: ".gpx,application/gpx+xml" })
             .value("")
             .on("change", ({ files }) => RoutesMessage.ChoseGpx({ files })),
         ),
-      notice._tag === "Saved"
+      notice._tag === "Saved" || notice._tag === "Exists"
         ? h.div
             .class("rr-prep-drop-last")
             .children(
               h.span.class("rr-micro").attr("aria-hidden", "true").children("Last import"),
-              h.b.attr("role", "status").children(`Saved: ${notice.name}`),
+              h.b
+                .attr("role", "status")
+                .children(`${notice._tag === "Saved" ? "Saved" : "Duplicate"}: ${notice.name}`),
             )
         : null,
     ),
@@ -914,6 +928,8 @@ export const RoutesLibrary = Html.component({
         ),
       SavedRoute: ($, { name }) =>
         $.evolve({ importing: false, attempt: () => null, notice: Notice.Saved({ name }) }),
+      KnownRoute: ($, { name }) =>
+        $.evolve({ importing: false, attempt: () => null, notice: Notice.Exists({ name }) }),
       FailedRoute: ($, { reason }) =>
         $.evolve({
           importing: false,

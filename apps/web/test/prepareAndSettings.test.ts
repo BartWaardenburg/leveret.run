@@ -80,6 +80,75 @@ describe("the prepare page with two routes", () => {
   });
 });
 
+describe("the climb of a route card", () => {
+  const profile = (source: "terrain" | "synthetic") => ({
+    source,
+    distanceM: [0, 30],
+    elevationM: [2, 2],
+  });
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/routes": {
+      status: 200,
+      body: {
+        version: 1,
+        routes: [
+          { ...sampleRoute, elevationGainM: null, elevation: profile("synthetic") },
+          {
+            ...sampleRoute,
+            id: "route_flat",
+            name: "Flat loop",
+            elevationGainM: 0,
+            elevation: profile("terrain"),
+          },
+        ],
+      },
+    },
+  });
+
+  layer(appTest("/prepare", api.layer))("/prepare", (it) => {
+    it.effect("is a dash without terrain data, and +0 m on flat terrain", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const facts = (name: string) =>
+          Locator.textOf(
+            play.root.get(
+              Locator.inside(
+                HtmlLocator.role("article", { name }),
+                Locator.className("rr-prep-facts"),
+              ),
+            ),
+          );
+        expect(facts("River loop")).toMatch(/Climb-$/u);
+        expect(facts("Flat loop")).toMatch(/Climb\+0 m$/u);
+      }),
+    );
+  });
+});
+
+describe("a link to a tab of the prepare page", () => {
+  layer(appTest("/prepare?tab=stretches", apiRoutes(prepareRoutes).layer))("a known tab", (it) => {
+    it.effect("opens the tab of the link", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("tab", { name: "Stretches" }))
+          .toHaveAttribute("aria-selected", "true");
+        yield* play.expect(HtmlLocator.role("tabpanel", { name: "Stretches" })).toExist();
+      }),
+    );
+  });
+
+  layer(appTest("/prepare?tab=shoes", apiRoutes(prepareRoutes).layer))("an unknown tab", (it) => {
+    it.effect("opens the routes", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("tabpanel", { name: "Routes" })).toExist();
+      }),
+    );
+  });
+});
+
 describe("the prepare page", () => {
   const api = apiRoutes({
     ...prepareRoutes,
@@ -158,6 +227,34 @@ describe("the prepare page", () => {
         expect(body).toMatchObject({ name: "Park & lane", shape: "loop", elevationGainM: 12 });
         expect(body).toHaveProperty("polyline");
         expect(body).toHaveProperty("distanceM");
+      }),
+    );
+
+    it.effect("says that the route of a GPX file exists when the list of routes fails", () =>
+      Effect.gen(function* () {
+        const known = apiRoutes({
+          ...prepareRoutes,
+          "/routes": {
+            status: 500,
+            body: { _tag: "@leveret/contract/InternalError", message: "Internal error." },
+          },
+          "POST /routes": {
+            status: 200,
+            body: {
+              version: 1,
+              route: { ...sampleRoute, id: "route_park", name: "Sunday park" },
+              deduplicated: true,
+            },
+          },
+        });
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.change(HtmlLocator.label("Drop .gpx file or browse"), {
+            files: [new File([LOOP_GPX], "copy.gpx", { type: "application/gpx+xml" })],
+          });
+          yield* play.expect(Locator.text("Duplicate: Sunday park")).toExist();
+          expect(urlsOf(sent(known, "POST"))).toStrictEqual(["http://api.test/routes"]);
+        }).pipe(Effect.provide(appTest("/prepare", known.layer)));
       }),
     );
 

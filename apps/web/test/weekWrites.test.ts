@@ -719,6 +719,8 @@ describe("the done values", () => {
   it("count in the week of the recording, one time", () => {
     const sources = {
       today: "2026-12-22",
+      unit: "km" as const,
+      saved: [],
       scheduled: [
         plannedRun("plan-sun", "2026-12-20", "easy", { status: "done", runId: recorded.id }),
       ],

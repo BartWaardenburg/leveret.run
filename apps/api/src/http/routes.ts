@@ -1671,6 +1671,7 @@ export const makeApiRoutes = (
           return {
             version: RUN_DOCUMENT_VERSION,
             route,
+            ...(route.id === id ? {} : { deduplicated: true }),
           };
         }),
       )

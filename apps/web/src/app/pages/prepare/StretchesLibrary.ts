@@ -746,7 +746,7 @@ const monthShades = <M>(
 
 /**
  * The efficiency chart: the W/bpm of each attempt over time, the grid,
- * the dashed 90-day mean, and the first and the last month shaded. The value
+ * the dashed 90-day mean, which the head names, and the first and the last month shaded. The value
  * axis is a drawing of its own, so it stays in view while the attempts scroll.
  */
 const efficiencyChart = <M>(
@@ -812,11 +812,6 @@ const efficiencyChart = <M>(
             stroke: palette.tick,
             "stroke-dasharray": "3 3",
           }),
-      average === null
-        ? null
-        : h.svgText
-            .attrs({ x: String(EFF.left + 6), y: (scale.y(average) - 5).toFixed(1) })
-            .children(`90d avg ${numberText(average, 2)}`),
       h.path.attrs({ d: line, fill: "none", stroke: palette.deepOlive, "stroke-width": "1.6" }),
       ...Arr.map(xy, ({ x, y, point }, index) =>
         h.circle.key(point.id).attrs({
@@ -863,9 +858,14 @@ const efficiencyBlock = <M>(h: Html.H<M>, summary: StretchSummary, width: number
         h.p(
           `Last ${points.length} attempts (${shortDate(oldest.date)} to ${shortDate(newest.date)})`,
         ),
+        summary.averageEfficiency === null
+          ? null
+          : h.p
+              .class("rr-prep-eff-avg")
+              .children(`90-day avg ${numberText(summary.averageEfficiency, 2)}`),
       ),
       h.div.class("rr-prep-eff-value").children(
-        h.p(h.b(numberText(newest.efficiencyWPerBpm, 2)), h.span(" W/bpm")),
+        h.p(h.b(numberText(newest.efficiencyWPerBpm, 2))),
         change === null
           ? null
           : h.span
@@ -991,7 +991,7 @@ const attemptRow = <M>(
         .children(
           gap === null || summary.averageSeconds === null
             ? null
-            : resultPill(h, gapTone(gap, summary.averageSeconds), gapText(gap), ""),
+            : resultPill(h, gapTone(gap, summary.averageSeconds), signedWhole(gap), ""),
         ),
     );
 };
@@ -1003,7 +1003,7 @@ const attemptColumns = (unit: DistanceUnit): ReadonlyArray<readonly [string, boo
   ["Power W", true],
   ["HR bpm", true],
   ["Efficiency W/bpm", true],
-  ["Vs 90-day avg", true],
+  ["Vs 90-day avg s", true],
 ];
 
 /** The count of attempts in the head of the table, such as `8 in 90 days` or `12, 8 in 90 days`. */
@@ -1050,12 +1050,7 @@ const attemptsBlock = <M>(
       .children(
         h.h3.class("rr-micro").children(`Attempts (${attemptCount(summary)})`),
         stretch.matching === undefined ? null : matchingStatus(h, stretch.matching),
-        summary.averageEfficiency === null
-          ? null
-          : h.p(
-              h.span("Newest first"),
-              h.span(`90-day avg ${numberText(summary.averageEfficiency, 2)}`),
-            ),
+        summary.averageEfficiency === null ? null : h.p("Newest first"),
       ),
     summary.all.length === 0
       ? h.p.class("rr-muted").children("No attempts.")

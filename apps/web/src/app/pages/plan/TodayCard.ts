@@ -8,6 +8,7 @@ import {
   type ScheduledRunListDocument,
   TemplateSource,
 } from "@leveret/contract/ScheduledRuns";
+import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -20,7 +21,7 @@ import * as Stream from "effect/Stream";
 import { Command, Component, Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "../../clock.ts";
-import { numberText, signedWhole } from "../../format.ts";
+import { MISSING, numberText, signedWhole } from "../../format.ts";
 import { focusWhenLost } from "../../focus.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import {
@@ -150,6 +151,7 @@ const candidateRow = (
   index: number,
   { blocked, added, units }: AddState,
 ) => {
+  const name = shownName(workout, units.unit);
   const isAdded = added._tag === "Waiting" && Equal.equals(added.source, source);
   return h.tr.key(String(index)).children(
     h.th
@@ -159,7 +161,7 @@ const candidateRow = (
           .class("rr-today-name")
           .children(
             familyBadge(h, workout.family),
-            h.span.children(workout.name),
+            h.span.children(name),
             REASONS[rule] === undefined
               ? null
               : h.span.class("rr-today-reason").children(REASONS[rule]),
@@ -167,11 +169,11 @@ const candidateRow = (
         miniStrip(h, workout),
         h.p.class("rr-today-steps").children(stepsLine(stepRows(workout, steps, units))),
       ),
-    numberCell(h, totals.seconds === undefined ? "" : numberText(totals.seconds / 60), true),
-    numberCell(h, totals.load === undefined ? "" : numberText(totals.load), true),
+    numberCell(h, totals.seconds === undefined ? MISSING : numberText(totals.seconds / 60), true),
+    numberCell(h, totals.load === undefined ? MISSING : numberText(totals.load), true),
     h.td.children(
       h.button
-        .attrs({ type: "button", "aria-label": `${isAdded ? "Added" : "Add"} ${workout.name}` })
+        .attrs({ type: "button", "aria-label": `${isAdded ? "Added" : "Add"} ${name}` })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .disabled(blocked)
         .on("click", TodayMessage.ClickedAdd({ source }))

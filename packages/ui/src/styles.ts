@@ -73,7 +73,10 @@ const RUN_CARDS = `
   .rr-run-stats { grid-area: stats; display: grid; grid-template-columns: repeat(auto-fit, minmax(3.9em, 1fr)); gap: 8px; margin-top: 2px; }
   .rr-run-stats > span { display: grid; gap: 1px; font-size: 14px; font-weight: 600; font-variant-numeric: var(--font-numeric); white-space: nowrap; }
   .rr-run-stats > span small { font-size: 11px; font-weight: 400; color: var(--color-muted); }
-  .rr-week-sum { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(6em, 1fr)); }
+  .rr-week-head { display: flex; }
+  .rr-week-head > .rr-week-sum { display: grid; flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(6em, 1fr)); }
+  .rr-week-sum > [data-col] { grid-column: auto; grid-row: auto; justify-self: auto; padding-right: 0; }
+  .rr-week-unit { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
 `;
 
 /** The focus ring of an input: the control edge in olive. */
@@ -238,12 +241,19 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-runs-head > span { white-space: nowrap; }
 .rr-runs-head > [data-col="load"] { padding-right: 38px; }
 .rr-week { display: grid; }
-.rr-week-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 18px 20px 10px; }
+.rr-week-head { flex-wrap: wrap; justify-content: space-between; gap: 4px 0; padding: 18px 20px 10px; }
 .rr-week:first-of-type .rr-week-head { padding-top: 6px; }
 .rr-week-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; color: var(--color-ink); font-size: 11px; font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 1.455; text-transform: uppercase; }
 .rr-week-head h2 span { color: var(--color-muted); font-weight: 500; white-space: pre; }
-.rr-week-sum { display: grid; grid-template-columns: 4.34em 6em 6em 6em; text-align: right; margin: 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 1.333; font-variant-numeric: var(--font-numeric); white-space: pre; }
+.rr-week-head > h2 { grid-column: date / km; grid-row: 1; }
+.rr-week-sum { display: contents; text-align: right; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 1.333; font-variant-numeric: var(--font-numeric); white-space: pre; }
+.rr-week-sum > span { margin: 0; grid-row: 1; }
+.rr-week-sum > [data-col="runs"] { grid-column: date / km; justify-self: end; }
+.rr-week-sum > [data-col="distance"] { grid-column: km; }
+.rr-week-sum > [data-col="time"] { grid-column: time; }
+.rr-week-sum > [data-col="load"] { grid-column: load; padding-right: 38px; }
 .rr-week-sum b { font-weight: 600; color: var(--color-ink); }
+.rr-week-unit { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .rr-week-card { list-style: none; margin: 0; padding: 0; overflow: hidden; }
 .rr-run-row { position: relative; line-height: 1.231; min-height: 56px; padding: 0 20px; border-bottom: 1px solid var(--color-hairline); transition: background-color 120ms ease; }
 .rr-run-row:last-child { border-bottom: 0; }

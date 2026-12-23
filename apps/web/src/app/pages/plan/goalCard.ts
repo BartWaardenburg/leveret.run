@@ -15,7 +15,14 @@ import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { dateText } from "../../dateText.ts";
-import { clockText, numberText, signedClock, signedWhole } from "../../format.ts";
+import {
+  clockText,
+  numberText,
+  signedClock,
+  signedWhole,
+  wholeChange,
+  MISSING,
+} from "../../format.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import {
   daysBetween,
@@ -34,7 +41,7 @@ import {
   targetFor,
 } from "../../prediction.ts";
 import { AppRoute } from "../../routes.ts";
-import { distanceNumber, paceNumber } from "../../units.ts";
+import { distanceNumber, paceIn, paceNumber } from "../../units.ts";
 import { ariaFlag } from "../../view.ts";
 import {
   CHOICE_NAMES,
@@ -148,6 +155,33 @@ const goalHead = <M>(h: Html.H<M>, { race, today, blocked }: GoalView, send: Sen
   );
 };
 
+/** The cells of a time now and for the goal, in whole seconds. */
+const clockCells = (now: number | null, goal: number): ReadonlyArray<string> =>
+  now === null
+    ? ["", clockText(goal), ""]
+    : [clockText(now), clockText(goal), signedClock(Math.round(goal) - Math.round(now))];
+
+/** The cells of the CP now and for the goal. */
+const cpCells = (
+  cp: number | null,
+  target: ReturnType<typeof targetFor>,
+): ReadonlyArray<string> => {
+  const now = cp === null ? "" : numberText(cp);
+  if (target === null) {
+    return [now, "", ""];
+  }
+  const { requiredCpWatts, gapWatts } = target;
+  return [
+    now,
+    numberText(requiredCpWatts),
+    cp === null ? signedWhole(gapWatts) : wholeChange(cp, requiredCpWatts),
+  ];
+};
+
+/** The pace of a time over a distance, in whole seconds for each unit. */
+const wholePace = (seconds: number, metres: number, unit: DistanceUnit): number =>
+  Math.round(paceIn(seconds / (metres / 1000), unit) ?? 0);
+
 /** What the goal needs: the time, the pace and the CP, now and for the goal. */
 const needsTable = <M>(
   h: Html.H<M>,
@@ -157,41 +191,23 @@ const needsTable = <M>(
   unit: DistanceUnit,
 ) => {
   const goal = goalSeconds(race);
-  const now = prediction?.seconds ?? null;
-  const target = targetFor(document, race);
-  const pace = (seconds: number | null, metres: number): string =>
-    seconds === null ? "" : paceNumber(seconds / (metres / 1000), unit);
+  const pace =
+    prediction === null ? null : wholePace(prediction.seconds, prediction.distanceM, unit);
   return compareTable(h, {
     label: "Goal needs",
     columns: ["Measure", "Now", "Target", "Gap"],
     strong: [0, 1],
     rows: [
-      {
-        key: "time",
-        name: "Time",
-        cells:
-          now === null
-            ? ["", clockText(goal), ""]
-            : [clockText(now), clockText(goal), signedClock(goal - now)],
-      },
+      { key: "time", name: "Time", cells: clockCells(prediction?.seconds ?? null, goal) },
       {
         key: "pace",
         name: `Pace /${unit}`,
-        cells: [
-          prediction === null ? "" : pace(prediction.seconds, prediction.distanceM),
-          pace(goal, race.distanceKm * 1000),
-          "",
-        ],
+        cells: clockCells(pace, wholePace(goal, race.distanceKm * 1000, unit)),
       },
       {
         key: "cp",
         name: "CP W",
-        cells: [
-          document?.cpWatts === undefined ? "" : numberText(document.cpWatts),
-          ...(target === null
-            ? ["", ""]
-            : [numberText(target.requiredCpWatts), signedWhole(target.gapWatts)]),
-        ],
+        cells: cpCells(document?.cpWatts ?? null, targetFor(document, race)),
       },
     ],
   });
@@ -596,7 +612,7 @@ export const goalFormCard = <M>(
 /** The values of a goal race in a table of two versions. */
 const goalCells = (race: GoalRace | null, unit: DistanceUnit): ReadonlyArray<string> =>
   race === null
-    ? ["No goal", "", "", ""]
+    ? ["No goal", MISSING, MISSING, MISSING]
     : [
         race.name,
         dateText(race.date),

@@ -200,10 +200,11 @@ tr[data-edited] .rr-prep-target > span { color: var(--color-muted); }
 .rr-prep-eff-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
 .rr-prep-eff-head h3 { margin: 0 0 6px; }
 .rr-prep-eff-head p { margin: 0; color: var(--color-muted); font-size: 11.5px; line-height: 14px; }
+.rr-prep-eff-head .rr-prep-eff-avg { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.rr-prep-eff-avg::before { content: ""; width: 16px; border-top: 1px dashed var(--color-tick); }
 .rr-prep-eff-value { display: grid; gap: 4px; justify-items: end; }
 .rr-prep-eff-value p { color: var(--color-ink); }
 .rr-prep-eff-value b { font-size: 22px; font-weight: 500; line-height: 26px; font-variant-numeric: var(--font-numeric); }
-.rr-prep-eff-value p span { color: var(--color-muted); font-size: 11.5px; }
 .rr-prep-eff-chip { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 600; line-height: 12px; }
 .rr-prep-eff-chip[data-up="true"] { background: #EEF1E6; color: #37422A; }
 .rr-prep-eff-chip[data-up="false"] { background: #F4EAF1; color: #7D4470; }

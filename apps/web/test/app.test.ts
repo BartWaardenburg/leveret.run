@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import { AtomRegistry } from "effect/reactivity";
+import * as Str from "effect/String";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -11,11 +12,13 @@ import { App } from "../src/app/App.ts";
 import { bytesToBase64 } from "../src/app/base64.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { setupStyle } from "../src/app/setupStyle.ts";
 import {
   apiRoutes,
   bodiesOf,
   posted,
   sampleRun,
+  sent,
   session,
   signedInRoutes,
   signedOutRoutes,
@@ -46,6 +49,27 @@ describe("the app on the test host", () => {
         expect(link.attrs?.["href"]).toBe(`/runs/${sampleRun.id}`);
         yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
       }),
+    );
+
+    it.effect(
+      "puts the sums of a week in the columns of its runs, with one sign for no value",
+      () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          expect(play.root.get(Locator.className("rr-week-head")).attrs?.["class"]).toContain(
+            "rr-runs-grid",
+          );
+          const sums = play.root.all(
+            Locator.inside(Locator.className("rr-week-sum"), Locator.tag("span")),
+          );
+          const columns = Arr.flatMap(sums, ({ attrs }) =>
+            typeof attrs?.["data-col"] === "string" ? [attrs["data-col"]] : [],
+          );
+          expect(columns).toStrictEqual(["runs", "distance", "time", "load"]);
+          expect(Locator.textOf(play.root.get(Locator.className("rr-runs")))).not.toMatch(
+            /[\u2013\u2014]/u,
+          );
+        }),
     );
   });
 
@@ -104,6 +128,7 @@ describe("the app on the test host", () => {
           yield* play.expect(banner).toHaveText(/Leveret does not answer\./u);
           const page = play.root.get(Locator.className("rr-page"));
           expect(Locator.textOf(page)).toMatch(/^Leveret does not answer\..*Runs$/u);
+          yield* play.expect(HtmlLocator.role("link", { name: "Sign in" })).toBeAbsent();
           yield* play.click(
             Locator.inside(banner, HtmlLocator.role("button", { name: "Try again" })),
           );
@@ -249,6 +274,37 @@ describe("the app on the test host", () => {
           `/runs/${sampleRun.id}`,
           `/runs/${sampleRun.id}`,
         ]);
+      }),
+    );
+
+    it.effect("reads the runs again one time after a choice of many files", () =>
+      Effect.gen(function* () {
+        const reads = () =>
+          Arr.filter(sent(importApi, "GET"), ({ url }) => Str.endsWith("/runs")(url)).length;
+        const posts = posted(importApi).length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* TestHost.settle;
+        const before = reads();
+        yield* play.change(HtmlLocator.label("FIT files"), {
+          files: Arr.makeBy(12, (index) => new File([new Uint8Array([index])], `${index}.fit`)),
+        });
+        yield* TestHost.settle;
+        expect(posted(importApi).length - posts).toBe(12);
+        expect(reads() - before).toBe(1);
+      }),
+    );
+
+    it.effect("breaks a long file name inside its cell of the results", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const name = `${Str.repeat("long-run-", 20)}.fit`;
+        yield* play.change(HtmlLocator.label("FIT files"), {
+          files: [new File([new Uint8Array([1])], name)],
+        });
+        yield* play.expect(Locator.className("rr-imp-file")).toHaveText(name);
+        expect(setupStyle).toMatch(
+          /\.rr-imp-results \.rr-imp-file \{[^}]*white-space: normal; overflow-wrap: anywhere;/u,
+        );
       }),
     );
 

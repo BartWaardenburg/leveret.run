@@ -36,61 +36,74 @@ const durationText = (seconds: number): string => {
     : `${Math.floor(whole / 60)}:${Str.padStart(2, "0")(String(whole % 60))}`;
 };
 
-const distanceText = (meters: number): string =>
-  meters >= 1000 && meters % 1000 === 0 ? `${meters / 1000} km` : `${Math.round(meters)} m`;
+/** The unit of the long distances in a name. */
+type NameUnit = "km" | "mi";
+
+const UNIT_METERS: Readonly<Record<NameUnit, number>> = { km: 1000, mi: 1609.344 };
+
+const longText = (meters: number, unit: NameUnit): string =>
+  `${short(meters / UNIT_METERS[unit])} ${unit}`;
+
+/** Whole kilometres in the unit of the name. A shorter distance, such as a track rep, stays in metres. */
+const distanceText = (meters: number, unit: NameUnit): string =>
+  meters >= 1000 && meters % 1000 === 0 ? longText(meters, unit) : `${Math.round(meters)} m`;
 
 /** The end of a step in words, or `null` for a step until the button. */
-const endText = (end: WorkoutStepEnd): string | null => {
+const endText = (end: WorkoutStepEnd, unit: NameUnit): string | null => {
   switch (end.type) {
     case "seconds":
       return durationText(end.seconds);
     case "meters":
-      return distanceText(end.meters);
+      return distanceText(end.meters, unit);
     case "button":
       return null;
   }
 };
 
 /** `4 min threshold` for a work step, or `null` for a step until the button. */
-const workText = (step: WorkoutStep): string | null => {
-  const end = endText(step.end);
+const workText = (step: WorkoutStep, unit: NameUnit): string | null => {
+  const end = endText(step.end, unit);
   return end === null ? null : `${end} ${Str.toLowerCase(step.name)}`;
 };
 
 const isWork = (step: WorkoutStep): boolean => step.kind === "work";
 
 /** `5 x 4 min threshold` for a repeat with one work step, else `null`. */
-const repeatText = (repeat: WorkoutRepeat): string | null => {
+const repeatText = (repeat: WorkoutRepeat, unit: NameUnit): string | null => {
   const [work, ...others] = Arr.filter(repeat.steps, isWork);
   if (work === undefined || others.length > 0) {
     return null;
   }
-  const text = workText(work);
+  const text = workText(work, unit);
   return text === null ? null : `${repeat.count} x ${text}`;
 };
 
 /** The name of a workout whose work is only in repeats, or `null`. */
-const repeatsText = (repeats: ReadonlyArray<WorkoutRepeat>): string | null => {
-  const texts = Arr.map(repeats, repeatText);
+const repeatsText = (repeats: ReadonlyArray<WorkoutRepeat>, unit: NameUnit): string | null => {
+  const texts = Arr.map(repeats, (repeat) => repeatText(repeat, unit));
   const named = Arr.filter(texts, (text) => text !== null);
   return named.length === texts.length ? Arr.join(named, " and ") : null;
 };
 
 /** The name of a workout without a repeat, or `null`. */
-const singleText = (workout: Workout, steps: ReadonlyArray<WorkoutStep>): string | null => {
+const singleText = (
+  workout: Workout,
+  steps: ReadonlyArray<WorkoutStep>,
+  unit: NameUnit,
+): string | null => {
   const [work, ...others] = Arr.filter(steps, isWork);
   if (work === undefined || others.length > 0) {
     return null;
   }
   if (work.end.type !== "meters") {
-    return workText(work);
+    return workText(work, unit);
   }
   const meters = Arr.reduce(
     steps,
     0,
     (sum, step) => sum + (step.end.type === "meters" ? step.end.meters : 0),
   );
-  return `${short(meters / 1000)} km ${Str.toLowerCase(FAMILY_TITLES[workout.family])}`;
+  return `${longText(meters, unit)} ${Str.toLowerCase(FAMILY_TITLES[workout.family])}`;
 };
 
 /** `Test 70 min`, or the family alone when a step has no fixed time. */
@@ -107,13 +120,13 @@ const familyText = (workout: Workout, steps: ReadonlyArray<WorkoutStep>): string
 };
 
 /**
- * The name that follows from the structure of a workout:
+ * The name that follows from the structure of a workout. The stored name is in kilometres:
  * - work in repeats: each repeat as `<count> x <work end> <work step>`, joined with "and";
  * - one timed work step and no repeat: `<work end> <work step>`;
- * - one distance work step and no repeat: the kilometres of all distance steps and the family;
+ * - one distance work step and no repeat: the length of all distance steps and the family;
  * - another structure, or a name above the length limit: the family and the total minutes.
  */
-export const structureName = (workout: Workout): string => {
+export const structureName = (workout: Workout, unit: NameUnit = "km"): string => {
   const steps = flattenSteps(workout.elements);
   const repeats: Array<WorkoutRepeat> = [];
   const single: Array<WorkoutStep> = [];
@@ -126,9 +139,19 @@ export const structureName = (workout: Workout): string => {
   }
   const name =
     repeats.length === 0
-      ? singleText(workout, single)
+      ? singleText(workout, single, unit)
       : Option.isSome(Arr.findFirst(single, isWork))
         ? null
-        : repeatsText(repeats);
+        : repeatsText(repeats, unit);
   return name === null || name.length > MAX_WORKOUT_NAME_LENGTH ? familyText(workout, steps) : name;
 };
+
+/**
+ * The name of a workout for a runner who reads distances in `unit`. A name
+ * that the runner typed stays as it is. `autoName` is `false` for a typed name
+ * that is equal to the name of the structure.
+ */
+export const shownName = (workout: Workout, unit: NameUnit, autoName = true): string =>
+  autoName && unit !== "km" && workout.name === structureName(workout)
+    ? structureName(workout, unit)
+    : workout.name;

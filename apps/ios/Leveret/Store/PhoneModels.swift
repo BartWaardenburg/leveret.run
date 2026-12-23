@@ -426,7 +426,8 @@ struct RouteRecord: Codable, Hashable, Sendable, Identifiable {
     var id: String
     var name: String
     var distanceM: Double
-    var elevationGainM: Double
+    /// `nil` when no terrain or file data gives the climb.
+    var elevationGainM: Double?
     var shape: RouteShapeChoice
     var surfaceBreakdown: [BreakdownShare]
     var waytypeBreakdown: [BreakdownShare]

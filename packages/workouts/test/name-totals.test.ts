@@ -3,7 +3,7 @@ import type { Workout, WorkoutElement, WorkoutStep } from "@leveret/contract/Wor
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { instantiate } from "../src/catalogue/index.ts";
-import { structureName } from "../src/Name.ts";
+import { shownName, structureName } from "../src/Name.ts";
 import { countSteps, flattenSteps, plannedWork } from "../src/Steps.ts";
 import { plannedTotals } from "../src/Totals.ts";
 
@@ -65,6 +65,22 @@ describe("the automatic name", () => {
     ];
     expect(structureName(workout("long", ...parts))).toBe("18 km long");
     expect(structureName(workout("easy", step("work", "Easy", meters(7500))))).toBe("7.5 km easy");
+  });
+
+  it("shows an automatic name in the unit of the runner, and a typed name as it is", () => {
+    const named = (base: Workout) => ({ ...base, name: structureName(base) });
+    const long = named(workout("long", step("work", "Long", meters(18_000))));
+    expect(shownName(long, "km")).toBe("18 km long");
+    expect(shownName(long, "mi")).toBe("11.2 mi long");
+    expect(shownName({ ...long, name: "18 km with Sam" }, "mi")).toBe("18 km with Sam");
+    // The runner typed the text that the structure gives too.
+    expect(shownName(long, "mi", false)).toBe("18 km long");
+    const reps = (length: number) =>
+      named(workout("reps", repeat(5, step("work", "Rep", meters(length)), rest)));
+    expect(shownName(reps(2000), "mi")).toBe("5 x 1.2 mi rep");
+    expect(shownName(reps(800), "mi")).toBe("5 x 800 m rep");
+    const timed = named(workout("easy", step("work", "Easy", seconds(2700))));
+    expect(shownName(timed, "mi")).toBe("45 min easy");
   });
 
   it("names another structure by its family and minutes", () => {

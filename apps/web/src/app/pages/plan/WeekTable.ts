@@ -56,6 +56,7 @@ import { afterAnswer, keptWrite, MakeId } from "../../write.ts";
 import { type PowerDisplay, powerDisplayOf, unitOf } from "../../units.ts";
 import { effectiveCp } from "../../criticalPower.ts";
 import { cardHeading, oldBanner, unreadableNotice } from "../../view.ts";
+import { savedWorkoutsOf } from "../../plannedName.ts";
 import {
   formOf,
   isChanged,
@@ -457,6 +458,10 @@ interface WeekResults {
   readonly runs: AsyncResult.AsyncResult<RunListDocument, unknown>;
   readonly fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>;
   readonly routes: AsyncResult.AsyncResult<RouteListDocument, unknown>;
+  readonly workouts: AsyncResult.AsyncResult<
+    { readonly workouts: ReadonlyArray<SavedWorkout> },
+    unknown
+  >;
   readonly week: WeekResult;
 }
 
@@ -472,6 +477,8 @@ const shownWeek = (model: WeekModel, results: WeekResults): ShownWeek | null => 
     monday: firstMonday(today, model.offset),
     sources: {
       today,
+      unit: shownValue(results.settings)?.settings.distanceUnit ?? "km",
+      saved: savedWorkoutsOf(results.workouts),
       scheduled: document.runs,
       runs,
       loads: runLoads(runs, shownValue(results.fitness)?.series ?? []),
@@ -957,6 +964,7 @@ export const WeekTable = Html.component({
             ? noWeek(h, AsyncResult.isFailure(week))
             : weekBody(h, shown, model.offset, h.props.weeks, {
                 unit: unitOf(settings),
+                saved: shown.sources.saved,
                 display: targetDisplay(settings, week),
                 blocked,
                 focusDate: model.focusDate,
@@ -970,7 +978,7 @@ export const WeekTable = Html.component({
                   undo: WeekMessage.ClickedUndo(),
                 },
               }),
-          weekSheet(h, model, shown, shownValue(workouts)?.workouts ?? [], {
+          weekSheet(h, model, shown, savedWorkoutsOf(workouts), {
             old: isOld(week) || AsyncResult.isFailure(h.queries.newer),
             isShown: h.props.shown,
             newer: newerWeek(model, h.queries),

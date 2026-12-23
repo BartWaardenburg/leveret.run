@@ -1846,10 +1846,11 @@ final class LeveretPhoneModel {
         guard points.count > 1 else { return nil }
         // After a lost answer, a refresh can bring the route of that attempt. The next attempt keeps its name and its identifier.
         let taken = routes.filter { !newItemIds.isOpen($0.id) }.map(\.name)
+        let climbM = route.elevationGainM.map { outAndBack ? $0 * 2 : $0 }
         let request = PhoneAPI.NewRoute(
             name: RouteNames.free("\(route.name) \(outAndBack ? "out and back" : "reversed")", taken: taken),
             distanceM: outAndBack ? route.distanceM * 2 : route.distanceM,
-            elevationGainM: outAndBack ? route.elevationGainM * 2 : route.elevationGainM,
+            elevationGainM: climbM,
             shape: outAndBack ? .outAndBack : route.shape,
             surfaceBreakdown: route.surfaceBreakdown,
             waytypeBreakdown: route.waytypeBreakdown,
@@ -1868,7 +1869,7 @@ final class LeveretPhoneModel {
         } else {
             saved = RouteRecord(
                 id: "demo-route-\(routes.count + 1)", name: request.name, distanceM: request.distanceM,
-                elevationGainM: request.elevationGainM, shape: request.shape, surfaceBreakdown: request.surfaceBreakdown,
+                elevationGainM: climbM, shape: request.shape, surfaceBreakdown: request.surfaceBreakdown,
                 waytypeBreakdown: request.waytypeBreakdown, polyline: request.polyline, changeSeq: 0
             )
         }

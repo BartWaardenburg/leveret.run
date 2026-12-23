@@ -1,26 +1,33 @@
 /** The plan of a recorded run in its review: the line under the title and the table of the plan and the run. */
 import type { RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import { colorValue, stepKindColors, stepKindTextColors } from "@leveret/tokens/tokens";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
-import { clockText, finite, isRep, numberText } from "../../format.ts";
+import { clockText, finite, isRep, numberText, MISSING } from "../../format.ts";
 import { isEstimatedLoad } from "../../runStats.ts";
 import { distanceIn } from "../../units.ts";
 import { cardHeading, familyBadge, type ValueText } from "../../view.ts";
+import { plannedName } from "../../plannedName.ts";
 import { hasResult, leftPlan, type PlannedStep, repCount } from "./planSteps.ts";
 
 /** The planned workout and the planned route, for the head of the review. */
-export const plannedLine = <M>(h: Html.H<M>, { workout, route }: PlannedForRun): View.Content<M> =>
+export const plannedLine = <M>(
+  h: Html.H<M>,
+  { workout, route }: PlannedForRun,
+  saved: ReadonlyArray<SavedWorkout>,
+  unit: DistanceUnit,
+): View.Content<M> =>
   h.p
     .class("rr-rv-planned")
     .children(
       h.span.class("rr-rv-micro").children("Planned"),
       familyBadge(h, workout.family),
-      h.b(workout.name),
+      h.b(plannedName(workout, saved, unit)),
       route === undefined ? null : h.span(route.name),
     );
 
@@ -36,7 +43,7 @@ interface Measure {
   readonly estimated?: boolean;
 }
 
-/** The cells of a measure: the plan, the run and the change. A missing value gives an empty cell. */
+/** The cells of a measure: the plan, the run and the change. A missing value shows as a dash. */
 const measureCells = ({
   planned,
   done,
@@ -44,13 +51,13 @@ const measureCells = ({
   decimals,
   estimated = false,
 }: Measure): ReadonlyArray<string | ValueText> => {
-  const before = planned === null ? "" : text(planned);
+  const before = planned === null ? MISSING : text(planned);
   if (done === null) {
-    return [before, "", ""];
+    return [before, MISSING, MISSING];
   }
   const after = { text: text(done), estimated };
   if (planned === null) {
-    return [before, after, ""];
+    return [before, after, MISSING];
   }
   const difference = Number(done.toFixed(decimals)) - Number(planned.toFixed(decimals));
   const size = text(Math.abs(difference));

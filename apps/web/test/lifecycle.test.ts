@@ -12,6 +12,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { AtomRegistry } from "effect/reactivity";
+import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -128,7 +129,7 @@ describe("the trim, restore and export of a run review", () => {
           .expect(confirm)
           .toHaveText(/^MeasureNowTrimmedChangeDuration1:02:054:58\u221257:07Original/u);
         yield* play
-          .expect(Locator.inside(confirm, Locator.text("Original recording is kept.")))
+          .expect(Locator.inside(confirm, Locator.text("Original recording kept")))
           .toExist();
         expect(sent(api, "POST")).toHaveLength(0);
 
@@ -519,6 +520,42 @@ describe("the persisted plan", () => {
         yield* play.expect(status).toHaveText("Saved");
         expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 5"]);
         yield* play.expect(seasonWeek("Week 5, Build, budget 114")).toExist();
+      }),
+    );
+  });
+
+  const illServer = planServer([]);
+  illServer.plan = { ...samplePlan, blockWeeks: weeks, adaptations: [] };
+  const illApi = apiRoutes({ ...workoutRoutes, ...illServer.routes });
+
+  layer(appTest("/plan", illApi.layer), { buildPerTest: true })("/plan of an ill runner", (it) => {
+    it.effect("offers this week for an illness only, which then starts today", () =>
+      Effect.gen(function* () {
+        // The Wednesday of week 2.
+        yield* TestClock.setTime(Date.UTC(2026, 11, 23, 10));
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const card = HtmlLocator.role("region", { name: "Adapt plan" });
+        const from = Locator.inside(card, Locator.tag("select"));
+        const weeksOf = () => textsOf(play.root.all(Locator.inside(card, Locator.tag("option"))));
+        yield* play.expect(from).toExist();
+        expect(weeksOf()[0]).toBe("Week 3");
+        yield* play.click(HtmlLocator.role("button", { name: "Illness" }));
+        expect(weeksOf().slice(0, 2)).toStrictEqual(["Week 2", "Week 3"]);
+        yield* play.change(from, "2");
+        yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        const [body] = yield* putBodies(illApi);
+        expect(body?.adaptations).toMatchObject([
+          { kind: "illness", startDate: "2026-12-23", endDate: "2026-12-27", capacityPct: 40 },
+        ]);
+        expect(
+          Arr.map(body?.blockWeeks ?? [], (week) => week.loadBudget).slice(0, 5),
+        ).toStrictEqual([300, 183, 238, 324, 380]);
+
+        // A later choice of another kind does not keep the week that is not on offer.
+        yield* play.click(HtmlLocator.role("button", { name: "Vacation" }));
+        expect(weeksOf()[0]).toBe("Week 3");
       }),
     );
   });
@@ -971,6 +1008,7 @@ describe("the account card of the settings", () => {
   layer(appTest("/settings", deletionApi.layer), { buildPerTest: true })("/settings", (it) => {
     it.effect("schedules the deletion after two steps and cancels it", () =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(Date.UTC(2026, 11, 17, 10));
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
         const ask = HtmlLocator.role("button", { name: "Delete account" });
@@ -982,7 +1020,7 @@ describe("the account card of the settings", () => {
           );
 
         yield* play.click(ask);
-        yield* play.expect(confirm).toExist();
+        yield* play.expect(confirm).toHaveText(/Estimated deletion31 Dec 2026/u);
         yield* play.click(HtmlLocator.role("button", { name: "Keep account" }));
         yield* play.expect(confirm).toBeAbsent();
         expect(sent(deletionApi, "POST")).toHaveLength(0);
