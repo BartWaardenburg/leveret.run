@@ -7,8 +7,11 @@ import { FitBaseType, FitEncoder } from "fit-file-parser";
 
 const SECONDS = 90;
 
-/** A FIT activity with one record per second at 260 W and 3.5 m/s. */
-const fitFile = (startMs: number): Uint8Array => {
+/** The ANT+ number of a power meter. */
+const POWER_METER = 11;
+
+/** A FIT activity with one record per second at 260 W and 3.5 m/s, from a power meter or from the watch. */
+export const fitFile = (startMs: number, isFromPod = false): Uint8Array => {
   const encoder = new FitEncoder();
   const start = FitEncoder.toFitTimestamp(DateTime.toDateUtc(DateTime.makeUnsafe(startMs)));
   encoder.writeMessage(0, [
@@ -16,6 +19,12 @@ const fitFile = (startMs: number): Uint8Array => {
     { number: 3, size: 4, baseType: FitBaseType.Uint32z, value: 4242 },
     { number: 4, size: 4, baseType: FitBaseType.Uint32, value: start },
   ]);
+  if (isFromPod) {
+    encoder.writeMessage(23, [
+      { number: 253, size: 4, baseType: FitBaseType.Uint32, value: start },
+      { number: 1, size: 1, baseType: FitBaseType.Uint8, value: POWER_METER },
+    ]);
+  }
   for (const second of Arr.range(0, SECONDS)) {
     encoder.writeMessage(20, [
       { number: 253, size: 4, baseType: FitBaseType.Uint32, value: start + second },

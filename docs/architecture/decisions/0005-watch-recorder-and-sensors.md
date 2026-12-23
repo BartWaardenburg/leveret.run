@@ -45,8 +45,8 @@ Rules:
 
 - The runner picks the source in the settings. The watch uses the pod when it is connected at the start, and the watch source when it is not.
 - When the pod drops during a run, the watch shows the state and records a gap. It does not change to the watch source inside one run, because the two measures differ.
-- Each recording names its power source. The models compare only runs with the same source (see 0010).
-- Critical power exists per power source.
+- Each recording names its power source. The models do not mix the scales of two known sources (see 0010).
+- One power source is active, and critical power is on its scale (see 0010).
 
 ### What the first version does not record
 

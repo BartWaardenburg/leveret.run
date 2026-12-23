@@ -2,6 +2,7 @@
  * UserStore v6 entity operations: Best Efforts records, shoe garage, saved GPX
  * routes, Personal Stretches, and per-user settings.
  */
+import { PowerSource } from "@leveret/contract/Recording";
 import { BestEffortRecord } from "@leveret/contract/Records";
 import { RouteBreakdownEntry, RouteShape } from "@leveret/contract/Routes";
 import { ElevationProfile, RouteCoordinate } from "@leveret/contract/Routing";
@@ -10,6 +11,7 @@ import {
   DEFAULT_ZONE_BOUNDARIES_PCT,
   DistanceUnit,
   PowerDisplay,
+  PowerSourceMode,
   PowerSmoothingSec,
   TempUnit,
 } from "@leveret/contract/Settings";
@@ -30,6 +32,7 @@ import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import { usableCpWatts } from "../plan/effectiveCp.ts";
 import {
+  decodeRow,
   type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
   PlanWriteError,
@@ -55,18 +58,19 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
-import { recordCpSetting } from "./predictionState.ts";
+import { recordCpSetting, recordManualCpSource } from "./predictionState.ts";
 import { releaseRoute } from "./runLink.ts";
 import {
-  decodeRow,
   incrementChangeSeq,
   migrateStore,
   readableList,
   readableRow,
   readMetaInteger,
   readTimeZone,
+  recomputeModels,
   textOf,
 } from "./store.ts";
+import { readActiveSource } from "./activeSource.ts";
 import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
@@ -158,6 +162,8 @@ const RawSettingsRow = Schema.Struct({
   auto_pause_easy: Schema.Finite,
   cp_mode: CpMode,
   manual_cp_watts: NullableFinite,
+  manual_cp_source: Schema.NullOr(PowerSource),
+  power_source_mode: PowerSourceMode,
   time_zone: Schema.String,
   zone_boundaries_pct: ZoneBoundariesJsonSchema,
   change_seq: Schema.Finite,
@@ -172,6 +178,7 @@ export const DEFAULT_USER_SETTINGS: StoredSettings = {
   autoPauseEasy: true,
   cpMode: "auto",
   manualCpWatts: null,
+  powerSourceMode: "auto",
   timeZone: DEFAULT_TIME_ZONE,
   zoneBoundariesPct: DEFAULT_ZONE_BOUNDARIES_PCT,
   changeSeq: 0,
@@ -879,6 +886,8 @@ export const getSettings = <R>(
       autoPauseEasy: row.auto_pause_easy !== 0,
       cpMode: row.cp_mode,
       manualCpWatts: usableCpWatts(row.manual_cp_watts),
+      ...(row.manual_cp_source === null ? {} : { manualCpSource: row.manual_cp_source }),
+      powerSourceMode: row.power_source_mode,
       timeZone: row.time_zone,
       zoneBoundariesPct: Arr.fromIterable(row.zone_boundaries_pct),
       changeSeq: row.change_seq,
@@ -888,22 +897,85 @@ export const getSettings = <R>(
 /** The value of a patch field, or the current value for an absent field. `null` is a value. */
 const patched = <A>(value: A | undefined, current: A): A => (value === undefined ? current : value);
 
+/** The settings with this source of the manual critical power, or without the key for `null`. */
+const withManualCpSource = (settings: StoredSettings, source: PowerSource | null): StoredSettings =>
+  source === null
+    ? Struct.omit(settings, ["manualCpSource"])
+    : { ...settings, manualCpSource: source };
+
 const mergeSettings = (
   current: StoredSettings,
   patch: StoredUpdateSettingsInput,
   changeSeq: number,
-): StoredSettings => ({
-  distanceUnit: patched(patch.distanceUnit, current.distanceUnit),
-  powerDisplay: patched(patch.powerDisplay, current.powerDisplay),
-  tempUnit: patched(patch.tempUnit, current.tempUnit),
-  powerSmoothingSec: patched(patch.powerSmoothingSec, current.powerSmoothingSec),
-  autoPauseEasy: patched(patch.autoPauseEasy, current.autoPauseEasy),
-  cpMode: patched(patch.cpMode, current.cpMode),
-  manualCpWatts: patched(patch.manualCpWatts, current.manualCpWatts),
-  timeZone: patched(patch.timeZone, current.timeZone),
-  zoneBoundariesPct: patched(patch.zoneBoundariesPct, current.zoneBoundariesPct),
-  changeSeq,
-});
+): StoredSettings => {
+  const manualCpWatts = patched(patch.manualCpWatts, current.manualCpWatts);
+  const source = patch.manualCpSource ?? current.manualCpSource ?? null;
+  return withManualCpSource(
+    {
+      distanceUnit: patched(patch.distanceUnit, current.distanceUnit),
+      powerDisplay: patched(patch.powerDisplay, current.powerDisplay),
+      tempUnit: patched(patch.tempUnit, current.tempUnit),
+      powerSmoothingSec: patched(patch.powerSmoothingSec, current.powerSmoothingSec),
+      autoPauseEasy: patched(patch.autoPauseEasy, current.autoPauseEasy),
+      cpMode: patched(patch.cpMode, current.cpMode),
+      manualCpWatts,
+      powerSourceMode: patch.powerSourceMode ?? current.powerSourceMode ?? "auto",
+      timeZone: patched(patch.timeZone, current.timeZone),
+      zoneBoundariesPct: patched(patch.zoneBoundariesPct, current.zoneBoundariesPct),
+      changeSeq,
+    },
+    manualCpWatts === null ? null : source,
+  );
+};
+
+/** Tells if a patch gives a manual critical power that the settings do not use yet. */
+const isNewManualCp = (current: StoredSettings, patch: StoredUpdateSettingsInput): boolean =>
+  typeof patch.manualCpWatts === "number" &&
+  (patch.manualCpWatts !== current.manualCpWatts || current.cpMode !== "manual");
+
+/**
+ * The power source of the manual critical power after a write. The source of
+ * the client counts first. A new value, or a change to manual mode without a
+ * stored source, gets the active one. Each other write keeps the source.
+ */
+const manualCpSourceOf = (
+  current: StoredSettings,
+  patch: StoredUpdateSettingsInput,
+  active: PowerSource | null,
+): PowerSource | null => {
+  if (patch.manualCpSource !== undefined) {
+    return patch.manualCpSource;
+  }
+  if (isNewManualCp(current, patch)) {
+    return active;
+  }
+  return current.manualCpSource ?? (patch.cpMode === "manual" ? active : null);
+};
+
+/** Stores the source of the manual critical power, and logs a change of the critical power for today. */
+const writeManualCp = <R>(
+  sql: UserStoreSql<R>,
+  current: StoredSettings,
+  patch: StoredUpdateSettingsInput,
+  next: StoredSettings,
+): Effect.Effect<StoredSettings, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const source =
+      next.manualCpWatts === null
+        ? null
+        : manualCpSourceOf(current, patch, yield* readActiveSource(sql));
+    yield* sql.exec("UPDATE user_settings SET manual_cp_source = ? WHERE id = 1", [source]);
+    if (
+      next.cpMode !== current.cpMode ||
+      next.manualCpWatts !== current.manualCpWatts ||
+      source !== (current.manualCpSource ?? null)
+    ) {
+      const today = localDateOf(yield* Clock.currentTimeMillis, next.timeZone);
+      yield* recordCpSetting(sql, today, next);
+      yield* recordManualCpSource(sql, today, source);
+    }
+    return withManualCpSource(next, source);
+  });
 
 /** Tells if a patch sets the time zone and no other value. */
 const isOnlyTimeZone = ({ timeZone, ...others }: StoredUpdateSettingsInput): boolean =>
@@ -944,8 +1016,9 @@ const writeSettings = <R>(
     yield* sql.exec(
       `INSERT INTO user_settings (
         id, distance_unit, power_display, temp_unit, power_smoothing_sec,
-        auto_pause_easy, cp_mode, manual_cp_watts, time_zone, zone_boundaries_pct, change_seq
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        auto_pause_easy, cp_mode, manual_cp_watts, time_zone, zone_boundaries_pct, change_seq,
+        power_source_mode
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         distance_unit = excluded.distance_unit,
         power_display = excluded.power_display,
@@ -956,7 +1029,8 @@ const writeSettings = <R>(
         manual_cp_watts = excluded.manual_cp_watts,
         time_zone = excluded.time_zone,
         zone_boundaries_pct = excluded.zone_boundaries_pct,
-        change_seq = excluded.change_seq`,
+        change_seq = excluded.change_seq,
+        power_source_mode = excluded.power_source_mode`,
       [
         next.distanceUnit,
         next.powerDisplay,
@@ -968,6 +1042,7 @@ const writeSettings = <R>(
         next.timeZone,
         zoneBoundariesJson,
         next.changeSeq,
+        next.powerSourceMode ?? "auto",
       ],
     );
   });
@@ -998,6 +1073,7 @@ export const updateSettings = <R>(
       }
       const fillRuns =
         patch.timeZone === undefined ? [] : yield* freshFillRuns(sql, patch.timeZone, fill);
+      const activeBefore = yield* readActiveSource(sql);
       const changeSeq = yield* incrementChangeSeq(sql);
       const next = mergeSettings(
         current,
@@ -1005,13 +1081,11 @@ export const updateSettings = <R>(
         isOnlyTimeZone(patch) ? current.changeSeq : changeSeq,
       );
       yield* writeSettings(sql, next);
-      yield* fillRunZones(sql, fillRuns, next.timeZone, changeSeq, fill?.loads ?? []);
-      if (next.cpMode !== current.cpMode || next.manualCpWatts !== current.manualCpWatts) {
-        const today = localDateOf(yield* Clock.currentTimeMillis, next.timeZone);
-        yield* recordCpSetting(sql, today, next);
+      if ((yield* readActiveSource(sql)) !== activeBefore) {
+        yield* recomputeModels(sql, { activeBefore, fromDate: null, changeSeq });
       }
-
-      return next;
+      yield* fillRunZones(sql, fillRuns, next.timeZone, changeSeq, fill?.loads ?? []);
+      return yield* writeManualCp(sql, current, patch, next);
     }),
   );
 

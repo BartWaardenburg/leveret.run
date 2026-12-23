@@ -10,6 +10,7 @@ import { collect } from "./Collect.ts";
 import { fitCriticalPowerFromWindow, isInCriticalPowerWindow } from "./CriticalPower.ts";
 import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "./IsoDate.ts";
 import type { PowerCurvePoint } from "./PowerCurve.ts";
+import { isOnActiveScale, type MeasuredPowerSource, type RunPowerSource } from "./PowerSource.ts";
 import {
   type EconomyRun,
   type Prediction,
@@ -33,6 +34,8 @@ export interface HistoryRun {
   readonly averagePowerW: number | null;
   readonly averageSpeedMps: number | null;
   readonly isRace: boolean;
+  /** Absent for a run whose power is on each scale. */
+  readonly powerSource?: RunPowerSource;
   readonly powerCurve: ReadonlyArray<PowerCurvePoint>;
   readonly efforts: ReadonlyArray<Omit<RaceEffort, "date">>;
 }
@@ -41,6 +44,8 @@ export interface HistoryRun {
 export interface CpChoice {
   readonly watts: number;
   readonly source: "manual" | "fitted";
+  /** The power source whose scale it has. Absent or `null` when no run tells it. */
+  readonly powerSource?: MeasuredPowerSource | null;
 }
 
 /** The error of a race on a day, as `ln(actual / predicted)`. */
@@ -169,9 +174,15 @@ const makeFittedCp = (runs: ReadonlyArray<SortedRun>): ((count: number) => numbe
   };
 };
 
-const toEconomyRuns = (runs: ReadonlyArray<SortedRun>): ReadonlyArray<EconomyRun> =>
-  collect(runs, ({ averagePowerW, averageSpeedMps, date, durationSec }) =>
-    averagePowerW === null || averageSpeedMps === null
+/** The runs whose power is on the scale of the critical power in use. */
+const toEconomyRuns = (
+  runs: ReadonlyArray<SortedRun>,
+  cp: CpChoice | null,
+): ReadonlyArray<EconomyRun> =>
+  collect(runs, ({ averagePowerW, averageSpeedMps, date, durationSec, powerSource }) =>
+    averagePowerW === null ||
+    averageSpeedMps === null ||
+    !isOnActiveScale(powerSource ?? "unknown", cp?.powerSource ?? null)
       ? undefined
       : { date, durationSec, averagePowerW, averageSpeedMps },
   );
@@ -217,7 +228,7 @@ const makeMomentAt = (
     const context = {
       asOf,
       cpWatts: cp?.watts ?? null,
-      runs: toEconomyRuns(recent),
+      runs: toEconomyRuns(recent, cp),
       efforts: toRaceEfforts(recent),
       ownErrors: collect(errors, ({ error }) => error),
     };

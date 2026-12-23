@@ -56,11 +56,11 @@ An import or a delete between two downloads can move a run to another archive. E
 
 | Table | In the export |
 |---|---|
-| `runs`, `run_best_powers`, `run_step_results`, `best_efforts` | `runs`, with the check-in (shoe, effort, note), the race choice, the trim and the summary before the trim |
+| `runs`, `run_best_powers`, `run_step_results`, `best_efforts` | `runs`, with the check-in (shoe, effort, note), the race choice, the power source, the basis of the load, the trim and the summary before the trim |
 | `cp_history` | `criticalPowerHistory` |
-| `cp_settings` | `criticalPowerSettings` |
+| `cp_settings` | `criticalPowerSettings`, with the power source of a manual value |
 | `predictions` | `predictions` |
-| `user_settings` | `settings`, with the power zones |
+| `user_settings` | `settings`, with the power zones, the choice of the power source, and the source of a manual critical power |
 | `training_plan` | `plan` |
 | `workouts` | `workouts`, also the deleted ones |
 | `scheduled_runs` | `scheduledRuns` |

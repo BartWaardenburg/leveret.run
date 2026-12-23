@@ -12,6 +12,8 @@ import type {
 import type { BestEffortRecord, DistanceRecords } from "@leveret/contract/Records";
 import type { CreateRouteRequest, SavedRoute } from "@leveret/contract/Routes";
 import type {
+  RunLoadBasis,
+  RunPowerSource,
   RunSignature64,
   RunStepResult,
   RunSurface,
@@ -24,8 +26,9 @@ import type { CreateShoeRequest, Shoe, UpdateShoeRequest } from "@leveret/contra
 import type { CreateStretchRequest, PersonalStretch } from "@leveret/contract/Stretches";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
 import type { Prediction } from "@leveret/models/Prediction";
+import type { MeasuredPowerSource } from "@leveret/models/PowerSource";
 import type { BacktestReport, CpChoice } from "@leveret/models/PredictionHistory";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { ExportRows } from "./exportRows.ts";
 import type { StoredRunObjects } from "./runObjects.ts";
@@ -55,6 +58,22 @@ export class UserStoreError extends Schema.TaggedError<UserStoreError>()(
     message: Schema.String,
   },
 ) {}
+
+/** Decodes a stored row. The error names the read in `operation`. */
+export const decodeRow = <S extends Schema.Top>(
+  schema: S,
+  operation: string,
+  row: unknown,
+): Effect.Effect<S["Type"], UserStoreError, S["DecodingServices"]> =>
+  Schema.decodeUnknownEffect(schema)(row).pipe(
+    Effect.mapError(
+      (error) =>
+        new UserStoreError({
+          operation,
+          message: String(error),
+        }),
+    ),
+  );
 
 /** Invalid schema migration target or state inside a user store. */
 export class UserStoreMigrationError extends Schema.TaggedError<UserStoreMigrationError>()(
@@ -137,6 +156,8 @@ export interface RecordRunInput {
   readonly sampleSha256: string;
   readonly originalObjectKey: string;
   readonly originalSha256: string;
+  /** The device that measured the power. Absent stands for `unknown`. */
+  readonly powerSource?: RunPowerSource;
   /** The time zone from the recording header or the import request. */
   readonly timeZone?: string | null;
   /** The prepared run of the recording header. It links the run to its scheduled run. */
@@ -200,7 +221,10 @@ export interface StoredRun {
   readonly averageCadenceSpm: number | null;
   readonly elevationGainM: number | null;
   readonly strydCpWatts: number | null;
+  readonly powerSource: RunPowerSource;
   readonly load: number;
+  /** `null` only inside the write of a new run. */
+  readonly loadBasis: RunLoadBasis | null;
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
   readonly stepResults: ReadonlyArray<RunStepResult>;
@@ -318,6 +342,8 @@ export interface StoredFitnessReport {
   readonly latestCpWatts: number | null;
   /** The W' of the fit that gives `latestCpWatts`. */
   readonly latestWPrimeJoules: number | null;
+  /** The active power source, or `null` when no run tells one. */
+  readonly powerSource: MeasuredPowerSource | null;
   readonly series: ReadonlyArray<StoredFitnessDaily>;
   readonly cpHistory: ReadonlyArray<StoredCpHistory>;
   /** The runs whose load or day does not read. */
@@ -466,7 +492,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 13;
+export const LATEST_SCHEMA_VERSION = 14;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -487,11 +513,14 @@ export const LATEST_SCHEMA_VERSION = 13;
  * `user_settings`.
  * Version 11 adds the stored race predictions, the critical power settings by day, the W' on
  * `cp_history`, and on `runs` the race choice of the runner and the load base. Each prediction starts
- * old, so the first read computes it. `completeVersion11` in `store.ts` fills the values that need
+ * old, so the first read computes it. `completeMigration` in `store.ts` fills the values that need
  * code.
  * Version 12 adds the origin, the lock and the plan slot to `scheduled_runs`, and the revision and
  * the last generation to `training_plan`. Two runs never have the same slot. Each run of an older store is a run of the runner.
  * Version 13 adds `run_files`: the size, the hash and the owner of each file in the object store.
+ * Version 14 adds the power source and the load basis to `runs`, and the choice of the power source to
+ * `user_settings`. A run of an older store with a Stryd critical power is a run of a pod. Each other run
+ * has an unknown source.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -855,6 +884,18 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       ) STRICT`,
       `CREATE INDEX idx_run_files_delete_after ON run_files (delete_after)
         WHERE delete_after IS NOT NULL`,
+    ],
+  },
+  {
+    version: 14,
+    statements: [
+      `ALTER TABLE runs ADD COLUMN power_source TEXT NOT NULL DEFAULT 'unknown'`,
+      `ALTER TABLE runs ADD COLUMN load_basis TEXT`,
+      `ALTER TABLE user_settings ADD COLUMN power_source_mode TEXT NOT NULL DEFAULT 'auto'`,
+      `ALTER TABLE user_settings ADD COLUMN manual_cp_source TEXT`,
+      `ALTER TABLE cp_settings ADD COLUMN manual_cp_source TEXT`,
+      // Only a Stryd pod gives a run this value, and the store holds no other sign of the source.
+      `UPDATE runs SET power_source = 'pod' WHERE stryd_cp_watts IS NOT NULL`,
     ],
   },
 ];

@@ -28,6 +28,16 @@ export {
 } from "./CriticalPower.ts";
 
 export {
+  chooseLoadBasis,
+  isOnActiveScale,
+  type LoadBasis,
+  type LoadCandidates,
+  type MeasuredPowerSource,
+  type PowerSourceMode,
+  type RunPowerSource,
+} from "./PowerSource.ts";
+
+export {
   computeFitnessSeries,
   decayFactor,
   FATIGUE_DAYS,

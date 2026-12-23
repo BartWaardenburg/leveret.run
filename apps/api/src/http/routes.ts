@@ -526,6 +526,7 @@ const buildWatchRecordInput = (
     averageCadenceSpm: summarized.averageCadenceSpm,
     elevationGainM: summarized.elevationGainM,
     strydCpWatts: null,
+    powerSource: decoded.header.powerSource,
     signature64: summarized.signature64,
     bestPowers: summarized.bestPowers,
     bestEfforts,
@@ -646,6 +647,7 @@ const ingestParsedRun = (
       averageCadenceSpm: parsed.averageCadenceSpm,
       elevationGainM: parsed.elevationGainM,
       strydCpWatts: options.strydCpWatts,
+      powerSource: parsed.powerSource,
       signature64: parsed.signature64,
       bestPowers: parsed.bestPowers,
       decouplingPct: steady?.decouplingPct ?? null,
@@ -1494,6 +1496,7 @@ export const makeApiRoutes = (
           ...(report.latestWPrimeJoules === null
             ? {}
             : { latestWPrimeJoules: report.latestWPrimeJoules }),
+          ...(report.powerSource === null ? {} : { powerSource: report.powerSource }),
           series: Arr.fromIterable(report.series),
           cpHistory: Arr.fromIterable(report.cpHistory),
           ...idsKey("unreadableIds", report.unreadableIds),

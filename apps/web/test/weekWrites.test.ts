@@ -365,8 +365,8 @@ describe("the done values", () => {
       weekTotals(weekDays(monday, sources), sources.today),
     );
     expect(Arr.map(totals, ({ doneLoad, plannedLoad }) => [doneLoad, plannedLoad])).toStrictEqual([
-      [null, 50.4],
-      [61, null],
+      [null, { value: 50.4, estimated: false }],
+      [{ value: 61, estimated: false }, null],
     ]);
     expect(Arr.map(totals, ({ doneMetres }) => doneMetres)).toStrictEqual([null, 12_345]);
   });

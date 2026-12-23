@@ -8,6 +8,8 @@
  * rows depend only on the stored runs and settings, and not on their order.
  */
 import { PredictionRefusal } from "@leveret/contract/Prediction";
+import { PowerSource } from "@leveret/contract/Recording";
+import { RunPowerSource } from "@leveret/contract/Runs";
 import type { GoalRace } from "@leveret/contract/Plan";
 import { CpMode } from "@leveret/contract/Settings";
 import { IsoDate } from "@leveret/contract/Workouts";
@@ -25,6 +27,7 @@ import {
   type PredictionHistory,
   predictionHistory,
 } from "@leveret/models/PredictionHistory";
+import { isOnActiveScale, type MeasuredPowerSource } from "@leveret/models/PowerSource";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -33,9 +36,11 @@ import * as Schema from "effect/Schema";
 import { effectiveCpWatts } from "../plan/effectiveCp.ts";
 import { addDays, localDateOf, StoredMoment } from "../time/localDate.ts";
 import { getPlan } from "./plan.ts";
+import { readActiveSource } from "./activeSource.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import { isRaceRun, RaceChoice } from "./raceMark.ts";
 import {
+  decodeRow,
   type PredictionSource,
   type SqlParam,
   type SqlRow,
@@ -47,7 +52,6 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import {
-  decodeRow,
   migrateStore,
   orLogged,
   readableList,
@@ -80,6 +84,7 @@ const RunRow = Schema.Struct({
   average_power_w: NullableFinite,
   average_speed_mps: NullableFinite,
   race_choice: Schema.NullOr(RaceChoice),
+  power_source: RunPowerSource,
 });
 
 const CurvePointRow = Schema.Struct({
@@ -98,6 +103,7 @@ const CpSettingRow = Schema.Struct({
   date: IsoDate,
   cp_mode: CpMode,
   manual_cp_watts: NullableFinite,
+  manual_cp_source: Schema.NullOr(PowerSource),
 });
 
 const CpSource = Schema.Literals(["manual", "fitted"]);
@@ -185,9 +191,15 @@ const groupByRun = <Row extends { readonly run_id: string }, Value>(
   return byRun;
 };
 
+/**
+ * The runs with their efforts. A run of the source that is not active gives
+ * no power curve to the fit. The scale of the critical power in use decides
+ * which average powers count, and each run gives its race times.
+ */
 const loadHistoryRuns = <R>(
   sql: UserStoreSql<R>,
   goalRace: GoalRace | null,
+  active: MeasuredPowerSource | null,
 ): Effect.Effect<ReadonlyArray<HistoryRun>, UserStoreError, R> =>
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
@@ -196,7 +208,7 @@ const loadHistoryRuns = <R>(
       "predictions.runs",
       yield* sql.exec(
         `SELECT id, started_at, local_date, duration_sec, distance_m, average_power_w,
-                average_speed_mps, race_choice
+                average_speed_mps, race_choice, power_source
          FROM runs`,
       ),
     );
@@ -217,6 +229,7 @@ const loadHistoryRuns = <R>(
       (row) => ({ distanceM: row.distance_m, seconds: row.elapsed_seconds }),
     );
     return Arr.map(runs, (row) => {
+      const isActive = isOnActiveScale(row.power_source, active);
       const date = runDayOf(row, settingsZone);
       return {
         id: row.id,
@@ -227,7 +240,8 @@ const loadHistoryRuns = <R>(
         averagePowerW: row.average_power_w,
         averageSpeedMps: row.average_speed_mps,
         isRace: isRaceRun({ choice: row.race_choice, date, distanceM: row.distance_m }, goalRace),
-        powerCurve: curves.get(row.id) ?? [],
+        powerSource: row.power_source,
+        powerCurve: isActive ? (curves.get(row.id) ?? []) : [],
         efforts: efforts.get(row.id) ?? [],
       };
     });
@@ -240,26 +254,35 @@ const readCpSettings = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredList<CpSetting>, UserStoreError, R> =>
   Effect.flatMap(
-    sql.exec("SELECT date, cp_mode, manual_cp_watts FROM cp_settings ORDER BY date ASC"),
+    sql.exec(
+      "SELECT date, cp_mode, manual_cp_watts, manual_cp_source FROM cp_settings ORDER BY date ASC",
+    ),
     (rows) =>
       readableList(rows, (row) => decodeRow(CpSettingRow, "predictions.cpSettings", row), "date"),
   );
 
 /** The critical power in use on a day: the setting of that day, or the fitted one before each setting. */
 const chooseCpFrom =
-  (settings: ReadonlyArray<CpSetting>) =>
+  (settings: ReadonlyArray<CpSetting>, active: MeasuredPowerSource | null) =>
   (date: string, fittedCpWatts: number | null): CpChoice | null => {
     const setting = Option.match(
       Arr.findLast(settings, (entry) => entry.date <= date),
       {
-        onNone: () => ({ cpMode: "auto" as const, manualCpWatts: null }),
-        onSome: (entry) => ({ cpMode: entry.cp_mode, manualCpWatts: entry.manual_cp_watts }),
+        onNone: () => ({ cpMode: "auto" as const, manualCpWatts: null, source: null }),
+        onSome: (entry) => ({
+          cpMode: entry.cp_mode,
+          manualCpWatts: entry.manual_cp_watts,
+          source: entry.manual_cp_source,
+        }),
       },
     );
     const watts = effectiveCpWatts(setting, fittedCpWatts);
-    return watts === null
-      ? null
-      : { watts, source: effectiveCpWatts(setting, null) === null ? "fitted" : "manual" };
+    if (watts === null) {
+      return null;
+    }
+    return effectiveCpWatts(setting, null) === null
+      ? { watts, source: "fitted", powerSource: active }
+      : { watts, source: "manual", powerSource: setting.source ?? active };
   };
 
 /**
@@ -392,12 +415,13 @@ const refreshPredictions = <R>(
     }
     const goalM = goalDistanceM(goalRace);
     const { items: settings } = yield* readCpSettings(sql);
+    const active = yield* readActiveSource(sql);
     const history = predictionHistory(
       {
-        runs: yield* loadHistoryRuns(sql, goalRace),
+        runs: yield* loadHistoryRuns(sql, goalRace, active),
         distancesM: Arr.dedupe([...STANDARD_DISTANCES_M, ...(goalM === null ? [] : [goalM])]),
         stateDates: Arr.map(settings, (entry) => entry.date),
-        chooseCp: chooseCpFrom(settings),
+        chooseCp: chooseCpFrom(settings, active),
         from,
         priorErrors: Arr.map(yield* readRaces(sql, from), (race) => ({
           date: race.date,

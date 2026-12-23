@@ -21,6 +21,7 @@ import { addDays, localDateOf } from "../time/localDate.ts";
 import { encodeJsonField } from "./entities.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import {
+  decodeRow,
   LATEST_SCHEMA_VERSION,
   PlanWriteError,
   type StoredPlan,
@@ -29,13 +30,7 @@ import {
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
-import {
-  advanceGoalRuns,
-  decodeRow,
-  incrementChangeSeq,
-  migrateStore,
-  readTimeZone,
-} from "./store.ts";
+import { advanceGoalRuns, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
 
 const NullableString = Schema.NullOr(Schema.String);
 

@@ -1,3 +1,4 @@
+import { PowerSource } from "@leveret/contract/Recording";
 import {
   CpMode,
   DEFAULT_ZONE_BOUNDARIES_PCT,
@@ -16,6 +17,7 @@ import { numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import { GetSettings, LeveretClient, SettingsTag } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
+import { POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { CHANGED_ELSEWHERE, send, writerOf } from "../../write.ts";
 import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
 import { ariaFlag } from "../../view.ts";
@@ -520,6 +522,7 @@ const cpPanel = (
   mode: CpMode,
   effective: EffectiveCp | null,
   manualText: string,
+  manualSource: PowerSource | null,
 ) =>
   h.div.class("rr-set-cp").children(
     h.div
@@ -528,7 +531,13 @@ const cpPanel = (
         h.span.class("rr-set-cp-label").children(cpSourceText(effective?.source ?? null)),
         h.span
           .class("rr-set-cp-value")
-          .children(h.b(effective === null ? "-" : numberText(effective.watts)), h.span("W")),
+          .children(
+            h.b(effective === null ? "-" : numberText(effective.watts)),
+            h.span("W"),
+            effective?.source !== "manual" || manualSource === null
+              ? null
+              : h.span.class("rr-set-cp-source").children(POWER_SOURCE_NAMES[manualSource]),
+          ),
       ),
     h.div.class("rr-set-cp-controls").children(
       segmented(
@@ -650,6 +659,7 @@ export const ZonesEditor = Html.component({
     userId: Schema.String,
     cpMode: CpMode,
     manualCpWatts: Schema.NullOr(Schema.Finite),
+    manualCpSource: Schema.NullOr(PowerSource),
     fittedCp: Schema.NullOr(Schema.Finite),
     boundaries: Boundaries,
     /** The number of the settings that hold these values. */
@@ -814,7 +824,7 @@ export const ZonesEditor = Html.component({
           h.div
             .class("rr-set-card-head")
             .children(settingsTitle(h, "Power zones"), unitChoice(h, model.unit, cp)),
-          cpPanel(h, mode, effective, manualText),
+          cpPanel(h, mode, effective, manualText, h.props.manualCpSource),
           notice(h, "alert", model.cpFailure),
           h.form
             .class("rr-set-zones")

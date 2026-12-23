@@ -1,5 +1,6 @@
 import type { PredictionDocument } from "@leveret/contract/Prediction";
 import type { DistanceRecords, RecordsDocument } from "@leveret/contract/Records";
+import type { PowerSource } from "@leveret/contract/Recording";
 import type { FitnessDailyPoint, FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
@@ -16,7 +17,7 @@ import { Html } from "effect/ui/html";
 import { clockSubscription } from "../clock.ts";
 import { compareTable } from "../compareTable.ts";
 import { effectiveCp } from "../criticalPower.ts";
-import { dayIn, timeZoneOf } from "../days.ts";
+import { dayIn, runDay, timeZoneOf } from "../days.ts";
 import { clockText, finite, numberText } from "../format.ts";
 import {
   GetFitness,
@@ -32,7 +33,12 @@ import {
 } from "../leveret.ts";
 import { mainPrediction, predictionGap, raceName } from "../prediction.ts";
 import { AppRoute } from "../routes.ts";
-import { effortEligibility } from "../runStats.ts";
+import {
+  effortEligibility,
+  isEstimatedLoad,
+  onActiveScale,
+  POWER_SOURCE_NAMES,
+} from "../runStats.ts";
 import {
   ariaFlag,
   loading,
@@ -40,6 +46,7 @@ import {
   pageHeading,
   readFailure,
   unreadableNotice,
+  valueText,
 } from "../view.ts";
 import {
   cpHistoryCard,
@@ -304,6 +311,8 @@ interface Hero {
   readonly label: string;
   readonly value: string;
   readonly unit: string | null;
+  /** The power source beside the value. */
+  readonly source: string | null;
   readonly detail: { readonly text: string; readonly tone: Tone } | null;
   /** The runs with a critical power that the server could not read. */
   readonly unreadableIds?: ReadonlyArray<string> | undefined;
@@ -329,6 +338,9 @@ const heroCell = <M>(h: Html.H<M>, hero: Hero) =>
             .children(
               h.span.class("rr-fit-hero-value").children(hero.value),
               hero.unit === null ? null : h.span.class("rr-fit-hero-unit").children(hero.unit),
+              hero.source === null
+                ? null
+                : h.span.class("rr-fit-hero-source").children(hero.source),
             ),
           hero.detail === null
             ? null
@@ -375,7 +387,9 @@ const heroCard = <M>(
   days: ReadonlyArray<FitnessDailyPoint>,
   active: { readonly watts: number; readonly source: "manual" | "fitted" } | null,
   newest: CpRow | null,
+  manualSource: PowerSource | undefined,
 ) => {
+  const cpSource = active?.source === "manual" ? manualSource : value.powerSource;
   const daily = (pick: (point: FitnessDailyPoint) => number): ReadonlyArray<SparkPoint> =>
     sparkPoints(Arr.filter(Arr.map(days, pick), (item) => Number.isFinite(item)));
   const heroes: ReadonlyArray<Hero> = [
@@ -384,6 +398,7 @@ const heroCard = <M>(
       label: "Critical power",
       value: active === null ? "-" : numberText(active.watts),
       unit: active === null ? null : "W",
+      source: active === null || cpSource === undefined ? null : POWER_SOURCE_NAMES[cpSource],
       detail: active === null ? null : cpHeroDetail(active.source, newest),
       unreadableIds: value.unreadableCpIds,
       spark: cpSparkPoints(cpByDay(days, value.cpHistory)),
@@ -394,6 +409,7 @@ const heroCard = <M>(
       label: "Fitness",
       value: wholeText(latestOf(value.series, (point) => point.fitness)),
       unit: null,
+      source: null,
       detail: dailyDetail(
         sevenDayChange(value.series, (point) => point.fitness),
         "up",
@@ -406,6 +422,7 @@ const heroCard = <M>(
       label: "Fatigue",
       value: wholeText(latestOf(value.series, (point) => point.fatigue)),
       unit: null,
+      source: null,
       detail: dailyDetail(
         sevenDayChange(value.series, (point) => point.fatigue),
         "load",
@@ -418,6 +435,7 @@ const heroCard = <M>(
       label: "Form",
       value: wholeText(latestOf(value.series, (point) => point.form)),
       unit: null,
+      source: null,
       detail: dailyDetail(
         sevenDayChange(value.series, (point) => point.form),
         "neutral",
@@ -503,38 +521,42 @@ const loadCard = <M>(
 };
 
 /** The daily values of the chart period, newest first, as a table for assistive technology. */
-const dailyTable = <M>(h: Html.H<M>, days: ReadonlyArray<FitnessDailyPoint>) => {
+const dailyTable = <M>(
+  h: Html.H<M>,
+  days: ReadonlyArray<FitnessDailyPoint>,
+  runs: ReadonlyArray<RunSummary>,
+) => {
+  const estimatedDays = new Set(Arr.map(Arr.filter(runs, isEstimatedLoad), runDay));
   const recent = Arr.reverse(days);
   return recent.length === 0
     ? null
-    : h.div
-        .class("rr-visually-hidden")
-        .children(
-          h.table
-            .attr("aria-label", "Fitness, fatigue and form")
-            .children(
-              h.thead(
-                h.tr(
-                  Arr.map(["Date", "Load", "Fitness", "Fatigue", "Form"], (label) =>
-                    h.th.key(label).attr("scope", "col").children(label),
-                  ),
-                ),
-              ),
-              h.tbody(
-                Arr.map(recent, (point) =>
-                  h.tr
-                    .key(point.date)
-                    .children(
-                      h.td(point.date),
-                      h.td(numberText(point.load, 1)),
-                      h.td(numberText(point.fitness, 1)),
-                      h.td(numberText(point.fatigue, 1)),
-                      h.td(numberText(point.form, 1)),
-                    ),
-                ),
+    : h.div.class("rr-visually-hidden").children(
+        h.table.attr("aria-label", "Fitness, fatigue and form").children(
+          h.thead(
+            h.tr(
+              Arr.map(["Date", "Load", "Fitness", "Fatigue", "Form"], (label) =>
+                h.th.key(label).attr("scope", "col").children(label),
               ),
             ),
-        );
+          ),
+          h.tbody(
+            Arr.map(recent, (point) =>
+              h.tr.key(point.date).children(
+                h.td(point.date),
+                h.td(
+                  valueText(h, {
+                    text: numberText(point.load, 1),
+                    estimated: estimatedDays.has(point.date),
+                  }),
+                ),
+                h.td(numberText(point.fitness, 1)),
+                h.td(numberText(point.fatigue, 1)),
+                h.td(numberText(point.form, 1)),
+              ),
+            ),
+          ),
+        ),
+      );
 };
 
 /** The state of the page around the report: the scopes, the settings and the clock. */
@@ -608,21 +630,22 @@ const report = (
   state: FitnessState,
 ) => {
   const cp = finite(value.latestCpWatts);
-  const rows = reportCpRows(value.cpHistory, runs, cp);
+  const powerRuns = onActiveScale(runs, value.powerSource);
+  const rows = reportCpRows(value.cpHistory, powerRuns, cp);
   const newestRow = newestFitted(rows);
   const newestRun = Arr.reduce(runs, 0, (latest, run) => Math.max(latest, run.startedAt));
-  const checks = effortEligibility(runs, newestRun);
-  const efforts = newestEfforts(runs, newestRow);
+  const checks = effortEligibility(powerRuns, newestRun);
+  const efforts = newestEfforts(powerRuns, newestRow);
   const days = windowDays(value.series, state.range);
   const pd = cp === null ? null : powerDuration(rows);
   const active = effectiveCp(state.settings, cp);
   return h.div
     .class("rr-fit-body")
     .children(
-      heroCard(h, value, days, active, newestRow),
+      heroCard(h, value, days, active, newestRow, state.settings?.manualCpSource),
       unreadableNotice(h, "run", value.unreadableIds),
       days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
-      dailyTable(h, days),
+      dailyTable(h, days, runs),
       h.div
         .class("rr-fit-row")
         .children(

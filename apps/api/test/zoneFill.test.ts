@@ -159,6 +159,23 @@ describe("the zone of the runs from before migration 10", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("lists no run for a critical power of the other source", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* updateSettings(sql, { powerSourceMode: "pod" });
+      const runs = [
+        runInput("pod", "2026-09-10T10:00:00Z", { powerSource: "pod", bestPowers: curveOf(270) }),
+        runInput("watch", "2026-09-11T10:00:00Z", {
+          powerSource: "watch",
+          bestPowers: curveOf(330),
+        }),
+      ];
+      yield* Effect.forEach(runs, (run) => recordRun(sql, run));
+      yield* sql.exec("UPDATE runs SET time_zone = NULL, local_date = NULL");
+      expect((yield* listZoneFillRuns(sql, AMSTERDAM)).runs).toEqual([]);
+    }),
+  );
+
   it.effect("takes no new run into a later fill", () =>
     Effect.gen(function* () {
       const sql = yield* openLegacyStore;

@@ -63,7 +63,7 @@ describe("the telemetry ribbon", () => {
       weekTime: "1h 30m",
       cp: "305 W",
       weekRuns: "2",
-      weekLoad: "62",
+      weekLoad: { text: "62", estimated: false },
       form: "\u22127",
       lastRun: "16 Dec 2026",
     });
@@ -71,7 +71,21 @@ describe("the telemetry ribbon", () => {
 
   it("counts the load of a run in the same window as its distance", () => {
     const readouts = ribbonReadouts([runAt(0, 6.75, 10_000, 3600, 90)], fitness, null, NOW);
-    expect([readouts.weekDistance, readouts.weekLoad]).toStrictEqual(["10.0 km", "90"]);
+    expect([readouts.weekDistance, readouts.weekLoad]).toStrictEqual([
+      "10.0 km",
+      { text: "90", estimated: false },
+    ]);
+  });
+
+  it("marks the sum of the loads when one of them is an estimate", () => {
+    const runs = [
+      runAt(0, 1, 10_000, 3600, 30),
+      { ...runAt(1, 2, 5_000, 1800, 32), loadBasis: "other-source" as const },
+    ];
+    expect(ribbonReadouts(runs, fitness, null, NOW).weekLoad).toStrictEqual({
+      text: "62",
+      estimated: true,
+    });
   });
 
   it("decays the form of the newest day to today after rest days", () => {
@@ -89,7 +103,7 @@ describe("the telemetry ribbon", () => {
     expect([
       readouts.weekDistance,
       readouts.weekRuns,
-      readouts.weekLoad,
+      readouts.weekLoad.text,
       readouts.cp,
     ]).toStrictEqual(["-", "-", "-", "-"]);
   });

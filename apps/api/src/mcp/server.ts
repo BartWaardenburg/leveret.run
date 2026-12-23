@@ -112,6 +112,7 @@ const runRow = (run: StoredRun): Readonly<Record<string, unknown>> => ({
   averageSpeedMps: run.averageSpeedMps,
   elevationGainM: run.elevationGainM,
   load: run.load,
+  loadBasis: run.loadBasis,
   weather: run.weather,
 });
 
@@ -120,7 +121,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     name: "list_runs",
     title: "List runs",
     description:
-      "Lists the most recent runs, newest first, with distance, duration, power, and load.",
+      "Lists the most recent runs, newest first, with distance, duration, power, and load. A loadBasis of other-source means an estimated load.",
     scopes: ["read_runs"],
     inputSchema: {
       type: "object",
@@ -179,6 +180,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
             ...(report.latestWPrimeJoules === null
               ? {}
               : { latestWPrimeJoules: report.latestWPrimeJoules }),
+            ...(report.powerSource === null ? {} : { powerSource: report.powerSource }),
             series: Arr.takeRight(Arr.fromIterable(report.series), 42),
             cpHistory: Arr.takeRight(Arr.fromIterable(report.cpHistory), 20),
             ...idsKey("unreadableIds", report.unreadableIds),

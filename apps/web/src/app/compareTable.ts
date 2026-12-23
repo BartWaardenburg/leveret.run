@@ -5,13 +5,14 @@
  */
 import * as Arr from "effect/Array";
 import type { Html } from "effect/ui/html";
+import { type ValueText, valueText } from "./view.ts";
 
 /** One row: its name, an optional note after the name, and one text per value column. */
 interface CompareRow {
   readonly key: string;
   readonly name: string;
   readonly note?: string | undefined;
-  readonly cells: ReadonlyArray<string>;
+  readonly cells: ReadonlyArray<string | ValueText>;
   /** The state of the row, for its style. */
   readonly tone?: string | undefined;
 }
@@ -40,7 +41,7 @@ const compareRow = <M>(h: Html.H<M>, row: CompareRow, strong: CompareTable["stro
         h.td
           .key(String(index))
           .attr("data-strong", Arr.contains(strong, index) ? "true" : undefined)
-          .children(cell),
+          .children(typeof cell === "string" ? cell : valueText(h, cell)),
       ),
     );
 

@@ -13,13 +13,13 @@ import * as Str from "effect/String";
 import { runDay } from "../../days.ts";
 import { finite, runTitle } from "../../format.ts";
 import { addDays, dateMillis, mondayOf } from "../../plan.ts";
-import type { RunLoad } from "../../runStats.ts";
+import { type RunLoad, sumLoads } from "../../runStats.ts";
 import type { DayRange } from "./scheduleFields.ts";
 
 /** A distance in metres and a load. A missing value is `null`. */
 interface Volume {
   readonly metres: number | null;
-  readonly load: number | null;
+  readonly load: RunLoad | null;
 }
 
 /** One run of a day: a scheduled run, a recorded run, or both when the plan is done. */
@@ -74,11 +74,12 @@ export const mondayOfDay = (day: string): string => mondayOf(dateMillis(day) ?? 
 /** The distance and the load of a recorded run. */
 const doneVolume = (run: RunSummary, loads: WeekSources["loads"]): Volume => ({
   metres: finite(run.distanceM),
-  load: loads.get(run.id)?.value ?? null,
+  load: loads.get(run.id) ?? null,
 });
 
 /** The entry of a scheduled run, with its recorded run when it is done. */
 const scheduledEntry = (run: ScheduledRun, sources: WeekSources): WeekEntry => {
+  const { distanceM, load } = run.totals;
   const recorded = Option.getOrNull(Arr.findFirst(sources.runs, ({ id }) => id === run.runId));
   const route = Option.getOrNull(Arr.findFirst(sources.routes, ({ id }) => id === run.routeId));
   return {
@@ -88,7 +89,10 @@ const scheduledEntry = (run: ScheduledRun, sources: WeekSources): WeekEntry => {
     family: run.workout.family,
     workout: run.workout,
     routeName: route?.name ?? null,
-    planned: { metres: run.totals.distanceM ?? null, load: run.totals.load ?? null },
+    planned: {
+      metres: distanceM ?? null,
+      load: load === undefined ? null : { value: load, estimated: false },
+    },
     done: recorded === null ? null : doneVolume(recorded, sources.loads),
     runId: run.runId ?? null,
     scheduled: run.status === "done" ? null : run,
@@ -151,7 +155,7 @@ export const weekDays = (monday: string, sources: WeekSources): ReadonlyArray<We
       ],
       done: {
         metres: sumOf(Arr.map(done, ({ metres }) => metres)),
-        load: sumOf(Arr.map(done, ({ load }) => load)),
+        load: sumLoads(Arr.map(done, ({ load }) => load)),
       },
       link: linkOf(planned, recorded),
     };
@@ -168,10 +172,10 @@ const sumOf = (values: ReadonlyArray<number | null | undefined>): number | null 
 export interface WeekTotals {
   readonly plannedMetres: number | null;
   readonly doneMetres: number | null;
-  readonly plannedLoad: number | null;
-  readonly doneLoad: number | null;
+  readonly plannedLoad: RunLoad | null;
+  readonly doneLoad: RunLoad | null;
   /** The load of the runs of the week and of the plans that are still to come. */
-  readonly expectedLoad: number | null;
+  readonly expectedLoad: RunLoad | null;
 }
 
 /** The sums of a week. A skipped run counts for nothing, and a missed plan is not expected any more. */
@@ -180,14 +184,14 @@ export const weekTotals = (days: ReadonlyArray<WeekDay>, today: string): WeekTot
     Arr.flatMap(days, ({ date, entries }) => Arr.map(entries, (entry) => ({ date, entry }))),
     ({ entry }) => entry.state !== "skipped",
   );
-  const doneLoad = sumOf(Arr.map(days, ({ done }) => done.load));
+  const doneLoad = sumLoads(Arr.map(days, ({ done }) => done.load));
   const ahead = Arr.filter(kept, ({ date, entry }) => entry.state === "planned" && date >= today);
   return {
     plannedMetres: sumOf(Arr.map(kept, ({ entry }) => entry.planned?.metres)),
     doneMetres: sumOf(Arr.map(days, ({ done }) => done.metres)),
-    plannedLoad: sumOf(Arr.map(kept, ({ entry }) => entry.planned?.load)),
+    plannedLoad: sumLoads(Arr.map(kept, ({ entry }) => entry.planned?.load)),
     doneLoad,
-    expectedLoad: sumOf([doneLoad, ...Arr.map(ahead, ({ entry }) => entry.planned?.load)]),
+    expectedLoad: sumLoads([doneLoad, ...Arr.map(ahead, ({ entry }) => entry.planned?.load)]),
   };
 };
 

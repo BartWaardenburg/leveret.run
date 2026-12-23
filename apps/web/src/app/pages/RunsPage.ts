@@ -57,9 +57,11 @@ import {
   type RunFilter,
   type RunLoad,
   runLoads,
+  sumLoads,
   type RunWeek,
   SURFACE_NAMES,
   shoeName,
+  onActiveScale,
 } from "../runStats.ts";
 import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
 import {
@@ -70,6 +72,7 @@ import {
   pageHeading,
   readFailure,
   unreadableNotice,
+  valueText,
 } from "../view.ts";
 
 /** The size and the number of bars of the run signature in a row, as in the run row of the Paper design. */
@@ -150,7 +153,7 @@ const listContext = (
     : {
         incompleteIds: document.incompleteIds ?? [],
         loads: runLoads(document.runs, fitness === null ? [] : fitness.series),
-        bests: bestEfforts(document.runs),
+        bests: bestEfforts(onActiveScale(document.runs, fitness?.powerSource)),
         cpByRun: new Map(
           Arr.map(
             fitness === null ? [] : fitness.cpHistory,
@@ -210,16 +213,11 @@ const narrowStat = <M>(h: Html.H<M>, key: string, name: string, value: string, u
       unit === "" ? null : h.small(unit),
     );
 
-/**
- * The text of a load. An estimated load starts with `~`, and assistive
- * technology reads "estimated" before it.
- */
+/** The text of a load, with the mark of an estimate. */
 const loadText = <M>(h: Html.H<M>, load: RunLoad | null) =>
   load === null
     ? [MISSING]
-    : load.estimated
-      ? [h.span.class("rr-visually-hidden").children("estimated "), `~${numberText(load.value)}`]
-      : [numberText(load.value)];
+    : valueText(h, { text: numberText(load.value), estimated: load.estimated });
 
 /**
  * One run as a row of a week card: the day, the title, the family, the run
@@ -359,11 +357,7 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: num
   const count = week.runs.length;
   const distance = Arr.reduce(week.runs, 0, (sum, run) => sum + (finite(run.distanceM) ?? 0));
   const seconds = Arr.reduce(week.runs, 0, (sum, run) => sum + Math.max(0, run.durationSec));
-  const loads = Arr.filter(
-    Arr.map(week.runs, (run) => context.loads.get(run.id) ?? null),
-    (value): value is RunLoad => value !== null,
-  );
-  const load = loads.length === 0 ? null : Arr.reduce(loads, 0, (sum, value) => sum + value.value);
+  const load = sumLoads(Arr.map(week.runs, (run) => context.loads.get(run.id)));
   return h.div
     .class("rr-week-head")
     .children(
@@ -378,7 +372,7 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: num
           h.b(distanceText(distance, context.unit, 1)),
           " ",
           h.b(hoursText(seconds)),
-          load === null ? null : [" ", h.span(`Load ${numberText(load)}`)],
+          load === null ? null : [" ", h.span("Load ", loadText(h, load))],
         ),
     );
 };

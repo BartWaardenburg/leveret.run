@@ -50,11 +50,75 @@ Each stored result names the model version. A new version computes the history a
 Rules:
 
 - A planned run has its structure from the plan. The detection runs only for a run without a plan.
-- Critical power, load and prediction exist per power source (see 0005).
+- Critical power, load and prediction use the runs of one power source (see "The power source").
 - The names in the interface are neutral: load, fitness, fatigue, form. "TSS", "NP" and "IF" are registered marks of TrainingPeaks (verified, <https://www.trainingpeaks.com/about-us/>).
 - The prediction is a range, not one time. From 5 own races on, the range comes from the errors of the model on those races. Before that, it comes from a published error share (see "The prediction").
 - "What the target time needs" is the same model in reverse: the critical power that gives the target time at the current power-to-speed relation.
 - Temperature changes the prediction by a stated percent per degree outside a best range. The research found 0.3 to 0.4% per degree in a source that Stryd cites (verified citation, not the paper). This correction starts as "off" until a back-test on the owner's runs supports it.
+
+### The power source
+
+A foot pod and a watch do not give the same watts for the same run (see 0005). A fit over both mixes two scales.
+
+`runs.power_source` holds the source of each run:
+
+- A watch recording names `pod` or `watch` in its header.
+- A FIT file is `pod` only when a device or a field gives the stored power: a Stryd app made the file, the file names a power meter, or a pod wrote that power into its developer field.
+- Each other file is `unknown`. The name of the watch that made the file does not count, because a pod can give the power of that file. A Stryd pod that is only a speed sensor does not count either, because the watch can give the power.
+- A Stryd critical power that comes with an import does not change the source. The file can hold the power of the watch.
+- The runner can change the source of a run.
+
+One source is active. `user_settings.power_source_mode` holds `pod`, `watch` or `auto`. With `auto`, the runs decide, by this rule:
+
+1. The window is 42 days up to and with a day with a run. Only a run with power and a known source counts.
+2. The first source with the most runs in the window, 5 or more, and a critical power becomes active.
+3. Another source replaces it on a day when that source has 5 runs or more, at least 2 more than the active source, and a critical power.
+4. When no source did this yet, the last day decides: the source with a critical power, then the most runs, then the newest run.
+
+Reasons and limits:
+
+- The rule reads the stored runs only, and not the clock or an earlier result. So each order of the imports gives the same source.
+- One run cannot replace the active source. A runner who uses two devices in turn has at most 1 run more of a source in each window, so the source stays.
+- A source without a critical power does not replace a source with one.
+- A critical power from easy runs only is too low. It counts only when the other source has no better one. It comes from easy runs only when half or more of the runs of the source in the window have an average power of 90 % of it or more. That is the share of a marathon in the race table, and nobody races in half of the runs.
+- This check has a limit. Some easy runs with one steady run can pass, and then the critical power is somewhat low.
+- After a change of device at an equal number of runs per week, the new source becomes active after about 3 weeks. The runner can choose it in the settings at once.
+- The search starts at the newest day and stops at the first day that decides, so a long history costs little.
+- A run with a value that does not read does not count, so it can change the active source. `GET /fitness` names that run in `unreadableIds`.
+
+The effect of the active source:
+
+- Critical power, the power curve, the zones, the targets and the prediction use the runs of the active source and the runs with source `unknown`.
+- A run is left out only when its source is known and different. So a runner keeps an imported history after the first watch run.
+- The race times of each run count for the prediction, because a time has no power scale.
+
+Each run keeps a load, because fitness counts all training. The generation of a plan reads the same loads. `runs.load_basis` names what the load comes from. The first value that exists gives the load:
+
+| `load_basis` | Critical power of the load | Why in this place |
+|---|---|---|
+| `critical-power` | The fit on the scale of the run. For a run of the other source, only the runs of that source count. | Power and critical power have one scale, so the load is comparable. |
+| `stryd` | The Stryd critical power of the run, for a run that is not from a watch | One scale, but another method |
+| `other-source` | The fit of the other source, or the Stryd critical power for a watch run | The scales differ, so the load is an estimate. It keeps the hard and the easy parts of the run. An error of 10 % in critical power gives an error of about 20 % in the load. |
+| `average-power` | The average power of the run | The load does not show how hard the run was. |
+| `duration` | None. One minute gives 1. | The run has no power, or its power gives a load of 0. |
+
+Heart rate is not a basis. Leveret has no load model for heart rate, and it does not know the threshold heart rate of the runner.
+
+Rules for a change:
+
+- An import, a trim, a delete, a change of a source and a change of the setting give the values of a full computation, in each order.
+- A write that keeps the active source computes the runs whose window of 90 days holds the changed day. A write that changes it computes each run again, and makes all predictions old.
+- `change_seq` of a run changes only when its critical power, its load or the basis of its load changes. An open edit of the title or the effort then gets a 409. The client reads the run again and saves, because the load is not a field of the edit (see 0006).
+- A full computation for 1 500 runs took about 0.25 to 0.35 seconds on a development machine with an SQLite database in memory (measured 2026-12-22, 3 repeats). The time on the platform is not measured.
+- Migration 14 marks a run with a Stryd critical power as `pod`, and each other run as `unknown`. It reads no file. The old watch recordings also become `unknown`, because the store did not keep their header value.
+
+A manual critical power also has a source, in `user_settings.manual_cp_source` and for each day in `cp_settings.manual_cp_source`:
+
+- The client can send it. Without it, a new value gets the active source at the save. The same value sent again keeps its source.
+- The targets use the manual value in manual mode for each source, because the runner chose it.
+- The prediction reads the relation of power to speed from the runs of the source of the manual value, and from the runs with source `unknown`.
+- The load of a run does not use the manual value. It uses the fit on the scale of the run.
+- Migration 14 gives an existing manual value the active source.
 
 ### The prediction
 

@@ -1187,25 +1187,31 @@ extension Components {
             public var cpMode: Components.Schemas.CpMode
             /// - Remark: Generated from `#/components/schemas/ExportedCriticalPowerSetting/manualCpWatts`.
             public var manualCpWatts: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/ExportedCriticalPowerSetting/manualCpSource`.
+            public var manualCpSource: Components.Schemas.PowerSource?
             /// Creates a new `ExportedCriticalPowerSetting`.
             ///
             /// - Parameters:
             ///   - date:
             ///   - cpMode:
             ///   - manualCpWatts:
+            ///   - manualCpSource:
             public init(
                 date: Swift.String,
                 cpMode: Components.Schemas.CpMode,
-                manualCpWatts: Swift.Double? = nil
+                manualCpWatts: Swift.Double? = nil,
+                manualCpSource: Components.Schemas.PowerSource? = nil
             ) {
                 self.date = date
                 self.cpMode = cpMode
                 self.manualCpWatts = manualCpWatts
+                self.manualCpSource = manualCpSource
             }
             public enum CodingKeys: String, CodingKey {
                 case date
                 case cpMode
                 case manualCpWatts
+                case manualCpSource
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -1221,12 +1227,22 @@ extension Components {
                     Swift.Double.self,
                     forKey: .manualCpWatts
                 )
+                self.manualCpSource = try container.decodeIfPresent(
+                    Components.Schemas.PowerSource.self,
+                    forKey: .manualCpSource
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "date",
                     "cpMode",
-                    "manualCpWatts"
+                    "manualCpWatts",
+                    "manualCpSource"
                 ])
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/PowerSource`.
+        @frozen public enum PowerSource: String, Codable, Hashable, Sendable, CaseIterable {
+            case pod = "pod"
+            case watch = "watch"
         }
         /// - Remark: Generated from `#/components/schemas/CpMode`.
         @frozen public enum CpMode: String, Codable, Hashable, Sendable, CaseIterable {
@@ -2699,6 +2715,10 @@ extension Components {
             public var strydCpWatts: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/ExportedRun/load`.
             public var load: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/ExportedRun/loadBasis`.
+            public var loadBasis: Components.Schemas.RunLoadBasis?
+            /// - Remark: Generated from `#/components/schemas/ExportedRun/powerSource`.
+            public var powerSource: Components.Schemas.RunPowerSource?
             /// - Remark: Generated from `#/components/schemas/ExportedRun/family`.
             public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/ExportedRun/title`.
@@ -2770,6 +2790,8 @@ extension Components {
             ///   - elevationGainM:
             ///   - strydCpWatts:
             ///   - load:
+            ///   - loadBasis:
+            ///   - powerSource:
             ///   - family:
             ///   - title:
             ///   - shoeId:
@@ -2810,6 +2832,8 @@ extension Components {
                 elevationGainM: Swift.Double? = nil,
                 strydCpWatts: Swift.Double? = nil,
                 load: Swift.Double? = nil,
+                loadBasis: Components.Schemas.RunLoadBasis? = nil,
+                powerSource: Components.Schemas.RunPowerSource? = nil,
                 family: Components.Schemas.WorkoutFamily? = nil,
                 title: Swift.String? = nil,
                 shoeId: Swift.String? = nil,
@@ -2850,6 +2874,8 @@ extension Components {
                 self.elevationGainM = elevationGainM
                 self.strydCpWatts = strydCpWatts
                 self.load = load
+                self.loadBasis = loadBasis
+                self.powerSource = powerSource
                 self.family = family
                 self.title = title
                 self.shoeId = shoeId
@@ -2891,6 +2917,8 @@ extension Components {
                 case elevationGainM
                 case strydCpWatts
                 case load
+                case loadBasis
+                case powerSource
                 case family
                 case title
                 case shoeId
@@ -2977,6 +3005,14 @@ extension Components {
                 self.load = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .load
+                )
+                self.loadBasis = try container.decodeIfPresent(
+                    Components.Schemas.RunLoadBasis.self,
+                    forKey: .loadBasis
+                )
+                self.powerSource = try container.decodeIfPresent(
+                    Components.Schemas.RunPowerSource.self,
+                    forKey: .powerSource
                 )
                 self.family = try container.decodeIfPresent(
                     Components.Schemas.WorkoutFamily.self,
@@ -3090,6 +3126,8 @@ extension Components {
                     "elevationGainM",
                     "strydCpWatts",
                     "load",
+                    "loadBasis",
+                    "powerSource",
                     "family",
                     "title",
                     "shoeId",
@@ -3856,6 +3894,20 @@ extension Components {
             case track = "track"
             case treadmill = "treadmill"
             case mixed = "mixed"
+        }
+        /// - Remark: Generated from `#/components/schemas/RunPowerSource`.
+        @frozen public enum RunPowerSource: String, Codable, Hashable, Sendable, CaseIterable {
+            case pod = "pod"
+            case watch = "watch"
+            case unknown = "unknown"
+        }
+        /// - Remark: Generated from `#/components/schemas/RunLoadBasis`.
+        @frozen public enum RunLoadBasis: String, Codable, Hashable, Sendable, CaseIterable {
+            case criticalPower = "critical-power"
+            case stryd = "stryd"
+            case otherSource = "other-source"
+            case averagePower = "average-power"
+            case duration = "duration"
         }
         /// - Remark: Generated from `#/components/schemas/ExportedPlan`.
         public struct ExportedPlan: Codable, Hashable, Sendable {
@@ -5398,6 +5450,10 @@ extension Components {
             public var cpMode: Components.Schemas.CpMode
             /// - Remark: Generated from `#/components/schemas/UserSettings/manualCpWatts`.
             public var manualCpWatts: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/UserSettings/manualCpSource`.
+            public var manualCpSource: Components.Schemas.PowerSource?
+            /// - Remark: Generated from `#/components/schemas/UserSettings/powerSourceMode`.
+            public var powerSourceMode: Components.Schemas.PowerSourceMode?
             /// - Remark: Generated from `#/components/schemas/UserSettings/timeZone`.
             public var timeZone: Swift.String
             /// - Remark: Generated from `#/components/schemas/UserSettings/zoneBoundariesPct`.
@@ -5414,6 +5470,8 @@ extension Components {
             ///   - autoPauseEasy:
             ///   - cpMode:
             ///   - manualCpWatts:
+            ///   - manualCpSource:
+            ///   - powerSourceMode:
             ///   - timeZone:
             ///   - zoneBoundariesPct:
             ///   - changeSeq:
@@ -5425,6 +5483,8 @@ extension Components {
                 autoPauseEasy: Swift.Bool,
                 cpMode: Components.Schemas.CpMode,
                 manualCpWatts: Swift.Double? = nil,
+                manualCpSource: Components.Schemas.PowerSource? = nil,
+                powerSourceMode: Components.Schemas.PowerSourceMode? = nil,
                 timeZone: Swift.String,
                 zoneBoundariesPct: [Swift.Double],
                 changeSeq: Swift.Int
@@ -5436,6 +5496,8 @@ extension Components {
                 self.autoPauseEasy = autoPauseEasy
                 self.cpMode = cpMode
                 self.manualCpWatts = manualCpWatts
+                self.manualCpSource = manualCpSource
+                self.powerSourceMode = powerSourceMode
                 self.timeZone = timeZone
                 self.zoneBoundariesPct = zoneBoundariesPct
                 self.changeSeq = changeSeq
@@ -5448,6 +5510,8 @@ extension Components {
                 case autoPauseEasy
                 case cpMode
                 case manualCpWatts
+                case manualCpSource
+                case powerSourceMode
                 case timeZone
                 case zoneBoundariesPct
                 case changeSeq
@@ -5482,6 +5546,14 @@ extension Components {
                     Swift.Double.self,
                     forKey: .manualCpWatts
                 )
+                self.manualCpSource = try container.decodeIfPresent(
+                    Components.Schemas.PowerSource.self,
+                    forKey: .manualCpSource
+                )
+                self.powerSourceMode = try container.decodeIfPresent(
+                    Components.Schemas.PowerSourceMode.self,
+                    forKey: .powerSourceMode
+                )
                 self.timeZone = try container.decode(
                     Swift.String.self,
                     forKey: .timeZone
@@ -5502,11 +5574,19 @@ extension Components {
                     "autoPauseEasy",
                     "cpMode",
                     "manualCpWatts",
+                    "manualCpSource",
+                    "powerSourceMode",
                     "timeZone",
                     "zoneBoundariesPct",
                     "changeSeq"
                 ])
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/PowerSourceMode`.
+        @frozen public enum PowerSourceMode: String, Codable, Hashable, Sendable, CaseIterable {
+            case auto = "auto"
+            case pod = "pod"
+            case watch = "watch"
         }
         /// - Remark: Generated from `#/components/schemas/PowerSmoothingSec`.
         public typealias PowerSmoothingSec = Swift.Double
@@ -6613,6 +6693,10 @@ extension Components {
             public var cpMode: Components.Schemas.CpMode?
             /// - Remark: Generated from `#/components/schemas/UpdateSettingsRequest/manualCpWatts`.
             public var manualCpWatts: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/UpdateSettingsRequest/manualCpSource`.
+            public var manualCpSource: Components.Schemas.PowerSource?
+            /// - Remark: Generated from `#/components/schemas/UpdateSettingsRequest/powerSourceMode`.
+            public var powerSourceMode: Components.Schemas.PowerSourceMode?
             /// - Remark: Generated from `#/components/schemas/UpdateSettingsRequest/timeZone`.
             public var timeZone: Swift.String?
             /// - Remark: Generated from `#/components/schemas/UpdateSettingsRequest/zoneBoundariesPct`.
@@ -6629,6 +6713,8 @@ extension Components {
             ///   - autoPauseEasy:
             ///   - cpMode:
             ///   - manualCpWatts:
+            ///   - manualCpSource:
+            ///   - powerSourceMode:
             ///   - timeZone:
             ///   - zoneBoundariesPct:
             ///   - baseChangeSeq:
@@ -6640,6 +6726,8 @@ extension Components {
                 autoPauseEasy: Swift.Bool? = nil,
                 cpMode: Components.Schemas.CpMode? = nil,
                 manualCpWatts: Swift.Double? = nil,
+                manualCpSource: Components.Schemas.PowerSource? = nil,
+                powerSourceMode: Components.Schemas.PowerSourceMode? = nil,
                 timeZone: Swift.String? = nil,
                 zoneBoundariesPct: [Swift.Double]? = nil,
                 baseChangeSeq: Swift.Int? = nil
@@ -6651,6 +6739,8 @@ extension Components {
                 self.autoPauseEasy = autoPauseEasy
                 self.cpMode = cpMode
                 self.manualCpWatts = manualCpWatts
+                self.manualCpSource = manualCpSource
+                self.powerSourceMode = powerSourceMode
                 self.timeZone = timeZone
                 self.zoneBoundariesPct = zoneBoundariesPct
                 self.baseChangeSeq = baseChangeSeq
@@ -6663,6 +6753,8 @@ extension Components {
                 case autoPauseEasy
                 case cpMode
                 case manualCpWatts
+                case manualCpSource
+                case powerSourceMode
                 case timeZone
                 case zoneBoundariesPct
                 case baseChangeSeq
@@ -6697,6 +6789,14 @@ extension Components {
                     Swift.Double.self,
                     forKey: .manualCpWatts
                 )
+                self.manualCpSource = try container.decodeIfPresent(
+                    Components.Schemas.PowerSource.self,
+                    forKey: .manualCpSource
+                )
+                self.powerSourceMode = try container.decodeIfPresent(
+                    Components.Schemas.PowerSourceMode.self,
+                    forKey: .powerSourceMode
+                )
                 self.timeZone = try container.decodeIfPresent(
                     Swift.String.self,
                     forKey: .timeZone
@@ -6717,6 +6817,8 @@ extension Components {
                     "autoPauseEasy",
                     "cpMode",
                     "manualCpWatts",
+                    "manualCpSource",
+                    "powerSourceMode",
                     "timeZone",
                     "zoneBoundariesPct",
                     "baseChangeSeq"
@@ -9082,6 +9184,8 @@ extension Components {
             public var latestCpWatts: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/latestWPrimeJoules`.
             public var latestWPrimeJoules: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/powerSource`.
+            public var powerSource: Components.Schemas.PowerSource?
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/series`.
             public var series: [Components.Schemas.FitnessDailyPoint]
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/cpHistory`.
@@ -9098,6 +9202,7 @@ extension Components {
             ///   - version:
             ///   - latestCpWatts:
             ///   - latestWPrimeJoules:
+            ///   - powerSource:
             ///   - series:
             ///   - cpHistory:
             ///   - unreadableIds:
@@ -9107,6 +9212,7 @@ extension Components {
                 version: Components.Schemas.FitnessReportDocument.VersionPayload,
                 latestCpWatts: Swift.Double? = nil,
                 latestWPrimeJoules: Swift.Double? = nil,
+                powerSource: Components.Schemas.PowerSource? = nil,
                 series: [Components.Schemas.FitnessDailyPoint],
                 cpHistory: [Components.Schemas.CpHistoryEntry],
                 unreadableIds: [Swift.String]? = nil,
@@ -9116,6 +9222,7 @@ extension Components {
                 self.version = version
                 self.latestCpWatts = latestCpWatts
                 self.latestWPrimeJoules = latestWPrimeJoules
+                self.powerSource = powerSource
                 self.series = series
                 self.cpHistory = cpHistory
                 self.unreadableIds = unreadableIds
@@ -9126,6 +9233,7 @@ extension Components {
                 case version
                 case latestCpWatts
                 case latestWPrimeJoules
+                case powerSource
                 case series
                 case cpHistory
                 case unreadableIds
@@ -9145,6 +9253,10 @@ extension Components {
                 self.latestWPrimeJoules = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .latestWPrimeJoules
+                )
+                self.powerSource = try container.decodeIfPresent(
+                    Components.Schemas.PowerSource.self,
+                    forKey: .powerSource
                 )
                 self.series = try container.decode(
                     [Components.Schemas.FitnessDailyPoint].self,
@@ -9170,6 +9282,7 @@ extension Components {
                     "version",
                     "latestCpWatts",
                     "latestWPrimeJoules",
+                    "powerSource",
                     "series",
                     "cpHistory",
                     "unreadableIds",
@@ -11998,6 +12111,10 @@ extension Components {
             public var strydCpWatts: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RunSummary/load`.
             public var load: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/loadBasis`.
+            public var loadBasis: Components.Schemas.RunLoadBasis?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/powerSource`.
+            public var powerSource: Components.Schemas.RunPowerSource?
             /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
             public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/RunSummary/title`.
@@ -12055,6 +12172,8 @@ extension Components {
             ///   - elevationGainM:
             ///   - strydCpWatts:
             ///   - load:
+            ///   - loadBasis:
+            ///   - powerSource:
             ///   - family:
             ///   - title:
             ///   - shoeId:
@@ -12088,6 +12207,8 @@ extension Components {
                 elevationGainM: Swift.Double? = nil,
                 strydCpWatts: Swift.Double? = nil,
                 load: Swift.Double? = nil,
+                loadBasis: Components.Schemas.RunLoadBasis? = nil,
+                powerSource: Components.Schemas.RunPowerSource? = nil,
                 family: Components.Schemas.WorkoutFamily? = nil,
                 title: Swift.String? = nil,
                 shoeId: Swift.String? = nil,
@@ -12121,6 +12242,8 @@ extension Components {
                 self.elevationGainM = elevationGainM
                 self.strydCpWatts = strydCpWatts
                 self.load = load
+                self.loadBasis = loadBasis
+                self.powerSource = powerSource
                 self.family = family
                 self.title = title
                 self.shoeId = shoeId
@@ -12155,6 +12278,8 @@ extension Components {
                 case elevationGainM
                 case strydCpWatts
                 case load
+                case loadBasis
+                case powerSource
                 case family
                 case title
                 case shoeId
@@ -12234,6 +12359,14 @@ extension Components {
                 self.load = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .load
+                )
+                self.loadBasis = try container.decodeIfPresent(
+                    Components.Schemas.RunLoadBasis.self,
+                    forKey: .loadBasis
+                )
+                self.powerSource = try container.decodeIfPresent(
+                    Components.Schemas.RunPowerSource.self,
+                    forKey: .powerSource
                 )
                 self.family = try container.decodeIfPresent(
                     Components.Schemas.WorkoutFamily.self,
@@ -12319,6 +12452,8 @@ extension Components {
                     "elevationGainM",
                     "strydCpWatts",
                     "load",
+                    "loadBasis",
+                    "powerSource",
                     "family",
                     "title",
                     "shoeId",
@@ -12488,6 +12623,8 @@ extension Components {
             public var surface: Components.Schemas.RunSurface?
             /// - Remark: Generated from `#/components/schemas/UpdateRunRequest/isRace`.
             public var isRace: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/UpdateRunRequest/powerSource`.
+            public var powerSource: Components.Schemas.RunPowerSource?
             /// - Remark: Generated from `#/components/schemas/UpdateRunRequest/raceMark`.
             @frozen public enum RaceMarkPayload: String, Codable, Hashable, Sendable, CaseIterable {
                 case automatic = "automatic"
@@ -12506,6 +12643,7 @@ extension Components {
             ///   - note:
             ///   - surface:
             ///   - isRace:
+            ///   - powerSource:
             ///   - raceMark:
             ///   - baseChangeSeq:
             public init(
@@ -12516,6 +12654,7 @@ extension Components {
                 note: Swift.String? = nil,
                 surface: Components.Schemas.RunSurface? = nil,
                 isRace: Swift.Bool? = nil,
+                powerSource: Components.Schemas.RunPowerSource? = nil,
                 raceMark: Components.Schemas.UpdateRunRequest.RaceMarkPayload? = nil,
                 baseChangeSeq: Swift.Int? = nil
             ) {
@@ -12526,6 +12665,7 @@ extension Components {
                 self.note = note
                 self.surface = surface
                 self.isRace = isRace
+                self.powerSource = powerSource
                 self.raceMark = raceMark
                 self.baseChangeSeq = baseChangeSeq
             }
@@ -12537,6 +12677,7 @@ extension Components {
                 case note
                 case surface
                 case isRace
+                case powerSource
                 case raceMark
                 case baseChangeSeq
             }
@@ -12570,6 +12711,10 @@ extension Components {
                     Swift.Bool.self,
                     forKey: .isRace
                 )
+                self.powerSource = try container.decodeIfPresent(
+                    Components.Schemas.RunPowerSource.self,
+                    forKey: .powerSource
+                )
                 self.raceMark = try container.decodeIfPresent(
                     Components.Schemas.UpdateRunRequest.RaceMarkPayload.self,
                     forKey: .raceMark
@@ -12586,6 +12731,7 @@ extension Components {
                     "note",
                     "surface",
                     "isRace",
+                    "powerSource",
                     "raceMark",
                     "baseChangeSeq"
                 ])

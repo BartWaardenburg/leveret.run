@@ -418,7 +418,17 @@ describe("the MCP endpoint", () => {
         expect(runs.body).toMatchObject({
           result: {
             isError: false,
-            structuredContent: { runs: [{ id: "run-1", distanceM: 6000, weather: null }] },
+            structuredContent: {
+              runs: [
+                {
+                  id: "run-1",
+                  distanceM: 6000,
+                  load: 50,
+                  loadBasis: "average-power",
+                  weather: null,
+                },
+              ],
+            },
           },
         });
 

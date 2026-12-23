@@ -15,9 +15,9 @@ import { numberText, rowDayText, signedWhole } from "../../format.ts";
 import { blockColor } from "../../miniStrip.ts";
 import { addDays, dateMillis } from "../../plan.ts";
 import { AppRoute } from "../../routes.ts";
-import { FAMILY_NAMES } from "../../runStats.ts";
+import { FAMILY_NAMES, type RunLoad } from "../../runStats.ts";
 import { distanceNumber } from "../../units.ts";
-import { headCell, numberCell } from "../../view.ts";
+import { headCell, numberCell, type ValueText } from "../../view.ts";
 import { plannedBlocks } from "../../workoutCatalogue.ts";
 import { rampOf, type WeekDay, type WeekEntry, type WeekTotals } from "./week.ts";
 
@@ -66,6 +66,21 @@ export interface WeekContext<M> {
 const known = (value: number | null | undefined, text: (value: number) => string): string =>
   value === null || value === undefined ? "" : text(value);
 
+/** A known load with the mark of an estimate, or an empty text. */
+const loadCell = (load: RunLoad | null): string | ValueText =>
+  load === null ? "" : { text: numberText(load.value), estimated: load.estimated };
+
+/** The change in percent between two loads, or an empty text without both. */
+const rampCell = (before: RunLoad | null, after: RunLoad | null): string | ValueText => {
+  const ramp = rampOf(before?.value ?? null, after?.value ?? null);
+  return ramp === null
+    ? ""
+    : {
+        text: signedWhole(ramp),
+        estimated: before?.estimated === true || after?.estimated === true,
+      };
+};
+
 /** The steps of a workout as one bar: a part per step, as wide as its time. */
 const stepBar = <M>(h: Html.H<M>, workout: Workout) =>
   h.div
@@ -91,7 +106,7 @@ const volumeTable = <M>(h: Html.H<M>, entry: WeekEntry, unit: DistanceUnit) => {
             known(volume.metres, (metres) => distanceNumber(metres, unit, 1)),
             strong,
           ),
-          numberCell(h, known(volume.load, numberText), strong),
+          numberCell(h, loadCell(volume.load), strong),
         );
   return h.table
     .class("rr-cal-volume")
@@ -277,7 +292,7 @@ export const weekSkeleton = <M>(h: Html.H<M>, key: string): View.Content<M> =>
 interface WeekSum {
   readonly name: string;
   readonly totals: WeekTotals;
-  readonly previousLoad: number | null;
+  readonly previousLoad: RunLoad | null;
   readonly budget: number | null;
 }
 
@@ -287,30 +302,27 @@ export const weekSums = <M>(
   sums: ReadonlyArray<WeekSum>,
   unit: DistanceUnit,
 ): View.Content<M> => {
-  const row = (name: string, value: (sum: WeekSum) => number | null, text = numberText) => ({
+  const row = (name: string, cell: (sum: WeekSum) => string | ValueText) => ({
     key: name,
     name,
-    cells: Arr.map(sums, (sum) => known(value(sum), (known) => text(known))),
+    cells: Arr.map(sums, cell),
   });
-  const distance = (metres: number | null | undefined): string => distanceNumber(metres, unit, 1);
+  const distance = (metres: number | null): string =>
+    known(metres, (value) => distanceNumber(value, unit, 1));
   return h.div.class("rr-cal-sums").children(
     compareTable(h, {
       label: "Week totals",
       columns: ["Total", ...Arr.map(sums, ({ name }) => name)],
       strong: Arr.map(sums, (_, index) => index),
       rows: [
-        row(`Planned ${unit}`, ({ totals }) => totals.plannedMetres, distance),
-        row(`Done ${unit}`, ({ totals }) => totals.doneMetres, distance),
-        row("Planned load", ({ totals }) => totals.plannedLoad),
-        row("Done load", ({ totals }) => totals.doneLoad),
-        row("Expected load", ({ totals }) => totals.expectedLoad),
-        row("Previous week", ({ previousLoad }) => previousLoad),
-        row("Budget", ({ budget }) => budget),
-        row(
-          "Ramp %",
-          ({ previousLoad, totals }) => rampOf(previousLoad, totals.expectedLoad),
-          (value) => signedWhole(value ?? 0),
-        ),
+        row(`Planned ${unit}`, ({ totals }) => distance(totals.plannedMetres)),
+        row(`Done ${unit}`, ({ totals }) => distance(totals.doneMetres)),
+        row("Planned load", ({ totals }) => loadCell(totals.plannedLoad)),
+        row("Done load", ({ totals }) => loadCell(totals.doneLoad)),
+        row("Expected load", ({ totals }) => loadCell(totals.expectedLoad)),
+        row("Previous week", ({ previousLoad }) => loadCell(previousLoad)),
+        row("Budget", ({ budget }) => known(budget, numberText)),
+        row("Ramp %", ({ previousLoad, totals }) => rampCell(previousLoad, totals.expectedLoad)),
       ],
     }),
   );

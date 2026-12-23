@@ -24,9 +24,10 @@ export const fitnessStyle = `
 .rr-fit-hero:last-child { border-right: 0; }
 .rr-fit-hero-main { display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; max-width: 100%; }
 .rr-fit-hero-label { display: flex; align-items: center; gap: 6px; }
-.rr-fit-hero-number { display: flex; align-items: baseline; gap: 4px; }
+.rr-fit-hero-number { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 .rr-fit-hero-value { color: var(--color-ink); font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 40px; font-variant-numeric: var(--font-numeric); }
 .rr-fit-hero-unit { color: var(--color-label); font-size: 13px; font-weight: 500; line-height: 16px; }
+.rr-fit-hero-source { margin-left: 6px; color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; }
 .rr-fit-hero-detail { color: var(--color-label); font-size: 11px; font-weight: 600; line-height: 1.182; font-variant-numeric: var(--font-numeric); }
 .rr-fit-hero-detail[data-tone="up"] { color: var(--color-olive); }
 .rr-fit-hero-detail[data-tone="load"] { color: var(--color-deep-heather); }

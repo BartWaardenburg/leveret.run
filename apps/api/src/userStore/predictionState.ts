@@ -3,6 +3,7 @@
  * day whose predictions are old, and the critical power settings by day. Each
  * function runs inside the transaction of the write that it belongs to.
  */
+import type { PowerSource } from "@leveret/contract/Recording";
 import type { CpMode } from "@leveret/contract/Settings";
 import * as Effect from "effect/Effect";
 import type { UserStoreError, UserStoreSql } from "./schema.ts";
@@ -41,3 +42,13 @@ export const recordCpSetting = <R>(
     ]);
     yield* markPredictionsStale(sql, today);
   });
+
+/** Stores the power source of the manual critical power that is set from `today` on. */
+export const recordManualCpSource = <R>(
+  sql: UserStoreSql<R>,
+  today: string,
+  source: PowerSource | null,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec("UPDATE cp_settings SET manual_cp_source = ? WHERE date = ?", [source, today]),
+  );

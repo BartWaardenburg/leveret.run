@@ -22,6 +22,7 @@ import { compileForRunner, REFERENCE_CP_WATTS } from "../plan/compile.ts";
 import { localDateOf } from "../time/localDate.ts";
 import { encodeJsonField } from "./entities.ts";
 import {
+  decodeRow,
   type DeleteEntityResult,
   PlanWriteError,
   type PutWorkoutResult,
@@ -31,7 +32,6 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import {
-  decodeRow,
   incrementChangeSeq,
   migrateStore,
   readableList,

@@ -61,6 +61,19 @@ export const pageHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h1"> =>
 export const cardHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h2"> =>
   h.h2.class("rr-card-title").children(title);
 
+/** The text of a value, and if the value is an estimate or a sum with an estimate. */
+export interface ValueText {
+  readonly text: string;
+  readonly estimated: boolean;
+}
+
+/** A value that can be an estimate: `~` before it, and "estimated" for assistive technology. */
+export const valueText = <M>(
+  h: Html.H<M>,
+  { text, estimated }: ValueText,
+): ReadonlyArray<string | Span<M>> =>
+  estimated ? [h.span.class("rr-visually-hidden").children("estimated "), `~${text}`] : [text];
+
 /** A column head of a data table. A numeric column aligns to the right. */
 export const headCell = <M>(h: Html.H<M>, label: string, numeric: boolean): Cell<M, "th"> =>
   h.th
@@ -70,8 +83,14 @@ export const headCell = <M>(h: Html.H<M>, label: string, numeric: boolean): Cell
     .children(label);
 
 /** A numeric cell of a data table, aligned to the right. */
-export const numberCell = <M>(h: Html.H<M>, text: string, strong = false): Cell<M, "td"> =>
-  h.td.class("rr-num", strong && "rr-strong").children(text);
+export const numberCell = <M>(
+  h: Html.H<M>,
+  value: string | ValueText,
+  strong = false,
+): Cell<M, "td"> =>
+  h.td
+    .class("rr-num", strong && "rr-strong")
+    .children(typeof value === "string" ? value : valueText(h, value));
 
 /**
  * The state of a page when the browser has no session: a neutral banner of

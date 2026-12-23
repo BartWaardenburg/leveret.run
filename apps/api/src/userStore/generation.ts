@@ -65,6 +65,7 @@ import { encodeJsonField } from "./entities.ts";
 import { type PlanRecord, presentPlan, readPlan, writePlan } from "./plan.ts";
 import { decodeScheduledRun, getPlanContext } from "./scheduledRuns.ts";
 import {
+  decodeRow,
   PlanWriteError,
   type SqlRow,
   UserStoreError,
@@ -72,7 +73,6 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import {
-  decodeRow,
   incrementChangeSeq,
   readableRow,
   readableRows,

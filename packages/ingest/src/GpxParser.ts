@@ -218,6 +218,7 @@ export const parseGpxText = (
       averageSpeedMps: summary.averageSpeedMps,
       averageCadenceSpm: summary.averageCadenceSpm,
       elevationGainM: summary.elevationGainM,
+      powerSource: "unknown",
       columns,
       signature64: summary.signature64,
       bestPowers: summary.bestPowers,

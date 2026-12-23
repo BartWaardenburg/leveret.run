@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import FitParser, { type ParsedFit } from "fit-file-parser";
 import type { RunSampleColumns } from "./ColumnCodec.ts";
+import { type FilePowerSource, fitPowerSource } from "./FitPowerSource.ts";
 
 /** Fixed number of bars in a run signature (64). */
 export const SIGNATURE_POINTS: number = SIGNATURE_POINT_COUNT;
@@ -46,6 +47,7 @@ export interface ParsedRun {
   readonly averageSpeedMps: number | null;
   readonly averageCadenceSpm: number | null;
   readonly elevationGainM: number | null;
+  readonly powerSource: FilePowerSource;
   readonly columns: RunSampleColumns;
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerPoint>;
@@ -382,6 +384,7 @@ const summarizeParsedFit = (
         computeElevationGain(columns.altitudeM),
       ),
     ),
+    powerSource: fitPowerSource(parsed),
     columns,
     signature64: buildSignature64(columns),
     bestPowers: Arr.map(powerCurve.points, (point) => ({

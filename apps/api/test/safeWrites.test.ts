@@ -291,6 +291,28 @@ describe("a stretch with an identifier of the client", () => {
   );
 });
 
+describe("the power source in the settings", () => {
+  const manual = { cpMode: "manual", manualCpWatts: 270, manualCpSource: "pod" };
+  for (const [name, patch, other] of [
+    ["the power source", { powerSourceMode: "pod" }, { powerSourceMode: "watch" }],
+    ["the source of a manual value", manual, { manualCpSource: "watch" }],
+  ] as const) {
+    it.effect(`repeats ${name} without a write, and refuses another one from an old number`, () =>
+      Effect.gen(function* () {
+        const { call } = yield* openPlanApi;
+        const base = { baseChangeSeq: 0 };
+        const first = yield* call(FULL, "PATCH", "/settings", { ...patch, ...base });
+        expect(first.body).toMatchObject({ settings: patch });
+        const repeat = yield* call(FULL, "PATCH", "/settings", { ...patch, ...base });
+        expect(repeat).toEqual(first);
+        const late = yield* call(FULL, "PATCH", "/settings", { ...other, ...base });
+        expect(late.status).toBe(409);
+        expect((yield* call(FULL, "GET", "/settings")).body).toEqual(first.body);
+      }).pipe(Effect.scoped),
+    );
+  }
+});
+
 describe("the settings from a change number", () => {
   const settingsOf = (body: unknown) =>
     Effect.map(decode(SettingsDocument, body), ({ settings }) => settings);
