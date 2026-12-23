@@ -196,6 +196,12 @@ export interface RaceCourse {
 /** The largest difference between a route and the race that it is for, as a share of the race. */
 const COURSE_TOLERANCE = 0.03;
 
+/** Tells if a route is as long as a race. */
+export const hasRaceLength = (
+  { distanceKm }: GoalRace,
+  { distanceM }: Pick<SavedRoute, "distanceM">,
+): boolean => Math.abs(distanceM - distanceKm * 1000) <= distanceKm * 1000 * COURSE_TOLERANCE;
+
 /**
  * The course of a goal race: the route of the run that the runner planned on
  * the race day, when it is as long as the race. `null` without one.
@@ -205,19 +211,14 @@ export const raceCourse = (
   runs: ReadonlyArray<ScheduledRun>,
   routes: ReadonlyArray<SavedRoute>,
 ): RaceCourse | null => {
-  const raceM = race.distanceKm * 1000;
   const ids = Arr.map(
     Arr.filter(runs, ({ date, status }) => date === race.date && status !== "skipped"),
     ({ routeId }) => routeId,
   );
-  const distance = raceDistanceOf(raceM);
+  const distance = raceDistanceOf(race.distanceKm * 1000);
   return Option.getOrNull(
     Option.map(
-      Arr.findFirst(
-        routes,
-        ({ id, distanceM }) =>
-          Arr.contains(ids, id) && Math.abs(distanceM - raceM) <= raceM * COURSE_TOLERANCE,
-      ),
+      Arr.findFirst(routes, (route) => Arr.contains(ids, route.id) && hasRaceLength(race, route)),
       (route) => ({
         route,
         climbs:

@@ -6,6 +6,7 @@ import type { UserSettings } from "@leveret/contract/Settings";
 import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -53,7 +54,7 @@ import {
 import { afterAnswer, keptWrite } from "../write.ts";
 import { finite } from "../format.ts";
 import { predictionFor, predictionGap } from "../prediction.ts";
-import { type RaceCourse, raceCourse, type RaceModel } from "../racePlan.ts";
+import { hasRaceLength, type RaceCourse, raceCourse, type RaceModel } from "../racePlan.ts";
 import { plannedLoadOf, todayOf } from "../scheduled.ts";
 import { powerDisplayOf, unitOf } from "../units.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
@@ -518,12 +519,15 @@ const PlanEditor = Html.component({
     prediction: { query: GetPrediction, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
     routes: { query: ListRoutes, args: userQueryArgs },
-    /** The runs of the race day. One of them can have the route of the race. */
+    /** The runs of the race day, when a route can be the course. One of them can have that route. */
     raceDay: {
       query: ListScheduledRuns,
-      args: ({ props }) => {
-        const date = props.saved?.goalRace?.date;
-        return date === undefined ? undefined : { userId: props.userId, from: date, to: date };
+      args: ({ props, queries }) => {
+        const race = props.saved?.goalRace ?? null;
+        const routes = shownValue(queries.routes)?.routes ?? [];
+        return race === null || !Arr.some(routes, (route) => hasRaceLength(race, route))
+          ? undefined
+          : { userId: props.userId, from: race.date, to: race.date };
       },
     },
     raceWeek: {
