@@ -504,6 +504,27 @@ export const pruneExpiredWatchLinkCodes = (
 ): Effect.Effect<void, AccountsStoreError> =>
   sql.execute("DELETE FROM watch_link_codes WHERE expires_at <= ?", [nowMs]);
 
+/** The time that a rate limit row stays. It is longer than the window of each limit. */
+const RATE_LIMIT_ROW_MS = 60 * 60 * 1000;
+
+/**
+ * Deletes the challenges and the pairing codes that nobody used in time, and
+ * the counters of old rate limits. A caller without a session writes these
+ * rows, so nothing else removes them.
+ */
+export const pruneExpiredRows = (
+  sql: AccountsSql,
+  nowMs: number,
+): Effect.Effect<void, AccountsStoreError> =>
+  sql.batch([
+    { sql: "DELETE FROM webauthn_challenges WHERE expires_at <= ?", params: [nowMs] },
+    { sql: "DELETE FROM watch_link_codes WHERE expires_at <= ?", params: [nowMs] },
+    {
+      sql: "DELETE FROM rate_limits WHERE window_start <= ?",
+      params: [nowMs - RATE_LIMIT_ROW_MS],
+    },
+  ]);
+
 /** The rate limit bucket of the passkey checks of a user. The purge of the account deletes it. */
 export const passkeyCheckBucket = (userId: string): string => `passkey-check:user:${userId}`;
 
