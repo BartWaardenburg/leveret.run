@@ -308,6 +308,7 @@ export const makeSqliteBackend = (
       mapStoreError(setRunWeather(storeOf(userId), runId, weather)),
     auth: {
       secureCookie: false,
+      limitSignIn: () => Effect.void,
       beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
       completeRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
       beginLogin: Effect.fail(new InternalError({ message: "not implemented" })),

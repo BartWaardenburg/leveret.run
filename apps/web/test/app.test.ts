@@ -20,6 +20,7 @@ import {
   signedInRoutes,
   signedOutRoutes,
   unauthorized,
+  watchCodeRateLimited,
   pending,
   runList,
   urlsOf,
@@ -336,6 +337,23 @@ describe("the app on the test host", () => {
         expect(urlsOf(posted(signInApi))).toStrictEqual([
           "http://api.test/auth/passkey/login/options",
         ]);
+      }),
+    );
+  });
+
+  const limitedApi = apiRoutes({
+    ...signedOutRoutes,
+    "/auth/passkey/login/options": watchCodeRateLimited,
+  });
+
+  layer(appTest("/signin", limitedApi.layer), { buildPerTest: true })("a sign-in limit", (it) => {
+    it.effect("tells the runner to try again later", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Sign in with passkey" }));
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Too many requests. Try again later.");
       }),
     );
   });

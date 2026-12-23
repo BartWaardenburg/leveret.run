@@ -789,7 +789,7 @@ export const verifyPasskey = (
   payload: VerifyPayload,
 ): Effect.Effect<
   typeof SessionInfoResponse.Type,
-  BadRequestError | Unauthorized | ApiUnavailable,
+  BadRequestError | Unauthorized | TooManyRequestsError | ApiUnavailable,
   HttpClient.HttpClient
 > =>
   Effect.gen(function* () {
@@ -810,6 +810,9 @@ export const verifyPasskey = (
     }
     if (response.status === 401) {
       return yield* Effect.flatMap(decode(Unauthorized), Effect.fail);
+    }
+    if (response.status === 429) {
+      return yield* Effect.flatMap(decode(TooManyRequestsError), Effect.fail);
     }
     return yield* new ApiUnavailable();
   });

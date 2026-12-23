@@ -137,27 +137,27 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("registerOptions", "/auth/passkey/register/options", {
       payload: PasskeyRegisterOptionsRequest,
       success: PasskeyRegisterOptionsResponse,
-      error: [BadRequestError, InternalError],
+      error: [BadRequestError, TooManyRequestsError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("registerVerify", "/auth/passkey/register/verify", {
       payload: PasskeyRegisterVerifyRequest,
       success: AuthSessionResponse,
-      error: [BadRequestError, Unauthorized, InternalError],
+      error: [BadRequestError, Unauthorized, TooManyRequestsError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("loginOptions", "/auth/passkey/login/options", {
       success: PasskeyLoginOptionsResponse,
-      error: [BadRequestError, InternalError],
+      error: [BadRequestError, TooManyRequestsError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("loginVerify", "/auth/passkey/login/verify", {
       payload: PasskeyLoginVerifyRequest,
       success: AuthSessionResponse,
-      error: [BadRequestError, Unauthorized, InternalError],
+      error: [BadRequestError, Unauthorized, TooManyRequestsError, InternalError],
     }),
   )
   .add(

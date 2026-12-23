@@ -62,6 +62,12 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const CHECK_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 /** Each check sends two requests, so this allows 10 checks. */
 const CHECK_MAX_REQUESTS_PER_WINDOW = 20;
+const SIGN_IN_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+/**
+ * A sign-in sends two requests, so this allows 50 in one window. Many runners
+ * can share an address, for example on a mobile network or at a race.
+ */
+const SIGN_IN_MAX_REQUESTS_PER_WINDOW = 100;
 const WATCH_CODE_TTL_MS = 10 * 60 * 1000;
 const WATCH_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const WATCH_CODE_MAX_PER_WINDOW = 10;
@@ -147,6 +153,10 @@ const toWebAuthnRecord = (
 
 export interface PasskeyAuthService {
   readonly secureCookie: boolean;
+  /** Counts a sign-in or registration request against the limit of the address. */
+  readonly limitSignIn: (
+    clientKey: string,
+  ) => Effect.Effect<void, TooManyRequestsError | InternalError>;
   readonly beginRegister: (
     deviceLabel: string | undefined,
   ) => Effect.Effect<
@@ -409,6 +419,22 @@ export const makePasskeyAuthService = (
 
   return {
     secureCookie: config.secureCookie,
+
+    limitSignIn: (clientKey) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const allowed = yield* consumeRateLimitBucket(sql, {
+          key: `sign-in:${clientKey}`,
+          nowMs,
+          windowMs: SIGN_IN_RATE_LIMIT_WINDOW_MS,
+          maxRequests: SIGN_IN_MAX_REQUESTS_PER_WINDOW,
+        }).pipe(orInternal("auth.limitSignIn"));
+        if (!allowed) {
+          return yield* new TooManyRequestsError({
+            message: "Too many sign-in requests from this address. Try again later.",
+          });
+        }
+      }),
 
     beginRegister: (deviceLabel) =>
       Effect.gen(function* () {
