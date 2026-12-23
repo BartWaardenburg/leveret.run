@@ -6,6 +6,7 @@
 import {
   type PutScheduledRunRequest,
   type ScheduledRun,
+  type ScheduledRunListDocument,
   ScheduledRunOperation,
 } from "@leveret/contract/ScheduledRuns";
 import type { SettingsDocument } from "@leveret/contract/Settings";
@@ -18,8 +19,9 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
 import { dayIn, timeZoneOf } from "./days.ts";
-import { LeveretClient, ScheduleTag, shownSettings } from "./leveret.ts";
+import { LeveretClient, ScheduleTag, shownSettings, shownValue } from "./leveret.ts";
 import { Writer } from "./pageUser.ts";
+import { type PowerDisplay, powerDisplayOf } from "./units.ts";
 import { send, writerOf } from "./write.ts";
 
 /** The answer of a write of the week plan. */
@@ -49,6 +51,12 @@ export class WriteSchedule extends Command.Service<WriteSchedule>()("leveret/Wri
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
+
+/** How the targets of scheduled runs show: with the critical power that the server used for them. */
+export const targetDisplay = (
+  settings: AsyncResult.AsyncResult<SettingsDocument, unknown>,
+  week: AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>,
+): PowerDisplay => powerDisplayOf(shownSettings(settings), shownValue(week)?.cpWatts ?? null);
 
 /** One write of the week plan as the runner sent it. A retry sends the same operations again. */
 export const Submission = Schema.Struct({

@@ -393,13 +393,13 @@ export class ListShoes extends Query.Service<ListShoes>()("leveret/ListShoes", {
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The saved routes of the user. */
+/** The saved routes of the user, with the average speed of the recent runs. */
 export class ListRoutes extends Query.Service<ListRoutes>()("leveret/ListRoutes", {
   args: UserArgs,
   success: RouteListDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [RoutesTag, SessionTag],
+  tags: [RoutesTag, RunsTag, SessionTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {

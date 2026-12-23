@@ -1,9 +1,12 @@
 import { GoalRace, TrainingPlan } from "@leveret/contract/Plan";
 import type { PredictionDocument } from "@leveret/contract/Prediction";
+import type { RouteListDocument } from "@leveret/contract/Routes";
+import type { FitnessReportDocument } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -16,10 +19,12 @@ import { clockSubscription } from "../clock.ts";
 import { focusWhenLost } from "../focus.ts";
 import { unsavedChanges } from "../leaveGuard.ts";
 import {
+  GetFitness,
   GetPlan,
   GetPrediction,
   GetSettings,
   isOld,
+  ListRoutes,
   ListScheduledRuns,
   shownValue,
   userQueryArgs,
@@ -47,7 +52,9 @@ import {
   sendPlan,
 } from "../planWrite.ts";
 import { afterAnswer, keptWrite } from "../write.ts";
-import { predictionFor, predictionGap, speedPerWatt } from "../prediction.ts";
+import { finite } from "../format.ts";
+import { predictionFor, predictionGap } from "../prediction.ts";
+import { hasRaceLength, type RaceCourse, raceCourse, type RaceModel } from "../racePlan.ts";
 import { plannedLoadOf, todayOf } from "../scheduled.ts";
 import { powerDisplayOf, unitOf } from "../units.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
@@ -64,7 +71,7 @@ import {
 } from "./plan/goalCard.ts";
 import { GoalForm, goalFormOf, goalRaceOf } from "./plan/goalForm.ts";
 import { adaptCard, AdaptDraft, AdaptMessage, proposalOf, seasonCard } from "./plan/seasonCard.ts";
-import { splitCard } from "./plan/splitCard.ts";
+import { raceCard } from "./plan/raceCard.ts";
 import { TodayCard } from "./plan/TodayCard.ts";
 import { WeekTable } from "./plan/WeekTable.ts";
 
@@ -418,23 +425,75 @@ const seasonPart = (
     : null;
 };
 
-/** The splits of the goal race, or nothing without one. */
-const splitPart = (
-  h: Html.H<PlanMessage>,
-  race: GoalRace | null,
+/**
+ * What the model knows about the runner in a race, or `null` without a CP or a
+ * prediction. The W' belongs to the fitted CP. A manual CP can be on the scale
+ * of another power source, so it has no W', as on the phone.
+ */
+const raceModelOf = (
+  race: GoalRace,
   document: PredictionDocument | null,
-  unit: DistanceUnit,
-  settings: UserSettings | null,
-) =>
-  race === null
+  fitness: FitnessReportDocument | null,
+): RaceModel | null => {
+  const prediction = predictionFor(document, race.distanceKm * 1000);
+  const cpWatts = document?.cpWatts ?? null;
+  return prediction === null || cpWatts === null
     ? null
-    : splitCard(
-        h,
-        race,
-        speedPerWatt(predictionFor(document, race.distanceKm * 1000)),
-        unit,
-        powerDisplayOf(settings, document?.cpWatts ?? null),
-      );
+    : {
+        cpWatts,
+        prediction,
+        wPrimeJoules: isFitted(document) ? finite(fitness?.latestWPrimeJoules) : null,
+      };
+};
+
+/** Tells if the CP of a prediction comes from the fit, which also gives the W'. */
+const isFitted = (document: PredictionDocument | null): boolean => document?.cpSource === "fitted";
+
+/**
+ * Why the W' of the race plan is not there yet, or `null` when it is known,
+ * when the fit gives none, and when the CP has none.
+ */
+const balanceGap = (
+  document: PredictionDocument | null,
+  fitness: RaceReads["fitness"],
+): "loading" | "failed" | null => {
+  if (!isFitted(document) || shownValue(fitness) !== null) {
+    return null;
+  }
+  return AsyncResult.isFailure(fitness) ? "failed" : "loading";
+};
+
+/** The reads that only the race plan uses. */
+interface RaceReads {
+  readonly fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>;
+  readonly raceDay: AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>;
+  readonly routes: AsyncResult.AsyncResult<RouteListDocument, unknown>;
+}
+
+/** The course of the race, or `null` while a list has not loaded. */
+const courseOf = (race: GoalRace, { raceDay, routes }: RaceReads): RaceCourse | null => {
+  const day = shownValue(raceDay);
+  const saved = shownValue(routes);
+  return day === null || saved === null ? null : raceCourse(race, day.runs, saved.routes);
+};
+
+/** The race plan of the goal race. */
+const racePart = (
+  h: Html.H<PlanMessage>,
+  race: GoalRace,
+  { document, gap, unit }: Pick<Parameters<typeof goalCard>[1], "document" | "gap" | "unit">,
+  settings: UserSettings | null,
+  reads: RaceReads,
+) =>
+  raceCard(h, {
+    race,
+    model: raceModelOf(race, document, shownValue(reads.fitness)),
+    gap,
+    balanceGap: balanceGap(document, reads.fitness),
+    course: courseOf(race, reads),
+    unit,
+    display: powerDisplayOf(settings, document?.cpWatts ?? null),
+  });
 
 /** The goal race with its prediction, or its open form. */
 const goalPart = (
@@ -475,6 +534,7 @@ const PlanEditor = Html.component({
     userId: Schema.String,
     saved: Schema.NullOr(TrainingPlan),
     old: Schema.Boolean,
+    routeId: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
   model: PlanModel,
@@ -483,6 +543,19 @@ const PlanEditor = Html.component({
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     prediction: { query: GetPrediction, args: userQueryArgs },
+    fitness: { query: GetFitness, args: userQueryArgs },
+    routes: { query: ListRoutes, args: userQueryArgs },
+    /** The runs of the race day, when a route can be the course. One of them can have that route. */
+    raceDay: {
+      query: ListScheduledRuns,
+      args: ({ props, queries }) => {
+        const race = props.saved?.goalRace ?? null;
+        const routes = shownValue(queries.routes)?.routes ?? [];
+        return race === null || !Arr.some(routes, (route) => hasRaceLength(race, route))
+          ? undefined
+          : { userId: props.userId, from: race.date, to: race.date };
+      },
+    },
     raceWeek: {
       query: ListScheduledRuns,
       args: ({ props }) => {
@@ -651,7 +724,7 @@ const PlanEditor = Html.component({
     ],
     view: (h, model) => {
       const { userId, saved, old, shown } = h.props;
-      const { settings, prediction } = h.queries;
+      const { settings, prediction, fitness } = h.queries;
       const { write } = model;
       const unit = unitOf(settings);
       const today = todayOf(model.now, settings);
@@ -676,32 +749,33 @@ const PlanEditor = Html.component({
         blocked,
         racesOpen: model.racesOpen,
       };
-      return h.div
-        .class("rr-plan")
-        .children(
-          h.div
-            .class("rr-page-head")
-            .children(
-              pageHeading(h, "Training plan"),
-              h.div.class("rr-plan-actions").children(writeStatus(h, model, saved !== null)),
-            ),
-          old ? notRefreshed(h) : oldBanner(h, [settings, prediction]),
-          conflictPart(h, write, h.props, unit),
-          TodayCard(h, { key: `today-${userId}`, props: { userId, shown } }),
-          WeekTable(h, { key: `week-${userId}`, props: { userId, weeks: block.weeks, shown } }),
-          goalPart(h, model, goal),
-          seasonPart(h, view, h.props, unit),
-          h.div
-            .class("rr-plan-bottom")
-            .children(
-              block.weeks.length === 0
-                ? null
-                : adaptCard(h, view, (message) => PlanMessage.Adapt({ message })),
-              CpUpdateCard(h, { key: `cp-update-${userId}`, props: { userId } }),
-            ),
-          splitPart(h, goalRace, document, unit, shownSettings(settings)),
-          unsavedChanges(h, shown && isUnsaved(model, unit)),
-        );
+      return h.div.class("rr-plan").children(
+        h.div
+          .class("rr-page-head")
+          .children(
+            pageHeading(h, "Training plan"),
+            h.div.class("rr-plan-actions").children(writeStatus(h, model, saved !== null)),
+          ),
+        old ? notRefreshed(h) : oldBanner(h, [settings, prediction, fitness]),
+        conflictPart(h, write, h.props, unit),
+        TodayCard(h, { key: `today-${userId}`, props: { userId, shown } }),
+        WeekTable(h, {
+          key: `week-${userId}`,
+          props: { userId, weeks: block.weeks, routeId: h.props.routeId, shown },
+        }),
+        goalPart(h, model, goal),
+        seasonPart(h, view, h.props, unit),
+        h.div
+          .class("rr-plan-bottom")
+          .children(
+            block.weeks.length === 0
+              ? null
+              : adaptCard(h, view, (message) => PlanMessage.Adapt({ message })),
+            CpUpdateCard(h, { key: `cp-update-${userId}`, props: { userId } }),
+          ),
+        goalRace === null ? null : racePart(h, goalRace, goal, shownSettings(settings), h.queries),
+        unsavedChanges(h, shown && isUnsaved(model, unit)),
+      );
     },
   })
   .pipe(
@@ -709,6 +783,8 @@ const PlanEditor = Html.component({
       Layer.mergeAll(
         GetSettings.layer,
         GetPrediction.layer,
+        GetFitness.layer,
+        ListRoutes.layer,
         ListScheduledRuns.layer,
         planWriteLayer,
       ),
@@ -722,7 +798,12 @@ const PlanEditor = Html.component({
  */
 export const PlanPage = Html.component({
   name: "PlanPage",
-  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    /** The route of the run to plan, or `null`. */
+    routeId: Schema.NullOr(Schema.String),
+    shown: Schema.Boolean,
+  }),
   model: Schema.Null,
   message: Schema.Never,
   queries: { plan: { query: GetPlan, args: userQueryArgs } },
@@ -741,6 +822,7 @@ export const PlanPage = Html.component({
                 userId: h.props.userId,
                 saved: document.plan,
                 old: isOld(h.queries.plan),
+                routeId: h.props.routeId,
                 shown: h.props.shown,
               },
             }),

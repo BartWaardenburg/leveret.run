@@ -1593,7 +1593,19 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const routes = yield* backend.listRoutes(session.userId);
           const { items, unreadable } = presentList(routes, SavedRoute, identity);
-          return { version: RUN_DOCUMENT_VERSION, routes: items, ...unreadable };
+          // The routes have more worth than the speed, so they stay when it does not read.
+          const speedMps = yield* backend.plan
+            .getPlanContext(session.userId, yield* Clock.currentTimeMillis)
+            .pipe(
+              Effect.map((context) => context.speedMps),
+              Effect.orElseSucceed(() => null),
+            );
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            routes: items,
+            ...(speedMps === null ? {} : { averageSpeedMps: speedMps }),
+            ...unreadable,
+          };
         }),
       )
       .handle("create", ({ payload }) =>

@@ -105,6 +105,8 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - Use a chart title, axis units and a legend when colour has a meaning that is not obvious.
 - Name the power source of a run and of the critical power: `Pod`, `Watch` or `Unknown`. The two devices have different scales.
 - Put `~` directly before a load from the critical power of the other power source, such as `~52`. A screen reader says `estimated 52`.
+- In a comparison of a workout with a route, put `~` before a distance or a time that comes from the average speed of the runner. An exact value has no `~`.
+- Give split targets only for a finish time that the model says the runner can hold. For a faster goal, put the goal and the model in a table and show where W' is empty.
 - The text in a chart, in its legend and on a map is at least 11 px on the screen at each width. The text in a chart does not grow with the chart: it is 12 px at most. A chart that does not fit scrolls sideways.
 - A chart of past days opens at its newest day, and its value axis stays in view. The streams of one run open at the start of the run.
 - Do not put a dot, a pipe, a slash or an arrow between facts. Use a comma, a preposition, or space between separate elements.

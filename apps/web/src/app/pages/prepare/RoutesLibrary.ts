@@ -24,12 +24,13 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { focusWhenLost } from "../../focus.ts";
-import { numberText } from "../../format.ts";
+import { clockText, numberText, paceSecPerKm } from "../../format.ts";
 import { DownloadGpx, routeFromGpx } from "../../gpx.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { routeMapData } from "../../map/mapData.ts";
+import { secondsAt, speedOf } from "../../routeFit.ts";
 import { AppRoute } from "../../routes.ts";
-import { distanceNumber, unitOf } from "../../units.ts";
+import { distanceNumber, paceNumber, unitOf } from "../../units.ts";
 import {
   GetSettings,
   isOld,
@@ -526,13 +527,13 @@ const breakdownRow = <M>(
     );
 };
 
-/** One fact of a route card: the micro label, the number with its unit, and a muted line. */
+/** One fact of a route card: the micro label, the number with its unit or an empty text, and a muted line. */
 const fact = <M>(h: Html.H<M>, label: string, value: string, unit: string, detail: string | null) =>
   h.div
     .class("rr-prep-fact")
     .children(
       h.dt.class("rr-micro").children(label),
-      h.dd(value, h.small(` ${unit}`)),
+      h.dd(value, unit === "" ? null : h.small(` ${unit}`)),
       detail === null ? null : h.dd.class("rr-prep-fact-detail").children(detail),
     );
 
@@ -564,6 +565,25 @@ const savedRouteExport = (route: SavedRoute): RouteExport => ({
   controlPoints: route.controlPoints,
   elevation: route.elevation,
 });
+
+/** The estimated time of a route with the pace that it is for. Without a recent run there is none. */
+const timeFact = <M>(
+  h: Html.H<M>,
+  { distanceM }: SavedRoute,
+  speedMps: number | null,
+  unit: DistanceUnit,
+) => {
+  const seconds = secondsAt(distanceM, speedMps);
+  return seconds === null
+    ? null
+    : fact(
+        h,
+        "Est. time",
+        clockText(seconds),
+        "",
+        `at ${paceNumber(paceSecPerKm(speedMps), unit)} /${unit}`,
+      );
+};
 
 /** The actions that change a route: Edit opens the builder for a drawn route, and Rename opens the form. */
 const changeActions = (h: Html.H<RoutesMessage>, route: SavedRoute) => [
@@ -617,6 +637,13 @@ const cardFoot = (
             .children("Keep"),
         )
     : h.div.class("rr-prep-card-foot").children(
+        h.a
+          .attrs({
+            href: AppRoute.Plan.href({ search: { route: route.id } }),
+            "aria-label": `Plan run, ${route.name}`,
+          })
+          .class("rr-button")
+          .children(icon(h, "calendar", 14), "Plan run"),
         (exportOpener === route.id ? h.button.ref(EXPORT_ROUTE_BUTTON) : h.button)
           .attrs({ type: "button", "aria-label": `Export GPX, ${route.name}` })
           .class("rr-button", "rr-button-quiet")
@@ -644,6 +671,7 @@ const routeCard = (
   focusRouteId: string | null,
   exportOpener: string | null,
   unit: DistanceUnit,
+  speedMps: number | null,
   old: boolean,
   renameForm: ReturnType<typeof RenameForm<RoutesMessage>> | null,
 ) =>
@@ -683,6 +711,7 @@ const routeCard = (
                 stretchCount === null ? null : stretchesText(stretchCount),
               ),
               fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
+              timeFact(h, route, speedMps, unit),
             ),
           breakdownRow(h, "Surface", route.surfaceBreakdown),
           renameForm ?? cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener, old),
@@ -976,6 +1005,7 @@ export const RoutesLibrary = Html.component({
                         model.focusRouteId,
                         model.exportOpener,
                         unit,
+                        speedOf(h.queries.routes),
                         isOld(h.queries.routes),
                         Arr.contains(model.renaming, route.id)
                           ? RenameForm(h, {

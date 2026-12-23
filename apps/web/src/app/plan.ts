@@ -105,7 +105,7 @@ interface RaceSplit {
   readonly fuelKm: ReadonlyArray<number>;
 }
 
-/** The split ends of each race distance, in kilometres. */
+/** The split ends of each race distance, in kilometres. The last one is the finish. */
 const SPLIT_ENDS: Readonly<Record<RaceDistance, ReadonlyArray<number>>> = {
   "5k": [1, 2, 3, 4, 5],
   "10k": [3, 6, 8, 10],
@@ -129,9 +129,13 @@ const splitShare = (index: number, count: number): number => {
   return index === count - 1 ? 1.02 : 1.0;
 };
 
-/** The splits of the race power plan with the share of race power and the fuel marks. */
-export const raceSplits = (distance: RaceDistance): ReadonlyArray<RaceSplit> => {
-  const ends = SPLIT_ENDS[distance];
+/**
+ * The splits of the race power plan with the share of race power and the fuel
+ * marks. The last split ends at the length of the race, which can differ a
+ * little from the race distance.
+ */
+export const raceSplits = (distance: RaceDistance, lengthKm: number): ReadonlyArray<RaceSplit> => {
+  const ends = [...Arr.dropRight(SPLIT_ENDS[distance], 1), lengthKm];
   return Arr.map(ends, (toKm, index) => {
     const fromKm = index === 0 ? 0 : (ends[index - 1] ?? 0);
     return {

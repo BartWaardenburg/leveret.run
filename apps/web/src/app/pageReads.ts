@@ -44,6 +44,7 @@ export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.T
     GetPlan,
     GetPrediction,
     GetTodaySuggestion,
+    GetRun,
     ListScheduledRuns,
     ListWorkouts,
     ListRoutes,

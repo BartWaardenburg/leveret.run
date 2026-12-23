@@ -9484,6 +9484,9 @@
               "$ref": "#/components/schemas/SavedRoute"
             }
           },
+          "averageSpeedMps": {
+            "type": "number"
+          },
           "unreadableIds": {
             "type": "array",
             "items": {

@@ -445,7 +445,8 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
         key,
         props: { userId, builder: { routeId: params.routeId }, saved: null, shown },
       }),
-    Plan: () => PlanPage(h, { key, props: { userId, shown } }),
+    Plan: ({ search }) =>
+      PlanPage(h, { key, props: { userId, routeId: search.route ?? null, shown } }),
     Settings: () => SettingsPage(h, { key, props: { userId, shown } }),
     Watch: () => WatchPage(h, { key, props }),
     SignIn: () => null,

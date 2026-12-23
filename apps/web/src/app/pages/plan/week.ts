@@ -68,6 +68,9 @@ export interface WeekSources {
 /** The days of one week. */
 const WEEK = [0, 1, 2, 3, 4, 5, 6];
 
+/** The number of days in which a new run looks for a free day. The read of this week holds them all. */
+const FREE_DAY_LIMIT = 28;
+
 /** The Monday of the week that holds a day. */
 export const mondayOfDay = (day: string): string => mondayOf(dateMillis(day) ?? 0);
 
@@ -131,8 +134,16 @@ export const readRange = (monday: string): DayRange => ({
   to: addDays(monday, 34),
 });
 
-/** The days that the week plan reads while it shows this week. The cards share this one read. */
-export const thisWeekRange = (today: string): DayRange => readRange(mondayOfDay(today));
+/**
+ * The read of the week plan that starts a number of weeks from the week of
+ * today, or none before the day is known. The cards share the read of this week.
+ */
+export const weekArgs = (
+  userId: string,
+  today: string | null,
+  offset: number,
+): (DayRange & { readonly userId: string }) | undefined =>
+  today === null ? undefined : { userId, ...readRange(addDays(mondayOfDay(today), offset * 7)) };
 
 /** The seven days from a Monday. A recorded run with a plan shows on the day of its plan only. */
 export const weekDays = (monday: string, sources: WeekSources): ReadonlyArray<WeekDay> => {
@@ -160,6 +171,28 @@ export const weekDays = (monday: string, sources: WeekSources): ReadonlyArray<We
       link: linkOf(planned, recorded),
     };
   });
+};
+
+/** The first day from today on that has no run yet, or today when each day of the read has one. */
+export const firstFreeDay = (
+  today: string,
+  scheduled: ReadonlyArray<ScheduledRun>,
+  runs: ReadonlyArray<RunSummary>,
+): string => {
+  const taken = [
+    ...Arr.map(
+      Arr.filter(scheduled, ({ status }) => status !== "skipped"),
+      ({ date }) => date,
+    ),
+    ...Arr.map(runs, runDay),
+  ];
+  return Option.getOrElse(
+    Arr.findFirst(
+      Arr.makeBy(FREE_DAY_LIMIT, (offset) => addDays(today, offset)),
+      (day) => !Arr.contains(taken, day),
+    ),
+    () => today,
+  );
 };
 
 /** The sum of the known values, or `null` when no value is known. */

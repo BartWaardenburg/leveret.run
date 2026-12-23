@@ -135,11 +135,11 @@ describe("the training plan", () => {
   });
 
   it("puts the fuel marks of a half marathon at 7 and 14 km", () => {
-    const splits = raceSplits("half");
+    const splits = raceSplits("half", 21.0975);
     expect(Arr.map(splits, (split) => split.fuelKm)).toStrictEqual([[], [7], [14], []]);
     expect(Arr.map(splits, (split) => split.share)).toStrictEqual([0.98, 1, 1, 1.02]);
-    expect(splits[3]?.toKm).toBe(21.1);
-    expect(Arr.flatMap(raceSplits("5k"), (split) => split.fuelKm)).toStrictEqual([]);
+    expect(splits[3]?.toKm).toBe(21.0975);
+    expect(Arr.flatMap(raceSplits("5k", 5), (split) => split.fuelKm)).toStrictEqual([]);
   });
 });
 

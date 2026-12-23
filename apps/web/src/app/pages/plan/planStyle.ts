@@ -35,6 +35,19 @@ a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight
 .rr-today-table tbody tr + tr > * { border-top: 1px solid var(--color-hairline); }
 .rr-today-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 600; }
 .rr-today-table .rr-prep-mini { display: block; width: min(100%, 428px); height: auto; margin-top: 6px; }
+.rr-today-reason { color: var(--color-muted); font-size: 12px; font-weight: 500; }
+.rr-today-steps { max-width: 60em; margin: 6px 0 0; color: var(--color-muted); font-size: 12px; font-weight: 500; white-space: normal; }
+.rr-today-facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.rr-today-facts > div { display: grid; gap: 4px; }
+.rr-today-facts dt { color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
+.rr-today-facts dd { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: var(--font-numeric); }
+.rr-today-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rr-today-run + .rr-today-run { padding-top: 16px; border-top: 1px solid var(--color-hairline); }
+.rr-today-run h3 { margin: 0; font-size: 17px; line-height: 1.3; }
+.rr-today-run h3 a { color: inherit; }
+.rr-today-run .rr-prep-mini { display: block; width: min(100%, 428px); height: auto; }
+.rr-today-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr)); gap: 14px 40px; align-items: start; }
+.rr-today-last { margin: 0; font-size: 12px; }
 .rr-cal-lock { display: inline-flex; flex: none; align-self: center; color: var(--color-muted); }
 .rr-cal-lock svg { width: 1em; height: 1em; }
 .rr-rv-effect { padding: 12px 20px; }
@@ -44,7 +57,4 @@ a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight
 .rr-plan-week-tag { width: 100%; contain: inline-size; text-align: center; }
 .rr-plan-race { min-width: 8em; }
 .rr-plan-phase { height: 2.2em; contain: inline-size; }
-.rr-plan-splits-head { height: auto; min-height: 38px; padding-block: 0.6em; }
-.rr-plan-split-table { width: max-content; min-width: 100%; }
-.rr-plan-split-table :is(th, td) { padding-inline: 0 1.2em; }
 `;
