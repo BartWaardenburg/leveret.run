@@ -8,11 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		04C39D3F7BE221625E2FA0E9 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 104BE5BDDE30779AF80A1D3B /* MapLibre */; };
+		08AC1CF4E8A31D951FCA9BCE /* RunPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69E241A4A071C970D4484E7F /* RunPlan.swift */; };
+		19B1251DAD46A915A081DEA2 /* WatchPreparedRunFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B67F6768347C7EF0589985E /* WatchPreparedRunFiles.swift */; };
 		33BD517C138C1C3D486E3B31 /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 891D015862F8EAF57BAC6A72 /* LeveretAPI */; };
 		39043C53763D6E5ACF442DFB /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 58028044682DF1FF4393D90A /* LeveretAPI */; };
 		3F8CC20A10D019F4EAC3F6CF /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = C11B99926B357A55FCB8E504 /* LeveretCore */; };
 		66E7362B586820AE711347C6 /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA3399C1BF6362C1D8CD40CA /* LeveretCore */; };
 		6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 60791F6B162AC58B7C378201 /* LeveretDevice */; };
+		9E36ECA1F11FDBEFED83FB43 /* WatchFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17AEB6C93ADE4E8B6C78F04 /* WatchFormat.swift */; };
 		BE2EA915DDB2852FE2182437 /* LeveretWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8CA23FA82F4B57E60CFE3C69 /* LeveretWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C6E833365E48C0D9088CE545 /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A3FB51184AC7C14CA04474A /* LeveretCore */; };
 		D15AD18B9F20D5B4D1B7E1E6 /* LeveretWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -72,12 +75,15 @@
 /* Begin PBXFileReference section */
 		02671953C44C2EBA67255A31 /* LeveretDevice */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretDevice; path = ../../swift/LeveretDevice; sourceTree = SOURCE_ROOT; };
 		380490EA5FB1DB1AF700F874 /* LeveretWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LeveretWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B67F6768347C7EF0589985E /* WatchPreparedRunFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchPreparedRunFiles.swift; path = LeveretWatch/WatchPreparedRunFiles.swift; sourceTree = "<group>"; };
+		69E241A4A071C970D4484E7F /* RunPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RunPlan.swift; path = LeveretWatch/RunPlan.swift; sourceTree = "<group>"; };
 		71B7F7582727451D7E91B67E /* Leveret.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Leveret.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		72F34C5B04B9B5327CD80B0B /* LeveretTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LeveretTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8CA23FA82F4B57E60CFE3C69 /* LeveretWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LeveretWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		9F3BDC01953EDCCDCB60D16A /* WatchSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchSettingsStore.swift; path = LeveretWatch/WatchSettingsStore.swift; sourceTree = "<group>"; };
 		A24F494D9DBBDB4C484391C0 /* LeveretAPI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretAPI; path = ../../swift/LeveretAPI; sourceTree = SOURCE_ROOT; };
 		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
+		D17AEB6C93ADE4E8B6C78F04 /* WatchFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchFormat.swift; path = LeveretWatch/WatchFormat.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -173,6 +179,9 @@
 		028D06725FF01A824367F1ED /* LeveretWatchSources */ = {
 			isa = PBXGroup;
 			children = (
+				69E241A4A071C970D4484E7F /* RunPlan.swift */,
+				D17AEB6C93ADE4E8B6C78F04 /* WatchFormat.swift */,
+				3B67F6768347C7EF0589985E /* WatchPreparedRunFiles.swift */,
 				9F3BDC01953EDCCDCB60D16A /* WatchSettingsStore.swift */,
 			);
 			name = LeveretWatchSources;
@@ -434,6 +443,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				08AC1CF4E8A31D951FCA9BCE /* RunPlan.swift in Sources */,
+				9E36ECA1F11FDBEFED83FB43 /* WatchFormat.swift in Sources */,
+				19B1251DAD46A915A081DEA2 /* WatchPreparedRunFiles.swift in Sources */,
 				DD4166ECE92E091E6DEFEBA6 /* WatchSettingsStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

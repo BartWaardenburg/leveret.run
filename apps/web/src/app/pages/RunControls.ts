@@ -32,6 +32,7 @@ import {
 } from "../leveret.ts";
 import { compareTable } from "../compareTable.ts";
 import { Writer } from "../pageUser.ts";
+import { RangeBase, saveRange } from "../rangeWrite.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
@@ -298,7 +299,7 @@ class DeleteRun extends Command.Service<DeleteRun>()("leveret/DeleteRun", {
  * `POST /runs/:runId/restore` and writes the new detail into the cache.
  */
 class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
-  args: { writer: Writer, runId: Schema.String },
+  args: { writer: Writer, runId: Schema.String, seen: RangeBase },
   success: ControlsMessage,
   invalidates: () => [RunsTag, ShoesTag],
   writes: (message, { writer: { userId }, runId }) =>
@@ -307,11 +308,17 @@ class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, runId }) =>
-        send(writer, client.runs.restore({ params: { runId } }), {
-          stored: (document) => ControlsMessage.RestoredRun({ document }),
-          refused: (reason) => ControlsMessage.FailedRestore({ reason }),
-        });
+      return ({ writer, runId, seen }) =>
+        send(
+          writer,
+          saveRange(client.runs.detail({ params: { runId } }), seen, null, (baseChangeSeq) =>
+            client.runs.restore({ params: { runId }, query: { baseChangeSeq } }),
+          ),
+          {
+            stored: (document) => ControlsMessage.RestoredRun({ document }),
+            refused: (reason) => ControlsMessage.FailedRestore({ reason }),
+          },
+        );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -811,7 +818,11 @@ export const RunControls = Html.component({
         $.model.restoring
           ? $.evolve({})
           : $.evolve({ restoring: true, failure: null, saved: false }).run(
-              RestoreRun.make({ writer: writerOf($.props.userId), runId: $.props.run.id }),
+              RestoreRun.make({
+                writer: writerOf($.props.userId),
+                runId: $.props.run.id,
+                seen: { changeSeq: $.props.run.changeSeq, trim: $.props.trim },
+              }),
             ),
       RestoredRun: ($) => $.evolve({ restoring: false }),
       FailedRestore: ($, { reason }) => $.evolve({ restoring: false, failure: reason }),

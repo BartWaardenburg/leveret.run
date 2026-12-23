@@ -5,12 +5,15 @@ import SwiftUI
 ///
 /// The trim is non-destructive: the server keeps the original samples, and `Restore original` gives them back.
 struct RunTrimSheet: View {
-    let detail: RunDetail
+    /// The run that the runner sees and that the trim starts from. After a trim of another device it is the newer run.
+    @State private var detail: RunDetail
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var range = RunTrimRange(startSec: 0, endSec: 0)
     @State private var isSending = false
+
+    init(detail: RunDetail) { _detail = State(initialValue: detail) }
 
     private var timeline: Int { max(RunTrim.minimumSec, detail.trimTimelineSec) }
     private var initial: RunTrimRange { detail.trim ?? RunTrimRange(startSec: 0, endSec: timeline) }
@@ -58,7 +61,7 @@ struct RunTrimSheet: View {
                 if detail.canRestore {
                     Section {
                         Button("Restore original", systemImage: "arrow.uturn.backward") {
-                            send { await model.restoreRun(id: detail.run.id) }
+                            send { await model.restoreRun(detail) }
                         }
                         .disabled(isSending)
                     }
@@ -73,7 +76,7 @@ struct RunTrimSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply trim") {
                         let chosen = range
-                        send { await model.trimRun(id: detail.run.id, range: chosen) }
+                        send { await model.trimRun(detail, to: chosen) }
                     }
                     .disabled(!canApply)
                 }
@@ -100,7 +103,12 @@ struct RunTrimSheet: View {
     private func send(_ action: @escaping @MainActor () async -> Bool) {
         isSending = true
         Task {
-            if await action() { dismiss() }
+            if await action() {
+                dismiss()
+            } else if let newer = model.details[detail.id], newer.trim != detail.trim {
+                detail = newer
+                range = window
+            }
             isSending = false
         }
     }

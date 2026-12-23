@@ -120,6 +120,13 @@ private struct ReadyView: View {
                     WorkoutStrip(plan: session.plan, activeIndex: nil, progress: nil)
                         .frame(height: 7)
                 }
+                // Above the checks, so the smallest watch shows it without a scroll.
+                if let warning = session.targetCheck.warning {
+                    Text(warning)
+                        .watchFont(.text(.semibold), size: 13)
+                        .foregroundStyle(Tokens.Watch.under)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let race = session.race {
                     Text(raceLine(race))
                         .watchFont(.number, size: 14)

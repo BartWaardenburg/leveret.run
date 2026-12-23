@@ -32,11 +32,14 @@ public struct DistanceRecordSet: Codable, Hashable, Sendable {
     public var distanceM: Int
     public var allTime: [EffortRecord]
     public var currentYear: [EffortRecord]
+    /// The runs with a time at this distance that the server could not read. It can be a record.
+    public var unreadableIds: [String]?
 
-    public init(distanceM: Int, allTime: [EffortRecord], currentYear: [EffortRecord]) {
+    public init(distanceM: Int, allTime: [EffortRecord], currentYear: [EffortRecord], unreadableIds: [String]? = nil) {
         self.distanceM = distanceM
         self.allTime = allTime
         self.currentYear = currentYear
+        self.unreadableIds = unreadableIds
     }
 }
 
@@ -44,10 +47,16 @@ public struct DistanceRecordSet: Codable, Hashable, Sendable {
 public struct RecordsReport: Codable, Hashable, Sendable {
     public var year: Int
     public var distances: [DistanceRecordSet]
+    /// The runs with a time that the server could not read, at a distance that is not in the report.
+    public var unreadableIds: [String]?
+    /// The change number of the store at this read, or `nil` from an older server.
+    public var changeSeq: Int?
 
-    public init(year: Int, distances: [DistanceRecordSet]) {
+    public init(year: Int, distances: [DistanceRecordSet], unreadableIds: [String]? = nil, changeSeq: Int? = nil) {
         self.year = year
         self.distances = distances
+        self.unreadableIds = unreadableIds
+        self.changeSeq = changeSeq
     }
 }
 

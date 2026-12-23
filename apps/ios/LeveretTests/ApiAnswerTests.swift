@@ -23,8 +23,8 @@ import Testing
             _ = try await $0.updateRun(id: "run", patch: RunEdit(run).patch(from: run))
         },
         Call(answer: "runs.remove", request: "DELETE /runs/run") { try await $0.deleteRun(id: "run") },
-        Call(answer: "runs.trim", request: "POST /runs/run/trim") { _ = try await $0.trimRun(id: "run", range: RunTrimRange(startSec: 0, endSec: 60)) },
-        Call(answer: "runs.restore", request: "POST /runs/run/restore") { _ = try await $0.restoreRun(id: "run") },
+        Call(answer: "runs.trim", request: "POST /runs/run/trim") { _ = try await $0.setRange(RunTrimRange(startSec: 0, endSec: 60), ofRun: "run", baseChangeSeq: 1) },
+        Call(answer: "runs.restore", request: "POST /runs/run/restore") { _ = try await $0.setRange(nil, ofRun: "run", baseChangeSeq: 1) },
         Call(answer: "auth.watchClaim", request: "POST /auth/watch/claim") { _ = try await $0.claimWatch(code: "123456") },
         Call(answer: "workouts.today", request: "POST /workouts/today") { _ = try await $0.todaySuggestions(date: Sample.today) },
         Call(answer: "scheduledRuns.list", request: "GET /scheduled-runs") { _ = try await $0.scheduledRuns(from: Sample.today, to: Sample.today) },
@@ -53,6 +53,7 @@ import Testing
         Call(answer: "plan.generate", request: "POST /plan/generate") { _ = try await $0.generatePlan() },
         Call(answer: "account.sessions", request: "GET /account/sessions") { _ = try await $0.accountSessions() },
         Call(answer: "account.revokeSession", request: "DELETE /account/sessions/") { _ = try await $0.revokeSession(id: "session") },
+        Call(answer: "account.exportArchives", request: "GET /account/export/archives") { _ = try await $0.exportArchives() },
         Call(answer: "account.getDeletion", request: "GET /account/deletion") { _ = try await $0.deletionStatus() },
         Call(answer: "account.scheduleDeletion", request: "POST /account/deletion") { _ = try await $0.scheduleDeletion() },
         Call(answer: "account.cancelDeletion", request: "DELETE /account/deletion") { _ = try await $0.cancelDeletion() },

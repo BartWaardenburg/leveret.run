@@ -17,7 +17,13 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
     public var plannedDistanceM: Double?
     public var plannedMinPowerW: Double?
     public var plannedMaxPowerW: Double?
-    /// The share of the step with power inside the target, from 0 to 100.
+    /// The heart rate target. An older server does not send it.
+    public var plannedMinHeartRateBpm: Double?
+    public var plannedMaxHeartRateBpm: Double?
+    /// The pace target in seconds for each kilometer. An older server does not send it.
+    public var plannedMinPaceSecPerKm: Double?
+    public var plannedMaxPaceSecPerKm: Double?
+    /// The share of the step inside the target, from 0 to 100.
     public var inTargetPct: Double?
 
     public var id: Int { stepIndex }
@@ -37,6 +43,10 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
         plannedDistanceM: Double? = nil,
         plannedMinPowerW: Double? = nil,
         plannedMaxPowerW: Double? = nil,
+        plannedMinHeartRateBpm: Double? = nil,
+        plannedMaxHeartRateBpm: Double? = nil,
+        plannedMinPaceSecPerKm: Double? = nil,
+        plannedMaxPaceSecPerKm: Double? = nil,
         inTargetPct: Double? = nil
     ) {
         self.stepIndex = stepIndex
@@ -53,22 +63,41 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
         self.plannedDistanceM = plannedDistanceM
         self.plannedMinPowerW = plannedMinPowerW
         self.plannedMaxPowerW = plannedMaxPowerW
+        self.plannedMinHeartRateBpm = plannedMinHeartRateBpm
+        self.plannedMaxHeartRateBpm = plannedMaxHeartRateBpm
+        self.plannedMinPaceSecPerKm = plannedMinPaceSecPerKm
+        self.plannedMaxPaceSecPerKm = plannedMaxPaceSecPerKm
         self.inTargetPct = inTargetPct
     }
 
     /// The planned power range, or `nil` when the step had no power target.
     public var plannedPowerRange: ClosedRange<Double>? {
-        guard let low = plannedMinPowerW, let high = plannedMaxPowerW, low <= high else { return nil }
+        Self.range(plannedMinPowerW, plannedMaxPowerW)
+    }
+
+    /// The target of the step, or `nil` when the answer names none.
+    public var target: PreparedStepTarget? {
+        if let power = plannedPowerRange { return .power(minWatts: power.lowerBound, maxWatts: power.upperBound) }
+        if let heart = Self.range(plannedMinHeartRateBpm, plannedMaxHeartRateBpm) {
+            return .heartRate(minBeatsPerMinute: heart.lowerBound, maxBeatsPerMinute: heart.upperBound)
+        }
+        return Self.range(plannedMinPaceSecPerKm, plannedMaxPaceSecPerKm).map {
+            .pace(minSecondsPerKilometer: $0.lowerBound, maxSecondsPerKilometer: $0.upperBound)
+        }
+    }
+
+    private static func range(_ low: Double?, _ high: Double?) -> ClosedRange<Double>? {
+        guard let low, let high, low <= high else { return nil }
         return low...high
     }
 
-    /// The power target that every work step shares, or `nil` when one work step has no target or another target.
+    /// The target that every work step shares, or `nil` when one work step has no target or another target.
     ///
     /// A run without work steps has no shared target.
-    public static func sharedWorkTarget(_ steps: [RunStepResult]) -> ClosedRange<Double>? {
+    public static func sharedWorkTarget(_ steps: [RunStepResult]) -> PreparedStepTarget? {
         let work = steps.filter { $0.kind == .work }
-        guard let first = work.first?.plannedPowerRange else { return nil }
-        return work.allSatisfy({ $0.plannedPowerRange == first }) ? first : nil
+        guard let first = work.first?.target else { return nil }
+        return work.allSatisfy({ $0.target == first }) ? first : nil
     }
 }
 
@@ -96,6 +125,10 @@ extension RunStepResult {
                 guard let low, let high else { return false }
                 return power >= low && power <= high
             }.count
+            var heart: (low: Double, high: Double)?
+            var pace: (low: Double, high: Double)?
+            if case let .heartRate(low, high) = step.target { heart = (low, high) }
+            if case let .pace(low, high) = step.target { pace = (low, high) }
             let plannedSeconds: Double? = if case let .time(value) = step.end { value } else { nil }
             let plannedMeters: Double? = if case let .distance(value) = step.end { value } else { nil }
             return RunStepResult(
@@ -111,13 +144,17 @@ extension RunStepResult {
                 plannedDistanceM: plannedMeters,
                 plannedMinPowerW: low,
                 plannedMaxPowerW: high,
+                plannedMinHeartRateBpm: heart?.low,
+                plannedMaxHeartRateBpm: heart?.high,
+                plannedMinPaceSecPerKm: pace?.low,
+                plannedMaxPaceSecPerKm: pace?.high,
                 inTargetPct: low == nil || powers.isEmpty ? nil : Double(inside) / Double(powers.count) * 100
             )
         }
     }
 
-    /// The share of the work time with power inside the target, from 0 to 1, weighted by the step duration.
-    /// Returns `nil` when no work step has a power target.
+    /// The share of the work time inside the target, from 0 to 1, weighted by the step duration.
+    /// Returns `nil` when no work step has a share.
     public static func inTargetShare(_ results: [RunStepResult]) -> Double? {
         let scored = results.filter { $0.kind == .work && $0.inTargetPct != nil && $0.actualDurationSec > 0 }
         let total = scored.reduce(0) { $0 + Double($1.actualDurationSec) }

@@ -26,9 +26,18 @@ struct GoalEdit: Equatable, Sendable {
     /// Continues after a conflict: the runner sees `newer`, so the next save starts from it.
     mutating func `continue`(from newer: TrainingPlan?) { base = newer }
 
-    /// The typed goal next to the goal of the newer plan. A field that is not valid shows its text.
-    func conflictRows(unit: DistanceUnitChoice) -> [ConflictSection.Row] {
+    /// The typed goal next to the goal of the newer plan. A field that is not valid shows its text. For a delete, the
+    /// runner has no goal.
+    func conflictRows(unit: DistanceUnitChoice, deletes: Bool = false) -> [ConflictSection.Row] {
         let newer = base?.goalRace
+        guard !deletes else {
+            return [
+                .init(name: "Race", mine: "No goal", newer: newer?.name ?? "No goal", isText: true),
+                .init(name: "Race date", mine: "-", newer: newer.map { DayText.short($0.date) } ?? "-"),
+                .init(name: "Distance \(unit.symbol)", mine: "-", newer: newer.map { unit.number(km: $0.distanceKm) } ?? "-"),
+                .init(name: "Target time", mine: "-", newer: newer.map { RunFormat.duration(seconds: $0.targetSeconds) } ?? "-"),
+            ]
+        }
         let meters = entry.meters(unit: unit)
         let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallback = entry.distance == .other ? meters.map { unit.text(meters: $0) } : entry.distance.title

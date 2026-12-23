@@ -159,7 +159,13 @@ const stateOf = (
     readonly weeks: ReadonlyArray<GeneratedWeek>;
   },
 ): TrainingState => ({
-  context: { timeZone: "UTC", today: dateOf(day), cpWatts: 270, speedMps: runner.speedMps },
+  context: {
+    timeZone: "UTC",
+    today: dateOf(day),
+    cpWatts: 270,
+    cpSource: "pod",
+    speedMps: runner.speedMps,
+  },
   today: MONDAY + day,
   wPrimeJoules: 18_000,
   unreadable: [],

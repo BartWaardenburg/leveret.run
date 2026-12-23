@@ -8,6 +8,13 @@ import Testing
     #expect(CpConsent.proposal(fittedWatts: 296, currentWatts: 305)?.deltaWatts == -9)
 }
 
+@Test(arguments: [(.pod, .watch, false), (.watch, .pod, false), (.pod, .pod, true), (nil, .pod, true), (.pod, nil, true), (nil, nil, true)]
+    as [(RecordingPowerSource?, RecordingPowerSource?, Bool)])
+func onlyValuesOfOneSourceGiveAProposal(fitted: RecordingPowerSource?, current: RecordingPowerSource?, isProposed: Bool) {
+    let proposal = CpConsent.proposal(fittedWatts: 270, fittedSource: fitted, currentWatts: 300, currentSource: current)
+    #expect((proposal != nil) == isProposed)
+}
+
 @Test func aChangeUnderThreeWattsOrAMissingValueGivesNoProposal() {
     #expect(CpConsent.proposal(fittedWatts: 307, currentWatts: 305) == nil)
     #expect(CpConsent.proposal(fittedWatts: nil, currentWatts: 305) == nil)

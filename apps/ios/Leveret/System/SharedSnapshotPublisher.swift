@@ -95,7 +95,7 @@ final class SharedSnapshotPublisher {
                 onWatch: model.isOnWatch(run)
             )
         }
-        let lastDay = model.fitness?.series.last
+        let lastDay = model.fitnessSeries?.last
         let summary = model.weekSummary(containing: today)
         let week = PlanWeek.dates(weekContaining: today).first.map { monday in
             SharedSnapshot.Week(startDate: monday, doneKm: summary.doneKm, plannedKm: summary.plannedKm)
@@ -105,8 +105,10 @@ final class SharedSnapshotPublisher {
             source: model.mode == .demo ? .demo : .live,
             distanceUnit: model.settings.distanceUnit,
             fitness: SharedSnapshot.Fitness(
-                cpWatts: model.shownCp,
+                cpWatts: model.shownCp?.watts,
                 wPrimeJoules: model.cpFit?.wPrimeJoules,
+                fitness: lastDay?.fitness,
+                fatigue: lastDay?.fatigue,
                 form: lastDay?.form,
                 formDate: lastDay?.date,
                 goal: model.prediction?.goal.map { SharedSnapshot.GoalPrediction(distanceM: $0.distanceM, seconds: $0.seconds) }

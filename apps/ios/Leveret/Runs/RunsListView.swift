@@ -31,6 +31,9 @@ struct RunsListView: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: PhoneLayout.gutter, bottom: 4, trailing: PhoneLayout.gutter))
                 .listRowBackground(Color.clear)
             }
+            if model.unreadableCount(.runs) > 0 {
+                UnreadableNotice(.run, model.unreadableCount(.runs)).listRowBackground(Color.clear)
+            }
             ForEach(weeks, id: \.start) { week in
                 Section {
                     if layout == .columns {

@@ -5426,6 +5426,57 @@ public enum Operations {
                     }
                 }
             }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/runs/{runId}/trim/POST/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/runs/{runId}/trim/POST/responses/409/content/application\/json`.
+                    case json(Components.Schemas.ConflictErrorEncoded)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ConflictErrorEncoded {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.Runs_trim.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.Runs_trim.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// ConflictError
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.Runs_trim.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.Runs_trim.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/runs/{runId}/trim/POST/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -5526,6 +5577,19 @@ public enum Operations {
                 }
             }
             public var path: Operations.Runs_restore.Input.Path
+            /// - Remark: Generated from `#/paths/runs/{runId}/restore/POST/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/runs/{runId}/restore/POST/query/baseChangeSeq`.
+                public var baseChangeSeq: Swift.String?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - baseChangeSeq:
+                public init(baseChangeSeq: Swift.String? = nil) {
+                    self.baseChangeSeq = baseChangeSeq
+                }
+            }
+            public var query: Operations.Runs_restore.Input.Query
             /// - Remark: Generated from `#/paths/runs/{runId}/restore/POST/header`.
             public struct Headers: Sendable, Hashable {
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.Runs_restore.AcceptableContentType>]
@@ -5542,12 +5606,15 @@ public enum Operations {
             ///
             /// - Parameters:
             ///   - path:
+            ///   - query:
             ///   - headers:
             public init(
                 path: Operations.Runs_restore.Input.Path,
+                query: Operations.Runs_restore.Input.Query = .init(),
                 headers: Operations.Runs_restore.Input.Headers = .init()
             ) {
                 self.path = path
+                self.query = query
                 self.headers = headers
             }
         }
@@ -5802,6 +5869,57 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/runs/{runId}/restore/POST/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/runs/{runId}/restore/POST/responses/409/content/application\/json`.
+                    case json(Components.Schemas.ConflictErrorEncoded)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ConflictErrorEncoded {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.Runs_restore.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.Runs_restore.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// ConflictError
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/restore/post(runs.restore)/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.Runs_restore.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.Runs_restore.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
                             response: self
                         )
                     }

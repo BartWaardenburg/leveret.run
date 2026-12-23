@@ -57,3 +57,44 @@ describe("the manual critical power", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("the source of the critical power behind the targets", () => {
+  it.effect("goes with the targets, for a manual and for a fitted value", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openScheduledApi;
+      const read = Effect.map(call(WATCH, "GET", "/prepared-runs"), (reply) => reply.body);
+      yield* call(FULL, "PATCH", "/settings", { cpMode: "manual", manualCpWatts: 300 });
+      const unknown = yield* read;
+      expect(unknown).toMatchObject({ cpWatts: 300 });
+      expect(unknown).not.toHaveProperty("cpSource");
+      yield* call(FULL, "PATCH", "/settings", { manualCpSource: "watch" });
+      expect(yield* read).toMatchObject({ cpWatts: 300, cpSource: "watch" });
+
+      yield* recordRun(sql, runInput("run-1", "2026-12-01T08:00:00Z", { powerSource: "pod" }));
+      expect(yield* read).toMatchObject({ cpWatts: 300, cpSource: "watch" });
+      yield* call(FULL, "PATCH", "/settings", { cpMode: "auto" });
+      expect(yield* read).toMatchObject({ cpWatts: 270, cpSource: "pod" });
+      // A manual value that gives no targets does not give its source either.
+      yield* call(FULL, "PATCH", "/settings", { cpMode: "manual" });
+      yield* sql.exec("UPDATE user_settings SET manual_cp_watts = 1e20");
+      expect(yield* read).toMatchObject({ cpWatts: 270, cpSource: "pod" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is absent without a critical power, and in the closed document of version 1", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openScheduledApi;
+      yield* call(FULL, "PATCH", "/settings", { powerSourceMode: "watch" });
+      expect((yield* call(WATCH, "GET", "/prepared-runs")).body).not.toHaveProperty("cpSource");
+      yield* call(FULL, "PATCH", "/settings", {
+        cpMode: "manual",
+        manualCpWatts: 300,
+        manualCpSource: "pod",
+      });
+      expect((yield* call(WATCH, "GET", "/runs/next")).body).toEqual({
+        version: 1,
+        runs: [expect.not.objectContaining({ cpSource: "pod" })],
+      });
+    }).pipe(Effect.scoped),
+  );
+});

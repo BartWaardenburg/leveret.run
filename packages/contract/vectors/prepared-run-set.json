@@ -3,6 +3,7 @@
   "generatedAt": 1798012800000,
   "today": "2026-12-23",
   "cpWatts": 280,
+  "cpSource": "pod",
   "runs": [
     {
       "id": "sr.week-52-wed.3",

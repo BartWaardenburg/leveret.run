@@ -47,6 +47,7 @@ Rules:
 - When the pod drops during a run, the watch shows the state and records a gap. It does not change to the watch source inside one run, because the two measures differ.
 - Each recording names its power source. The models do not mix the scales of two known sources (see 0010).
 - One power source is active, and critical power is on its scale (see 0010).
+- The prepared runs name the power source of their targets (`cpSource`, see 0006). When a run records the other source, it starts without its power targets, and the watch shows a line about it before the start. Without `cpSource`, the targets stay.
 
 ### What the first version does not record
 

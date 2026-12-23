@@ -580,14 +580,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
             ),
             Effect.provideContext(context),
           ),
-      updateRunMetrics: (userId, runId, update, nowMs) =>
+      updateRunMetrics: (userId, runId, update, baseChangeSeq, nowMs) =>
         userStores
           .getByName(userId)
-          .updateRunMetrics(runId, update, nowMs)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .updateRunMetrics(runId, update, baseChangeSeq, nowMs)
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       getPlan: (userId) =>
         userStores
           .getByName(userId)

@@ -75,7 +75,8 @@ final class RunSession {
     /// The seconds that the completed-step card stays on the live screen.
     static let completedCardSeconds = 4.0
 
-    let plan: RunPlan
+    /// The plan of the run. The start removes the power targets that are on the scale of the other power source.
+    private(set) var plan: RunPlan
     let settings: WatchRunSettings
     /// The race goal in race mode, otherwise `nil`.
     let race: RaceGoal?
@@ -171,7 +172,10 @@ final class RunSession {
     private var routeTrace: [RunPosition] = []
 
     /// Creates an armed run. The pod starts to search at once.
-    init(plan: RunPlan, model: WatchModel, settings: WatchRunSettings, race: RaceGoal?, haptics: any HapticPlayer = WatchHapticPlayer()) {
+    init(
+        plan: RunPlan, model: WatchModel, settings: WatchRunSettings, race: RaceGoal?,
+        haptics: any HapticPlayer = WatchHapticPlayer()
+    ) {
         self.plan = plan
         self.settings = settings
         self.race = plan.kind == .race ? race : nil
@@ -206,7 +210,9 @@ final class RunSession {
         haptics: any HapticPlayer = WatchHapticPlayer()
     ) throws(RunJournalError) {
         let resumed = try RunJournal.resume(run)
-        plan = RunPlan(interrupted: run, hidesNames: model.hidesNames)
+        let plan = RunPlan(interrupted: run, hidesNames: model.hidesNames)
+        self.plan = plan
+        // The journal holds the steps after the check of the start.
         self.settings = settings
         self.race = plan.kind == .race ? race : nil
         self.model = model
@@ -269,6 +275,9 @@ final class RunSession {
         guard recorder.identity.powerSource == .pod, phase != .ready else { return 0 }
         return powerGaps.totalGapSeconds(at: elapsed)
     }
+
+    /// The steps of a run that starts at this moment, for the pre-run screen. See ``PowerTargetCheck``.
+    var targetCheck: PowerTargetCheck { plan.targetCheck(recording: plannedPowerSource) }
 
     /// The power source that a start at this moment locks, for the pre-run screen.
     var plannedPowerSource: RecordingPowerSource {
@@ -345,6 +354,7 @@ final class RunSession {
         let podConnected = podCheck == .locked
         let powerSource = settings.powerSource.resolveForRun(podConnected: podConnected)
         distanceSource = settings.distanceSource == .pod && podConnected ? .pod : .watch
+        plan = plan.with(steps: plan.targetCheck(recording: powerSource).steps)
         let old = recorder.identity
         recorder = WatchRunRecorder(
             identity: WatchRunIdentity(

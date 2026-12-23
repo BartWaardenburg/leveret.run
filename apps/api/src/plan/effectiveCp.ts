@@ -15,11 +15,12 @@ interface CpSettings {
 export const usableCpWatts = (watts: number | null): number | null =>
   watts !== null && watts >= MIN_MANUAL_CP_WATTS && watts <= MAX_MANUAL_CP_WATTS ? watts : null;
 
+/** The manual critical power that sets the targets, or `null` when the fitted one does. */
+export const manualCpInUse = (settings: CpSettings): number | null =>
+  settings.cpMode === "manual" ? usableCpWatts(settings.manualCpWatts) : null;
+
 /** The manual critical power in manual mode, else the fitted one. `null` when the runner has none. */
 export const effectiveCpWatts = (
   settings: CpSettings,
   fittedCpWatts: number | null,
-): number | null =>
-  settings.cpMode === "manual"
-    ? (usableCpWatts(settings.manualCpWatts) ?? usableCpWatts(fittedCpWatts))
-    : usableCpWatts(fittedCpWatts);
+): number | null => manualCpInUse(settings) ?? usableCpWatts(fittedCpWatts);

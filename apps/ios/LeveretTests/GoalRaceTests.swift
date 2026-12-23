@@ -118,6 +118,70 @@ import Testing
         }
     }
 
+    // MARK: A delete
+
+    private let week = PlanBlockWeek(weekNumber: 1, startDate: "2026-12-21", phase: .base, loadBudget: 300, longRunKm: 14)
+
+    @Test func aDeletedGoalKeepsTheWeeksAndEndsThePrediction() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            server.accounts["a"]?.plan?.blockWeeks = [week]
+            await model.reloadPlan()
+            #expect(await model.saveGoal(nil, from: model.trainingPlan) == .saved)
+            let plan = try #require(server.accounts["a"]?.plan)
+            #expect(plan.goalRace == nil && plan.blockWeeks == [week])
+            #expect(model.trainingPlan == plan)
+            let body = try #require(server.requests.last { $0.key == "PUT /plan" }?.body)
+            // The server reads an absent goal as none too. The phone names it.
+            #expect(String(decoding: body, as: UTF8.self).contains(#""goalRace":null"#))
+            try await eventually("the prediction without a goal") { model.prediction != nil && model.prediction?.goalRace == nil }
+            await phone.relaunch()
+            #expect(phone.model.trainingPlan?.goalRace == nil)
+        }
+    }
+
+    @Test func aDeleteDoesNotRemoveTheGoalOfAnotherDevice() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            var edit = GoalEdit(plan: model.trainingPlan, today: Sample.today, unit: .km)
+            server.accounts["a"]?.plan?.goalRace = marathon
+            server.accounts["a"]?.plan?.revision = 5
+            #expect(await model.saveGoal(nil, from: edit.base) == .changedElsewhere(server.accounts["a"]?.plan))
+            #expect(server.accounts["a"]?.plan?.goalRace == marathon)
+            edit.continue(from: model.trainingPlan)
+            let rows = edit.conflictRows(unit: .km, deletes: true)
+            #expect(rows.map(\.mine) == ["No goal", "-", "-", "-"] && rows.first?.newer == "Spring Marathon")
+            #expect(await model.saveGoal(nil, from: edit.base) == .saved)
+            #expect(server.accounts["a"]?.plan?.goalRace == nil)
+        }
+    }
+
+    /// Another device changed only the weeks, or it deleted the goal too.
+    @Test(arguments: [true, false])
+    func aDeleteAfterAnotherChangeOfThePlanIsNoConflict(isDeletedElsewhere: Bool) async throws {
+        try await withRacer { phone, server in
+            let opened = phone.model.trainingPlan
+            server.accounts["a"]?.plan?.blockWeeks = [week]
+            server.accounts["a"]?.plan?.revision = 5
+            if isDeletedElsewhere { server.accounts["a"]?.plan?.goalRace = nil }
+            #expect(await phone.model.saveGoal(nil, from: opened) == .saved)
+            #expect(server.accounts["a"]?.plan?.goalRace == nil && server.accounts["a"]?.plan?.blockWeeks == [week])
+            #expect(phone.model.trainingPlan?.goalRace == nil)
+        }
+    }
+
+    @Test func aDeleteWithALostAnswerIsNoConflict() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            let opened = model.trainingPlan
+            server.failures["PUT /plan"] = .answerLost
+            #expect(await model.saveGoal(nil, from: opened) != .saved)
+            server.failures = [:]
+            #expect(await model.saveGoal(nil, from: opened) == .saved)
+            #expect(model.trainingPlan?.goalRace == nil && server.accounts["a"]?.plan?.revision == 2)
+        }
+    }
+
     // MARK: The form
 
     /// The form opens, another device stores a goal, and a refresh runs behind the form.

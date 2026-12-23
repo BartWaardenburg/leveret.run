@@ -21,7 +21,7 @@ struct FitnessWidgetView: View {
 
     var body: some View {
         Group {
-            if let content = WidgetContent.fitness(snapshot: entry.snapshot) {
+            if let content = WidgetContent.fitness(snapshot: entry.snapshot, today: entry.day) {
                 FitnessValuesView(content: content)
             } else {
                 OpenLeveretView()

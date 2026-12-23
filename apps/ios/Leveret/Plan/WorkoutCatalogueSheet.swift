@@ -57,6 +57,7 @@ struct WorkoutCatalogueSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 PlanBannerView()
                 chips
+                UnreadableNotice(.workout, model.unreadableCount(.workouts))
                 if !saved.isEmpty {
                     SectionTitle(title: "Saved").padding(.top, 6)
                     ForEach(saved) { workout in

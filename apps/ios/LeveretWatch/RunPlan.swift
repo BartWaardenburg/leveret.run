@@ -20,11 +20,13 @@ struct RunPlan: Identifiable, Hashable, Sendable {
     /// The identifier of the prepared run, or `nil` for a run without steps.
     let preparedRunId: String?
     let family: RecordingFamily?
-    let steps: [PreparedStep]
+    private(set) var steps: [PreparedStep]
     /// The calendar day of a prepared run as `yyyy-MM-dd`, or `nil` for a run without a day.
     var date: String?
     /// The route of a prepared run. The file of the route can be missing on the watch.
     var route: WatchRouteFile?
+    /// The source of the critical power behind the power targets, from the document of the steps. `nil` when it is not known.
+    private var cpSource: RecordingPowerSource?
     /// The totals that the server planned, or `nil` when it sent none.
     private var serverSeconds: Double?
     private var serverDistanceM: Double?
@@ -42,10 +44,16 @@ struct RunPlan: Identifiable, Hashable, Sendable {
         steps: []
     )
 
+    /// The runs of a document of the server, each with the source of the critical power of that document.
+    static func runs(of document: Components.Schemas.PreparedRunSet) -> [RunPlan] {
+        let source = document.cpSource.flatMap { RecordingPowerSource(rawValue: $0.rawValue) }
+        return document.runs.map { RunPlan($0, cpSource: source) }
+    }
+
     /// Converts a prepared run of the API into the types of LeveretCore.
     ///
     /// Each step gets numbers that the recorder can use, so a bad document cannot stop a run.
-    init(_ run: Components.Schemas.PreparedRunV2) {
+    private init(_ run: Components.Schemas.PreparedRunV2, cpSource: RecordingPowerSource?) {
         id = run.id
         name = run.name
         kind = .prepared
@@ -56,6 +64,7 @@ struct RunPlan: Identifiable, Hashable, Sendable {
         if let routeId = run.routeId, let hash = run.routeHash {
             route = WatchRouteFile(routeId: routeId, hash: hash)
         }
+        self.cpSource = cpSource
         serverSeconds = run.plannedSeconds
         serverDistanceM = run.plannedDistanceM
     }
@@ -101,6 +110,18 @@ struct RunPlan: Identifiable, Hashable, Sendable {
         self.preparedRunId = preparedRunId
         self.family = family
         self.steps = steps
+    }
+
+    /// This plan with other steps.
+    func with(steps: [PreparedStep]) -> RunPlan {
+        var plan = self
+        plan.steps = steps
+        return plan
+    }
+
+    /// The steps of this plan for a run that records the power of `source`. See ``PowerTargetCheck``.
+    func targetCheck(recording source: RecordingPowerSource) -> PowerTargetCheck {
+        PowerTargetCheck(steps: steps, recording: source, criticalPowerSource: cpSource)
     }
 
     /// The planned seconds of each step, for the width of the blocks in the workout strip.

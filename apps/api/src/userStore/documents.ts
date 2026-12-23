@@ -13,6 +13,7 @@ import { readExportRows } from "./exportRows.ts";
 import { listRunObjects } from "./runObjects.ts";
 import type {
   ExportSource,
+  PlanWriteError,
   RunDocumentSource,
   StoredList,
   StoredRunMetricsUpdate,
@@ -44,17 +45,25 @@ export const getRunDocument = <R>(
     }),
   );
 
-/** Writes the metrics of a trim or a restore, and reads the document of the run. */
+/**
+ * Writes the metrics of a trim or a restore, and reads the document of the run.
+ * `baseChangeSeq` is the number of the run that the client saw, or `null` without one.
+ */
 export const updateRunMetrics = <R>(
   sql: UserStoreSql<R>,
   runId: string,
   update: StoredRunMetricsUpdate,
+  baseChangeSeq: number | null,
   nowMs: number,
   model: PredictionModel = PREDICTION_MODEL,
-): Effect.Effect<RunDocumentSource | null, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<
+  RunDocumentSource | null,
+  PlanWriteError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
   sql.transaction(
     Effect.andThen(
-      applyRunMetricsUpdate(sql, runId, update),
+      applyRunMetricsUpdate(sql, runId, update, baseChangeSeq ?? undefined),
       getRunDocument(sql, runId, nowMs, model),
     ),
   );

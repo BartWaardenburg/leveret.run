@@ -159,7 +159,8 @@ final class PhoneWatchLink {
             preparedRunSetJSON: plan?.runSetJSON,
             settings: WatchAccountSettings(
                 changeSeq: settings.changeSeq, distanceUnit: settings.distanceUnit, powerDisplay: settings.powerDisplay.rawValue,
-                powerSmoothingSec: settings.powerSmoothingSec, autoPauseEasy: settings.autoPauseEasy, cpWatts: model.currentCp
+                powerSmoothingSec: settings.powerSmoothingSec, autoPauseEasy: settings.autoPauseEasy,
+                cpWatts: model.currentCp?.watts
             )
         )
     }

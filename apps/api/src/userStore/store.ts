@@ -1236,6 +1236,20 @@ const patchedRun = (
   powerSource: patch.powerSource ?? existing.powerSource,
 });
 
+/** Fails when a client names another change number than the stored run has. */
+const assertRunBase = (
+  { id, changeSeq }: StoredRun,
+  baseChangeSeq: number | undefined,
+): Effect.Effect<void, PlanWriteError> =>
+  baseChangeSeq === undefined || baseChangeSeq === changeSeq
+    ? Effect.void
+    : Effect.fail(
+        new PlanWriteError({
+          code: "conflict",
+          message: `Run ${id} changed since this client read it. Read it again.`,
+        }),
+      );
+
 /**
  * Updates the editable fields of a run and advances `change_seq`. Another
  * power source computes the models again. With a base change number, a run that has another number conflicts.
@@ -1251,12 +1265,7 @@ export const updateRun = <R>(
       if (existing === null) {
         return null;
       }
-      if (baseChangeSeq !== undefined && baseChangeSeq !== existing.changeSeq) {
-        return yield* new PlanWriteError({
-          code: "conflict",
-          message: `Run ${runId} changed since this client read it. Read it again.`,
-        });
-      }
+      yield* assertRunBase(existing, baseChangeSeq);
       const changeSeq = yield* incrementChangeSeq(sql);
       const choice = raceChoiceOf(patch, existing);
       const next: StoredRun = {
@@ -1739,18 +1748,21 @@ const replaceRunDerivedTables = <R>(
  * Applies recomputed run metrics from a non-destructive trim or restore,
  * replaces `run_best_powers` and `best_efforts`, and recomputes CP, load,
  * and `fitness_daily` while keeping the original recording references intact.
+ * With a base change number, a run that has another number conflicts.
  */
 export const applyRunMetricsUpdate = <R>(
   sql: UserStoreSql<R>,
   runId: string,
   update: StoredRunMetricsUpdate,
-): Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, R> =>
+  baseChangeSeq?: number,
+): Effect.Effect<StoredRun | null, PlanWriteError | UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       const existing = yield* getRun(sql, runId);
       if (existing === null) {
         return null;
       }
+      yield* assertRunBase(existing, baseChangeSeq);
       const changeSeq = yield* incrementChangeSeq(sql);
       const signatureJson = yield* Schema.encodeUnknownEffect(SignatureJsonSchema)(
         update.signature64,

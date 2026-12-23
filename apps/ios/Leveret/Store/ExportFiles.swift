@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The files that the runner exports: route GPX files, the runs as CSV and the account archive.
+/// The files that the runner exports: route GPX files, the runs as CSV, the account data, and the downloaded recordings and archives.
 ///
 /// Each session of an account has its own folder with a random name under the temporary folder. A sign-out, a change of
 /// account and a new start of the app end the folder, and the next account writes to another one. An ended folder
@@ -46,8 +46,30 @@ final class ExportFiles {
         return url
     }
 
+    /// Makes a place for a download of the present account. Each download has its own folder, because two recordings can have one name.
+    func reserve() throws -> URL {
+        let folder = root.appendingPathComponent(accountFolder, isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(Self.partName)
+    }
+
+    /// Gives a complete download its name and returns its URL.
+    func complete(_ part: URL, name: String) throws -> URL {
+        let url = part.deletingLastPathComponent().appendingPathComponent(name)
+        try FileManager.default.moveItem(at: part, to: url)
+        return url
+    }
+
+    /// Removes a download that did not become a file.
+    func discard(_ part: URL) { try? FileManager.default.removeItem(at: part.deletingLastPathComponent()) }
+
+    private static let partName = ".part"
+
     /// `true` for a file of the present account. A screen offers no other file.
-    func isPresent(_ url: URL) -> Bool { url.deletingLastPathComponent().lastPathComponent == accountFolder }
+    func isPresent(_ url: URL) -> Bool {
+        let folders = url.deletingLastPathComponent()
+        return folders.lastPathComponent == accountFolder || folders.deletingLastPathComponent().lastPathComponent == accountFolder
+    }
 
     /// Ends the folder of the present account. The next account writes to a new folder.
     func accountWillChange() {

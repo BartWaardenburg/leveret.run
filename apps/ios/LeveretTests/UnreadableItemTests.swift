@@ -51,6 +51,33 @@ import Testing
         }
     }
 
+    @Test func eachScreenNamesWhatItLacks() async throws {
+        try await withFullAccount { phone, server in
+            let documents: [AccountVersions.Document] = [.runs, .shoes, .routes, .stretches, .workouts, .scheduledRuns]
+            #expect(documents.map(phone.model.unreadableCount) == [0, 0, 0, 0, 0, 0])
+            #expect(phone.model.fitness?.unreadableIds == nil && phone.model.unreadableTimes(distanceM: 5000) == nil)
+            server.accounts["a"]?.unreadable = ["alpha-run", "shoe-1", "shoe-2", "alpha-route", "saved", "alpha-wed"]
+            server.accounts["a"]?.incompleteStretches = ["hill"]
+            server.accounts["a"]?.prediction.unreadableCpDates = ["2026-12-01"]
+            await phone.model.refresh()
+            #expect(documents.map(phone.model.unreadableCount) == [1, 2, 1, 0, 1, 1])
+            #expect(phone.model.fitness?.unreadableIds == ["alpha-run"] && phone.model.fitness?.unreadableCpIds == ["alpha-run"])
+            #expect(phone.model.unreadableTimes(distanceM: 5000) == ["alpha-run"] && phone.model.records?.unreadableIds == ["alpha-run"])
+            #expect(phone.model.stretches.first?.isIncomplete == true && phone.model.prediction?.unreadableCpDates == ["2026-12-01"])
+
+            // The notices stay after a restart without a connection.
+            for key in ["GET /runs", "GET /shoes", "GET /routes", "GET /stretches", "GET /workouts", "GET /scheduled-runs", "GET /fitness"] {
+                server.failures[key] = .status(503)
+            }
+            await phone.relaunch()
+            #expect(documents.map(phone.model.unreadableCount) == [1, 2, 1, 0, 1, 1])
+            server.failures = [:]
+            server.accounts["a"]?.unreadable = []
+            await phone.model.refresh()
+            #expect(documents.map(phone.model.unreadableCount) == [0, 0, 0, 0, 0, 0])
+        }
+    }
+
     @Test func thePredictionStaysWithAnUnreadableRun() async throws {
         try await withPhone { phone, server in
             server.accounts["a"] = Sample.racer("Alpha")

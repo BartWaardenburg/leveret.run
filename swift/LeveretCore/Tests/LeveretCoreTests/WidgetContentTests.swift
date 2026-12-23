@@ -39,17 +39,33 @@ private let separatorDots: [Character] = [0x00B7, 0x2022].compactMap(UnicodeScal
 
 @Test func theGoalPredictionOfTheServerIsTheLastRow() throws {
     var values = SharedSnapshot.Fitness(cpWatts: 305, goal: SharedSnapshot.GoalPrediction(distanceM: 21_097.5, seconds: 6121.53))
-    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values)))
+    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values), today: "2026-12-22"))
     #expect(content.goal == WidgetContent.Row(label: "Half marathon", value: "1:42:02"))
     #expect(content.accessibilityLabel.hasSuffix("Half marathon prediction 1:42:02."))
     values.goal = nil
-    #expect(try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values))).goal == nil)
+    #expect(try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values), today: "2026-12-22")).goal == nil)
     values.goal = SharedSnapshot.GoalPrediction(distanceM: 1e30, seconds: .infinity)
-    #expect(try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values))).goal == nil)
+    #expect(try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values), today: "2026-12-22")).goal == nil)
+}
+
+@Test func theFormOfTheWidgetFollowsEachRestDay() throws {
+    let values = SharedSnapshot.Fitness(cpWatts: 305, fitness: 40, fatigue: 50, form: -10, formDate: "2026-12-22")
+    let form = { (day: String) in WidgetContent.fitness(snapshot: snapshot(fitness: values), today: day)?.form.value }
+    #expect(form("2026-12-22") == "\u{2212}10")
+    #expect(form("2026-12-23") == "\u{2212}4")
+    #expect(form("2026-12-27") == "+11")
+    // A flight to the west gives an earlier day.
+    #expect(form("2026-12-21") == "\u{2212}10")
+}
+
+@Test func aFormOfAnEarlierDayWithoutItsPartsIsNotTheFormOfToday() throws {
+    let values = SharedSnapshot.Fitness(cpWatts: 305, form: -10, formDate: "2026-12-20")
+    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: values), today: "2026-12-22"))
+    #expect(content.form.value == "-" && content.cpValue == "305")
 }
 
 @Test func theFitnessWidgetShowsEachValue() throws {
-    let content = try #require(WidgetContent.fitness(snapshot: snapshot()))
+    let content = try #require(WidgetContent.fitness(snapshot: snapshot(), today: "2026-12-22"))
     #expect(content.cpLabel == "CP")
     #expect(content.cpValue == "305")
     #expect(content.cpUnit == "W")
@@ -60,21 +76,21 @@ private let separatorDots: [Character] = [0x00B7, 0x2022].compactMap(UnicodeScal
 }
 
 @Test func theFitnessWidgetWithoutASnapshotOpensTheApp() {
-    #expect(WidgetContent.fitness(snapshot: nil) == nil)
+    #expect(WidgetContent.fitness(snapshot: nil, today: "2026-12-22") == nil)
     #expect(WidgetContent.openAppTitle == "Open Leveret")
 }
 
 @Test func theFitnessWidgetWithoutACriticalPowerShowsAHyphen() throws {
-    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(wPrimeJoules: 18_400, form: 3))))
+    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(wPrimeJoules: 18_400, form: 3)), today: "2026-12-22"))
     #expect(content.cpValue == "-")
     #expect(content.accessibilityLabel.hasPrefix("Critical power not known."))
 }
 
 @Test func theFitnessWidgetWithoutAFitShowsAHyphenForWPrime() throws {
-    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(cpWatts: 280))))
+    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(cpWatts: 280)), today: "2026-12-22"))
     #expect(content.wPrime.value == "-")
     #expect(content.form.value == "-")
-    let empty = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: nil)))
+    let empty = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: nil), today: "2026-12-22"))
     #expect(empty.cpValue == "-")
     #expect(empty.wPrime.value == "-")
 }
@@ -86,18 +102,18 @@ private let separatorDots: [Character] = [0x00B7, 0x2022].compactMap(UnicodeScal
     (4.6, "+5", "plus 5"),
 ])
 func theFormIsASignedWholeNumber(form: Double, shown: String, spoken: String) throws {
-    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(cpWatts: 305, form: form))))
+    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(cpWatts: 305, form: form)), today: "2026-12-22"))
     #expect(content.form.value == shown)
     #expect(content.accessibilityLabel.hasSuffix("Form \(spoken)."))
 }
 
 @Test func theCriticalPowerRoundsToAWholeNumber() throws {
-    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(cpWatts: 304.6))))
+    let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: SharedSnapshot.Fitness(cpWatts: 304.6)), today: "2026-12-22"))
     #expect(content.cpValue == "305")
 }
 
 @Test func demoValuesCarryTheDemoWord() throws {
-    let fitness = try #require(WidgetContent.fitness(snapshot: snapshot(source: .demo)))
+    let fitness = try #require(WidgetContent.fitness(snapshot: snapshot(source: .demo), today: "2026-12-22"))
     #expect(fitness.isDemo)
     #expect(fitness.accessibilityLabel.hasSuffix("Demo values."))
     let next = try #require(WidgetContent.nextRun(snapshot: snapshot(source: .demo), today: "2026-12-22"))
@@ -280,7 +296,7 @@ private func activity(
 
 @Test func theSampleShowsTheBoardValues() throws {
     let sample = WidgetContent.sample(today: "2026-12-22")
-    let fitness = try #require(WidgetContent.fitness(snapshot: sample))
+    let fitness = try #require(WidgetContent.fitness(snapshot: sample, today: "2026-12-22"))
     #expect(fitness.cpValue == "305")
     let next = try #require(WidgetContent.nextRun(snapshot: sample, today: "2026-12-22", locale: british))
     #expect(next.run?.day == "Thu 24")
@@ -294,7 +310,7 @@ private func activity(
     for source in [SharedSnapshot.Source.live, .demo] {
         for unit in DistanceUnitChoice.allCases {
             let value = snapshot(source: source, unit: unit)
-            let fitness = try #require(WidgetContent.fitness(snapshot: value))
+            let fitness = try #require(WidgetContent.fitness(snapshot: value, today: "2026-12-22"))
             texts += [fitness.cpLabel, fitness.cpValue, fitness.cpUnit, fitness.wPrime.label, fitness.wPrime.value]
             texts += [fitness.form.label, fitness.form.value, fitness.accessibilityLabel]
             for today in ["2026-12-22", "2026-12-28"] {
@@ -325,7 +341,7 @@ private let corruptValues: [Double] = [1e30, -1e30, .nan, .infinity, -.infinity]
 @Test func corruptFitnessValuesShowAHyphen() throws {
     for value in corruptValues {
         let fitness = SharedSnapshot.Fitness(cpWatts: value, wPrimeJoules: value, form: value, formDate: "2026-12-22")
-        let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: fitness)))
+        let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: fitness), today: "2026-12-22"))
         #expect(content.cpValue == WidgetContent.missingValue)
         #expect(content.wPrime.value == WidgetContent.missingValue)
         #expect(content.form.value == WidgetContent.missingValue)

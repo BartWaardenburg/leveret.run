@@ -46,8 +46,14 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var efficiencyWPerBpm: Double?
     /// The training load, or `nil` from a server that sends only the load of each day.
     var load: Double?
+    /// What `load` comes from, or `nil` from an older server.
+    var loadBasis: RunLoadBasis?
+    /// The device that measured the power, or `nil` from an older server.
+    var powerSource: RunPowerSource?
     /// `true` for a race. `nil` for a run from an older cache.
     var isRace: Bool?
+    /// Who set `isRace`, or `nil` from an older server.
+    var raceMark: RaceMark?
     /// The scheduled run that this run completed.
     var scheduledRunId: String?
     /// The calendar day of the start in `timeZone` as `yyyy-MM-dd`. A run from an older cache has none.
@@ -64,6 +70,15 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     /// The day of the start. The API files the load of the run under `localDate`, so the kilometers and the load agree.
     var day: String { localDate ?? IsoDay.string(from: startDate) }
     var paceSecPerKm: Double? { RunFormat.secondsPerKm(meters: distanceM, seconds: Double(durationSec)) }
+    /// The load with the mark of an estimate, or `nil` without a load.
+    var loadValue: LoadValue? { load.map { LoadValue($0, isEstimate: isEstimatedLoad) } }
+    /// The race choice of the runner. An older server knows only yes and no.
+    var raceChoice: RaceChoice { raceMark == .automatic ? .automatic : isRace == true ? .yes : .no }
+    /// `true` when the load comes from the critical power of the other power source.
+    var isEstimatedLoad: Bool { loadBasis == .otherSource }
+
+    /// `true` when the power of this run is on the scale of the `active` source. A run without a source counts.
+    func isOnScale(of active: RecordingPowerSource?) -> Bool { (powerSource ?? .unknown).isOnScale(of: active) }
 
     /// Returns this run with the fields that the runner can edit from `other`.
     func withEdits(of other: RunRecord) -> RunRecord {
@@ -75,6 +90,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         run.note = other.note
         run.surface = other.surface
         run.isRace = other.isRace
+        run.raceMark = other.raceMark
+        run.powerSource = other.powerSource
         return run
     }
 
@@ -82,7 +99,7 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var measured: RunRecord {
         var run = self
         (run.title, run.family, run.shoeId, run.effort, run.note, run.surface) = (nil, nil, nil, nil, nil, nil)
-        run.isRace = nil
+        (run.isRace, run.raceMark) = (nil, nil)
         run.scheduledRunId = nil
         run.changeSeq = 0
         run.isIncomplete = nil
@@ -110,7 +127,7 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         PredictionFacts.digest(ofRuns: runs.map { run in
             let powers = run.bestPowers.map { "\($0.durationSec):\($0.watts)" }.joined(separator: ",")
             let values = [run.averagePowerW, run.maxPowerW, run.averageSpeedMps, run.elevationGainM].map { $0.map { "\($0)" } ?? "-" }
-            return "\(run.id) \(run.startedAt) \(run.day) \(run.durationSec) \(run.distanceM) \(values.joined(separator: " ")) \(powers) \(run.isRace == true)"
+            return "\(run.id) \(run.startedAt) \(run.day) \(run.durationSec) \(run.distanceM) \(values.joined(separator: " ")) \(powers) \(run.isRace == true) \((run.powerSource ?? .unknown).rawValue)"
         })
     }
 
@@ -293,6 +310,17 @@ struct SettingsRecord: Codable, Hashable, Sendable {
     enum PowerDisplay: String, Codable, Hashable, Sendable, CaseIterable { case watts, percentCp = "percent_cp" }
     enum TempUnit: String, Codable, Hashable, Sendable, CaseIterable { case c, f }
     enum CpMode: String, Codable, Hashable, Sendable, CaseIterable { case auto, manual }
+    /// The power source that the critical power, the load and the bests use. `auto` takes the source with the most runs.
+    enum PowerSourceMode: String, Codable, Hashable, Sendable, CaseIterable {
+        case auto, pod, watch
+
+        var title: String { self == .auto ? "Automatic" : rawValue.capitalized }
+
+        /// A mode that this build does not know reads as `auto`.
+        init(from decoder: any Decoder) throws {
+            self = PowerSourceMode(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .auto
+        }
+    }
 
     var distanceUnit: DistanceUnitChoice
     var powerDisplay: PowerDisplay
@@ -301,6 +329,10 @@ struct SettingsRecord: Codable, Hashable, Sendable {
     var autoPauseEasy: Bool
     var cpMode: CpMode
     var manualCpWatts: Double?
+    /// The power source that `manualCpWatts` belongs to, or `nil` when the server does not know it.
+    var manualCpSource: RunPowerSource?
+    /// The choice of the runner, or `nil` from an older server.
+    var powerSourceMode: PowerSourceMode?
     /// The IANA time zone that gives the day of a run on the server, or `nil` in the demo.
     var timeZone: String?
     var changeSeq: Int
@@ -316,6 +348,7 @@ struct SettingsRecord: Codable, Hashable, Sendable {
         autoPauseEasy: false,
         cpMode: .auto,
         manualCpWatts: nil,
+        powerSourceMode: .auto,
         changeSeq: 0
     )
 }
@@ -351,8 +384,16 @@ struct CpHistoryPoint: Codable, Hashable, Sendable {
 /// The fitness report, from `FitnessReportDocument`.
 struct FitnessReport: Codable, Hashable, Sendable {
     var latestCpWatts: Double?
+    /// The active power source, which `latestCpWatts` belongs to. `nil` from an older server or without a known source.
+    var powerSource: RunPowerSource?
     var series: [FitnessPoint]
     var cpHistory: [CpHistoryPoint]
+    /// The runs whose load or day the server could not read. The series can lack their load.
+    var unreadableIds: [String]?
+    /// The runs whose critical power or power curve the server could not read.
+    var unreadableCpIds: [String]?
+    /// The change number of the store at this read, or `nil` from an older server.
+    var changeSeq: Int?
 }
 
 /// One share of a route breakdown, from `RouteBreakdownEntry`.
@@ -410,6 +451,8 @@ struct StretchRecord: Codable, Hashable, Sendable, Identifiable {
     var avgGradePct: Double
     var attempts: [StretchAttemptRecord]
     var changeSeq: Int
+    /// `true` for a stretch with an attempt that the server could not read. The phone sets it from the list of stretches.
+    var isIncomplete: Bool?
 
     var bestSeconds: Double? { attempts.map(\.elapsedSeconds).filter { $0 > 0 }.min() }
 }
@@ -442,6 +485,30 @@ struct RecoveryDay: Codable, Hashable, Sendable {
     var hrvMs: Double
 }
 
+/// Who decides if a run is a race. A mark that this build does not know reads as `chosen`.
+enum RaceMark: String, Codable, Hashable, Sendable {
+    /// The goal race decides.
+    case automatic
+    case chosen
+
+    init(from decoder: any Decoder) throws {
+        self = RaceMark(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .chosen
+    }
+}
+
+/// The race choice for a run.
+enum RaceChoice: Hashable, Sendable, CaseIterable {
+    case automatic, yes, no
+
+    var title: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .yes: "Yes"
+        case .no: "No"
+        }
+    }
+}
+
 /// The changes of a run for `PATCH /runs/:id`.
 ///
 /// An `unchanged` field leaves out its key, so the server keeps the value. A `clear` field sends JSON `null`,
@@ -453,8 +520,10 @@ struct RunPatch: Encodable, Hashable, Sendable {
     var effort: PatchField<Int> = .unchanged
     var note: PatchField<String> = .unchanged
     var surface: PatchField<RunSurfaceChoice> = .unchanged
-    /// The choice of the runner. The server has no value that removes a choice, so this field never clears.
-    var isRace: PatchField<Bool> = .unchanged
+    /// The source that the runner gives the run. It never clears.
+    var powerSource: PatchField<RunPowerSource> = .unchanged
+    /// The race choice. `automatic` removes the choice of the runner. It never clears.
+    var race: PatchField<RaceChoice> = .unchanged
     /// The `changeSeq` of the run that the edit starts from. The server refuses the edit when the run has another one.
     var baseChangeSeq: Int?
 
@@ -467,7 +536,8 @@ struct RunPatch: Encodable, Hashable, Sendable {
         effort: Int?,
         note: String?,
         surface: RunSurfaceChoice?,
-        isRace: Bool? = nil,
+        powerSource: RunPowerSource? = nil,
+        race: RaceChoice? = nil,
         baseChangeSeq: Int? = nil
     ) {
         self.baseChangeSeq = baseChangeSeq
@@ -477,13 +547,14 @@ struct RunPatch: Encodable, Hashable, Sendable {
         self.effort = .change(from: run.effort, to: effort)
         self.note = .change(from: Self.text(run.note), to: Self.text(note))
         self.surface = .change(from: run.surface, to: surface)
-        if let isRace { self.isRace = .change(from: run.isRace ?? false, to: isRace) }
+        if let powerSource { self.powerSource = .change(from: run.powerSource ?? .unknown, to: powerSource) }
+        if let race { self.race = .change(from: run.raceChoice, to: race) }
     }
 
     /// `true` when the patch changes no field.
     var isEmpty: Bool {
         title.isUnchanged && family.isUnchanged && shoeId.isUnchanged && effort.isUnchanged && note.isUnchanged && surface.isUnchanged
-            && isRace.isUnchanged
+            && powerSource.isUnchanged && race.isUnchanged
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -494,12 +565,20 @@ struct RunPatch: Encodable, Hashable, Sendable {
         try container.encode(patch: effort, forKey: .effort)
         try container.encode(patch: note, forKey: .note)
         try container.encode(patch: surface, forKey: .surface)
-        try container.encode(patch: isRace, forKey: .isRace)
+        try container.encode(patch: powerSource, forKey: .powerSource)
+        // The server takes the mark or the choice, not both.
+        if case let .set(choice) = race {
+            if choice == .automatic {
+                try container.encode(RaceMark.automatic, forKey: .raceMark)
+            } else {
+                try container.encode(choice == .yes, forKey: .isRace)
+            }
+        }
         try container.encodeIfPresent(baseChangeSeq, forKey: .baseChangeSeq)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, family, shoeId, effort, note, surface, isRace, baseChangeSeq
+        case title, family, shoeId, effort, note, surface, powerSource, isRace, raceMark, baseChangeSeq
     }
 
     /// Returns `run` with the changes.
@@ -511,7 +590,14 @@ struct RunPatch: Encodable, Hashable, Sendable {
         copy.effort = effort.applied(to: run.effort)
         copy.note = note.applied(to: run.note)
         copy.surface = surface.applied(to: run.surface)
-        copy.isRace = isRace.applied(to: run.isRace)
+        copy.powerSource = powerSource.applied(to: run.powerSource)
+        switch race.applied(to: run.raceChoice) ?? run.raceChoice {
+        case run.raceChoice: break
+        // The server decides again if the run is a race.
+        case .automatic: copy.raceMark = .automatic
+        case .yes: (copy.isRace, copy.raceMark) = (true, run.raceMark.map { _ in .chosen })
+        case .no: (copy.isRace, copy.raceMark) = (false, run.raceMark.map { _ in .chosen })
+        }
         return copy
     }
 
@@ -549,40 +635,25 @@ struct SettingsPatch: Encodable, Hashable, Sendable {
     var autoPauseEasy: Bool?
     var cpMode: SettingsRecord.CpMode?
     var manualCpWatts: Double?
+    var manualCpSource: RecordingPowerSource?
+    var powerSourceMode: SettingsRecord.PowerSourceMode?
+    /// The `changeSeq` of the settings that the change starts from. Other stored settings conflict.
+    var baseChangeSeq: Int
 
-    /// The fields of `settings` that differ from one of `possible`: the settings that the server can have.
-    init(_ settings: SettingsRecord, from possible: [SettingsRecord]) {
-        func change<Value: Equatable>(_ field: KeyPath<SettingsRecord, Value>) -> Value? {
-            possible.contains { $0[keyPath: field] != settings[keyPath: field] } ? settings[keyPath: field] : nil
-        }
-        distanceUnit = change(\.distanceUnit)
-        powerDisplay = change(\.powerDisplay)
-        tempUnit = change(\.tempUnit)
-        powerSmoothingSec = change(\.powerSmoothingSec)
-        autoPauseEasy = change(\.autoPauseEasy)
-        cpMode = change(\.cpMode)
-        // The manual value goes with a change to the manual mode.
-        if settings.cpMode == .manual, cpMode != nil || change(\.manualCpWatts) != nil { manualCpWatts = settings.manualCpWatts }
-    }
-
-    var isEmpty: Bool {
-        distanceUnit == nil && powerDisplay == nil && tempUnit == nil && powerSmoothingSec == nil && autoPauseEasy == nil && cpMode == nil
-            && manualCpWatts == nil
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(distanceUnit, forKey: .distanceUnit)
-        try container.encodeIfPresent(powerDisplay, forKey: .powerDisplay)
-        try container.encodeIfPresent(tempUnit, forKey: .tempUnit)
-        try container.encodeIfPresent(powerSmoothingSec, forKey: .powerSmoothingSec)
-        try container.encodeIfPresent(autoPauseEasy, forKey: .autoPauseEasy)
-        try container.encodeIfPresent(cpMode, forKey: .cpMode)
-        try container.encodeIfPresent(manualCpWatts, forKey: .manualCpWatts)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case distanceUnit, powerDisplay, tempUnit, powerSmoothingSec, autoPauseEasy, cpMode, manualCpWatts
+    /// The values of `fields` in `settings`.
+    init(_ settings: SettingsRecord, _ fields: Set<SettingsRecord.Field>, baseChangeSeq: Int) {
+        self.baseChangeSeq = baseChangeSeq
+        func value<Value>(_ field: SettingsRecord.Field, _ value: Value?) -> Value? { fields.contains(field) ? value : nil }
+        distanceUnit = value(.distanceUnit, settings.distanceUnit)
+        powerDisplay = value(.powerDisplay, settings.powerDisplay)
+        tempUnit = value(.tempUnit, settings.tempUnit)
+        powerSmoothingSec = value(.powerSmoothing, settings.powerSmoothingSec)
+        autoPauseEasy = value(.autoPause, settings.autoPauseEasy)
+        cpMode = value(.cpMode, settings.cpMode)
+        powerSourceMode = value(.powerSourceMode, settings.powerSourceMode)
+        // The phone leaves out the source only when it does not know one. The server then gives a new value the active one.
+        manualCpWatts = value(.manualCp, settings.manualCpWatts)
+        manualCpSource = value(.manualCp, settings.manualCpSource?.measured)
     }
 }
 

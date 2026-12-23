@@ -19,6 +19,9 @@ struct LeveretApp: App {
                 .environment(model)
                 .task { await launch() }
                 .onReceive(Self.newDay) { _ in model.dayMayHaveChanged() }
+                .onChange(of: model.isDownloading) { _, isDownloading in
+                    UIApplication.shared.isIdleTimerDisabled = isDownloading
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             guard !Self.hostsTests else { return }

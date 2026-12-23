@@ -52,3 +52,13 @@ func aBadDocumentGivesNoRunSet(text: String) {
     #expect(merged.runs.map(\.routeId) == ["route_heath", nil])
     #expect(merged.runs.map(\.routeHash) == ["d1783bdef45cfcee", nil])
 }
+
+/// An older server sends no source of the critical power, and a later one can send a source that this build does not know.
+@Test(arguments: [nil, #""treadmill""#, "7", "null"])
+func aDocumentWithoutAKnownPowerSourceKeepsItsRuns(source: String?) throws {
+    var document = try #require(try JSONSerialization.jsonObject(with: vector("prepared-run-set.json")) as? [String: Any])
+    document["cpSource"] = try source.map { try JSONSerialization.jsonObject(with: Data($0.utf8), options: .fragmentsAllowed) }
+    let runs = try #require(RunSet.decode(JSONSerialization.data(withJSONObject: document), today: "2026-12-23"))
+    #expect(runs.cpSource == nil && runs.cpWatts == 280)
+    #expect(runs.runs.count == 2 && runs.routes.count == 1)
+}

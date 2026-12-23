@@ -28,13 +28,13 @@ struct GoalCard: View {
     }
 }
 
-/// Sets or changes the goal race. The sheet stays open with the typed values until the server stored them.
+/// Sets, changes or deletes the goal race. The sheet stays open with the typed values until the server stored them.
 struct GoalSheet: View {
     private enum Step: Equatable {
         case editing
-        case sending
-        /// Another device changed the plan first. The table shows both goals, and a second save starts from the newer plan.
-        case changedElsewhere
+        case sending(deletes: Bool)
+        /// Another device changed the plan first. The table shows both goals, and a second save or delete starts from the newer plan.
+        case changedElsewhere(deletes: Bool)
         case notSaved(String)
     }
 
@@ -43,6 +43,10 @@ struct GoalSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var edit: GoalEdit?
     @State private var step: Step = .editing
+    @State private var confirmsDelete = false
+
+    private var isSending: Bool { if case .sending = step { true } else { false } }
+    private var hasConflict: Bool { if case .changedElsewhere = step { true } else { false } }
 
     var body: some View {
         NavigationStack {
@@ -60,11 +64,11 @@ struct GoalSheet: View {
             .navigationTitle(edit.map { $0.opened == nil ? "New goal" : "Edit goal" } ?? "Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(step == .sending) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSending) }
             }
         }
         // A swipe must not drop the typed values of a conflict.
-        .interactiveDismissDisabled(step == .sending || step == .changedElsewhere)
+        .interactiveDismissDisabled(isSending || hasConflict)
         .onAppear(perform: open)
         .onChange(of: model.planLoadState) { open() }
     }
@@ -74,7 +78,7 @@ struct GoalSheet: View {
         let value = entry.wrappedValue
         switch step {
         case .editing, .sending: EmptyView()
-        case .changedElsewhere: ConflictSection(rows: edit.conflictRows(unit: model.units))
+        case let .changedElsewhere(deletes): ConflictSection(rows: edit.conflictRows(unit: model.units, deletes: deletes))
         case let .notSaved(reason): Section { problem(reason) }
         }
         PlanAccessSection()
@@ -117,6 +121,15 @@ struct GoalSheet: View {
                 }
             }
         }
+        if let race = edit.base?.goalRace {
+            Section {
+                Button(step == .sending(deletes: true) ? "Deleting" : "Delete goal", role: .destructive) { confirmsDelete = true }
+                    .disabled(isSending || !model.canSavePlan)
+                    .confirmationDialog("Delete \(race.name)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                        Button("Delete goal", role: .destructive) { send(nil) }
+                    }
+            }
+        }
     }
 
     private func distances(_ entry: Binding<GoalEntry>) -> some View {
@@ -129,15 +142,13 @@ struct GoalSheet: View {
 
     private var race: GoalRace? { edit?.race(today: model.today, unit: model.units) }
 
-    private var canSave: Bool { step != .sending && race != nil && model.canSavePlan }
+    private var canSave: Bool { !isSending && race != nil && model.canSavePlan }
 
     private var saveButton: some View {
         Button {
-            guard let race else { return }
-            step = .sending
-            Task { await save(race) }
+            if let race { send(race) }
         } label: {
-            Text(step == .sending ? "Saving" : "Save goal")
+            Text(step == .sending(deletes: false) ? "Saving" : "Save goal")
                 .scaledFont(17, weight: .semibold)
                 .foregroundStyle(canSave ? Tokens.Colour.canvas : Tokens.Colour.muted)
                 .frame(maxWidth: .infinity, minHeight: 56)
@@ -149,13 +160,17 @@ struct GoalSheet: View {
         .background(.bar)
     }
 
-    private func save(_ race: GoalRace) async {
-        switch await model.saveGoal(race, from: edit?.base) {
-        case .saved: dismiss()
-        case let .changedElsewhere(newer):
-            edit?.continue(from: newer)
-            step = .changedElsewhere
-        case let .notSaved(reason): step = .notSaved(reason)
+    /// Sends the goal of the fields, or `nil` to delete the goal.
+    private func send(_ race: GoalRace?) {
+        step = .sending(deletes: race == nil)
+        Task {
+            switch await model.saveGoal(race, from: edit?.base) {
+            case .saved: dismiss()
+            case let .changedElsewhere(newer):
+                edit?.continue(from: newer)
+                step = .changedElsewhere(deletes: race == nil)
+            case let .notSaved(reason): step = .notSaved(reason)
+            }
         }
     }
 

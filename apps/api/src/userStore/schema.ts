@@ -394,6 +394,8 @@ export interface PlanContext {
   /** The day of the request in `timeZone`. */
   readonly today: string;
   readonly cpWatts: number | null;
+  /** The source that `cpWatts` belongs to, or `null` when it is not known. */
+  readonly cpSource: MeasuredPowerSource | null;
   /** The average speed of the last 90 days. */
   readonly speedMps: number | null;
 }

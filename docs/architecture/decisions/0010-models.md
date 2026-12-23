@@ -115,6 +115,8 @@ Rules for a change:
 A manual critical power also has a source, in `user_settings.manual_cp_source` and for each day in `cp_settings.manual_cp_source`:
 
 - The client can send it. Without it, a new value gets the active source at the save. The same value sent again keeps its source.
+- The iPhone sends the source with each typed value: the source that the same save chooses, or else the active one. The form shows that source.
+- The iPhone proposes no new critical power when the fit and the value in use have known sources that differ.
 - The targets use the manual value in manual mode for each source, because the runner chose it.
 - The prediction reads the relation of power to speed from the runs of the source of the manual value, and from the runs with source `unknown`.
 - The load of a run does not use the manual value. It uses the fit on the scale of the run.

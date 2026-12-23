@@ -26,10 +26,13 @@ public struct TodaySuggestions: Codable, Hashable, Sendable {
     public var date: String
     /// The workouts for the day, the best one first. Empty when a day of rest fits better.
     public var candidates: [WorkoutCandidate]
+    /// The planned and the recorded runs that the server could not read.
+    public var unreadableIds: [String]?
 
-    public init(date: String, candidates: [WorkoutCandidate]) {
+    public init(date: String, candidates: [WorkoutCandidate], unreadableIds: [String]? = nil) {
         self.date = date
         self.candidates = candidates
+        self.unreadableIds = unreadableIds
     }
 }
 
@@ -124,10 +127,12 @@ public struct GeneratedPlan: Codable, Hashable, Sendable {
     public var removed: [PlanRun]
     /// The plan with the new weeks.
     public var plan: TrainingPlan
+    /// The planned and the recorded runs that the server could not read.
+    public var unreadableIds: [String]?
 
     public init(
         applied: Bool, applyToken: String, weeks: [PlanWeekDiff], added: [PlanRun] = [], changed: [PlanRunChange] = [], removed: [PlanRun] = [],
-        plan: TrainingPlan
+        plan: TrainingPlan, unreadableIds: [String]? = nil
     ) {
         self.applied = applied
         self.applyToken = applyToken
@@ -136,6 +141,7 @@ public struct GeneratedPlan: Codable, Hashable, Sendable {
         self.changed = changed
         self.removed = removed
         self.plan = plan
+        self.unreadableIds = unreadableIds
     }
 
     /// `true` when the generation leaves each scheduled run as it is.

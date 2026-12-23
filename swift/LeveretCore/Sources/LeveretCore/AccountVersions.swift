@@ -12,7 +12,7 @@
 /// The phone stores the numbers with the cached documents, so both rules also hold after a restart.
 public struct AccountVersions: Equatable, Sendable {
     /// A document with its own request.
-    public enum Document: Hashable, Sendable {
+    public enum Document: String, Codable, Hashable, Sendable {
         case runs, nextRuns, fitness, records, shoes, routes, stretches, settings, plan, scheduledRuns, preparedRunSet, workouts
         case prediction
 

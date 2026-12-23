@@ -279,8 +279,9 @@ export interface ApiBackend {
     userId: string,
     runId: string,
     update: StoredRunMetricsUpdate,
+    baseChangeSeq: number | null,
     nowMs: number,
-  ) => Effect.Effect<RunDocumentSource | null, InternalError>;
+  ) => Effect.Effect<RunDocumentSource | null, PlanWriteError | InternalError>;
   readonly getPlan: (userId: string) => Effect.Effect<StoredPlan | null, InternalError>;
   readonly putPlan: (
     userId: string,
@@ -1261,12 +1262,15 @@ export const makeApiRoutes = (
             trimEndSec: validation.endSec,
             originalDurationSec,
           };
-          const updated = yield* backend.updateRunMetrics(
-            session.userId,
-            existing.id,
-            update,
-            yield* Clock.currentTimeMillis,
-          );
+          const updated = yield* backend
+            .updateRunMetrics(
+              session.userId,
+              existing.id,
+              update,
+              payload.baseChangeSeq ?? null,
+              yield* Clock.currentTimeMillis,
+            )
+            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           if (updated === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }
@@ -1281,7 +1285,7 @@ export const makeApiRoutes = (
           };
         }),
       )
-      .handle("restore", ({ params }) =>
+      .handle("restore", ({ params, query }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const source = yield* requireRunDocument(backend, session.userId, params.runId);
@@ -1348,12 +1352,15 @@ export const makeApiRoutes = (
             trimEndSec: null,
             originalDurationSec,
           };
-          const updated = yield* backend.updateRunMetrics(
-            session.userId,
-            existing.id,
-            update,
-            yield* Clock.currentTimeMillis,
-          );
+          const updated = yield* backend
+            .updateRunMetrics(
+              session.userId,
+              existing.id,
+              update,
+              query.baseChangeSeq ?? null,
+              yield* Clock.currentTimeMillis,
+            )
+            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           if (updated === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }

@@ -131,8 +131,8 @@ extension RunStepResult {
     /// `computeStepResults` in `packages/ingest/src/RecordingCodec.ts`: the averages use the rows from the start to
     /// before the end of the step, and the distance runs to the first row at or after the end.
     ///
-    /// `targets` holds the target of each step index that the phone knows. The response has only the limits of a power
-    /// target. See `inTargetPct(of:)` for a step with another target.
+    /// `targets` holds the target of each step index that the phone knows, for an older server that names only power
+    /// targets. See `inTargetPct(of:)` for a step whose target is not known.
     public static func trimmed(
         _ results: [RunStepResult], to trim: RunTrimRange, samples: RunSampleSet, targets: [Int: PreparedStepTarget] = [:]
     ) -> [RunStepResult] {
@@ -155,8 +155,7 @@ extension RunStepResult {
             result.averagePowerW = RunTrimMetrics.mean(cut.powerW).map { rounded($0, 10) }
             result.averageHeartRateBpm = RunTrimMetrics.mean(cut.heartRateBpm)?.rounded()
             result.averageSpeedMps = RunTrimMetrics.mean(cut.speedMps).map { rounded($0, 1000) }
-            let target = step.plannedPowerRange.map { PreparedStepTarget.power(minWatts: $0.lowerBound, maxWatts: $0.upperBound) }
-                ?? targets[step.stepIndex]
+            let target = step.target ?? targets[step.stepIndex]
             result.inTargetPct = target.map { cut.inTargetPct($0) } ?? cut.inTargetPct(of: step)
             return result
         }

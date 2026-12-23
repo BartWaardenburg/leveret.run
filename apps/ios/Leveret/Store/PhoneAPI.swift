@@ -264,10 +264,15 @@ struct PhoneAPI: Sendable {
         return body.route
     }
 
-    /// `GET /stretches`.
+    /// `GET /stretches`. The stretches of `incompleteIds` carry the mark ``StretchRecord/isIncomplete``.
     func stretches() async throws(PhoneAPIError) -> ListAnswer<StretchRecord> {
         let body: StretchesBody = try await request("GET", "/stretches")
-        return ListAnswer(body.stretches, unreadableIds: body.unreadableIds)
+        let incomplete = Set(body.incompleteIds ?? [])
+        return ListAnswer(body.stretches, unreadableIds: body.unreadableIds).mapItems { stretch in
+            var stretch = stretch
+            stretch.isIncomplete = incomplete.contains(stretch.id) ? true : nil
+            return stretch
+        }
     }
 
     /// `GET /settings`.
@@ -295,14 +300,14 @@ struct PhoneAPI: Sendable {
         ))
     }
 
-    /// `POST /runs/:id/trim` with an inclusive range on the original timeline. Returns the trimmed run.
-    func trimRun(id: String, range: RunTrimRange) async throws(PhoneAPIError) -> RunDetail {
-        try await request("POST", "/runs/\(try Self.segment(id))/trim", body: range)
-    }
-
-    /// `POST /runs/:id/restore`. Returns the run with its original samples.
-    func restoreRun(id: String) async throws(PhoneAPIError) -> RunDetail {
-        try await request("POST", "/runs/\(try Self.segment(id))/restore")
+    /// Sets the kept range of a run: `POST /runs/:id/trim` with an inclusive range on the original timeline, or
+    /// `POST /runs/:id/restore` for `nil`. A run with another change number than `baseChangeSeq` conflicts.
+    func setRange(_ range: RunTrimRange?, ofRun id: String, baseChangeSeq: Int) async throws(PhoneAPIError) -> RunDetail {
+        let path = "/runs/\(try Self.segment(id))"
+        guard let range else { return try await request("POST", "\(path)/restore?baseChangeSeq=\(baseChangeSeq)") }
+        return try await request("POST", "\(path)/trim", body: TrimBody(
+            startSec: range.startSec, endSec: range.endSec, baseChangeSeq: baseChangeSeq
+        ))
     }
 
     /// `GET /plan`. A runner without a plan gets `nil`.
@@ -334,6 +339,38 @@ struct PhoneAPI: Sendable {
         let data = try await send("GET", "/account/export", body: Optional<NoBody>.none)
         do { _ = try JSONDecoder().decode(AccountExportHeader.self, from: data) } catch { throw .unavailable("Unexpected response") }
         return data
+    }
+
+    /// `GET /account/export/archives`.
+    func exportArchives() async throws(PhoneAPIError) -> ExportArchives {
+        try await request("GET", "/account/export/archives")
+    }
+
+    /// Downloads a file to `part` and returns the name that the server gives it. An archive without its last record is
+    /// incomplete, because the server breaks the connection when it cannot read a file.
+    func download(_ item: DownloadItem, with transfer: FileTransfer, to part: URL) async throws(PhoneAPIError) -> String {
+        let path = switch item {
+        case let .recording(runId): "/runs/\(try Self.segment(runId))/export"
+        case let .archive(archive): "/account/export/files?archive=\(archive.index)"
+        }
+        var urlRequest = try authorized("GET", path)
+        urlRequest.setValue("*/*", forHTTPHeaderField: "Accept")
+        let answer: FileTransfer.Answer
+        do { answer = try await transfer.run(urlRequest, session: session, to: part) } catch { throw .unavailable(error.localizedDescription) }
+        try Self.check(answer.status, body: Data())
+        switch item {
+        case .recording:
+            return Self.filename(answer.filename) ?? "recording"
+        case let .archive(archive):
+            guard ZipEnd.isPresent(in: part) else { throw .unavailable("Archive incomplete") }
+            return Self.filename(answer.filename) ?? "leveret-recordings-\(archive.index + 1).zip"
+        }
+    }
+
+    /// The last part of a filename of the server, or `nil` for a name that is not safe on disk.
+    static func filename(_ name: String?) -> String? {
+        guard let last = name?.split(whereSeparator: { "/\\:".contains($0) }).last, !last.hasPrefix("."), last.utf8.count <= 200 else { return nil }
+        return String(last)
     }
 
     /// `GET /account/deletion`.
@@ -381,6 +418,7 @@ struct PhoneAPI: Sendable {
 
     private struct FitUpload: Encodable { var filename: String; var fitBase64: String; var timeZone: String }
     private struct TimeZonePatch: Encodable { var timeZone: String }
+    private struct TrimBody: Encodable { var startSec: Int; var endSec: Int; var baseChangeSeq: Int }
     private struct ScheduledRunsBody: Decodable { var runs: [ScheduledRun]; var unreadableIds: [String]? }
     private struct ScheduledRunBody: Decodable { var run: ScheduledRun }
     private struct DeletedBody: Decodable { var deletedScheduledRunId: String }
@@ -396,7 +434,7 @@ struct PhoneAPI: Sendable {
     private struct ShoeBody: Decodable { var shoe: ShoeRecord }
     private struct RouteBody: Decodable { var route: RouteRecord }
     private struct RoutesBody: Decodable { var routes: [RouteRecord]; var unreadableIds: [String]? }
-    private struct StretchesBody: Decodable { var stretches: [StretchRecord]; var unreadableIds: [String]? }
+    private struct StretchesBody: Decodable { var stretches: [StretchRecord]; var unreadableIds, incompleteIds: [String]? }
     private struct SettingsBody: Decodable { var settings: SettingsRecord }
     private struct ErrorBody: Decodable { var message: String?; var reason: String? }
     private struct NoBody: Encodable {}
@@ -416,13 +454,7 @@ struct PhoneAPI: Sendable {
 
     /// Sends one request and returns the body of a 2xx response. Another status throws its error.
     private func send<Body: Encodable>(_ method: String, _ path: String, body: Body?) async throws(PhoneAPIError) -> Data {
-        var base = baseURL.absoluteString
-        while base.hasSuffix("/") { base.removeLast() }
-        guard let url = URL(string: base + path) else { throw .unavailable("Invalid server address") }
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = method
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        var urlRequest = try authorized(method, path)
         if let body {
             urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
             do { urlRequest.httpBody = try JSONEncoder().encode(body) } catch { throw .rejected("Request not encodable") }
@@ -435,18 +467,35 @@ struct PhoneAPI: Sendable {
             throw .unavailable(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw .unavailable("Not an HTTP response") }
-        switch http.statusCode {
-        case 200..<300:
-            return data
+        try Self.check(http.statusCode, body: data)
+        return data
+    }
+
+    /// A request with the token of the session.
+    private func authorized(_ method: String, _ path: String) throws(PhoneAPIError) -> URLRequest {
+        var base = baseURL.absoluteString
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base + path) else { throw .unavailable("Invalid server address") }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = method
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return urlRequest
+    }
+
+    /// Throws the error of a status that is not 2xx.
+    private static func check(_ status: Int, body: Data) throws(PhoneAPIError) {
+        switch status {
+        case 200..<300: return
         case 400:
-            let body = try? JSONDecoder().decode(ErrorBody.self, from: data)
+            let body = try? JSONDecoder().decode(ErrorBody.self, from: body)
             if let refusal = body?.reason.flatMap(PlanRefusal.init(rawValue:)) { throw .refused(refusal) }
             throw .rejected(body?.message ?? "Request refused")
         case 401, 403: throw .unauthorized
         case 404: throw .notFound
         case 409: throw .conflict
         case 429: throw .rateLimited
-        default: throw .unavailable("Server error \(http.statusCode)")
+        default: throw .unavailable("Server error \(status)")
         }
     }
 

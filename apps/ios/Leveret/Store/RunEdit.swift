@@ -4,8 +4,8 @@ import LeveretCore
 /// The values of a run that the runner can edit, as a form holds them.
 struct RunEdit: Equatable, Sendable {
     enum Field: String, CaseIterable, Sendable {
-        case title, family, surface, shoe, effort, race, note
-        var title: String { rawValue.capitalized }
+        case title, family, surface, shoe, effort, powerSource, race, note
+        var title: String { self == .powerSource ? "Power source" : rawValue.capitalized }
         /// `true` for text of any length.
         var isText: Bool { self == .title || self == .note }
     }
@@ -17,7 +17,9 @@ struct RunEdit: Equatable, Sendable {
     /// The effort from 1 to 5, or `nil` for a run without a rating.
     var effort: Int?
     var note: String
-    var isRace: Bool
+    /// `nil` for a run of an older server, which does not take a source.
+    var powerSource: RunPowerSource?
+    var race: RaceChoice
 
     init(_ run: RunRecord) {
         title = run.title ?? ""
@@ -26,14 +28,15 @@ struct RunEdit: Equatable, Sendable {
         shoeId = run.shoeId
         effort = run.effort
         note = run.note ?? ""
-        isRace = run.isRace ?? false
+        powerSource = run.powerSource
+        race = run.raceChoice
     }
 
     /// The request that changes `run` into this edit. It names the version of the run, so the server refuses it after another change.
     func patch(from run: RunRecord) -> RunPatch {
         RunPatch(
-            from: run, title: title, family: family, shoeId: shoeId, effort: effort, note: note, surface: surface, isRace: isRace,
-            baseChangeSeq: run.changeSeq
+            from: run, title: title, family: family, shoeId: shoeId, effort: effort, note: note, surface: surface, powerSource: powerSource,
+            race: race, baseChangeSeq: run.changeSeq
         )
     }
 
@@ -75,7 +78,8 @@ struct RunEdit: Equatable, Sendable {
         case .surface: surface = other.surface
         case .shoe: shoeId = other.shoeId
         case .effort: effort = other.effort
-        case .race: isRace = other.isRace
+        case .powerSource: powerSource = other.powerSource
+        case .race: race = other.race
         case .note: note = other.note
         }
     }
@@ -87,7 +91,8 @@ struct RunEdit: Equatable, Sendable {
         case .surface: surface
         case .shoe: shoeId
         case .effort: effort
-        case .race: isRace
+        case .powerSource: powerSource
+        case .race: race
         case .note: RunPatch.text(note)
         }
     }

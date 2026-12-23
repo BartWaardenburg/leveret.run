@@ -49,6 +49,8 @@ struct RunReviewView: View {
         detail.flatMap { $0.run.measured == run.measured ? $0 : nil }
     }
 
+    private var recording: DownloadItem { .recording(runId: runId) }
+
     private func content(_ run: RunRecord) -> some View {
         let detail = shownDetail(run)
         let steps = detail.map(model.stepResults(for:)) ?? []
@@ -56,6 +58,11 @@ struct RunReviewView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                 header(run, trim: detail?.trim, planned: detail?.planned)
+                if model.downloadState(recording) != nil {
+                    DownloadRow(item: recording, title: "Original recording")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .leveretCard()
+                }
                 AdaptiveRow {
                     Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.symbol, label: "Distance")
                     Spacer(minLength: 0)
@@ -134,6 +141,9 @@ struct RunReviewView: View {
                     Button("Edit run", systemImage: "pencil") { editing = true }
                     Button("Trim run", systemImage: "timeline.selection") { trimming = detail }
                         .disabled(detail == nil)
+                    if model.canDownload, model.downloadState(recording) == nil {
+                        Button("Export original", systemImage: "square.and.arrow.down") { model.startDownload(recording) }
+                    }
                     Button("Delete run", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -184,7 +194,7 @@ struct RunReviewView: View {
             .foregroundStyle(Tokens.Colour.muted)
     }
 
-    /// The share of the work time in the target, from 0 to 1, or `nil` for a run without work steps with a power target.
+    /// The share of the work time in the target, from 0 to 1, or `nil` for a run without work steps with a target.
     private func workShare(_ steps: [RunStepResult]) -> Double? {
         RunStepResult.inTargetShare(steps)
     }
@@ -204,6 +214,7 @@ struct RunReviewView: View {
             detailRow("Effort", run.effort.map { "\($0) \(CheckInSheet.effortName($0))" })
             detailRow("Shoe", model.shoe(id: run.shoeId)?.name)
             detailRow("Surface", run.surface?.title)
+            if run.averagePowerW?.isFinite == true { detailRow("Power source", run.powerSource?.title) }
             detailRow("Heart rate", run.averageHeartRateBpm.map { "\(RunFormat.whole($0)) bpm avg" })
             detailRow("Climb", run.elevationGainM.map { "\(RunFormat.whole($0)) m" })
             detailRow("Decoupling", run.decouplingPct.map { "\(RunFormat.shown($0, digits: 1)) %" })
@@ -295,16 +306,19 @@ private struct PlannedAndDone: View {
                 CompareHeader(name: "Measure", columns: Self.columns)
                 number("Distance, \(model.units.symbol)", planned.km.map(model.units.value(km:)), model.units.value(km: run.distanceM / 1000), digits: 1)
                 time
-                number("Load", planned.load, run.load, digits: 0)
+                number("Load", planned.load, run.load, digits: 0, isEstimate: run.isEstimatedLoad)
             }
         }
         .leveretCard()
     }
 
-    private func number(_ name: String, _ planned: Double?, _ done: Double?, digits: Int) -> CompareRow {
+    private func number(_ name: String, _ planned: Double?, _ done: Double?, digits: Int, isEstimate: Bool = false) -> CompareRow {
+        let mark = isEstimate ? "~" : ""
         var change = ""
-        if let planned, let done { change = PlanAdaptationModel.shownChange(from: planned, to: done, digits: digits) }
-        let texts = [planned, done].map { $0.map { RunFormat.fixed($0, digits: digits) } ?? "" }
+        if let planned, let done { change = mark + PlanAdaptationModel.shownChange(from: planned, to: done, digits: digits) }
+        let texts = [
+            planned.map { RunFormat.fixed($0, digits: digits) } ?? "", done.map { mark + RunFormat.fixed($0, digits: digits) } ?? "",
+        ]
         return CompareRow(name: name, columns: Self.columns, values: texts + [change], strongColumn: 1)
     }
 
@@ -536,36 +550,72 @@ private struct ReviewChart: View {
 
 /// The rep splits: the mean power, the share in the target and the mean heart rate of each work step.
 private struct RepBreakdown: View {
+    /// The measure of the target. Its column comes first.
+    private enum Measure { case power, heartRate, pace }
+
     let steps: [RunStepResult]
 
-    private static let columns = ["W", "In target %", "HR bpm"]
+    @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
         let rows = steps.filter { $0.kind == .work }
+        let measure = Self.measure(rows)
+        let columns = columns(measure)
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Rep splits", trailing: target(rows).map { "Target \($0)" })
+            SectionTitle(title: "Rep splits", trailing: RunStepResult.sharedWorkTarget(rows).flatMap(text).map { "Target \($0)" })
             CompareGrid {
-                CompareHeader(name: "Rep", columns: Self.columns)
+                CompareHeader(name: "Rep", columns: columns)
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    CompareRow(
-                        name: "Rep \(index + 1)",
-                        columns: Self.columns,
-                        values: [
-                            row.averagePowerW.map { RunFormat.fixed($0, digits: 0) } ?? "-",
-                            row.inTargetPct.map { RunFormat.fixed($0, digits: 0) } ?? "-",
-                            row.averageHeartRateBpm.map { RunFormat.fixed($0, digits: 0) } ?? "-",
-                        ],
-                        strongColumn: 0
-                    )
+                    CompareRow(name: "Rep \(index + 1)", columns: columns, values: values(row, measure), strongColumn: 0)
                 }
             }
         }
         .leveretCard()
     }
 
-    /// The power target of the work steps, for example `285-300 W`, when every work step has this one target.
-    private func target(_ rows: [RunStepResult]) -> String? {
-        RunStepResult.sharedWorkTarget(rows).map { "\(RunFormat.fixed($0.lowerBound, digits: 0))-\(RunFormat.fixed($0.upperBound, digits: 0)) W" }
+    /// The measure that each target of the work steps has. Steps with other measures or without a target show power first.
+    private static func measure(_ rows: [RunStepResult]) -> Measure {
+        let measures = Set(rows.map { row -> Measure in
+            switch row.target ?? PreparedStepTarget.none {
+            case .heartRate: .heartRate
+            case .pace: .pace
+            case .power, .none: .power
+            }
+        })
+        return measures.count == 1 ? measures.first ?? .power : .power
+    }
+
+    private func columns(_ measure: Measure) -> [String] {
+        switch measure {
+        case .power: ["W", "In target %", "HR bpm"]
+        case .heartRate: ["HR bpm", "In target %", "W"]
+        case .pace: ["Pace \(model.units.paceSymbol)", "In target %", "HR bpm"]
+        }
+    }
+
+    private func values(_ row: RunStepResult, _ measure: Measure) -> [String] {
+        func whole(_ value: Double?) -> String { value.map { RunFormat.fixed($0, digits: 0) } ?? "-" }
+        let (power, heart, share) = (whole(row.averagePowerW), whole(row.averageHeartRateBpm), whole(row.inTargetPct))
+        switch measure {
+        case .power: return [power, share, heart]
+        case .heartRate: return [heart, share, power]
+        case .pace:
+            let pace = row.averageSpeedMps.flatMap { $0 > 0 ? RunFormat.pace(secondsPerKm: 1000 / $0, unit: model.units) : nil }
+            return [pace ?? "-", share, heart]
+        }
+    }
+
+    /// The limits of a target with the unit, for example `285-300 W`.
+    private func text(_ target: PreparedStepTarget) -> String? {
+        func range(_ low: Double, _ high: Double) -> String { "\(RunFormat.fixed(low, digits: 0))-\(RunFormat.fixed(high, digits: 0))" }
+        switch target {
+        case let .power(low, high): return "\(range(low, high)) W"
+        case let .heartRate(low, high): return "\(range(low, high)) bpm"
+        case let .pace(low, high):
+            let limits = [low, high].map { RunFormat.pace(secondsPerKm: $0, unit: model.units) }
+            return "\(limits.joined(separator: "-")) \(model.units.paceSymbol)"
+        case .none: return nil
+        }
     }
 }
 
@@ -581,7 +631,7 @@ struct FlowLegend<Content: View>: View {
     }
 }
 
-/// Edits the title, the family, the surface, the shoe, the effort, the race mark and the note of a run.
+/// Edits the title, the family, the surface, the shoe, the effort, the power source, the race mark and the note of a run.
 ///
 /// The sheet stays open with the typed values until the server stored them.
 struct RunEditSheet: View {
@@ -646,7 +696,15 @@ struct RunEditSheet: View {
                 Text("\(value) \(CheckInSheet.effortName(value))").tag(Optional(value))
             }
         }
-        Toggle("Race", isOn: $edit.isRace).tint(Tokens.Colour.olive)
+        if edit.powerSource != nil {
+            Picker("Power source", selection: $edit.powerSource) {
+                ForEach(RunPowerSource.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            }
+        }
+        // An older server knows no automatic mark.
+        Picker("Race", selection: $edit.race) {
+            ForEach(RaceChoice.allCases.filter { $0 != .automatic || opened.raceMark != nil }, id: \.self) { Text($0.title).tag($0) }
+        }
         TextField("Note", text: $edit.note, axis: .vertical).lineLimit(2...5)
     }
 

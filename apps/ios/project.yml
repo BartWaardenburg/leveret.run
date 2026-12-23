@@ -167,8 +167,14 @@ targets:
     sources:
       - path: LeveretTests
         type: syncedFolder
-      # The settings rules of the watch are plain Foundation code, so they run here without a watch simulator.
+      # The settings and the plan of the watch are plain Foundation code, so they run here without a watch simulator.
       - path: LeveretWatch/WatchSettingsStore.swift
+        group: LeveretWatchSources
+      - path: LeveretWatch/RunPlan.swift
+        group: LeveretWatchSources
+      - path: LeveretWatch/WatchFormat.swift
+        group: LeveretWatchSources
+      - path: LeveretWatch/WatchPreparedRunFiles.swift
         group: LeveretWatchSources
     dependencies:
       - target: Leveret

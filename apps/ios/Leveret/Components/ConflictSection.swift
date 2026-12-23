@@ -60,6 +60,26 @@ struct ProblemLabel: View {
     }
 }
 
+/// The number of stored items that the server could not read, on the screen that lacks them. Nothing for zero items.
+struct UnreadableNotice: View {
+    let item: UnreadableItem
+    let count: Int
+
+    init(_ item: UnreadableItem, _ count: Int) { (self.item, self.count) = (item, count) }
+
+    init(_ item: UnreadableItem, _ ids: [String]?) { self.init(item, ids?.count ?? 0) }
+
+    var body: some View {
+        if let notice = item.notice(count) {
+            Label(notice, systemImage: "exclamationmark.triangle")
+                .scaledFont(13)
+                .foregroundStyle(Tokens.Colour.deepHeather)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// The conflict of a run edit, with the fields that two devices changed to different values.
 struct RunConflictSection: View {
     let fields: [RunEdit.Field]
@@ -81,7 +101,8 @@ struct RunConflictSection: View {
         case .surface: edit.surface?.title ?? "None"
         case .shoe: edit.shoeId == nil ? "None" : model.shoe(id: edit.shoeId)?.name ?? "Unknown shoe"
         case .effort: edit.effort.map { "\($0) \(CheckInSheet.effortName($0))" } ?? "Not rated"
-        case .race: edit.isRace ? "Yes" : "No"
+        case .powerSource: (edit.powerSource ?? .unknown).title
+        case .race: edit.race.title
         case .note: edit.note.isEmpty ? "None" : edit.note
         }
     }
