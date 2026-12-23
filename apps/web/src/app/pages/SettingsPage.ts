@@ -1,4 +1,5 @@
 import {
+  PowerSourceMode,
   SettingsDocument,
   UpdateSettingsRequest,
   type UserSettings,
@@ -20,6 +21,7 @@ import {
   isOld,
   keptResult,
   LeveretClient,
+  RunsTag,
   SettingsTag,
   shownSettings,
   shownValue,
@@ -77,7 +79,9 @@ class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSe
   args: { writer: Writer, change: SettingsChange },
   success: SettingsMessage,
   mode: "queue",
-  invalidates: () => [SettingsTag],
+  // Another power source gives each run and the fitness report other values.
+  invalidates: ({ change }) =>
+    change.patch.powerSourceMode === undefined ? [SettingsTag] : [SettingsTag, RunsTag],
   writes: (message, { writer: { userId } }) =>
     message._tag === "SavedSettings" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {
@@ -207,6 +211,13 @@ const autoPauseRow = (h: Html.H<SettingsMessage>, on: boolean) =>
         ),
     );
 
+/** The name of each choice of the power source. */
+const SOURCE_MODE_NAMES: Readonly<Record<PowerSourceMode, string>> = {
+  auto: "Automatic",
+  pod: "Pod",
+  watch: "Watch",
+};
+
 /** The units and display card, live from `GET /settings`. */
 const unitsCard = (
   h: Html.H<SettingsMessage>,
@@ -235,6 +246,16 @@ const unitsCard = (
           patch: { powerDisplay: "percent_cp" },
         },
       ]),
+      segmentedRow(
+        h,
+        "Power source",
+        null,
+        Arr.map(PowerSourceMode.literals, (mode) => ({
+          label: SOURCE_MODE_NAMES[mode],
+          selected: (settings.powerSourceMode ?? "auto") === mode,
+          patch: { powerSourceMode: mode },
+        })),
+      ),
       segmentedRow(h, "Temperature", null, [
         { label: "°C", selected: settings.tempUnit === "c", patch: { tempUnit: "c" } },
         { label: "°F", selected: settings.tempUnit === "f", patch: { tempUnit: "f" } },
@@ -318,6 +339,7 @@ const withPending = (settings: UserSettings, pending: UpdateSettingsRequest): Us
   ...(pending.powerSmoothingSec === undefined
     ? {}
     : { powerSmoothingSec: pending.powerSmoothingSec }),
+  ...(pending.powerSourceMode === undefined ? {} : { powerSourceMode: pending.powerSourceMode }),
   ...(pending.autoPauseEasy === undefined ? {} : { autoPauseEasy: pending.autoPauseEasy }),
 });
 
@@ -457,6 +479,7 @@ export const SettingsPage = Html.component({
                       userId,
                       cpMode: value.settings.cpMode,
                       manualCpWatts: value.settings.manualCpWatts,
+                      manualCpSource: value.settings.manualCpSource ?? null,
                       fittedCp,
                       boundaries: value.settings.zoneBoundariesPct,
                       changeSeq: value.settings.changeSeq,

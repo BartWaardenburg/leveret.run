@@ -1,7 +1,7 @@
 /**
  * The telemetry ribbon of a run review, as the Paper review draws it: the
- * state of the run, its family, its plan, its time, its distance and its
- * load. It reads the same run query as the review, so it adds no request.
+ * state of the run, its family, its plan, its time, its distance, its load
+ * and its power source. It reads the same run query as the review, so it adds no request.
  */
 import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
@@ -14,7 +14,8 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockText, finite, numberText } from "../../format.ts";
 import { GetRun, GetSettings, shownValue } from "../../leveret.ts";
-import { FAMILY_NAMES } from "../../runStats.ts";
+import { FAMILY_NAMES, isEstimatedLoad, POWER_SOURCE_NAMES } from "../../runStats.ts";
+import { valueText } from "../../view.ts";
 import { distanceText, unitOf } from "../../units.ts";
 
 /** The text of a value that is not loaded yet. */
@@ -50,9 +51,13 @@ export const planText = (steps: ReadonlyArray<RunStepResult>): string | null => 
   return `${work.length} x ${durationText(planned)}${target}`;
 };
 
-/** One cell of the ribbon: an uppercase micro label and the value in ink. */
-const cell = <M>(h: Html.H<M>, key: string, label: string, value: string) =>
-  h.div.key(key).class("rr-ribbon-cell").attr("data-cell", key).children(h.dt(label), h.dd(value));
+/** One cell of the ribbon: an uppercase micro label and the value in ink. An estimate starts with `~`. */
+const cell = <M>(h: Html.H<M>, key: string, label: string, value: string, estimated = false) =>
+  h.div
+    .key(key)
+    .class("rr-ribbon-cell")
+    .attr("data-cell", key)
+    .children(h.dt(label), h.dd(valueText(h, { text: value, estimated })));
 
 /** The cells of a loaded run. */
 const runCells = <M>(h: Html.H<M>, detail: RunDetailDocument, unit: DistanceUnit) => {
@@ -63,7 +68,12 @@ const runCells = <M>(h: Html.H<M>, detail: RunDetailDocument, unit: DistanceUnit
     plan === null ? null : cell(h, "plan", "Plan", plan),
     cell(h, "elapsed", "Elapsed", clockText(run.durationSec)),
     cell(h, "distance", "Distance", distanceText(run.distanceM, unit)),
-    run.load === undefined ? null : cell(h, "load", "Load", numberText(run.load)),
+    run.load === undefined
+      ? null
+      : cell(h, "load", "Load", numberText(run.load), isEstimatedLoad(run)),
+    run.powerSource === undefined || finite(run.averagePowerW) === null
+      ? null
+      : cell(h, "power-source", "Power source", POWER_SOURCE_NAMES[run.powerSource]),
   ];
 };
 

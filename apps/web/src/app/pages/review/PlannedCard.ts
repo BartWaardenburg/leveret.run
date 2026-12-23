@@ -7,8 +7,9 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { clockText, finite, numberText } from "../../format.ts";
+import { isEstimatedLoad } from "../../runStats.ts";
 import { distanceNumber } from "../../units.ts";
-import { cardHeading, familyBadge } from "../../view.ts";
+import { cardHeading, familyBadge, type ValueText } from "../../view.ts";
 
 /** The planned workout and the planned route, for the head of the review. */
 export const plannedLine = <M>(h: Html.H<M>, { workout, route }: PlannedForRun): View.Content<M> =>
@@ -27,17 +28,29 @@ interface Measure {
   readonly planned: number | null;
   readonly done: number | null;
   readonly text: (value: number) => string;
+  /** `true` when the value of the run is an estimate. */
+  readonly estimated?: boolean;
 }
 
 /** The cells of a measure: the plan, the run and the change. A missing value gives an empty cell. */
-const measureCells = ({ planned, done, text }: Measure): ReadonlyArray<string> => {
-  const cell = (value: number | null): string => (value === null ? "" : text(value));
-  if (planned === null || done === null) {
-    return [cell(planned), cell(done), ""];
+const measureCells = ({
+  planned,
+  done,
+  text,
+  estimated = false,
+}: Measure): ReadonlyArray<string | ValueText> => {
+  const before = planned === null ? "" : text(planned);
+  if (done === null) {
+    return [before, "", ""];
+  }
+  const after = { text: text(done), estimated };
+  if (planned === null) {
+    return [before, after, ""];
   }
   const size = text(Math.abs(done - planned));
   const isSame = size === text(0);
-  return [cell(planned), cell(done), isSame ? size : `${done < planned ? "\u2212" : "+"}${size}`];
+  const change = isSame ? size : `${done < planned ? "\u2212" : "+"}${size}`;
+  return [before, after, { text: change, estimated }];
 };
 
 /** The table of the plan and the run: the distance, the time and the load. */
@@ -65,6 +78,7 @@ export const plannedCard = <M>(
       planned: finite(totals.load),
       done: finite(run.load),
       text: (load) => numberText(load),
+      estimated: isEstimatedLoad(run),
     },
   ];
   return h.section

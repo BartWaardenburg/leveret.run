@@ -3,6 +3,7 @@
  * the API Worker, web app, and Swift clients.
  */
 import * as Schema from "effect/Schema";
+import { PowerSource } from "./Recording.ts";
 import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
 
 const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
@@ -43,6 +44,16 @@ export const CpMode = Schema.Literals(["auto", "manual"]).annotate({
 
 export type CpMode = typeof CpMode.Type;
 
+/**
+ * The power source whose runs give the critical power, the zones and the
+ * prediction. `auto` takes the source with the most recent runs.
+ */
+export const PowerSourceMode = Schema.Literals(["auto", "pod", "watch"]).annotate({
+  identifier: "PowerSourceMode",
+});
+
+export type PowerSourceMode = typeof PowerSourceMode.Type;
+
 /** The lowest manual critical power that the server accepts, in watts. */
 export const MIN_MANUAL_CP_WATTS = 50;
 
@@ -70,6 +81,10 @@ export const UserSettings = Schema.Struct({
   autoPauseEasy: Schema.Boolean,
   cpMode: CpMode,
   manualCpWatts: Schema.NullOr(PositiveWatts),
+  /** The power source whose scale the manual value has. Absent when no run told it. */
+  manualCpSource: Schema.optionalKey(PowerSource),
+  /** An older server does not send it. */
+  powerSourceMode: Schema.optionalKey(PowerSourceMode),
   /** The IANA name of the time zone that gives "today" and the day of a run. */
   timeZone: Schema.NonEmptyString,
   /** The four boundaries between the five power zones in percent of CP, in rising order. */
@@ -98,6 +113,9 @@ export const UpdateSettingsRequest = Schema.Struct({
   cpMode: Schema.optional(CpMode),
   /** From `MIN_MANUAL_CP_WATTS` to `MAX_MANUAL_CP_WATTS`, else 400. `null` removes the value. */
   manualCpWatts: Schema.optional(Schema.NullOr(PositiveWatts)),
+  /** The power source of the manual value. Without it, a new value gets the active source. */
+  manualCpSource: Schema.optional(PowerSource),
+  powerSourceMode: Schema.optional(PowerSourceMode),
   /** A name that the server does not know gives 400. */
   timeZone: Schema.optional(Schema.NonEmptyString),
   /** Four values from `MIN_ZONE_BOUNDARY_PCT` to `MAX_ZONE_BOUNDARY_PCT` in rising order, else 400. */

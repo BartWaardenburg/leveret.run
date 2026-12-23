@@ -9,12 +9,14 @@ import {
 } from "../src/ColumnCodec.ts";
 import { isDuplicateRun } from "../src/Duplicate.ts";
 import { parseFitBuffer, SIGNATURE_POINTS } from "../src/FitParser.ts";
+import { fitPowerSource, type PowerSourceMessages } from "../src/FitPowerSource.ts";
 
 const buildSyntheticFit = (
   startDate: Date,
   sampleCount: number,
   serialNumber = 4242,
   stepSec = 1,
+  device: { readonly manufacturer: number; readonly type?: number } | null = null,
 ): Uint8Array => {
   const encoder = new FitEncoder();
   const startFitTs = FitEncoder.toFitTimestamp(startDate);
@@ -26,6 +28,17 @@ const buildSyntheticFit = (
     { number: 3, size: 4, baseType: FitBaseType.Uint32z, value: serialNumber },
     { number: 4, size: 4, baseType: FitBaseType.Uint32, value: startFitTs },
   ]);
+
+  // device_info (global message 23): timestamp=253, manufacturer=2, device_type=1
+  if (device !== null) {
+    encoder.writeMessage(23, [
+      { number: 253, size: 4, baseType: FitBaseType.Uint32, value: startFitTs },
+      { number: 2, size: 2, baseType: FitBaseType.Uint16, value: device.manufacturer },
+      ...(device.type === undefined
+        ? []
+        : [{ number: 1, size: 1, baseType: FitBaseType.Uint8, value: device.type }]),
+    ]);
+  }
 
   // record (global message 20): timestamp=253, distance=5 (scale 100), speed=6 (scale 1000),
   // heart_rate=3, cadence=4, power=7, altitude=2 (scale 5, offset 500)
@@ -232,4 +245,68 @@ describe("duplicate run matching (ADR 0008)", () => {
       ),
     ).toBe(true);
   });
+});
+
+describe("the power source of a FIT file", () => {
+  const start = DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-15T07:30:00.000Z"));
+  /** The FIT profile number of Stryd, and the one of Garmin. */
+  const [STRYD, GARMIN] = [95, 1];
+
+  /** The ANT+ number of a power meter, and the one of a speed and distance sensor. */
+  const [POWER, SPEED] = [11, 124];
+
+  it.effect("is the pod for a file that names a device with power", () =>
+    Effect.gen(function* () {
+      const sourceOf = (device: { readonly manufacturer: number; readonly type?: number } | null) =>
+        Effect.map(
+          parseFitBuffer(buildSyntheticFit(start, 30, 4242, 1, device)),
+          (run) => run.powerSource,
+        );
+      expect(yield* sourceOf({ manufacturer: STRYD, type: POWER })).toBe("pod");
+      expect(yield* sourceOf({ manufacturer: STRYD, type: SPEED })).toBe("unknown");
+      expect(yield* sourceOf({ manufacturer: STRYD })).toBe("unknown");
+      expect(yield* sourceOf({ manufacturer: GARMIN })).toBe("unknown");
+      expect(yield* sourceOf(null)).toBe("unknown");
+    }),
+  );
+
+  const withFields = (fields: object): PowerSourceMessages => ({
+    records: [
+      { timestamp: start, ...fields },
+      { timestamp: start, ...fields },
+    ],
+  });
+  const cases: ReadonlyArray<readonly [string, PowerSourceMessages, "pod" | "unknown"]> = [
+    [
+      "native power next to the form power of a pod",
+      withFields({ power: 260, "Form Power": 62 }),
+      "unknown",
+    ],
+    ["the power field of another app", withFields({ Power: 260 }), "unknown"],
+    ["a file that a Stryd app wrote", { file_ids: [{ manufacturer: "stryd" }] }, "pod"],
+    ["leg spring stiffness", withFields({ Power: 260, "Leg Spring Stiffness": 10.2 }), "pod"],
+    [
+      "the same power in both fields",
+      withFields({ power: 260, Power: 260, "Air Power": 4 }),
+      "pod",
+    ],
+    [
+      "the power of the watch next to a pod",
+      withFields({ power: 310, Power: 260, "Form Power": 62 }),
+      "unknown",
+    ],
+    [
+      "the empty fields of a pod without a connection",
+      withFields({ power: 260, "Form Power": 0 }),
+      "unknown",
+    ],
+    ["the number of a power meter", { device_infos: [{ device_type: 11 }] }, "pod"],
+    ["the name of the watch", { device_infos: [{ product_name: "Apple Watch" }] }, "unknown"],
+    ["no data", {}, "unknown"],
+  ];
+  for (const [name, parsed, expected] of cases) {
+    it(`is ${expected} for ${name}`, () => {
+      expect(fitPowerSource(parsed)).toBe(expected);
+    });
+  }
 });

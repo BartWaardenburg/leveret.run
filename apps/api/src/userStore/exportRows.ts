@@ -16,8 +16,14 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import { usableCpWatts } from "../plan/effectiveCp.ts";
 import { decodeBestEffort, decodeStretchAttempt } from "./entities.ts";
-import type { SqlRow, StoredList, UserStoreError, UserStoreSql } from "./schema.ts";
-import { decodeRow, decodeStepResult, readableList } from "./store.ts";
+import {
+  decodeRow,
+  type SqlRow,
+  type StoredList,
+  type UserStoreError,
+  type UserStoreSql,
+} from "./schema.ts";
+import { decodeStepResult, readableList } from "./store.ts";
 
 /** A row that the export shows inside the item of another table. */
 export interface ChildRow<A> {
@@ -98,6 +104,7 @@ const decodeCriticalPowerSetting = (
       manualCpWatts: Predicate.isNumber(manualCpWatts)
         ? usableCpWatts(manualCpWatts)
         : manualCpWatts,
+      manualCpSource: row["manual_cp_source"],
     }),
   );
 };

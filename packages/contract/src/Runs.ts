@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { IncompleteIds, UnreadableIds } from "./Lists.ts";
 import { PredictionEffect } from "./Prediction.ts";
 import { StepKind } from "./PreparedRun.ts";
+import { PowerSource } from "./Recording.ts";
 import { PlannedForRun } from "./ScheduledRuns.ts";
 import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
@@ -85,6 +86,34 @@ export const RunWeather = Schema.Struct({
 
 export type RunWeather = typeof RunWeather.Type;
 
+/**
+ * The device that measured the power of a run: a foot pod or the watch.
+ * `unknown` for a run whose file does not tell it.
+ */
+export const RunPowerSource = Schema.Literals(["pod", "watch", "unknown"]).annotate({
+  identifier: "RunPowerSource",
+});
+
+export type RunPowerSource = typeof RunPowerSource.Type;
+
+/**
+ * What the load of a run comes from:
+ * - `critical-power`: the critical power of the power source of the run;
+ * - `stryd`: the Stryd critical power that came with the run;
+ * - `other-source`: the critical power of the other power source, an estimate;
+ * - `average-power`: the average power of the run, without a critical power;
+ * - `duration`: the duration, for a run without power.
+ */
+export const RunLoadBasis = Schema.Literals([
+  "critical-power",
+  "stryd",
+  "other-source",
+  "average-power",
+  "duration",
+]).annotate({ identifier: "RunLoadBasis" });
+
+export type RunLoadBasis = typeof RunLoadBasis.Type;
+
 /** Summary metrics and 64-point signature for one canonical run. */
 export const RunSummary = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -106,6 +135,10 @@ export const RunSummary = Schema.Struct({
    * an older server gets no load and estimates it from the daily load.
    */
   load: Schema.optionalKey(Schema.Finite),
+  /** What `load` comes from. An older server does not send it. */
+  loadBasis: Schema.optionalKey(RunLoadBasis),
+  /** The device that measured the power. An older server does not send it. */
+  powerSource: Schema.optionalKey(RunPowerSource),
   /** The family of the run. A FIT import and an unstructured watch run have no family. */
   family: Schema.optionalKey(WorkoutFamily),
   title: Schema.optionalKey(Schema.String),
@@ -147,6 +180,8 @@ export const UpdateRunRequest = Schema.Struct({
   surface: Schema.optional(Schema.NullOr(RunSurface)),
   /** The choice of the runner. It holds after each later change of the goal or the run. */
   isRace: Schema.optional(Schema.Boolean),
+  /** The power source that the runner gives the run. */
+  powerSource: Schema.optional(RunPowerSource),
   /** Removes the choice of the runner, so the goal race decides. With `isRace` it gives 400. */
   raceMark: Schema.optionalKey(Schema.Literal("automatic")),
   /**
@@ -362,6 +397,11 @@ export const FitnessReportDocument = Schema.Struct({
   latestCpWatts: NullableNumber,
   /** The W' of the fit that gives `latestCpWatts`. Absent when the store does not know it. */
   latestWPrimeJoules: Schema.optionalKey(Schema.Finite),
+  /**
+   * The power source that the critical power belongs to. Absent when no run
+   * with power tells its source and the runner did not choose one.
+   */
+  powerSource: Schema.optionalKey(PowerSource),
   series: Schema.Array(FitnessDailyPoint),
   cpHistory: Schema.Array(CpHistoryEntry),
   /** The runs whose load or day the server could not read. `series` can lack their load. */

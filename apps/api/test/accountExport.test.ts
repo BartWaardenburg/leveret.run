@@ -809,6 +809,8 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     time_zone: "runs.timeZone",
     local_date: "runs.localDate",
     race_choice: "runs.raceChoice",
+    power_source: "runs.powerSource",
+    load_basis: "runs.loadBasis",
   },
   run_best_powers: {
     run_id: "runs.id",
@@ -854,6 +856,7 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     date: "criticalPowerSettings.date",
     cp_mode: "criticalPowerSettings.cpMode",
     manual_cp_watts: "criticalPowerSettings.manualCpWatts",
+    manual_cp_source: "criticalPowerSettings.manualCpSource",
   },
   predictions: {
     date: "predictions.date",
@@ -880,6 +883,8 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     auto_pause_easy: "settings.autoPauseEasy",
     cp_mode: "settings.cpMode",
     manual_cp_watts: "settings.manualCpWatts",
+    manual_cp_source: "settings.manualCpSource",
+    power_source_mode: "settings.powerSourceMode",
     change_seq: "settings.changeSeq",
     time_zone: "settings.timeZone",
     zone_boundaries_pct: "settings.zoneBoundariesPct",

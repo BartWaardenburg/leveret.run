@@ -1,8 +1,13 @@
 /** The two R2 objects of each run: the original recording and the samples. */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { UserStoreError, UserStoreMigrationError, UserStoreSql } from "./schema.ts";
-import { decodeRow, migrateStore } from "./store.ts";
+import {
+  decodeRow,
+  type UserStoreError,
+  type UserStoreMigrationError,
+  type UserStoreSql,
+} from "./schema.ts";
+import { migrateStore } from "./store.ts";
 
 const RawRunObjectsRow = Schema.Struct({
   id: Schema.String,

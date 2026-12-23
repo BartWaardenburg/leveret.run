@@ -153,6 +153,9 @@ describe("a value that comes from other rows when one does not read", () => {
       "unreadableCpIds",
     ],
     ["UPDATE runs SET load = 9e999 WHERE id = 'run-102'", "unreadableIds"],
+    ["UPDATE runs SET power_source = 'bike' WHERE id = 'run-102'", "unreadableIds"],
+    ["UPDATE runs SET average_power_w = 9e999 WHERE id = 'run-102'", "unreadableIds"],
+    ["UPDATE runs SET load_basis = 'none' WHERE id = 'run-102'", "unreadableIds"],
   ] as const) {
     it.effect(`has a mark in the fitness: ${statement}`, () =>
       Effect.gen(function* () {
@@ -216,6 +219,12 @@ describe("a value that comes from other rows when one does not read", () => {
       );
       const [row] = yield* Effect.orDie(sql.exec("SELECT max(date) AS date FROM cp_settings"));
       yield* Effect.orDie(sql.exec("UPDATE cp_settings SET manual_cp_watts = 9e999"));
+      expect((yield* call(FULL, "GET", "/prediction")).body).toMatchObject({
+        unreadableCpDates: expect.arrayContaining([row?.["date"]]),
+      });
+      yield* Effect.orDie(
+        sql.exec("UPDATE cp_settings SET manual_cp_watts = 300, manual_cp_source = 'bike'"),
+      );
       expect((yield* call(FULL, "GET", "/prediction")).body).toMatchObject({
         unreadableCpDates: expect.arrayContaining([row?.["date"]]),
       });

@@ -5,6 +5,7 @@
  * runner keeps the current CP for this visit, or accepts the new CP as the
  * manual CP with `PATCH /settings`.
  */
+import { PowerSource } from "@leveret/contract/Recording";
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import { SettingsDocument, type UserSettings } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
@@ -29,6 +30,7 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
+import { onActiveScale } from "../../runStats.ts";
 import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
 import { NO_ANSWER, writerOf } from "../../write.ts";
 import {
@@ -44,7 +46,7 @@ import {
 } from "../fitness/data.ts";
 
 const CpUpdateMessage = UiSchema.TaggedEnum({
-  AcceptedCp: { watts: Schema.Finite },
+  AcceptedCp: { watts: Schema.Finite, source: Schema.optionalKey(PowerSource) },
   KeptCp: { watts: Schema.Finite },
   SavedCp: { document: SettingsDocument },
   FailedCp: { reason: Schema.String },
@@ -109,6 +111,8 @@ const effortRow = (effort: CpEffort) => ({
 /** The values of a CP update: the change, the fit and its efforts, and the zone shift. */
 interface CpUpdate {
   readonly change: CpChange;
+  /** The power source of the fitted CP. An older server does not send it. */
+  readonly source: PowerSource | undefined;
   readonly fit: CpFit | null;
   readonly efforts: ReadonlyArray<CpEffort>;
   readonly shift: ZoneShift | null;
@@ -121,7 +125,10 @@ interface CardContext extends CpUpdate {
   readonly old: boolean;
 }
 
-/** The CP update of a fitness report, or `null` when the fitted CP gives no change. */
+/**
+ * The CP update of a fitness report from the runs on its power scale, or
+ * `null` when the fitted CP gives no change.
+ */
 const updateOf = (
   report: FitnessReportDocument | null,
   runs: ReadonlyArray<RunSummary>,
@@ -132,11 +139,13 @@ const updateOf = (
   if (report === null || settings === null || change === null) {
     return null;
   }
-  const newest = newestFitted(reportCpRows(report.cpHistory, runs, cp));
+  const powerRuns = onActiveScale(runs, report.powerSource);
+  const newest = newestFitted(reportCpRows(report.cpHistory, powerRuns, cp));
   return {
     change,
+    source: report.powerSource,
     fit: newest?.fit ?? null,
-    efforts: newestEfforts(runs, newest),
+    efforts: newestEfforts(powerRuns, newest),
     shift: zoneShift(settings.zoneBoundariesPct, change.currentWatts, change.fittedWatts),
   };
 };
@@ -217,7 +226,13 @@ const card = (h: Html.H<CpUpdateMessage>, context: CardContext) => {
           .attr("type", "button")
           .class("rr-button")
           .disabled(context.saving || context.old)
-          .on("click", CpUpdateMessage.AcceptedCp({ watts: change.fittedWatts }))
+          .on(
+            "click",
+            CpUpdateMessage.AcceptedCp({
+              watts: change.fittedWatts,
+              ...(context.source === undefined ? {} : { source: context.source }),
+            }),
+          )
           .children(context.saving ? "Saving" : `Accept ${change.fittedWatts} W`),
       ),
     );
@@ -264,7 +279,7 @@ export const CpUpdateCard = Html.component({
   .make({
     init: () => ({ kept: null, saving: false, accepted: null, failure: null }),
     update: {
-      AcceptedCp: ($, { watts }) => {
+      AcceptedCp: ($, { watts, source }) => {
         const settings = shownSettings($.queries.settings);
         return $.model.saving || settings === null
           ? $.evolve({})
@@ -273,8 +288,16 @@ export const CpUpdateCard = Html.component({
                 writer: writerOf($.props.userId),
                 change: {
                   base: settings.changeSeq,
-                  seen: { manualCpWatts: settings.manualCpWatts },
-                  patch: { manualCpWatts: watts },
+                  seen: {
+                    manualCpWatts: settings.manualCpWatts,
+                    ...(settings.manualCpSource === undefined
+                      ? {}
+                      : { manualCpSource: settings.manualCpSource }),
+                  },
+                  patch: {
+                    manualCpWatts: watts,
+                    ...(source === undefined ? {} : { manualCpSource: source }),
+                  },
                 },
               }),
             );

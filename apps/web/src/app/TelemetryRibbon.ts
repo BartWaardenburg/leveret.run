@@ -25,8 +25,9 @@ import {
 } from "./leveret.ts";
 import { clockSubscription } from "./clock.ts";
 import { newestCpChange } from "./pages/fitness/data.ts";
-import { hoursText } from "./runStats.ts";
+import { hoursText, isEstimatedLoad } from "./runStats.ts";
 import { distanceText } from "./units.ts";
+import { type ValueText, valueText } from "./view.ts";
 
 /** The state of the sync of the runs, as the dot of the sync cell shows it. */
 type SyncState = "synced" | "waiting" | "offline";
@@ -42,8 +43,12 @@ const SYNC_TEXT: Readonly<Record<SyncState, string>> = {
 const MISSING = "-";
 
 /** One cell of the ribbon: an uppercase micro label and the value in ink. */
-const cell = <M>(h: Html.H<M>, key: string, label: string, value: string) =>
-  h.div.key(key).class("rr-ribbon-cell").attr("data-cell", key).children(h.dt(label), h.dd(value));
+const cell = <M>(h: Html.H<M>, key: string, label: string, value: string | ValueText) =>
+  h.div
+    .key(key)
+    .class("rr-ribbon-cell")
+    .attr("data-cell", key)
+    .children(h.dt(label), h.dd(typeof value === "string" ? value : valueText(h, value)));
 
 /** The text of each readout of the ribbon. A value that is not loaded yet is `-`. */
 interface Readouts {
@@ -51,7 +56,7 @@ interface Readouts {
   readonly weekTime: string;
   readonly cp: string;
   readonly weekRuns: string;
-  readonly weekLoad: string;
+  readonly weekLoad: ValueText;
   readonly form: string;
   readonly lastRun: string | null;
 }
@@ -117,6 +122,15 @@ const lastRunText = (runs: ReadonlyArray<RunSummary>): string | null => {
   return newest === null ? null : shortDayText(runClock(newest));
 };
 
+/** The sum of the loads of the recent runs, with the mark of an estimate. */
+const recentLoad = (recent: ReadonlyArray<RunSummary> | null): ValueText =>
+  recent === null
+    ? { text: MISSING, estimated: false }
+    : {
+        text: numberText(Arr.reduce(recent, 0, (sum, run) => sum + (finite(run.load) ?? 0))),
+        estimated: Arr.some(recent, isEstimatedLoad),
+      };
+
 /**
  * The readouts of the loaded runs, fitness report, and settings. The first
  * cells sum the runs of the last seven days before `now`, which is `null`
@@ -154,10 +168,7 @@ export const ribbonReadouts = (
           : "Not fitted"
         : `${numberText(activeCp.watts)} W`,
     weekRuns: recent === null ? MISSING : String(recent.length),
-    weekLoad:
-      recent === null
-        ? MISSING
-        : numberText(Arr.reduce(recent, 0, (sum, run) => sum + (finite(run.load) ?? 0))),
+    weekLoad: recentLoad(recent),
     form: fitness === null ? MISSING : wholeText(todayForm(fitness, now, timeZoneOf(settings))),
     lastRun: runs === null ? null : lastRunText(runs),
   };

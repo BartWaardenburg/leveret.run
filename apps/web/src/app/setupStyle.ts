@@ -59,8 +59,8 @@ const settingsRules = `
 
 .rr-set-row-detail span + span, .rr-set-shoes-foot span + span { margin-left: 14px; }
 .rr-set-seg { display: flex; flex: none; padding: 2px; border-radius: 7px; background: var(--color-well); }
-.rr-set-seg[data-width="row"] { width: 180px; }
-.rr-set-seg button { flex: 1 1 0; min-width: 0; padding: 4px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; font-variant-numeric: var(--font-numeric); }
+.rr-set-seg[data-width="row"] { width: 200px; }
+.rr-set-seg button { flex: 1 1 0; min-width: max-content; padding: 4px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; font-variant-numeric: var(--font-numeric); }
 .rr-set-seg[data-width="fit"] button { flex: none; }
 .rr-set-seg button:hover:not(:disabled) { color: var(--color-ink); }
 .rr-set-seg button[aria-pressed="true"] { background: var(--color-surface); color: var(--color-ink); font-weight: 600; box-shadow: 0 1px 2px #1F1D1A1A; }
@@ -93,7 +93,8 @@ const settingsRules = `
 .rr-set-cp { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .rr-set-cp-readout { display: flex; flex-direction: column; gap: 4px; }
 .rr-set-cp-label { color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 16px; }
-.rr-set-cp-value { display: flex; align-items: baseline; gap: 5px; color: var(--color-muted); font-size: 15px; font-weight: 500; line-height: 18px; font-variant-numeric: var(--font-numeric); }
+.rr-set-cp-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; color: var(--color-muted); font-size: 15px; font-weight: 500; line-height: 18px; font-variant-numeric: var(--font-numeric); }
+.rr-set-cp-source { margin-left: 6px; color: var(--color-ink); }
 .rr-set-cp-value b { color: var(--color-ink); font-size: 36px; font-weight: 600; letter-spacing: -0.02em; line-height: 38px; }
 .rr-set-cp-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .rr-set-manual { display: flex; align-items: flex-end; gap: 8px; }

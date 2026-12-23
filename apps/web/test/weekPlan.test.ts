@@ -283,6 +283,44 @@ describe("the week card", () => {
   });
 });
 
+describe("a week with an estimated load", () => {
+  const before = { ...monday, id: "run-before", startedAt: Date.UTC(2026, 11, 14, 7), load: 100 };
+  const api = apiRoutes({
+    ...planRoutes,
+    "/runs": {
+      status: 200,
+      body: { version: 1, runs: [{ ...monday, loadBasis: "other-source" }, before] },
+    },
+    "/scheduled-runs": weekOf(thursdayRun),
+  });
+  layer(appTest(api), { buildPerTest: true })("on Monday", (it) => {
+    it.effect("marks the run and each sum that holds it", () =>
+      Effect.gen(function* () {
+        const play = yield* openPlan;
+        yield* play.expect(inDay("2026-12-21", cells)).toHaveCount(4);
+        expect(numbersOf(play, "2026-12-21")).toStrictEqual([
+          "km",
+          "Load",
+          "12.3",
+          "estimated ~61",
+        ]);
+        const rows = Arr.map(
+          play.root.all(Locator.inside(Locator.className("rr-cal-sums"), Locator.tag("tr"))),
+          Locator.textOf,
+        );
+        expect(Arr.drop(rows, 3)).toStrictEqual([
+          "Planned load50",
+          "Done loadestimated ~61",
+          "Expected loadestimated ~111",
+          "Previous week100estimated ~111",
+          "Budget310320",
+          "Ramp %estimated ~+11",
+        ]);
+      }),
+    );
+  });
+});
+
 describe("a change of the week", () => {
   const saved: SavedWorkout = {
     id: "workout-9",

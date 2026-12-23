@@ -118,6 +118,43 @@ const illness: PlanAdaptation = {
   capacityPct: 0,
 };
 
+/** The history of a runner whose power sources have an own critical power. */
+const planOfSources = (sourceOf: (index: number) => "pod" | "watch") =>
+  Effect.gen(function* () {
+    const sql = yield* openMemoryStore;
+    yield* updateSettings(sql, { powerSourceMode: "pod" });
+    yield* Effect.forEach(Arr.range(0, 26), (index) => {
+      const powerSource = sourceOf(index);
+      const cpWatts = powerSource === "pod" ? 270 : 310;
+      const day = addDays(MONDAY, 2 * index - 56);
+      return recordRun(
+        sql,
+        easyRun(day, 60, {
+          powerSource,
+          averagePowerW: cpWatts * 0.7,
+          powerW: Arr.makeBy(3600, () => cpWatts * 0.7),
+          bestPowers: Arr.map([120, 300, 600, 900], (durationSec) => ({
+            durationSec,
+            watts: cpWatts + 15_000 / durationSec,
+          })),
+        }),
+      );
+    });
+    yield* setPlan(sql, HALF_MARATHON);
+    const { plan, weeks } = yield* dryRun(sql);
+    return { blockWeeks: plan.blockWeeks, weeks };
+  });
+
+describe("a plan from the runs of a pod and a watch", () => {
+  it.effect("is the plan of the same training with one source", () =>
+    Effect.gen(function* () {
+      const mixed = yield* planOfSources((index) => (index % 2 === 0 ? "pod" : "watch"));
+      expect(mixed.blockWeeks).toHaveLength(16);
+      expect(mixed).toEqual(yield* planOfSources(() => "pod"));
+    }).pipe(at),
+  );
+});
+
 describe("a dry run", () => {
   it.effect("writes nothing", () =>
     Effect.gen(function* () {

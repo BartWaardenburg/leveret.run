@@ -12,6 +12,7 @@ import {
   groupByWeek,
   hoursText,
   matchesFilter,
+  onActiveScale,
   personalBest,
   powerAt,
   runLoads,
@@ -109,6 +110,40 @@ describe("the load of each run", () => {
 
   it("gives no load to a run on a day outside the report", () => {
     expect(runLoads(seasonRuns, []).get("run_s01")).toBeNull();
+  });
+});
+
+describe("the runs on the scale of the active source", () => {
+  const sourceRun = (id: string, powerSource: RunSummary["powerSource"], watts: number) => ({
+    ...runById("run_s01"),
+    id,
+    ...(powerSource === undefined ? {} : { powerSource }),
+    bestPowers: [{ durationSec: 300, watts }],
+  });
+  const runs = [
+    sourceRun("pod", "pod", 300),
+    sourceRun("watch", "watch", 340),
+    sourceRun("unknown", "unknown", 310),
+    sourceRun("old", undefined, 305),
+  ];
+  const holder = (active: "pod" | "watch" | undefined) =>
+    Arr.findFirst(bestEfforts(onActiveScale(runs, active)), (best) => best.seconds === 300);
+
+  it("leaves the power of the other source out of the bests, and keeps each run", () => {
+    expect(ids(onActiveScale(runs, "pod"))).toStrictEqual(ids(runs));
+    expect(holder("pod")).toMatchObject({ value: { watts: 310, run: { id: "unknown" } } });
+    expect(holder("watch")).toMatchObject({ value: { watts: 340, run: { id: "watch" } } });
+    expect(onActiveScale(runs, undefined)).toStrictEqual(runs);
+  });
+
+  it("marks a load from the critical power of the other source as an estimate", () => {
+    const [run] = runs;
+    const estimatedOf = (loadBasis: NonNullable<RunSummary["loadBasis"]>) =>
+      run === undefined
+        ? undefined
+        : runLoads([{ ...run, load: 40, loadBasis }], []).get(run.id)?.estimated;
+    expect(estimatedOf("other-source")).toBe(true);
+    expect(estimatedOf("critical-power")).toBe(false);
   });
 });
 

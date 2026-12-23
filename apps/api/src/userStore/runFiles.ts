@@ -17,6 +17,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
+  decodeRow,
   LATEST_SCHEMA_VERSION,
   type DeletedRunIdError,
   type RecordRunInput,
@@ -27,7 +28,7 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import { isStoreClosed } from "./closed.ts";
-import { decodeRow, migrateStore, recordRun, recordWatchRecording } from "./store.ts";
+import { migrateStore, recordRun, recordWatchRecording } from "./store.ts";
 
 /** A file that an upload is going to write. */
 export interface UploadFile {

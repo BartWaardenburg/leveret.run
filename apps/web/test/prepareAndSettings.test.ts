@@ -526,6 +526,7 @@ describe("the form requests", () => {
     shoeId: "",
     effort: "",
     surface: "",
+    powerSource: "unknown",
     note: "",
     race: "no" as const,
   };
@@ -535,6 +536,7 @@ describe("the form requests", () => {
     shoeId: "s1",
     effort: "3",
     surface: "road",
+    powerSource: "pod",
     note: "Calm.",
     race: "yes" as const,
   };
@@ -546,6 +548,7 @@ describe("the form requests", () => {
       shoeId: "",
       effort: "9",
       surface: "sand",
+      powerSource: "bike",
       note: " Windy. ",
       race: "no" as const,
     };
@@ -555,6 +558,7 @@ describe("the form requests", () => {
       shoeId: null,
       effort: null,
       surface: null,
+      powerSource: "unknown",
       note: "Windy.",
       isRace: false,
     });
@@ -564,6 +568,7 @@ describe("the form requests", () => {
       shoeId: "s1",
       effort: 3,
       surface: "road",
+      powerSource: "pod",
       note: "Calm.",
       isRace: true,
     });

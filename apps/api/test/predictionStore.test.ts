@@ -435,7 +435,7 @@ describe("migration 11", () => {
       yield* copyToVersion10(current, old);
       expect((yield* old.exec("SELECT COUNT(*) AS runs FROM runs"))[0]).toEqual({ runs: 20 });
 
-      expect(yield* migrateStore(old)).toEqual({ previousVersion: 10, currentVersion: 13 });
+      expect(yield* migrateStore(old)).toEqual({ previousVersion: 10, currentVersion: 14 });
       expect(yield* currentTables(old)).toEqual(yield* currentTables(current));
       const report = yield* getFitnessReport(current);
       expect(report.latestWPrimeJoules).toBeCloseTo(15_000, -3);

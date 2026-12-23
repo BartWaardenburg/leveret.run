@@ -28,6 +28,7 @@ import { effectiveCpWatts } from "../plan/effectiveCp.ts";
 import { addDays, isCalendarDate, localDateOf } from "../time/localDate.ts";
 import { encodeJsonField, getSettings } from "./entities.ts";
 import {
+  decodeRow,
   type ApplyScheduledRunsResult,
   type DateRange,
   type PlanContext,
@@ -42,7 +43,6 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import {
-  decodeRow,
   incrementChangeSeq,
   latestFittedCpWatts,
   migrateStore,

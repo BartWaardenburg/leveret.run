@@ -11,6 +11,7 @@ import { SavedRoute } from "./Routes.ts";
 import { RoutePreference } from "./Routing.ts";
 import { RunStepResult, RunSummary, RunTrimRange } from "./Runs.ts";
 import { StoredScheduledRun } from "./ScheduledRuns.ts";
+import { PowerSource } from "./Recording.ts";
 import { CpMode } from "./Settings.ts";
 import { EpochMillis } from "./Time.ts";
 import { IsoDate, SavedWorkout } from "./Workouts.ts";
@@ -241,6 +242,7 @@ export const ExportedCriticalPowerSetting = Schema.Struct({
   date: IsoDate,
   cpMode: CpMode,
   manualCpWatts: Schema.optionalKey(Schema.Finite),
+  manualCpSource: Schema.optionalKey(PowerSource),
 }).annotate({ identifier: "ExportedCriticalPowerSetting" });
 
 export type ExportedCriticalPowerSetting = typeof ExportedCriticalPowerSetting.Type;

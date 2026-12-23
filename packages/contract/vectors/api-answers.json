@@ -173,6 +173,8 @@
           "elevationGainM": 1.5,
           "strydCpWatts": 1.5,
           "load": 1.5,
+          "loadBasis": "other-source",
+          "powerSource": "watch",
           "family": "easy",
           "title": "Morning run",
           "shoeId": "shoe-id",
@@ -234,6 +236,8 @@
         "elevationGainM": 1.5,
         "strydCpWatts": 1.5,
         "load": 1.5,
+        "loadBasis": "other-source",
+        "powerSource": "watch",
         "family": "easy",
         "title": "Morning run",
         "shoeId": "shoe-id",
@@ -429,6 +433,8 @@
         "elevationGainM": 1.5,
         "strydCpWatts": 1.5,
         "load": 1.5,
+        "loadBasis": "other-source",
+        "powerSource": "watch",
         "family": "easy",
         "title": "Morning run",
         "shoeId": "shoe-id",
@@ -515,6 +521,8 @@
         "elevationGainM": 1.5,
         "strydCpWatts": 1.5,
         "load": 1.5,
+        "loadBasis": "other-source",
+        "powerSource": "watch",
         "family": "easy",
         "title": "Morning run",
         "shoeId": "shoe-id",
@@ -710,6 +718,8 @@
         "elevationGainM": 1.5,
         "strydCpWatts": 1.5,
         "load": 1.5,
+        "loadBasis": "other-source",
+        "powerSource": "watch",
         "family": "easy",
         "title": "Morning run",
         "shoeId": "shoe-id",
@@ -1576,6 +1586,7 @@
     {
       "version": 1,
       "latestCpWatts": 1.5,
+      "powerSource": "pod",
       "latestWPrimeJoules": 1.5,
       "series": [
         {
@@ -2124,7 +2135,9 @@
         "autoPauseEasy": true,
         "cpMode": "auto",
         "manualCpWatts": 1.5,
+        "manualCpSource": "pod",
         "timeZone": "Europe/Amsterdam",
+        "powerSourceMode": "auto",
         "zoneBoundariesPct": [1.5],
         "changeSeq": 1
       }
@@ -2156,7 +2169,9 @@
         "autoPauseEasy": true,
         "cpMode": "auto",
         "manualCpWatts": 1.5,
+        "manualCpSource": "pod",
         "timeZone": "Europe/Amsterdam",
+        "powerSourceMode": "auto",
         "zoneBoundariesPct": [1.5],
         "changeSeq": 1
       }
@@ -2463,7 +2478,9 @@
         "autoPauseEasy": true,
         "cpMode": "auto",
         "manualCpWatts": 1.5,
+        "manualCpSource": "pod",
         "timeZone": "Europe/Amsterdam",
+        "powerSourceMode": "auto",
         "zoneBoundariesPct": [1.5],
         "changeSeq": 1
       },
@@ -2652,6 +2669,8 @@
           "elevationGainM": 1.5,
           "strydCpWatts": 1.5,
           "load": 1.5,
+          "loadBasis": "other-source",
+          "powerSource": "watch",
           "family": "easy",
           "title": "Morning run",
           "shoeId": "shoe-id",
@@ -2896,7 +2915,8 @@
         {
           "date": "2026-12-21",
           "cpMode": "auto",
-          "manualCpWatts": 1.5
+          "manualCpWatts": 1.5,
+          "manualCpSource": "pod"
         }
       ],
       "archives": [

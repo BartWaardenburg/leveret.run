@@ -1,5 +1,6 @@
 import {
   RunDetailDocument,
+  RunPowerSource,
   RunSummary,
   RunSurface,
   RunTrimRange,
@@ -33,7 +34,7 @@ import { compareTable } from "../compareTable.ts";
 import { Writer } from "../pageUser.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
-import { FAMILY_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
+import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
@@ -56,6 +57,7 @@ const RunForm = Schema.Struct({
   shoeId: Schema.String,
   effort: Schema.String,
   surface: Schema.String,
+  powerSource: Schema.String,
   note: Schema.String,
   race: RaceChoice,
 });
@@ -63,7 +65,19 @@ const RunForm = Schema.Struct({
 type RunForm = typeof RunForm.Type;
 
 /** The fields that the form holds as text. */
-const RunField = Schema.Literals(["title", "family", "shoeId", "effort", "surface", "note"]);
+const RunField = Schema.Literals([
+  "title",
+  "family",
+  "shoeId",
+  "effort",
+  "surface",
+  "powerSource",
+  "note",
+]);
+
+/** The race choice of a run as the form shows it. */
+const raceChoiceOf = ({ isRace, raceMark }: RunSummary): RaceChoice =>
+  raceMark === "automatic" ? "automatic" : isRace === true ? "yes" : "no";
 
 /** The form of a run as it is now. */
 const formOf = (run: RunSummary): RunForm => ({
@@ -72,12 +86,14 @@ const formOf = (run: RunSummary): RunForm => ({
   shoeId: run.shoeId ?? "",
   effort: run.effort === undefined ? "" : String(run.effort),
   surface: run.surface ?? "",
+  powerSource: run.powerSource ?? "unknown",
   note: run.note ?? "",
-  race: run.raceMark === "automatic" ? "automatic" : run.isRace === true ? "yes" : "no",
+  race: raceChoiceOf(run),
 });
 
 const isFamily = Schema.is(WorkoutFamily);
 const isSurface = Schema.is(RunSurface);
+const isPowerSource = Schema.is(RunPowerSource);
 const isRaceChoice = Schema.is(RaceChoice);
 
 /** The text of a field, or `null` when it is empty. */
@@ -99,6 +115,7 @@ const runValues = (form: RunForm) => ({
   shoeId: textOrNull(form.shoeId),
   effort: effortOf(form.effort),
   surface: isSurface(form.surface) ? form.surface : null,
+  powerSource: isPowerSource(form.powerSource) ? form.powerSource : "unknown",
   note: textOrNull(form.note),
   race: form.race,
 });
@@ -110,6 +127,7 @@ const EDIT_FIELDS = [
   ["shoeId", "Shoe"],
   ["effort", "Effort"],
   ["surface", "Surface"],
+  ["powerSource", "Power source"],
   ["note", "Note"],
   ["race", "Race"],
 ] as const;
@@ -298,7 +316,10 @@ class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** One labelled select of the form with an empty option first. */
+/** The option that clears a field. */
+const NO_CHOICE = ["", "None"] as const;
+
+/** One labelled select of the form. */
 const selectField = (
   h: Html.H<ControlsMessage>,
   field: typeof RunField.Type,
@@ -313,7 +334,7 @@ const selectField = (
       .attrs({ id: `run-${field}`, name: field })
       .on("change", ({ value: text }) => ControlsMessage.UpdatedField({ field, text }))
       .children(
-        Arr.map([["", "None"] as const, ...options], ([optionValue, optionLabel]) =>
+        Arr.map(options, ([optionValue, optionLabel]) =>
           h.option
             .key(optionValue)
             .attr("value", optionValue)
@@ -360,27 +381,28 @@ const editForm = (
               ControlsMessage.UpdatedField({ field: "title", text: value }),
             ),
         ),
+      selectField(h, "family", "Family", form.family, [
+        NO_CHOICE,
+        ...Arr.map(WorkoutFamily.literals, (family) => [family, FAMILY_NAMES[family]] as const),
+      ]),
+      selectField(h, "shoeId", "Shoe", form.shoeId, [
+        NO_CHOICE,
+        ...shoeOptions(shoes, form.shoeId),
+      ]),
+      selectField(h, "effort", "Effort", form.effort, [
+        NO_CHOICE,
+        ...Arr.map(Arr.range(1, 5), (level) => [String(level), `${level} of 5`] as const),
+      ]),
+      selectField(h, "surface", "Surface", form.surface, [
+        NO_CHOICE,
+        ...Arr.map(RunSurface.literals, (surface) => [surface, SURFACE_NAMES[surface]] as const),
+      ]),
       selectField(
         h,
-        "family",
-        "Family",
-        form.family,
-        Arr.map(WorkoutFamily.literals, (family) => [family, FAMILY_NAMES[family]] as const),
-      ),
-      selectField(h, "shoeId", "Shoe", form.shoeId, shoeOptions(shoes, form.shoeId)),
-      selectField(
-        h,
-        "effort",
-        "Effort",
-        form.effort,
-        Arr.map(Arr.range(1, 5), (level) => [String(level), `${level} of 5`] as const),
-      ),
-      selectField(
-        h,
-        "surface",
-        "Surface",
-        form.surface,
-        Arr.map(RunSurface.literals, (surface) => [surface, SURFACE_NAMES[surface]] as const),
+        "powerSource",
+        "Power source",
+        form.powerSource,
+        Arr.map(RunPowerSource.literals, (source) => [source, POWER_SOURCE_NAMES[source]] as const),
       ),
       h.label
         .class("rr-field")
@@ -541,7 +563,7 @@ const fieldTexts = (
   form: RunForm,
   shoes: ReadonlyArray<Shoe>,
 ): Readonly<Record<EditField, string>> => {
-  const { family, surface, effort, shoeId, title, note, race } = runValues(form);
+  const { family, surface, effort, shoeId, title, note, race, powerSource } = runValues(form);
   const shoe = Option.map(
     Arr.findFirst(shoes, ({ id }) => id === shoeId),
     shoeName,
@@ -552,6 +574,7 @@ const fieldTexts = (
     shoeId: orNone(Option.getOrNull(shoe)),
     effort: orNone(effort === null ? null : `${effort} of 5`),
     surface: orNone(surface === null ? null : SURFACE_NAMES[surface]),
+    powerSource: POWER_SOURCE_NAMES[powerSource],
     note: orNone(note),
     race: RACE_NAMES[race],
   };
@@ -688,7 +711,7 @@ const saveEdit = <L>($: ControlsStep<L>, { userId, runId }: RunKey, edit: RunEdi
 
 /**
  * The controls of a run review: an edit form for the title, family, shoe,
- * effort, surface, note and race mark, saved with `PATCH /runs/:runId`, a delete with
+ * effort, surface, power source, note and race mark, saved with `PATCH /runs/:runId`, a delete with
  * a confirmation that goes back to the runs list, the GPX export of a run
  * with a GPS track, which the review builds and downloads, the download of
  * the original recording, and the restore of a trimmed run.

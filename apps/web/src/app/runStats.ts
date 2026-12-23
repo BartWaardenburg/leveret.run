@@ -8,18 +8,42 @@
 import type {
   CpHistoryEntry,
   FitnessDailyPoint,
+  RunPowerSource,
   RunSummary,
   RunSurface,
 } from "@leveret/contract/Runs";
 import type { Shoe } from "@leveret/contract/Shoes";
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
+import { isOnActiveScale, type MeasuredPowerSource } from "@leveret/models/PowerSource";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { dayIn, runClock, runDay } from "./days.ts";
 import { finite, runTitle, shortDayText } from "./format.ts";
+
+/** The name of each power source. */
+export const POWER_SOURCE_NAMES: Readonly<Record<RunPowerSource, string>> = {
+  pod: "Pod",
+  watch: "Watch",
+  unknown: "Unknown",
+};
+
+/**
+ * The runs with the power curves on the scale of the active source. A run of
+ * the other source keeps its day and has no power curve. So the bests and the
+ * fits of a page agree with the critical power of the report.
+ */
+export const onActiveScale = (
+  runs: ReadonlyArray<RunSummary>,
+  active: MeasuredPowerSource | undefined,
+): ReadonlyArray<RunSummary> =>
+  Arr.map(runs, (run) =>
+    isOnActiveScale(run.powerSource ?? "unknown", active ?? null)
+      ? run
+      : { ...run, bestPowers: [] },
+  );
 
 /** One point of the power curve of a run. */
 type BestPowerEntry = RunSummary["bestPowers"][number];
@@ -175,12 +199,27 @@ const runsByDay = (
 
 /**
  * The load of one run. `estimated` is `true` when the load is a share of a
- * daily load that more runs have, and not the load of the run itself.
+ * daily load that more runs have, or when it comes from the critical power of
+ * the other power source.
  */
 export interface RunLoad {
   readonly value: number;
   readonly estimated: boolean;
 }
+
+/** Tells if the stored load comes from the critical power of the other power source. */
+export const isEstimatedLoad = (run: RunSummary): boolean => run.loadBasis === "other-source";
+
+/** The sum of the known loads, or `null` without one. A sum with an estimate is an estimate. */
+export const sumLoads = (loads: ReadonlyArray<RunLoad | null | undefined>): RunLoad | null => {
+  const known = Arr.filter(loads, (load) => load !== null && load !== undefined);
+  return known.length === 0
+    ? null
+    : {
+        value: Arr.reduce(known, 0, (sum, load) => sum + load.value),
+        estimated: Arr.some(known, (load) => load.estimated),
+      };
+};
 
 /** The stored load of a run, or `null` for a run from a server that sends none. */
 const storedLoad = (run: RunSummary): number | null =>
@@ -225,7 +264,7 @@ export const runLoads = (
   const loads = new Map<string, RunLoad | null>(
     Arr.map(runs, (run): readonly [string, RunLoad | null] => {
       const stored = storedLoad(run);
-      return [run.id, stored === null ? null : { value: stored, estimated: false }];
+      return [run.id, stored === null ? null : { value: stored, estimated: isEstimatedLoad(run) }];
     }),
   );
   for (const [day, dayRuns] of runsByDay(runs)) {

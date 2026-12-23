@@ -1,5 +1,6 @@
 /** The plan of a run in its review: the line under the title, the table and the pale route. */
 import { describe, expect, it, layer } from "@effect/vitest";
+import type { RunSummary } from "@leveret/contract/Runs";
 import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
 import { encodePolyline } from "@leveret/models/Route";
 import { instantiate } from "@leveret/workouts";
@@ -43,7 +44,7 @@ const planned: PlannedForRun = {
   },
 };
 
-const reviewOf = (plan: PlannedForRun | undefined) =>
+const reviewOf = (plan: PlannedForRun | undefined, change: Partial<RunSummary> = {}) =>
   apiRoutes({
     ...prepareRoutes,
     ...gpsRoutes,
@@ -51,7 +52,7 @@ const reviewOf = (plan: PlannedForRun | undefined) =>
       status: 200,
       body: {
         ...gpsDetail,
-        run: { ...gpsRun, load: 12 },
+        run: { ...gpsRun, load: 12, ...change },
         ...(plan === undefined ? {} : { planned: plan }),
       },
     },
@@ -88,6 +89,24 @@ describe("the review of a planned run", () => {
         yield* play
           .expect(HtmlLocator.role("group", { name: "Route legend" }))
           .toHaveText(/Planned/u);
+      }),
+    );
+  });
+
+  const estimated = reviewOf(
+    { ...planned, totals: { ...planned.totals, load: 10 } },
+    { loadBasis: "other-source" },
+  );
+  layer(appTest(estimated), { buildPerTest: true })("with an estimated load", (it) => {
+    it.effect("marks the load of the run and the change", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.expect(table).toExist();
+        const cells = Arr.map(
+          play.root.all(Locator.inside(table, Locator.tag("td"))),
+          Locator.textOf,
+        );
+        expect(Arr.drop(cells, 6)).toStrictEqual(["10", "estimated ~12", "estimated ~+2"]);
       }),
     );
   });

@@ -5135,6 +5135,9 @@
           },
           "manualCpWatts": {
             "type": "number"
+          },
+          "manualCpSource": {
+            "$ref": "#/components/schemas/PowerSource"
           }
         },
         "required": [
@@ -5142,6 +5145,13 @@
           "cpMode"
         ],
         "additionalProperties": false
+      },
+      "PowerSource": {
+        "type": "string",
+        "enum": [
+          "pod",
+          "watch"
+        ]
       },
       "CpMode": {
         "type": "string",
@@ -5878,6 +5888,12 @@
           "load": {
             "type": "number"
           },
+          "loadBasis": {
+            "$ref": "#/components/schemas/RunLoadBasis"
+          },
+          "powerSource": {
+            "$ref": "#/components/schemas/RunPowerSource"
+          },
           "family": {
             "$ref": "#/components/schemas/WorkoutFamily"
           },
@@ -6368,6 +6384,24 @@
           "track",
           "treadmill",
           "mixed"
+        ]
+      },
+      "RunPowerSource": {
+        "type": "string",
+        "enum": [
+          "pod",
+          "watch",
+          "unknown"
+        ]
+      },
+      "RunLoadBasis": {
+        "type": "string",
+        "enum": [
+          "critical-power",
+          "stryd",
+          "other-source",
+          "average-power",
+          "duration"
         ]
       },
       "ExportedPlan": {
@@ -7145,6 +7179,12 @@
             ],
             "exclusiveMinimum": 0
           },
+          "manualCpSource": {
+            "$ref": "#/components/schemas/PowerSource"
+          },
+          "powerSourceMode": {
+            "$ref": "#/components/schemas/PowerSourceMode"
+          },
           "timeZone": {
             "type": "string",
             "minLength": 1
@@ -7174,6 +7214,14 @@
           "changeSeq"
         ],
         "additionalProperties": false
+      },
+      "PowerSourceMode": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "pod",
+          "watch"
+        ]
       },
       "PowerSmoothingSec": {
         "type": "number",
@@ -7751,6 +7799,12 @@
               "null"
             ],
             "exclusiveMinimum": 0
+          },
+          "manualCpSource": {
+            "$ref": "#/components/schemas/PowerSource"
+          },
+          "powerSourceMode": {
+            "$ref": "#/components/schemas/PowerSourceMode"
           },
           "timeZone": {
             "type": [
@@ -8976,6 +9030,9 @@
           },
           "latestWPrimeJoules": {
             "type": "number"
+          },
+          "powerSource": {
+            "$ref": "#/components/schemas/PowerSource"
           },
           "series": {
             "type": "array",
@@ -10505,6 +10562,12 @@
           "load": {
             "type": "number"
           },
+          "loadBasis": {
+            "$ref": "#/components/schemas/RunLoadBasis"
+          },
+          "powerSource": {
+            "$ref": "#/components/schemas/RunPowerSource"
+          },
           "family": {
             "$ref": "#/components/schemas/WorkoutFamily"
           },
@@ -10704,6 +10767,9 @@
               "boolean",
               "null"
             ]
+          },
+          "powerSource": {
+            "$ref": "#/components/schemas/RunPowerSource"
           },
           "raceMark": {
             "type": "string",
