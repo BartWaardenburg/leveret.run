@@ -12,9 +12,10 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
 import { routeFit, secondsAt } from "../src/app/routeFit.ts";
+import { firstFreeDay } from "../src/app/pages/plan/week.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiRoutes, prepareRoutes, sampleRoute, sampleSettings } from "./apiFake.ts";
-import { type PlanServer, planServer, workoutOf } from "./planFake.ts";
+import { apiRoutes, prepareRoutes, sampleRoute, sampleRun, sampleSettings } from "./apiFake.ts";
+import { plannedRun, type PlanServer, planServer, workoutOf } from "./planFake.ts";
 
 const TODAY = "2026-12-22";
 const dialog = HtmlLocator.role("dialog");
@@ -75,18 +76,33 @@ describe("routeFit", () => {
   const easy = workoutOf("easy", { minutes: 50 });
 
   it("gives how much longer the route is", () => {
-    const { workout, difference } = routeFit(easy, { distanceM: 10_200 }, 3);
+    const { workout, estimated, difference } = routeFit(easy, { distanceM: 10_200 }, 3);
     expect(workout).toStrictEqual({ metres: 9000, seconds: 3000 });
+    expect(estimated).toStrictEqual({ metres: true, seconds: false });
     expect(difference).toStrictEqual({ metres: 1200, seconds: 400 });
   });
 
   it("has no estimate without a speed", () => {
     expect(routeFit(easy, { distanceM: 10_200 }, null)).toStrictEqual({
       workout: { metres: null, seconds: 3000 },
+      estimated: { metres: true, seconds: false },
       route: { metres: 10_200, seconds: null },
       difference: { metres: null, seconds: null },
     });
     expect(secondsAt(1000, 0)).toBeNull();
+  });
+});
+
+describe("firstFreeDay", () => {
+  const tomorrow = "2026-12-23";
+
+  it("is the first day without a planned or a recorded run", () => {
+    const planned = plannedRun("a", TODAY, "easy");
+    const recorded = { ...sampleRun, localDate: tomorrow };
+    expect(firstFreeDay(TODAY, [], [])).toBe(TODAY);
+    expect(firstFreeDay(TODAY, [planned], [])).toBe(tomorrow);
+    expect(firstFreeDay(TODAY, [planned], [recorded])).toBe("2026-12-24");
+    expect(firstFreeDay(TODAY, [{ ...planned, status: "skipped" }], [])).toBe(TODAY);
   });
 });
 
@@ -127,7 +143,7 @@ describe("Plan run", () => {
         yield* play
           .expect(fit)
           .toHaveText(
-            /RunDistance kmTimeWorkoutestimated ~.*Route10\.2estimated ~56:40Difference/u,
+            /RunDistance kmTimeWorkoutestimated ~[\d.]+[\d:]+Route10\.2estimated ~56:40Difference/u,
           );
         yield* play.click(inDialog(HtmlLocator.role("button", { name: "Add to week" })));
         yield* play.expect(fit).toBeAbsent();

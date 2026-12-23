@@ -27,6 +27,8 @@ const difference = (from: number | null, to: number | null): number | null =>
 /** A workout, a route, and how much longer the route is. */
 interface RouteFit {
   readonly workout: Extent;
+  /** `true` for a distance or a time of the workout that comes from the speed of the runner. */
+  readonly estimated: { readonly metres: boolean; readonly seconds: boolean };
   readonly route: Extent | null;
   readonly difference: Extent | null;
 }
@@ -38,13 +40,19 @@ export const routeFit = (
   speedMps: number | null,
 ): RouteFit => {
   const totals = plannedTotals(workout, null, speedMps);
+  const exact = plannedTotals(workout, null, null);
+  const estimated = {
+    metres: exact.distanceM === undefined,
+    seconds: exact.seconds === undefined,
+  };
   const planned = { metres: finite(totals.distanceM), seconds: finite(totals.seconds) };
   if (route === null) {
-    return { workout: planned, route: null, difference: null };
+    return { workout: planned, estimated, route: null, difference: null };
   }
   const whole = { metres: route.distanceM, seconds: secondsAt(route.distanceM, speedMps) };
   return {
     workout: planned,
+    estimated,
     route: whole,
     difference: {
       metres: difference(planned.metres, whole.metres),

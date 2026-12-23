@@ -224,6 +224,15 @@ const versionsSheet = <M>(
   );
 };
 
+/** A difference of a distance with its sign, a plain zero, or an empty text without one. */
+const signedDistance = (metres: number | null, unit: DistanceUnit): string => {
+  if (metres === null) {
+    return "";
+  }
+  const size = distanceNumber(Math.abs(metres), unit, 1);
+  return size === distanceNumber(0, unit, 1) ? size : `${metres < 0 ? "\u2212" : "+"}${size}`;
+};
+
 /** The estimated distance and time of the workout beside those of the chosen route. */
 const fitTable = <M>(
   h: Html.H<M>,
@@ -233,52 +242,40 @@ const fitTable = <M>(
 ) => {
   const route = Arr.filter(routes, ({ id }) => id === routeId)[0] ?? null;
   const fit = routeFit(workout, route, speedMps);
-  const distance = (metres: number | null) =>
-    metres === null ? "" : distanceNumber(metres, unit, 1);
-  const time = (seconds: number | null) =>
-    seconds === null ? "" : { text: clockText(seconds), estimated: true };
-  /** A difference with its sign, or a plain zero. */
-  const signed = (metres: number | null): string => {
-    const size = distance(metres === null ? null : Math.abs(metres));
-    return metres === null || size === distance(0) ? size : `${metres < 0 ? "\u2212" : "+"}${size}`;
-  };
+  const distance = (metres: number | null, estimated: boolean) =>
+    metres === null ? "" : { text: distanceNumber(metres, unit, 1), estimated };
+  const time = (seconds: number | null, estimated: boolean) =>
+    seconds === null ? "" : { text: clockText(seconds), estimated };
+  const rows = [
+    {
+      name: "Workout",
+      cells: [
+        distance(fit.workout.metres, fit.estimated.metres),
+        time(fit.workout.seconds, fit.estimated.seconds),
+      ],
+    },
+    {
+      name: "Route",
+      cells: [distance(fit.route?.metres ?? null, false), time(fit.route?.seconds ?? null, true)],
+    },
+    {
+      name: "Difference",
+      cells: [
+        fit.difference === null ? "" : signedDistance(fit.difference.metres, unit),
+        fit.difference === null || fit.difference.seconds === null
+          ? ""
+          : signedClock(fit.difference.seconds),
+      ],
+    },
+  ];
   return compareTable(h, {
     label: "Workout and route",
     columns: ["Run", `Distance ${unit}`, "Time"],
     strong: [0, 1],
-    rows: [
-      {
-        key: "workout",
-        name: "Workout",
-        cells: [
-          fit.workout.metres === null
-            ? ""
-            : { text: distance(fit.workout.metres), estimated: true },
-          time(fit.workout.seconds),
-        ],
-      },
-      ...(fit.route === null
-        ? []
-        : [
-            {
-              key: "route",
-              name: "Route",
-              cells: [distance(fit.route.metres), time(fit.route.seconds)],
-            },
-          ]),
-      ...(fit.difference === null
-        ? []
-        : [
-            {
-              key: "difference",
-              name: "Difference",
-              cells: [
-                signed(fit.difference.metres),
-                fit.difference.seconds === null ? "" : signedClock(fit.difference.seconds),
-              ],
-            },
-          ]),
-    ],
+    rows: Arr.map(
+      Arr.filter(rows, ({ cells }) => Arr.some(cells, (cell) => cell !== "")),
+      (row) => ({ key: row.name, ...row }),
+    ),
   });
 };
 

@@ -71,6 +71,7 @@ import { intentOperations, keptChange, type NewerWeek, VERSIONS_REF } from "./ru
 import type { DayRange } from "./scheduleFields.ts";
 import {
   budgetOf,
+  firstFreeDay,
   mondayOfDay,
   readRange,
   weekArgs,
@@ -725,22 +726,28 @@ export const WeekTable = Html.component({
         ),
       // Without the route in the URL, a reload or Back does not open the sheet again.
       AskedRoute: ($, { routeId }) => {
-        const date = todayOf($.model.now, $.queries.settings);
+        const today = todayOf($.model.now, $.queries.settings);
         const isSaved = Arr.some(
           shownValue($.queries.routes)?.routes ?? [],
           ({ id }) => id === routeId,
         );
         const next = $.evolve({ offset: 0 });
-        return date === null
-          ? next
-          : next.run(
-              MakeId.make().pipe(
-                Command.map((id) =>
-                  WeekMessage.NamedRun({ id, date, routeId: isSaved ? routeId : "" }),
-                ),
-              ),
-              AppNavigation.Plan.replace().pipe(Command.asNoop),
-            );
+        if (today === null) {
+          return next;
+        }
+        const date = firstFreeDay(
+          today,
+          shownValue($.queries.week)?.runs ?? [],
+          shownRuns($.queries.runs) ?? [],
+        );
+        return next.run(
+          MakeId.make().pipe(
+            Command.map((id) =>
+              WeekMessage.NamedRun({ id, date, routeId: isSaved ? routeId : "" }),
+            ),
+          ),
+          AppNavigation.Plan.replace().pipe(Command.asNoop),
+        );
       },
       NamedRun: ($, { id, date, routeId }) => {
         const visit = $.model.visit + 1;
