@@ -384,12 +384,16 @@ describe("the files of the account export", () => {
       const accountsSql = makeAccountsSql(yield* openAccountsDb);
       yield* accountsSql.execute("INSERT INTO users (id, created_at) VALUES ('user-1', 1)");
       const accounts = accountBackendParts(accountsSql);
-      const auth = makePasskeyAuthService(accountsSql, {
-        rpId: "localhost",
-        rpName: "Leveret",
-        origins: ["http://localhost"],
-        secureCookie: false,
-      });
+      const auth = makePasskeyAuthService(
+        accountsSql,
+        {
+          rpId: "localhost",
+          rpName: "Leveret",
+          origins: ["http://localhost"],
+          secureCookie: false,
+        },
+        () => Effect.void,
+      );
       const { open } = yield* openApi((backend) => ({ ...backend, ...accounts, auth }));
       const { plaintext } = yield* accounts.mcpTokens.create("user-1", "Made", ["read_runs"]);
       expect(yield* accounts.mcpTokens.verify(plaintext)).toMatchObject({ userId: "user-1" });

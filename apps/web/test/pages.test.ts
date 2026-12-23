@@ -413,6 +413,34 @@ describe("the API proxy", () => {
     }),
   );
 
+  it.effect.each<readonly [string, string, Readonly<Record<string, string>>]>([
+    ["a page", "/runs", {}],
+    ["a read of a page", "/api/runs", { "x-leveret-user": "user-1" }],
+    ["the public map manifest", "/api/map/manifest", { "x-leveret-user": "user-1" }],
+  ])("sends no session cookie from its own session check with %s", ([, path, headers]) =>
+    Effect.gen(function* () {
+      const setCookie = `${COOKIE}; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax`;
+      const api = apiRoutes({
+        ...signedInRoutes,
+        "/auth/session": { ...session, headers: { "set-cookie": setCookie } },
+      });
+      const response = yield* send(path, api.layer, { headers: { ...headers, cookie: COOKIE } });
+      expect(response.status).toBe(200);
+      expect(response.setCookie).toStrictEqual([]);
+    }),
+  );
+
+  it.effect("offers the sign-in at once for a cookie whose session ended", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/session": unauthorized });
+      const page = yield* send("/runs", api.layer, { headers: { cookie: COOKIE } });
+      expect(page.status).toBe(200);
+      expect(page.body).toContain("Sign in");
+      expect(page.body).not.toContain("tempo.fit");
+      expect(urlsOf(api.requests)).toStrictEqual(["http://api.test/auth/session"]);
+    }),
+  );
+
   it.effect.each(["/auth/passkey/register/verify", "/auth/passkey/login/verify"])(
     "keeps the session token of %s from the browser and passes the cookie",
     (path) =>

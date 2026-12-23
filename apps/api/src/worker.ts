@@ -323,7 +323,9 @@ export default class Api extends Cloudflare.Worker<Api>()(
       tiles: makeTileBackend(mapTilesStoreFor(context), tilesConfig),
       routing,
       plan: planBackendFor(context),
-      auth: makePasskeyAuthService(accountsSqlFor(context), authConfig),
+      auth: makePasskeyAuthService(accountsSqlFor(context), authConfig, (work) =>
+        Cloudflare.waitUntil(work).pipe(Effect.provideContext(context)),
+      ),
       accountsSql: accountsSqlFor(context),
       mcpTokens: makeMcpTokenService(accountsSqlFor(context)),
       weather,

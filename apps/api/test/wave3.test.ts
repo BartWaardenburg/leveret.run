@@ -476,12 +476,16 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         },
       ]);
 
-      const auth = makePasskeyAuthService(accountsSql, {
-        rpId: "localhost",
-        rpName: "Leveret",
-        origins: ["http://localhost"],
-        secureCookie: false,
-      });
+      const auth = makePasskeyAuthService(
+        accountsSql,
+        {
+          rpId: "localhost",
+          rpName: "Leveret",
+          origins: ["http://localhost"],
+          secureCookie: false,
+        },
+        () => Effect.void,
+      );
 
       const backend: ApiBackend = {
         ...makeSqliteBackend(userSql),
