@@ -128,7 +128,7 @@ describe("the app on the test host", () => {
             .expect(HtmlLocator.role("group", { name: "Distance" }))
             .toHaveText("Distance12.35 km5:02 /km avg");
           yield* play
-            .expect(HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }))
+            .expect(HtmlLocator.role("slider", { name: "Samples: Power, Heart rate, Pace" }))
             .toExist();
         }),
       );

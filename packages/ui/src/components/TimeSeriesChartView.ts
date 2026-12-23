@@ -536,14 +536,22 @@ export const slotRange = (
 const sampleAt = (values: ReadonlyArray<number | null>, index: number): number | null =>
   Option.getOrElse(Arr.get(values, index), () => null);
 
+/** A value of a lane without its unit: a clock for a pace, and else a whole number. */
+const laneNumber = (kind: LaneKind, value: number): string =>
+  kind === "pace" ? clockLabel(value) : String(Math.round(value));
+
 /** The text of one value of a lane in the hover readout. */
 const readoutValue = (kind: LaneKind, value: number | null, units: LaneUnits): string => {
   const unit = laneUnit(kind, units);
   if (value === null) {
     return `- ${unit}`;
   }
-  return `${kind === "pace" ? clockLabel(value) : Math.round(value)} ${unit}`;
+  return `${laneNumber(kind, value)} ${unit}`;
 };
+
+/** The value of a lane as a sentence part, such as `Power 250 W`. */
+const spokenValue = (kind: LaneKind, value: number | null, units: LaneUnits): string =>
+  `${laneNames[kind]} ${value === null ? "no data" : readoutValue(kind, value, units)}`;
 
 /** The mark of one legend entry, in its colour (Paper: a 14 px band, line or dashed line). */
 const legendMark = <M>(h: Html.H<M>, entry: LegendEntry) =>
@@ -599,8 +607,9 @@ export const chartLegend = <M>(
 /**
  * The hover readout, as the dark tag of the Paper chart: the elapsed time,
  * the step, and the value of each lane. The tag separates its parts with a
- * gap. A hidden comma between the parts makes the live region read each
- * part on its own.
+ * gap. A hidden comma between the parts makes a screen reader read each part
+ * on its own. The chart is a slider that tells the same values, so the
+ * readout is no live region: it would speak at each move of the pointer.
  */
 const readout = <M>(
   h: Html.H<M>,
@@ -1241,10 +1250,109 @@ const readoutPlace = (
     : { side: "left", style: { right: `calc(${coordinate(100 - share)}% + 10px)` } };
 };
 
+/** The words for the time at the crosshair, its step and its values, and for the selected range. */
+const valueText = (
+  frame: ChartFrame,
+  hover: HoveredSample | null,
+  props: typeof TimeSeriesChartProps.Type,
+): string => {
+  const step = hover === null ? null : stepAt(props.steps ?? [], hover.seconds);
+  const selection = props.selection ?? null;
+  return Arr.join(
+    [
+      ...(hover === null
+        ? ["No time chosen"]
+        : [
+            clockLabel(hover.seconds),
+            ...(step === null ? [] : [step]),
+            ...Arr.map(frame.lanes, (lane, index) =>
+              spokenValue(
+                lane.kind,
+                sampleAt(laneValues(frame, index), hover.index),
+                unitsOf(props),
+              ),
+            ),
+          ]),
+      ...(selection === null
+        ? []
+        : [
+            `selected ${clockLabel(selection.startSeconds)} to ${clockLabel(selection.endSeconds)}`,
+          ]),
+    ],
+    ", ",
+  );
+};
+
+/**
+ * The role and the value of the drawing for assistive technology. The keys
+ * move the crosshair over the time, so a chart with samples is a slider.
+ */
+const chartSemantics = (
+  frame: ChartFrame,
+  hover: HoveredSample | null,
+  props: typeof TimeSeriesChartProps.Type,
+): Readonly<Record<string, string>> =>
+  frame.slots === 0
+    ? { role: "img" }
+    : {
+        role: "slider",
+        class: "rr-chart-select",
+        tabindex: "0",
+        "aria-valuemin": "0",
+        "aria-valuemax": String(Math.round(frame.duration)),
+        "aria-valuenow": String(Math.round(hover?.seconds ?? 0)),
+        "aria-valuetext": valueText(frame, hover, props),
+        "aria-keyshortcuts":
+          "ArrowLeft ArrowRight Home End Shift+ArrowLeft Shift+ArrowRight Shift+Home Shift+End Escape",
+      };
+
+/** The values at each labelled time of the axis, as a table for assistive technology. */
+const valuesTable = <M>(
+  h: Html.H<M>,
+  frame: ChartFrame,
+  props: typeof TimeSeriesChartProps.Type,
+) => {
+  const units = unitsOf(props);
+  return frame.slots === 0
+    ? null
+    : h.div
+        .key("values")
+        .class("rr-visually-hidden")
+        .children(
+          h.table.attr("aria-label", props.title).children(
+            h.thead(
+              h.tr(
+                h.th.attr("scope", "col").children("Time"),
+                Arr.map(frame.lanes, (lane, index) =>
+                  h.th
+                    .key(String(index))
+                    .attr("scope", "col")
+                    .children(`${laneNames[lane.kind]} ${laneUnit(lane.kind, units)}`),
+                ),
+              ),
+            ),
+            h.tbody(
+              Arr.map(axisTicks(frame.duration, frame.plotWidth), (tick) => {
+                const sample = Math.round(tick.value / frame.sampleSeconds);
+                return h.tr.key(String(tick.value)).children(
+                  h.th.attr("scope", "row").children(clockLabel(tick.value)),
+                  Arr.map(frame.lanes, (lane, index) => {
+                    const value = sampleAt(laneValues(frame, index), sample);
+                    return h.td
+                      .key(String(index))
+                      .children(value === null ? "No data" : laneNumber(lane.kind, value));
+                  }),
+                );
+              }),
+            ),
+          ),
+        );
+};
+
 /**
  * The hover readout: a dark tag at the top of the crosshair, on the side of
  * the crosshair with the most room. It stays in the tree without a hover,
- * so the live region keeps its place, and the legend sits below the chart.
+ * and the legend sits below the chart.
  */
 const chartFoot = <M>(
   h: Html.H<M>,
@@ -1257,7 +1365,7 @@ const chartFoot = <M>(
     h.p
       .key("readout")
       .class("rr-readout")
-      .attrs({ "data-readout": "", "aria-live": "polite", "data-side": place.side })
+      .attrs({ "data-readout": "", "data-side": place.side })
       .style({ ...place.style, pointerEvents: "none" })
       .children(
         hover === null
@@ -1291,9 +1399,11 @@ const chartFoot = <M>(
  * hover needs no measure of the element in the page. Each step of a drag
  * measures it, so a drag stays exact when the chart changes its size or scrolls.
  * A tap on a touch screen reads one slot and keeps it after the finger lifts. On the focused chart
- * the arrow keys, Home and End move the crosshair, and the readout is a live
- * region. The server render draws neither the crosshair nor a readout. The
- * legend, when the chart has one, sits below the chart.
+ * the arrow keys, Home and End move the crosshair. For a screen reader the
+ * chart is a slider over the time that tells the values at the crosshair, and
+ * a hidden table holds the values at the times of the axis. The server
+ * render draws neither the crosshair nor a readout. The legend, when the
+ * chart has one, sits below the chart.
  *
  * A drag over the plot selects a time range and emits it to the parent,
  * which shades it through the `selection` prop. The ends are the whole
@@ -1389,7 +1499,6 @@ export const TimeSeriesChartView = Html.component({
             viewBox: `0 0 ${frame.width} ${frame.height}`,
             width: String(frame.width),
             height: String(frame.height),
-            role: "img",
             "aria-label": `${h.props.title}: ${Arr.join(
               Arr.map(frame.lanes, (lane) => laneNames[lane.kind]),
               ", ",
@@ -1402,16 +1511,7 @@ export const TimeSeriesChartView = Html.component({
             height: "auto",
             fontVariantNumeric: numericFeature,
           })
-          .attrs(
-            frame.slots === 0
-              ? {}
-              : {
-                  class: "rr-chart-select",
-                  tabindex: "0",
-                  "aria-keyshortcuts":
-                    "ArrowLeft ArrowRight Home End Shift+ArrowLeft Shift+ArrowRight Shift+Home Shift+End Escape",
-                },
-          )
+          .attrs(chartSemantics(frame, hover, h.props))
           .on("pointerleave", (pointer) =>
             ChartMessage.Left({ touch: pointer.pointerType === "touch" }),
           )
@@ -1460,6 +1560,7 @@ export const TimeSeriesChartView = Html.component({
             besideArea(h, frame),
             hitSlots(h, frame, model.drag),
           ),
+        valuesTable(h, frame, h.props),
         ...chartFoot(h, frame, hover, h.props),
       );
   },

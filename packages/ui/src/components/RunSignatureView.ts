@@ -13,12 +13,13 @@ const Series = Schema.Array(Schema.NullOr(Schema.Finite));
 
 /**
  * The props of the run signature: two normalised series of 64 values, the
- * size, and the number of bars. With fewer than 64 bars each bar shows the
- * mean of its share of the values.
+ * name that tells its facts, the size, and the number of bars. With fewer
+ * than 64 bars each bar shows the mean of its share of the values.
  */
 const RunSignatureProps = Schema.Struct({
   pace: Series,
   heartRate: Series,
+  label: Schema.String,
   width: Schema.optional(Schema.Finite),
   height: Schema.optional(Schema.Finite),
   bars: Schema.optional(Schema.Int),
@@ -95,7 +96,7 @@ export const RunSignatureView = Html.component({
         width: String(width),
         height: String(height),
         role: "img",
-        "aria-label": "Run signature: pace above the line, heart rate below",
+        "aria-label": h.props.label,
       })
       .children(
         h.line.attrs({

@@ -124,7 +124,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         lanes: [{ kind: "power", values: [200, 200, 320, 300, 260, 200] }],
         targets: [{ startSeconds: 2, endSeconds: 5, min: 290, max: 310 }],
       });
-      const svg = play.root.get(HtmlLocator.role("img"));
+      const svg = play.root.get(HtmlLocator.role("slider"));
       expect(
         Arr.map(Locator.all(svg, Locator.attr("data-target")), (band) => attr(band, "data-target")),
       ).toStrictEqual(["2"]);
@@ -138,6 +138,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
   it.effect("RunSignatureView draws olive pace bars and heather heart-rate bars", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(RunSignatureView, {
+        label: "Signature",
         pace: Arr.replicate(0.5, 64),
         heartRate: [0.2, null, 0.8],
       });
@@ -162,7 +163,11 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
 
   it.effect("RunSignatureView draws only the line for an empty signature", () =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(RunSignatureView, { pace: [], heartRate: [] });
+      const play = yield* HtmlPlay.make(RunSignatureView, {
+        label: "Signature",
+        pace: [],
+        heartRate: [],
+      });
       expect(play.root.all(Locator.tag("rect"))).toHaveLength(0);
       expect(play.root.all(Locator.tag("line"))).toHaveLength(1);
     }),
@@ -222,7 +227,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         yield* play.expect(Locator.text("POWER W")).toExist();
         yield* play.expect(Locator.text("HR BPM")).toExist();
         yield* play.expect(Locator.text("PACE /KM")).toExist();
-        const svg = play.root.get(HtmlLocator.role("img"));
+        const svg = play.root.get(HtmlLocator.role("slider"));
         expect(attr(svg, "aria-label")).toBe("Intervals: Power, Heart rate, Pace");
         // One line per lane, and the light area under the heart rate line.
         expect(Locator.all(svg, Locator.tag("path"))).toHaveLength(4);
@@ -294,7 +299,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       const readout = Locator.attr("data-readout");
       yield* play.expect(readout).toHaveText("");
       expect(play.root.all(Locator.attr("data-crosshair"))).toHaveLength(0);
-      const svg = play.root.get(HtmlLocator.role("img"));
+      const svg = play.root.get(HtmlLocator.role("slider"));
       const slots = Locator.all(
         svg,
         Locator.inside(Locator.attr("data-hover-slots"), Locator.tag("rect")),
@@ -312,7 +317,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       const cross = play.root.get(Locator.attr("data-crosshair"));
       expect(attr(cross, "data-crosshair")).toBe("3");
       expect(Locator.all(cross, Locator.tag("circle"))).toHaveLength(3);
-      yield* play.fire(HtmlLocator.role("img"), "pointerleave", {
+      yield* play.fire(HtmlLocator.role("slider"), "pointerleave", {
         button: 0,
         x: 0,
         y: 0,
@@ -368,7 +373,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         yield* play.fire(pressed, "pointerdown", at(300, pointerType));
         expect(play.root.emitted).toStrictEqual([]);
         yield* play.fire(pressed, "pointermove", at(1800, pointerType));
-        yield* play.fire(HtmlLocator.role("img"), "pointerleave", at(1800, pointerType));
+        yield* play.fire(HtmlLocator.role("slider"), "pointerleave", at(1800, pointerType));
         yield* play.fire(pressed, "pointerup", at(3300, pointerType));
         // The release of the pointer capture enters the slot under the pointer.
         yield* play.fire(Locator.attr("data-slot", "146"), "pointerenter", at(3300, pointerType));
@@ -396,7 +401,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
     Effect.gen(function* () {
       const { play } = yield* dragChart(3600);
       // The browser reads `touch-action` from the root of a drawing, not from its parts.
-      const root = play.root.get(HtmlLocator.role("img"));
+      const root = play.root.get(HtmlLocator.role("slider"));
       expect(root.tag).toBe("svg");
       expect(root.attrs?.["class"]).toBe("rr-chart-select");
       expect(reedRhythmStyle).toContain(".rr-chart-select { touch-action: pan-y pinch-zoom; }");
@@ -569,7 +574,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         repeat: false,
         editable: false,
       });
-      const chart = HtmlLocator.role("img");
+      const chart = HtmlLocator.role("slider");
       // Without Shift the keys only move the crosshair.
       yield* play.fire(chart, "keydown", key("ArrowRight", false));
       yield* play.fire(chart, "keydown", key("ArrowRight", false));
@@ -620,7 +625,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       yield* play.fire(Locator.attr("data-slot", "2"), "pointerenter", touch);
       yield* play.fire(Locator.attr("data-slot", "2"), "pointerup", touch);
       expect(play.root.emitted).toStrictEqual([]);
-      yield* play.fire(HtmlLocator.role("img"), "keydown", {
+      yield* play.fire(HtmlLocator.role("slider"), "keydown", {
         key: "Escape",
         code: "Escape",
         shift: false,
@@ -659,9 +664,12 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       });
       const touch = { button: 0, x: 0, y: 0, pointerId: 2, pointerType: "touch" };
       yield* play.fire(Locator.attr("data-slot", "1"), "pointerdown", touch);
-      yield* play.fire(HtmlLocator.role("img"), "pointerleave", touch);
+      yield* play.fire(HtmlLocator.role("slider"), "pointerleave", touch);
       yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01, 210 W");
-      yield* play.fire(HtmlLocator.role("img"), "pointerleave", { ...touch, pointerType: "mouse" });
+      yield* play.fire(HtmlLocator.role("slider"), "pointerleave", {
+        ...touch,
+        pointerType: "mouse",
+      });
       yield* play.expect(Locator.attr("data-readout")).toHaveText("");
     }),
   );
@@ -672,7 +680,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         title: "Keys",
         lanes: [{ kind: "power", values: [200, 210, 220, 230] }],
       });
-      const svg = play.root.get(HtmlLocator.role("img"));
+      const svg = play.root.get(HtmlLocator.role("slider"));
       expect(attr(svg, "tabindex")).toBe("0");
       const key = (name: string) => ({
         key: name,
@@ -685,15 +693,15 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         repeat: false,
         editable: false,
       });
-      yield* play.fire(HtmlLocator.role("img"), "keydown", key("End"));
+      yield* play.fire(HtmlLocator.role("slider"), "keydown", key("End"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("0:03, 230 W");
-      yield* play.fire(HtmlLocator.role("img"), "keydown", key("Home"));
+      yield* play.fire(HtmlLocator.role("slider"), "keydown", key("Home"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00, 200 W");
-      yield* play.fire(HtmlLocator.role("img"), "keydown", key("ArrowRight"));
+      yield* play.fire(HtmlLocator.role("slider"), "keydown", key("ArrowRight"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01, 210 W");
-      yield* play.fire(HtmlLocator.role("img"), "keydown", key("ArrowLeft"));
+      yield* play.fire(HtmlLocator.role("slider"), "keydown", key("ArrowLeft"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00, 200 W");
-      yield* play.fire(HtmlLocator.role("img"), "keydown", key("Escape"));
+      yield* play.fire(HtmlLocator.role("slider"), "keydown", key("Escape"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("");
     }),
   );
@@ -716,13 +724,13 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         editable: false,
       });
       for (const name of ["Home", "End", "ArrowLeft", "ArrowRight"]) {
-        scene.fire(HtmlLocator.role("img"), "keydown", key(name));
+        scene.fire(HtmlLocator.role("slider"), "keydown", key(name));
         expect(scene.defaultPrevented).toBe(true);
       }
-      scene.fire(HtmlLocator.role("img"), "keydown", key("Escape"));
+      scene.fire(HtmlLocator.role("slider"), "keydown", key("Escape"));
       expect(scene.defaultPrevented).toBe(true);
       scene.emitted(ChartEvents.ClearedRange());
-      scene.fire(HtmlLocator.role("img"), "keydown", key("Tab"));
+      scene.fire(HtmlLocator.role("slider"), "keydown", key("Tab"));
       expect(scene.defaultPrevented).toBe(false);
       scene.expectIgnored();
     }),
@@ -807,6 +815,7 @@ describe("the server render of the views", () => {
         width: 1,
       });
       const signature = yield* HtmlServer.renderToHtml(RunSignatureView, {
+        label: "Signature",
         pace: [null],
         heartRate: [],
         width: 0,
