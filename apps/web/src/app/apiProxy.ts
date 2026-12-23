@@ -16,13 +16,18 @@ import { PAGE_USER_HEADER, PAGE_USER_PARAMETER } from "./pageUser.ts";
 /** The path prefix under which the browser reaches the API. */
 export const API_PREFIX = "/api";
 
-/** The request headers that the proxy passes to the API. Every other header stays behind. */
+/**
+ * The request headers that the proxy passes to the API. Every other header
+ * stays behind. Cloudflare writes `cf-connecting-ip`, and the API counts the
+ * limits of an address with it. Without it, all browsers share one limit.
+ */
 const FORWARDED_HEADERS: ReadonlyArray<string> = [
   "accept",
   "content-type",
   "cookie",
   "authorization",
   "if-none-match",
+  "cf-connecting-ip",
 ];
 
 /** The methods that the proxy forwards. */
@@ -203,9 +208,8 @@ const otherUserAnswer = HttpServerResponse.json(
  * Forwards the browser requests under `/api` to the API. The browser has no
  * service binding, so it calls the API through the web Worker. The route
  * keeps the path after the prefix, the query, the body of a write, and the
- * `accept`, `content-type`, `cookie`, `authorization` and `if-none-match`
- * headers, so a map tile answers 304 when the browser has it. The writes
- * are `POST`, `PUT`, `PATCH` and `DELETE`. The answer keeps its status, its
+ * `FORWARDED_HEADERS`, so a map tile answers 304 when the browser has it. The
+ * writes are `POST`, `PUT`, `PATCH` and `DELETE`. The answer keeps its status, its
  * body and its `set-cookie` headers, except that a session check loses its
  * `sessionToken` field. A write from a page on another origin answers 403
  * and does not reach the API. A request from a page of another user than the

@@ -48,6 +48,7 @@ const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: Reque
     );
     return {
       status: response.status,
+      headers: response.headers,
       contentType: response.headers.get("content-type"),
       disposition: response.headers.get("content-disposition"),
       setCookie: response.headers.getSetCookie(),
@@ -366,6 +367,16 @@ describe("the server render", () => {
 });
 
 describe("the API proxy", () => {
+  it.effect("gives the API the address of the browser, so each address has its own limits", () =>
+    Effect.gen(function* () {
+      const api = signedIn();
+      yield* send("/api/runs", api.layer, {
+        headers: { cookie: COOKIE, "cf-connecting-ip": "203.0.113.9" },
+      });
+      expect(api.requests[0]?.headers["cf-connecting-ip"]).toBe("203.0.113.9");
+    }),
+  );
+
   it.effect("forwards a GET under /api with its query and the forwarded headers only", () =>
     Effect.gen(function* () {
       const api = signedIn();
