@@ -4,7 +4,7 @@
     "response": {
       "version": 1,
       "date": "2026-12-23",
-      "rulesVersion": "rules-v4",
+      "rulesVersion": "rules-v5",
       "candidates": [
         {
           "source": {
@@ -84,7 +84,7 @@
     "response": {
       "version": 1,
       "date": "2026-12-23",
-      "rulesVersion": "rules-v4",
+      "rulesVersion": "rules-v5",
       "form": -2.9,
       "weekLoadLeft": 212.3,
       "candidates": [
@@ -283,9 +283,9 @@
     "request": {},
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v4",
+      "rulesVersion": "rules-v5",
       "applied": false,
-      "applyToken": "0b449f5f580684a4a96823d64c1920f481b1e28f88f1cb717dfc61fa329c80a7",
+      "applyToken": "05b71aaea9f6b7ddf8e8de0b51aa1dc65fe862bd9d91cf70f49e39abe068e737",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -441,7 +441,7 @@
         "revision": 2,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v4",
+          "rulesVersion": "rules-v5",
           "revision": 1,
           "stale": false
         }
@@ -450,13 +450,13 @@
   },
   "applyPlan": {
     "request": {
-      "applyToken": "0b449f5f580684a4a96823d64c1920f481b1e28f88f1cb717dfc61fa329c80a7"
+      "applyToken": "05b71aaea9f6b7ddf8e8de0b51aa1dc65fe862bd9d91cf70f49e39abe068e737"
     },
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v4",
+      "rulesVersion": "rules-v5",
       "applied": true,
-      "applyToken": "0b449f5f580684a4a96823d64c1920f481b1e28f88f1cb717dfc61fa329c80a7",
+      "applyToken": "05b71aaea9f6b7ddf8e8de0b51aa1dc65fe862bd9d91cf70f49e39abe068e737",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -612,7 +612,7 @@
         "revision": 2,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v4",
+          "rulesVersion": "rules-v5",
           "revision": 1,
           "stale": false
         }
@@ -703,7 +703,7 @@
         "revision": 3,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v4",
+          "rulesVersion": "rules-v5",
           "revision": 1,
           "stale": true
         }
@@ -791,9 +791,9 @@
     "request": {},
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v4",
+      "rulesVersion": "rules-v5",
       "applied": false,
-      "applyToken": "098184a3b1c2316fddba3635a11e67b8f6b0538dfbb8709f55085765acd2947c",
+      "applyToken": "7a984fc542aded0512e836041cab224656b28fd14a66ede2afa986607a8afb43",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -961,7 +961,7 @@
         "revision": 4,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v4",
+          "rulesVersion": "rules-v5",
           "revision": 2,
           "stale": false
         }
@@ -1013,7 +1013,7 @@
         "revision": 3,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v4",
+          "rulesVersion": "rules-v5",
           "revision": 1,
           "stale": true
         }

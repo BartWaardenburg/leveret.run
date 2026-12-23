@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type { KeptRun, RecordedRun } from "../src/generate/Marks.ts";
 import { suggestToday, type TodayInput, type TodaySuggestion } from "../src/generate/Today.ts";
 import { diceOf, isHardTemplate, MONDAY } from "./support/generation.ts";
@@ -153,6 +154,42 @@ describe("a workout for today", () => {
     expect(idsOf(suggest({ ...runner, day: SATURDAY, scheduled: [sunday] }))).not.toContain("long");
   });
 
+  it("T4: gives a shorter long run in the last 13 days before the race", () => {
+    const kmAt = (
+      daysToRace: number,
+      {
+        distanceM = 21_097.5,
+        longestRunKm = 20,
+        planLongKm = 0,
+      }: {
+        readonly distanceM?: number;
+        readonly longestRunKm?: number;
+        readonly planLongKm?: number;
+      } = {},
+    ): number | undefined => {
+      const { candidates } = suggest({
+        fitness: 80,
+        weekBudget: 600,
+        day: SATURDAY,
+        race: { day: SATURDAY + daysToRace, distanceM },
+        longestRunKm,
+        planLongKm,
+      });
+      return Arr.findFirst(candidates, ({ rule }) => rule === "T4").pipe(
+        Option.map(({ values }) => values["km"]),
+        Option.getOrUndefined,
+      );
+    };
+    expect([kmAt(14), kmAt(13), kmAt(8)]).toEqual([22, 12, 12]);
+    expect([
+      kmAt(14, { planLongKm: 18 }),
+      kmAt(13, { planLongKm: 18 }),
+      kmAt(13, { planLongKm: 11 }),
+    ]).toEqual([18, 12, 11]);
+    expect(kmAt(10, { distanceM: 5000, longestRunKm: 30 })).toBeUndefined();
+    expect(kmAt(10, { distanceM: 10_000, longestRunKm: 30 })).toBe(10);
+  });
+
   it("T4: keeps the distance to a long run of the next and the last week", () => {
     const sunday = MONDAY + 6;
     const runner = { fitness: 80, weekBudget: 600, day: sunday };
@@ -225,6 +262,52 @@ describe("a workout for today", () => {
     ]);
     expect(at(2)).toEqual([]);
     expect(at(0)).toEqual([]);
+  });
+
+  it("gives a hard run up to 4 days and a long run up to 6 days before the race", () => {
+    const rulesOf = (day: number, daysToRace: number) =>
+      Arr.map(
+        suggest({
+          day,
+          fitness: 80,
+          weekBudget: 600,
+          longestRunKm: 20,
+          race: { day: day + daysToRace, distanceM: 21_097.5 },
+        }).candidates,
+        ({ rule }) => rule,
+      );
+    expect(rulesOf(MONDAY + 3, 4)).toContain("T5");
+    expect(rulesOf(MONDAY + 4, 3)).toEqual(["race-week"]);
+    expect(rulesOf(SATURDAY, 6)).toContain("T4");
+    expect(rulesOf(SATURDAY, 5)).not.toContain("T4");
+  });
+
+  it("gives easy runs of 75 minutes, and of 30 and 40 minutes after a hard run", () => {
+    const runner = { fitness: 80, weekBudget: 600 };
+    const timesOf = (changes: Partial<TodayInput>) =>
+      Arr.map(
+        Arr.filter(
+          suggest({ ...runner, ...changes }).candidates,
+          ({ templateId }) => templateId === "easy" || templateId === "recovery",
+        ),
+        ({ values }) => values,
+      );
+    expect(timesOf({})).toEqual([{ minutes: 75 }]);
+    expect(timesOf({ recorded: [run(WEDNESDAY - 1, { isHard: true })] })).toEqual([
+      { minutes: 30 },
+      { minutes: 40 },
+    ]);
+  });
+
+  it("T4: stops at the longest run of a half marathon without a goal race", () => {
+    const runner = { fitness: 200, weekBudget: 900, weekStartFitness: 130 };
+    const { candidates } = suggest({
+      ...runner,
+      fourWeeksBeforeFitness: 130,
+      day: SATURDAY,
+      longestRunKm: 30,
+    });
+    expect(candidates[0]?.values).toEqual({ km: 24 });
   });
 
   it("reads the race week from the goal date, with and without weeks of a plan", () => {

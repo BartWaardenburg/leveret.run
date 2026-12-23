@@ -51,13 +51,10 @@ const repeat = (phase: PlanPhase, count: number): ReadonlyArray<PlanPhase> =>
 
 /** The phase of each week for a number of weeks to the race, with the race week. */
 export const planPhases = (weeks: number, raceDistanceM: number): ReadonlyArray<PlanPhase> => {
-  if (weeks < 4) {
-    return [...repeat("taper", weeks - 1), "race"];
-  }
   const held = Math.max(0, weeks - BUILD_UP_WEEKS);
-  const taper = raceDistanceM >= LONG_TAPER_FROM_M ? 2 : 1;
+  const taper = Math.min(weeks - 1, raceDistanceM >= LONG_TAPER_FROM_M ? 2 : 1);
   const beforeTaper = weeks - held - 1 - taper;
-  const peak = beforeTaper >= 8 ? 2 : 1;
+  const peak = Math.min(beforeTaper, beforeTaper >= 8 ? 2 : 1);
   const beforePeak = beforeTaper - peak;
   const build = beforePeak > 0 ? Math.max(1, Math.floor(beforePeak * BUILD_SHARE)) : 0;
   return [

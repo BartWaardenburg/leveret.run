@@ -24,6 +24,14 @@ const training = (
       : easySourceRun(start + 2 * index, source, Math.round(CP[source] * 0.72)),
   );
 
+/** A hard run on each day from `start`. */
+const daily = (
+  start: number,
+  count: number,
+  source: "pod" | "watch",
+): ReadonlyArray<RecordRunInput> =>
+  Arr.makeBy(count, (index) => sourceRun(start + index, source, CP[source]));
+
 const pod = { latestCpWatts: CP.pod, powerSource: "pod" };
 const watch = { latestCpWatts: CP.watch, powerSource: "watch" };
 
@@ -116,6 +124,40 @@ describe("the automatic power source", () => {
       ];
       expect(yield* changesOver(sql, runs)).toEqual(["pod", "watch", "pod"]);
       expect(yield* latestOf(sql)).toEqual(pod);
+    }),
+  );
+
+  it.effect("changes from 2 runs more than the active source on", () =>
+    Effect.gen(function* () {
+      const sourceAfter = (watchRuns: number) =>
+        Effect.gen(function* () {
+          const sql = yield* openWith([...daily(0, 6, "pod"), ...daily(10, watchRuns, "watch")]);
+          return (yield* latestOf(sql)).powerSource;
+        });
+      expect([yield* sourceAfter(7), yield* sourceAfter(8)]).toEqual(["pod", "watch"]);
+    }),
+  );
+
+  it.effect("changes from 5 runs of the new source on", () =>
+    Effect.gen(function* () {
+      const sourceAfter = (watchRuns: number) =>
+        Effect.gen(function* () {
+          const sql = yield* openWith([...daily(0, 5, "pod"), ...daily(60, watchRuns, "watch")]);
+          return (yield* latestOf(sql)).powerSource;
+        });
+      expect([yield* sourceAfter(4), yield* sourceAfter(5)]).toEqual(["pod", "watch"]);
+    }),
+  );
+
+  it.effect("counts the runs of 42 days, the last day included", () =>
+    Effect.gen(function* () {
+      const sourceWith = (watchStart: number) =>
+        Effect.gen(function* () {
+          const sql = yield* openWith([...daily(0, 8, "pod"), ...daily(watchStart, 5, "watch")]);
+          return (yield* latestOf(sql)).powerSource;
+        });
+      // The window of day 45 holds 4 pod runs, and the window of day 46 holds 3.
+      expect([yield* sourceWith(41), yield* sourceWith(42)]).toEqual(["pod", "watch"]);
     }),
   );
 
