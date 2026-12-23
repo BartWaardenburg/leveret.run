@@ -23,6 +23,7 @@ import {
   openTemplate,
   sourceOf,
   withName,
+  type WorkoutEdit,
   withoutEmptyName,
 } from "../src/app/pages/prepare/workoutEdit.ts";
 import { AppRoute } from "../src/app/routes.ts";
@@ -95,14 +96,21 @@ const status = Locator.inside(Locator.className("rr-prep-status"), HtmlLocator.r
 const pathsOf = (requests: ReturnType<typeof sent>) =>
   Arr.map(urlsOf(requests), Str.replace("http://api.test", ""));
 
+/** The edit with another count of its first repeat. */
+const withCount = (edit: WorkoutEdit, count: string): WorkoutEdit => {
+  const repeat = Arr.findFirst(edit.tree.nodes, ({ type }) => type === "repeat");
+  const id = repeat._tag === "Some" ? repeat.value.id : 0;
+  return committed(edit, { id, field: "count" }, count, "km");
+};
+
 describe("the name of an edited workout", () => {
   it("follows the edit until the runner types a name", () => {
-    const seven = committed(openFirst(0), "reps", "7");
+    const seven = withCount(openFirst(0), "7");
     expect(builtWorkout(openFirst(0)).name).toBe("5 x 4 min threshold");
     expect(builtWorkout(seven).name).toBe("7 x 4 min threshold");
     const typed = withName(seven, "Track night");
     expect(builtWorkout(typed).name).toBe("Track night");
-    expect(builtWorkout(committed(typed, "reps", "6")).name).toBe("Track night");
+    expect(builtWorkout(withCount(typed, "6")).name).toBe("Track night");
     const cleared = withName(typed, "");
     expect(builtWorkout(cleared).name).toBe("7 x 4 min threshold");
     expect(withoutEmptyName(cleared).name).toBeNull();
@@ -131,14 +139,19 @@ describe("the name of an edited workout", () => {
       ],
     };
     const edit = openSaved({ ...savedReps, workout: strides }, 0);
-    expect(builtWorkout(committed(edit, "reps", "6")).elements).toMatchObject([{ count: 6 }]);
+    expect(builtWorkout(withCount(edit, "6")).elements).toMatchObject([{ count: 6 }]);
   });
 
   it("changes the distance of a long run and keeps the document of a template without an edit", () => {
     const long = openTemplate("long", 0) ?? openFirst(0);
     expect(isEdited(long)).toBe(false);
     expect(sourceOf(long)).toStrictEqual({ type: "template", templateId: "long", values: {} });
-    const longer = committed(long, "workLength", "16");
+    const longer = committed(
+      long,
+      { id: long.tree.nodes[1]?.id ?? 0, field: "length" },
+      "16",
+      "km",
+    );
     expect(builtWorkout(longer).name).toBe("20 km long");
     expect(sourceOf(longer)).toBeNull();
   });

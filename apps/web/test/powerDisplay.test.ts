@@ -172,7 +172,7 @@ describe("a review in watts", () => {
 
 describe("the step table of the workout builder", () => {
   for (const [name, api, expected] of [
-    ["has one target column in percent of CP", routesOf("percent_cp", history), false],
+    ["has only the target in percent of CP", routesOf("percent_cp", history), false],
     ["has the watts beside the percent", routesOf("watts", history), true],
     ["has the watts of the default CP without a CP", routesOf("percent_cp", []), true],
   ] as const) {
@@ -182,7 +182,8 @@ describe("the step table of the workout builder", () => {
           const play = yield* open;
           yield* play.click(HtmlLocator.role("tab", { name: "Workouts" }));
           const shown = heads(play, "Workout steps");
-          expect(shown).toContain("Target % CP");
+          expect(shown).toContain("Target");
+          yield* play.expect(HtmlLocator.label("Work (% CP)")).toExist();
           expect(shown.includes("From W")).toBe(expected);
           expect(shown.includes("To W")).toBe(expected);
         }),

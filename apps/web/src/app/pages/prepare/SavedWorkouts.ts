@@ -5,6 +5,7 @@
  */
 import type { Workout } from "@leveret/contract/Workout";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
+import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
@@ -105,7 +106,7 @@ const catalogueCard = (
             timeCell(h, base),
             check === null ? h.b : floorCell(h, base, check.tone, check.floor),
           ),
-        miniStrip(h, base),
+        miniStrip(h, base, physiology.cpWatts),
       ),
   );
 };
@@ -164,7 +165,7 @@ export type SavedList =
       readonly unreadableIds: ReadonlyArray<string> | undefined;
     };
 
-/** The catalogue column: the column heads, the saved workouts and the templates. */
+/** The catalogue column: the button for a new workout, the column heads, the saved workouts and the templates. */
 export const catalogueColumn = (
   h: Html.H<BuilderMessage>,
   saved: SavedList,
@@ -172,29 +173,32 @@ export const catalogueColumn = (
   physiology: Physiology,
   unit: DistanceUnit,
 ): View.Content<BuilderMessage> =>
-  h.div
-    .class("rr-prep-catalogue")
-    .children(
-      h.div
-        .class("rr-prep-workout-head", "rr-prep-workout-cols")
-        .attr("aria-hidden", "true")
-        .children(h.span("Workout"), h.span("Time min"), h.span("W\u2032 low %")),
-      h.h2.class("rr-prep-catalogue-head").children("Saved"),
-      saved._tag === "Loaded" ? unreadableNotice(h, "workout", saved.unreadableIds) : null,
-      savedGroup(h, saved, chosen, physiology, unit),
-      h.h2.class("rr-prep-catalogue-head").children("Templates"),
-      h.ul
-        .attr("aria-label", "Templates")
-        .children(
-          Arr.map(TEMPLATE_WORKOUTS, ({ id, workout }) =>
-            catalogueCard(
-              h,
-              { kind: "template", id },
-              workout,
-              chosen.kind === "template" && chosen.id === id,
-              physiology,
-              shownName(workout, unit),
-            ),
+  h.div.class("rr-prep-catalogue").children(
+    h.button
+      .class("rr-button", "rr-prep-new-workout")
+      .attr("type", "button")
+      .on("click", BuilderMessage.ChoseWorkout({ row: { kind: "new", id: "" } }))
+      .children(icon(h, "plus", 14), "New workout"),
+    h.div
+      .class("rr-prep-workout-head", "rr-prep-workout-cols")
+      .attr("aria-hidden", "true")
+      .children(h.span("Workout"), h.span("Time min"), h.span("W\u2032 low %")),
+    h.h2.class("rr-prep-catalogue-head").children("Saved"),
+    saved._tag === "Loaded" ? unreadableNotice(h, "workout", saved.unreadableIds) : null,
+    savedGroup(h, saved, chosen, physiology, unit),
+    h.h2.class("rr-prep-catalogue-head").children("Templates"),
+    h.ul
+      .attr("aria-label", "Templates")
+      .children(
+        Arr.map(TEMPLATE_WORKOUTS, ({ id, workout }) =>
+          catalogueCard(
+            h,
+            { kind: "template", id },
+            workout,
+            chosen.kind === "template" && chosen.id === id,
+            physiology,
+            shownName(workout, unit),
           ),
         ),
-    );
+      ),
+  );

@@ -1,4 +1,5 @@
 /** The messages of the workout builder, and the writes that answer with them. */
+import { WorkoutFamily, WorkoutStepKind } from "@leveret/contract/Workout";
 import { SavedWorkout } from "@leveret/contract/Workouts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,11 +9,12 @@ import { LeveretClient, ScheduleTag, WorkoutsTag } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
 import { send } from "../../write.ts";
 import { ScheduleAnswer } from "../../scheduled.ts";
-import { BuilderField, WorkoutSubmission } from "./workoutEdit.ts";
+import { FieldPlace, WorkoutSubmission } from "./workoutEdit.ts";
+import { MoveBy } from "./workoutTree.ts";
 
-/** A row of the catalogue: a saved workout or a template. */
+/** What the builder opens: a saved workout, a template, or a new workout without an id. */
 export const CatalogueRow = Schema.Struct({
-  kind: Schema.Literals(["saved", "template"]),
+  kind: Schema.Literals(["saved", "template", "new"]),
   id: Schema.String,
 });
 
@@ -24,9 +26,24 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   LeftWorkout: {},
   TypedName: { text: Schema.String },
   LeftName: {},
-  TypedField: { field: BuilderField, text: Schema.String },
-  CommittedField: { field: BuilderField, text: Schema.String },
-  CommittedDraft: { field: BuilderField },
+  ChoseFamily: { family: WorkoutFamily },
+  TypedField: { place: FieldPlace, text: Schema.String },
+  CommittedField: { place: FieldPlace, text: Schema.String },
+  CommittedDraft: { place: FieldPlace },
+  /** Adds a step at the end of a repeat, or at the end of the workout with `null`. */
+  AddedStep: { kind: WorkoutStepKind, repeatId: Schema.NullOr(Schema.Int) },
+  AddedRepeat: {},
+  CopiedNode: { id: Schema.Int },
+  MovedNode: { id: Schema.Int, by: MoveBy },
+  RemovedNode: { id: Schema.Int },
+  ChoseKind: { id: Schema.Int, kind: WorkoutStepKind },
+  ChoseEnd: { id: Schema.Int, end: Schema.Literals(["seconds", "meters", "button"]) },
+  ChoseTarget: {
+    id: Schema.Int,
+    target: Schema.Literals(["percentCp", "watts", "paceSecPerKm", "heartRateBpm", "none"]),
+  },
+  /** The focus is in the row of a step or of a repeat. */
+  FocusedRow: { id: Schema.Int },
   ResetWorkout: {},
   ClickedSave: {},
   /** The identifier is for a workout that has none. */

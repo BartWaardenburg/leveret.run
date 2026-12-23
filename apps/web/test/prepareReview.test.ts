@@ -129,14 +129,14 @@ layer(appTest("/prepare", api.layer), { buildPerTest: true })("the prepare page"
     }),
   );
 
-  it.effect("keeps both edges of the work band inside the limits of each field", () =>
+  it.effect("keeps the width of the work band when an edge passes the other one", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
       yield* play.click(HtmlLocator.role("tab", { name: "Workouts" }));
       const low = HtmlLocator.label("Work (% CP)");
       const high = HtmlLocator.label("Work up to (% CP)");
-      yield* play.expect(low).toHaveAttributes({ min: "46", max: "150" });
-      yield* play.expect(high).toHaveAttributes({ min: "50", max: "154" });
+      yield* play.expect(low).toHaveAttributes({ min: "10", max: "500" });
+      yield* play.expect(high).toHaveAttributes({ min: "10", max: "500" });
       yield* play.change(low, "150");
       expect([valueOf(play, low), valueOf(play, high)]).toStrictEqual(["150", "154"]);
       yield* play.change(high, "50");

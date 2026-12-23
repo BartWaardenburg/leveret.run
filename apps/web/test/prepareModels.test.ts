@@ -13,17 +13,22 @@ import {
   seasonOf,
   withAdaptation,
 } from "../src/app/plan.ts";
-import { TEMPLATE_WORKOUTS } from "../src/app/pages/prepare/workoutEdit.ts";
+import type { RowField } from "../src/app/pages/prepare/stepFields.ts";
 import {
-  applyEdits,
-  editsOf,
+  builtWorkout,
+  committed,
+  openNew,
+  openTemplate,
+  TEMPLATE_WORKOUTS,
+  type WorkoutEdit,
+} from "../src/app/pages/prepare/workoutEdit.ts";
+import { placesOf } from "../src/app/pages/prepare/workoutTree.ts";
+import {
   firstRecovery,
   hasBalance,
-  hasRepeat,
   lowestBalance,
   stripSteps,
   structureLine,
-  workLengthUnit,
   workoutSeconds,
   workoutVerdict,
   timedWorkout,
@@ -143,6 +148,24 @@ describe("the training plan", () => {
   });
 });
 
+/** The edit of a template that exists. */
+const opened = (templateId: string): WorkoutEdit => openTemplate(templateId, 0) ?? openNew(0);
+
+/** The edit after new texts in the fields of its first repeat and its first work step. */
+const changedFields = (
+  start: WorkoutEdit,
+  texts: ReadonlyArray<readonly [RowField, string]>,
+): WorkoutEdit =>
+  Arr.reduce(texts, start, (edit, [field, text]) => {
+    const place = Arr.findFirst(placesOf(edit.tree), ({ node }) =>
+      field === "count"
+        ? node.type === "repeat"
+        : node.type === "step" && node.step.kind === "work",
+    );
+    const id = place._tag === "Some" ? place.value.node.id : 0;
+    return committed(edit, { id, field }, text, "km");
+  });
+
 describe("the workout builder", () => {
   const physiology = { cpWatts: 250, wPrimeJoules: 20_000 };
 
@@ -188,14 +211,16 @@ describe("the workout builder", () => {
   const templateOf = (id: string): Workout => Effect.runSync(Effect.orDie(instantiate(id, {})));
   const easy = templateOf("easy");
 
-  it("reads the edits of a catalogue workout and applies new ones", () => {
-    expect(editsOf(THRESHOLD_5X4M_WORKOUT)).toStrictEqual({
-      reps: 5,
-      workLength: 240,
-      workPct: 100,
-    });
-    expect(hasRepeat(THRESHOLD_5X4M_WORKOUT)).toBe(true);
-    const edited = applyEdits(THRESHOLD_5X4M_WORKOUT, { reps: 6, workLength: 300, workPct: 105 });
+  it("puts new values in the words, the time and the strip of a catalogue workout", () => {
+    const threshold = opened("reps-threshold");
+    const edited = builtWorkout(
+      changedFields(threshold, [
+        ["count", "6"],
+        ["length", "5:00"],
+        ["high", "107"],
+        ["low", "103"],
+      ]),
+    );
     expect(structureLine(edited)).toBe(
       "10 min warm-up, 6 x 5 min at 103-107% CP, 2 min recovery, 10 min cool-down",
     );
@@ -211,21 +236,19 @@ describe("the workout builder", () => {
 
   it("leaves every template and its power bands as they are without an edit", () => {
     expect(TEMPLATE_WORKOUTS).toHaveLength(TEMPLATES.length);
-    for (const { workout } of TEMPLATE_WORKOUTS) {
-      expect(applyEdits(workout, editsOf(workout))).toStrictEqual(workout);
+    for (const { id, workout } of TEMPLATE_WORKOUTS) {
+      expect(builtWorkout(opened(id)).elements).toStrictEqual(workout.elements);
     }
-    expect(stripSteps(applyEdits(easy, editsOf(easy)))).toMatchObject([{ detail: "68-78% CP" }]);
+    expect(stripSteps(builtWorkout(opened("easy")))).toMatchObject([{ detail: "68-78% CP" }]);
   });
 
   it("keeps the end and the target of a distance step and of a step without a target", () => {
     const long = templateOf("long");
-    expect(workLengthUnit(long)).toStrictEqual({ label: "km", size: 1000 });
-    expect(structureLine(applyEdits(long, { ...editsOf(long), workLength: 16_000 }))).toBe(
+    expect(structureLine(builtWorkout(changedFields(opened("long"), [["length", "16"]])))).toBe(
       "2 km warm-up, 16 km at 74-82% CP, 2 km cool-down",
     );
     const test = templateOf("cp-test");
-    expect(editsOf(test)).toStrictEqual({ reps: 1, workLength: 180, workPct: null });
-    expect(structureLine(applyEdits(test, { ...editsOf(test), workPct: 110 }))).toBe(
+    expect(structureLine(builtWorkout(changedFields(opened("cp-test"), [["low", "110"]])))).toBe(
       structureLine(test),
     );
     expect(Arr.map([long, test, THRESHOLD_5X4M_WORKOUT], hasBalance)).toStrictEqual([
@@ -233,11 +256,6 @@ describe("the workout builder", () => {
       false,
       true,
     ]);
-  });
-
-  it("keeps the band width of a work step when the runner moves its intensity", () => {
-    const harder = applyEdits(easy, { ...editsOf(easy), workPct: 80 });
-    expect(stripSteps(harder)).toMatchObject([{ detail: "75-85% CP" }]);
   });
 
   it("keeps the W' balance full on an easy run and ends the trace at the end of the workout", () => {
@@ -248,7 +266,7 @@ describe("the workout builder", () => {
   });
 
   it("refuses a workout whose W' balance runs out and names the step", () => {
-    const hard = applyEdits(THRESHOLD_5X4M_WORKOUT, { reps: 5, workLength: 240, workPct: 140 });
+    const hard = builtWorkout(changedFields(opened("reps-threshold"), [["low", "138"]]));
     expect(lowestBalance(wPrimeTrace(hard, physiology))).toBeLessThan(0);
     expect(workoutVerdict(hard, physiology)).toMatchObject({ ok: false, stepName: "Threshold" });
   });
