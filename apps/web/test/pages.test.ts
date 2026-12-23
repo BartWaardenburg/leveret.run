@@ -368,6 +368,40 @@ describe("the server render", () => {
 
 describe("the headers of a page", () => {
   it.effect.each([
+    ["a page", "/runs"],
+    ["a page that does not exist", "/nothing"],
+    ["the sign-in", "/signin"],
+    ["a redirect", "/runs/"],
+  ] as const)("closes %s for frames, foreign scripts and caches", ([, path]) =>
+    Effect.gen(function* () {
+      const { headers } = yield* send(path, signedIn().layer, { headers: { cookie: COOKIE } });
+      const policy = Str.split("; ")(headers.get("content-security-policy") ?? "");
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).toContain("frame-ancestors 'none'");
+      expect(policy).toContain("base-uri 'none'");
+      expect(headers.get("x-frame-options")).toBe("DENY");
+      expect(headers.get("x-content-type-options")).toBe("nosniff");
+      expect(headers.get("referrer-policy")).toBe("same-origin");
+      expect(headers.get("cache-control")).toBe("private, no-store");
+    }),
+  );
+
+  it.effect("renders no script and no event handler that the policy stops", () =>
+    Effect.gen(function* () {
+      for (const [path] of PAGES) {
+        const { body } = yield* send(path, signedIn().layer, { headers: { cookie: COOKIE } });
+        const scripts = Arr.map([...Str.matchAll(/<script[^>]*>/gu)(body)], ([tag]) => tag);
+        expect(scripts).toEqual([
+          '<script type="application/json" id="state">',
+          `<script type="module" src="${CLIENT_SCRIPT}">`,
+        ]);
+        expect(body).not.toMatch(/<[^>]+\son[a-z]+\s*=/u);
+      }
+    }),
+  );
+
+  it.effect.each([
     ["two slashes", "//other.example/", "/other.example"],
     ["two slashes and a page", "//other.example/runs/", "/other.example/runs"],
     ["a backslash", "/\\other.example/", "/other.example"],
