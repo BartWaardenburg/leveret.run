@@ -12,6 +12,14 @@ const EVEN = [
   { distanceM: 5000, share: 1 },
 ];
 
+const INVALID_PARTS = [
+  ["no distance", { distanceM: 0, share: 1 }],
+  ["a negative distance", { distanceM: -1000, share: 1 }],
+  ["no share", { distanceM: 1000, share: 0 }],
+  ["a negative share", { distanceM: 1000, share: -1 }],
+  ["a share that is not a number", { distanceM: 1000, share: Number.NaN }],
+] as const;
+
 /** A split of a power for a time, at the speed per watt of the made runner. */
 const split = (powerWatts: number, seconds: number) => ({
   powerWatts,
@@ -42,6 +50,10 @@ describe("paceRace", () => {
     expect(paceRace(EVEN, 2400, 0)).toEqual([]);
     expect(paceRace(EVEN, Number.NaN, SPEED_PER_WATT)).toEqual([]);
   });
+
+  it.each(INVALID_PARTS)("gives no split for a part with %s", (_name, part) => {
+    expect(paceRace([...EVEN, part], 2400, SPEED_PER_WATT)).toEqual([]);
+  });
 });
 
 describe("raceBalance", () => {
@@ -68,6 +80,12 @@ describe("raceBalance", () => {
 
   it("holds a plan that empties the W' exactly at the finish", () => {
     expect(raceBalance([split(280, 500)], RUNNER)).toEqual({ leftJoules: [0], emptyAtM: null });
+  });
+
+  it.each([-15_000, Number.NaN])("counts a W' of %s as an empty W'", (wPrimeJoules) => {
+    const first = split(250, 1000);
+    const balance = raceBalance([first, split(280, 1000)], { cpWatts: 250, wPrimeJoules });
+    expect(balance).toEqual({ leftJoules: [0, 0], emptyAtM: first.distanceM });
   });
 });
 
@@ -101,5 +119,19 @@ describe("heldRaceSeconds", () => {
     expect(heldRaceSeconds(EVEN, SPEED_PER_WATT, { cpWatts: 0, wPrimeJoules: 15_000 })).toBeNull();
     expect(heldRaceSeconds(EVEN, 0, RUNNER)).toBeNull();
     expect(heldRaceSeconds([], SPEED_PER_WATT, RUNNER)).toBeNull();
+  });
+
+  it.each(INVALID_PARTS)("gives null for a part with %s", (_name, part) => {
+    expect(heldRaceSeconds([...EVEN, part], SPEED_PER_WATT, RUNNER)).toBeNull();
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])("gives null for a W' of %s", (joules) => {
+    const runner = { cpWatts: 250, wPrimeJoules: joules };
+    expect(heldRaceSeconds(EVEN, SPEED_PER_WATT, runner)).toBeNull();
+  });
+
+  it("ends the search for a race that is too long for the tolerance", () => {
+    const seconds = heldRaceSeconds([{ distanceM: 1e25, share: 1 }], SPEED_PER_WATT, RUNNER);
+    expect(seconds).toBeGreaterThan(0);
   });
 });
