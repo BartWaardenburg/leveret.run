@@ -94,6 +94,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - One device everywhere: this run is solid, the earlier run is pale. Show the difference as a number.
 - Put values that a runner compares in a table: one column per value, numbers on the right edge, text on the left edge, tabular figures, and the unit in the column head. A cell does not repeat the unit. This applies to before and after, planned and done, and rep by rep.
 - When no comparable run exists, show the run alone.
+- The pace of a run, a step and a lap is its time without the pauses, divided by its distance. A review uses the stored mean speed only when the time or the distance is missing.
 - A race has an ink badge "Race" beside the badge of its family, in the runs list and in the head of the review. A race is not a family.
 
 ## Text
@@ -127,6 +128,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - A step without a target shows `No target` in the target row.
 - When the storage is full, the pre-run screen, the live screen and the controls page show that the run has no backup.
 - A step change fills the screen for 3 seconds with one short haptic. It shows the name of the new step, its length as the largest number and its target. The bottom line keeps the power, the pace and the heart rate of the step that ended. The Paper board is A3-03, screen 2. The ground is black, so the always-on screen shows the same picture with less light. A touch or the lap button closes the signal and does not end the new step.
+- The work steps of a workout have one count, such as `REP 2 / 4`, on the watch and in the reviews. Work steps with different names keep their names. One single work step is no rep.
 - The controls page shows no step signal. A lap of an open run and the end of the last step show a card over the lower rows for 4 seconds.
 - No illustration during a run.
 - The target of the step shows in full at each case size and text size, and its numbers never shrink. When space is short, the target bar gets shorter first, then the word `Under`, `In` or `Over` gets smaller, and then the bar goes away. A low battery replaces the bar. When the battery has no space, its text shortens to the percentage, and then the arrow and its colour show the zone without the word.
