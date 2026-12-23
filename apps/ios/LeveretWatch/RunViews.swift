@@ -1,5 +1,6 @@
 import LeveretCore
 import SwiftUI
+import WatchKit
 
 /// The screens of one run: the armed pre-run screen, the live screens with the controls page,
 /// the paused screen with the hold-to-discard confirmation, and the summary after the finish.
@@ -39,15 +40,16 @@ struct ActiveRunView: View {
                             line: follower.line,
                             guidance: follower.guidance,
                             metrics: RouteMetrics(
-                                pace: WatchFormat.pace(speed: session.speed),
-                                power: WatchFormat.whole(session.livePower),
-                                distanceM: session.distance
+                                pace: session.display.paceText(speed: session.speed),
+                                power: session.display.powerText(session.livePower),
+                                distanceM: session.distance,
+                                display: session.display
                             ),
                             crown: $routeZoom
                         )
                         .overlay(alignment: .bottom) {
                             if let card = session.completedCard {
-                                CompletedStepCard(summary: card, plan: session.plan)
+                                CompletedStepCard(summary: card, plan: session.plan, display: session.display)
                                     .padding(.horizontal, 6)
                             }
                         }
@@ -56,14 +58,18 @@ struct ActiveRunView: View {
                     }
                 }
                 .tabViewStyle(.page)
+                // The controls page stays free, so a step change never takes a press on Pause or on Finish.
+                if page != 0, let change = session.stepSignal {
+                    StepSignalView(session: session, change: change)
+                }
             case .paused:
                 if confirmDiscard {
                     HoldToDiscardView(session: session) { confirmDiscard = false }
                 } else {
                     PausedView(session: session) { confirmDiscard = true }
                 }
-            case let .ended(queued, healthSaved):
-                RunSavedView(session: session, queued: queued, healthSaved: healthSaved, close: close)
+            case let .ended(healthSaved):
+                RunSavedView(session: session, recording: session.savedRecording, healthSaved: healthSaved, close: close)
             case .closed:
                 Color.clear.onAppear(perform: close)
             case let .failed(message):
@@ -87,12 +93,16 @@ struct ActiveRunView: View {
     }
 }
 
+/// The text for a run that a crash would lose, because the disk refuses its journal.
+private let noBackupText = "Storage full, no backup"
+
 // MARK: - Pre-run
 
 /// The armed pre-run screen: the workout, three equal sensor checks, the power lock, the auto-pause and
-/// Water Lock summary, the orange instant start, and a start without all checks.
+/// Water Lock summary, and the start at the bottom.
 private struct ReadyView: View {
     let session: RunSession
+    @State private var setsGoal = false
 
     var body: some View {
         ScrollView {
@@ -120,17 +130,9 @@ private struct ReadyView: View {
                     WorkoutStrip(plan: session.plan, activeIndex: nil, progress: nil)
                         .frame(height: 7)
                 }
-                // Above the checks, so the smallest watch shows it without a scroll.
-                if let warning = session.targetCheck.warning {
-                    Text(warning)
-                        .watchFont(.text(.semibold), size: 13)
-                        .foregroundStyle(Tokens.Watch.under)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let race = session.race {
-                    Text(raceLine(race))
-                        .watchFont(.number, size: 14)
-                        .foregroundStyle(Tokens.Watch.label)
+                if session.race != nil {
+                    Button { setsGoal = true } label: { goalRow }
+                        .buttonStyle(.plain)
                 }
                 if session.plan.route != nil {
                     ReadyRouteRow(name: session.routeName)
@@ -153,44 +155,77 @@ private struct ReadyView: View {
                         .foregroundStyle(Tokens.Watch.under)
                         .frame(maxWidth: .infinity)
                 }
-                Button {
-                    Task { await session.start() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.left")
-                            .watchFont(.text(.bold), size: 18)
-                        VStack(alignment: .leading, spacing: 0) {
-                            MicroLabel("Action button", size: 10, colour: .white)
-                            Text("Instant start")
-                                .watchFont(.text(.heavy), size: 19)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
-                .buttonStyle(WatchButtonStyle(.action))
-                .disabled(!session.allLocked)
-                .opacity(session.allLocked ? 1 : 0.45)
-                .accessibilityLabel("Instant start")
-                if !session.allLocked {
-                    Button {
-                        Task { await session.start() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Start anyway")
-                            if waitsForPod {
-                                MicroLabel("Watch power", size: 10)
-                            }
-                        }
-                    }
-                    .buttonStyle(WatchButtonStyle(.outline))
-                }
                 Button("Cancel") { session.cancel() }
                     .buttonStyle(WatchButtonStyle(.secondary))
                     .padding(.top, 8)
             }
             .padding(.horizontal, 4)
         }
+        .safeAreaInset(edge: .bottom, spacing: 4) {
+            VStack(spacing: 4) {
+                // Next to the start, so every case size shows them without a scroll.
+                ForEach(warnings, id: \.self) { warning in
+                    Text(warning)
+                        .watchFont(.text(.semibold), size: 13)
+                        .foregroundStyle(Tokens.Watch.under)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                startButton
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 2)
+            .background(Tokens.Watch.ground)
+        }
+        // The capsule fits the round corners, so it can use the bottom margin of the screen.
+        .ignoresSafeArea(edges: .bottom)
+        .coversClockRow()
+        .sheet(isPresented: $setsGoal) { RaceGoalView(store: session.goalStore) }
     }
+
+    private var warnings: [String] {
+        [session.isUnprotected ? noBackupText : nil, session.targetCheck.warning].compactMap { $0 }
+    }
+
+    /// The start stays at the bottom of the screen, so it never scrolls away on a small case.
+    /// While a sensor searches, the same button starts without it.
+    private var startButton: some View {
+        Button {
+            Task { await session.start() }
+        } label: {
+            if session.allLocked {
+                HStack(spacing: 8) {
+                    if hasActionButton, !actionButtonIsRight { actionArrow("arrow.left") }
+                    VStack(spacing: 0) {
+                        if hasActionButton { MicroLabel("Action button", size: 10, colour: .white) }
+                        Text("Start").watchFont(.text(.heavy), size: 19)
+                    }
+                    .frame(maxWidth: .infinity)
+                    if hasActionButton, actionButtonIsRight { actionArrow("arrow.right") }
+                }
+            } else {
+                VStack(spacing: 0) {
+                    Text("Start anyway")
+                    if waitsForPod { MicroLabel("Watch power", size: 10) }
+                }
+            }
+        }
+        .buttonStyle(WatchButtonStyle(session.allLocked ? .action : .secondary, minHeight: Tokens.Watch.primaryTarget))
+        .padding(.horizontal, 4)
+        .padding(.bottom, 6)
+        .accessibilityLabel(session.allLocked ? "Start" : "Start anyway")
+    }
+
+    private func actionArrow(_ symbol: String) -> some View {
+        Image(systemName: symbol).watchFont(.text(.bold), size: 18)
+    }
+
+    private var hasActionButton: Bool {
+        let screen = WKInterfaceDevice.current().screenBounds
+        return WatchHardware.hasActionButton(screenWidth: screen.width, screenHeight: screen.height)
+    }
+
+    /// The Action button is on the side without the Digital Crown.
+    private var actionButtonIsRight: Bool { WKInterfaceDevice.current().crownOrientation == .left }
 
     private var name: some View {
         Text(session.plan.name)
@@ -201,7 +236,7 @@ private struct ReadyView: View {
     }
 
     @ViewBuilder private var minutes: some View {
-        if let planned = session.plan.plannedText {
+        if let planned = session.plan.plannedText(in: session.display) {
             Text(planned)
                 .watchFont(.number, size: 17)
                 .foregroundStyle(Tokens.Watch.label)
@@ -238,10 +273,28 @@ private struct ReadyView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func raceLine(_ race: RaceGoal) -> String {
-        let goal = "Goal \(WatchFormat.clock(race.goalSec))"
-        guard let cap = race.powerCapW else { return goal }
-        return "\(goal), ≤\(WatchNumber.text(cap)) W"
+    /// The goal time and the power cap of a race. A tap opens the screen that sets them.
+    private var goalRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            MicroLabel("Goal", size: 11)
+            Spacer(minLength: 2)
+            Text(session.goalSec.map(WatchFormat.clock) ?? "Set goal")
+                .watchFont(.number, size: 17)
+                .foregroundStyle(session.goalSec == nil ? Tokens.Watch.inTarget : .white)
+            if let cap = session.goalStore.race.powerCapW {
+                Text("≤\(WatchNumber.text(cap)) W")
+                    .watchFont(.number, size: 14)
+                    .foregroundStyle(Tokens.Watch.label)
+            }
+            Image(systemName: "chevron.right")
+                .watchFont(.text(.bold), size: 11)
+                .foregroundStyle(Tokens.Watch.label)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -316,77 +369,75 @@ private struct SensorPill: View {
 
 /// The live screen of a prepared run or an open run.
 ///
-/// The top rows keep the active step live: its name, the strip, the power and the time left.
-/// When a step ends, the card of that step covers only the lower rows for 4 seconds.
+/// The top rows keep the active step live: its name, the strip, the value of its target and the time left.
+/// A step without a target shows the power.
+/// A new step fills the screen for 3 seconds (``StepSignalView``). A lap and the last step show a card over the
+/// lower rows for 4 seconds.
 /// On the always-on screen every element keeps its coordinates: only the luminance changes.
-/// The text grows only a little with the text size, so the layout stays the same on every case size.
+/// The text grows only a little with the text size, and never more than the height of the case takes.
 private struct LiveRunView: View {
     let session: RunSession
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
+        LiveTextFit { rows }
+            .padding(.horizontal, 6)
+            .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MicroLabel(stepTitle, size: 13, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
-                .padding(.trailing, 44)
+            DoubleTapTarget(session: session) {
+                HStack(spacing: 8) {
+                    MicroLabel(stepTitle, size: 13, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
+                    if session.isUnprotected {
+                        MicroLabel("No backup", size: 10, colour: Tokens.Watch.under.dimmed(isDimmed), role: .live)
+                            .fixedSize()
+                    }
+                }
+            }
+            .padding(.trailing, 44)
             WorkoutStrip(plan: session.plan, activeIndex: session.recorder.state.activeStepIndex, progress: stepProgress)
                 .frame(height: 7)
                 .opacity(session.plan.steps.isEmpty ? 0 : 1)
-            // The time left keeps its full width. The power shrinks into the rest of the row, so no digit drops.
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(WatchFormat.whole(session.livePower))
-                    .watchFont(.hero, size: 62)
-                    .foregroundStyle(zone == .none ? Color.white.dimmed(isDimmed) : zoneColour(zone).dimmed(isDimmed))
-                    .contentTransition(.identity)
-                    .minimumScaleFactor(0.4)
-                    .layoutPriority(1)
-                Text("W")
-                    .watchFont(.micro, size: 16, role: .live)
-                    .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed))
-                    .fixedSize()
-                Spacer(minLength: 2)
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(remainingText)
-                        .watchFont(.number, size: 26, role: .live)
-                        .foregroundStyle(Color.white.dimmed(isDimmed))
-                        .contentTransition(.identity)
-                    MicroLabel(remainingLabel, size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
-                }
-                .fixedSize()
-                .layoutPriority(2)
-            }
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
+            MainNumberRow(
+                main: session.display.text(liveValue, of: session.mainMeasure),
+                // The row under it shows the unit of a pace, so a pace of five characters stays large.
+                unit: session.mainMeasure == .pace ? nil : session.display.unitText(of: session.mainMeasure),
+                colour: zone == .none ? .white : zoneColour(zone),
+                side: remaining.value,
+                sideLabel: remaining.label
+            )
             .accessibilityValue(zoneLabel)
-            TargetRow(status: status, target: session.activeStep?.target ?? .none, power: session.livePower, chip: session.battery.chipText)
+            // The line of the main number has empty space above the digits. The lower rows need it on a small case.
+            .padding(.top, -6)
+            TargetRow(status: status, target: session.activeStep?.target ?? .none, value: liveValue, chip: session.battery.chipText)
                 .frame(minHeight: 16)
             ZStack(alignment: .top) {
                 LowerMetricRows(session: session)
                     .opacity(session.completedCard == nil ? 1 : 0)
                 if let card = session.completedCard {
-                    CompletedStepCard(summary: card, plan: session.plan)
+                    CompletedStepCard(summary: card, plan: session.plan, display: session.display)
                         .transition(isDimmed ? .identity : .opacity)
                 }
             }
             .animation(isDimmed ? nil : .easeInOut(duration: 0.2), value: session.completedCard)
         }
-        .padding(.horizontal, 6)
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var zone: TargetZoneStatus {
-        session.activeStep?.target.powerZone(session.livePower) ?? .none
+        session.activeStep?.target.zone(of: liveValue) ?? .none
     }
 
-    /// The name of the active step. A work step adds its place among the work steps, such as `Rep 2 / 5`.
+    private var liveValue: Double? { session.liveValue(of: session.mainMeasure) }
+
+    /// The title of the active step or of the open lap. See ``RunPlan/stepTitle(_:)``.
     private var stepTitle: String {
-        guard let index = session.recorder.state.activeStepIndex, let step = session.activeStep else {
+        if let lap = session.recorder.openLap { return "Lap \(lap.number)" }
+        guard let index = session.recorder.state.activeStepIndex else {
             return session.plan.kind == .free ? "Open run" : session.plan.name
         }
-        let work = session.plan.steps.indices.filter { session.plan.steps[$0].kind == .work }
-        guard step.kind == .work, work.count > 1, let place = work.firstIndex(of: index) else {
-            return step.name
-        }
-        return step.name.contains(where: \.isNumber) ? step.name : "Rep \(place + 1) / \(work.count)"
+        return session.plan.stepTitle(index)
     }
 
     /// The share of the active step that is done, from 0 to 1, or `nil` for a step that ends on a button.
@@ -407,20 +458,17 @@ private struct LiveRunView: View {
         }
     }
 
-    private var remainingText: String {
+    /// The time or the distance left in the step, or the time of an open step or lap. The label holds the unit of a distance.
+    private var remaining: (value: String, label: String) {
         switch session.recorder.state.remaining {
-        case let .seconds(value): return WatchFormat.countdown(value)
-        case let .meters(value): return "\(WatchNumber.text(value)) m"
-        case .open: return WatchFormat.clock(session.elapsed - session.recorder.state.stepStartElapsedSec)
-        case nil: return WatchFormat.clock(session.elapsed)
-        }
-    }
-
-    private var remainingLabel: String {
-        switch session.recorder.state.remaining {
-        case .seconds, .meters: return "Left"
-        case .open: return "Lap"
-        case nil: return "Time"
+        case let .seconds(value): return (WatchFormat.countdown(value), "Left")
+        case let .meters(value):
+            let left = session.display.stepDistance(value)
+            return (left.value, "\(left.unit) left")
+        case .open: return (WatchFormat.clock(session.elapsed - session.recorder.state.stepStartElapsedSec), "Lap")
+        case nil:
+            let lap = session.recorder.openLap
+            return (WatchFormat.clock(session.elapsed - Double(lap?.startedAtSec ?? 0)), lap == nil ? "Time" : "Lap")
         }
     }
 
@@ -435,25 +483,83 @@ private struct LiveRunView: View {
 
     /// The zone and the target of the active step, such as `In` and `285–300 W`, or the gap of a lost pod.
     private var status: TargetStatus {
-        if let gap = session.podGapSeconds {
+        if session.mainMeasure == .power, let gap = session.podGapSeconds {
             return TargetStatus(symbol: nil, word: nil, detail: "Pod lost \(WatchFormat.clock(gap))", colour: Tokens.Watch.label)
         }
         guard let step = session.activeStep else {
-            let detail = session.plan.kind == .free ? "Avg \(WatchFormat.whole(session.averagePower)) W" : ""
+            let detail = session.plan.kind == .free ? "Avg \(session.display.powerText(session.averagePower)) \(session.display.powerUnit)" : ""
             return TargetStatus(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
         }
-        switch step.target {
-        case let .power(minWatts, maxWatts):
-            return .power(zone, minWatts: minWatts, maxWatts: maxWatts)
-        case let .heartRate(minBeatsPerMinute, maxBeatsPerMinute):
-            let detail = "\(WatchNumber.text(minBeatsPerMinute))\u{2013}\(WatchNumber.text(maxBeatsPerMinute)) bpm"
-            return TargetStatus(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
-        case let .pace(minSecondsPerKilometer, maxSecondsPerKilometer):
-            let detail = "\(WatchFormat.pace(minSecondsPerKilometer))\u{2013}\(WatchFormat.pace(maxSecondsPerKilometer)) /km"
-            return TargetStatus(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
-        case .none:
-            return TargetStatus(symbol: nil, word: nil, detail: step.name, colour: Tokens.Watch.label)
+        guard let target = session.display.targetText(step.target) else {
+            return TargetStatus(symbol: nil, word: nil, detail: "No target", colour: Tokens.Watch.label)
         }
+        return .target(zone, detail: target)
+    }
+}
+
+/// The main number of the live screen, its unit, and the time or the distance left at the trailing edge.
+///
+/// The row takes the first pair of ``WatchTypeScale/mainRowSizes`` that fits, so a digit never drops. It keeps the
+/// height of the largest number, so the rows under it stay in place when the number gets smaller.
+private struct MainNumberRow: View {
+    let main: String
+    let unit: String?
+    let colour: Color
+    let side: String
+    let sideLabel: String
+    @Environment(\.isLuminanceReduced) private var isDimmed
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text("0").watchFont(.hero, size: WatchTypeScale.mainRowSizes[0].main)
+                .frame(width: 0)
+                .hidden()
+            ViewThatFits(in: .horizontal) {
+                ForEach(Array(WatchTypeScale.mainRowSizes.enumerated()), id: \.offset) { _, sizes in
+                    row(main: sizes.main, side: sizes.side)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(main mainSize: Double, side sideSize: Double) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(main)
+                .watchFont(.hero, size: mainSize)
+                .foregroundStyle(colour.dimmed(isDimmed))
+                .contentTransition(.identity)
+            if let unit {
+                Text(unit)
+                    .watchFont(.micro, size: 16, role: .live)
+                    .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed))
+            }
+            Spacer(minLength: 2)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(side)
+                    .watchFont(.number, size: sideSize, role: .live)
+                    .foregroundStyle(Color.white.dimmed(isDimmed))
+                    .contentTransition(.identity)
+                MicroLabel(sideLabel, size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
+            }
+        }
+        .lineLimit(1)
+    }
+}
+
+/// Gives the double tap of the hand the primary action of the run: the lap, or the marker of a race.
+///
+/// The system needs a button on the visible page for the gesture. A touch on this one does nothing, so rain or
+/// a sleeve never ends a step.
+private struct DoubleTapTarget<Content: View>: View {
+    let session: RunSession
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Button { session.primaryAction() } label: { content() }
+            .buttonStyle(.plain)
+            .handGestureShortcut(.primaryAction)
+            .allowsHitTesting(false)
     }
 }
 
@@ -468,9 +574,8 @@ struct TargetStatus {
         TargetStatus(symbol: symbol, word: word, detail: detail, colour: colour)
     }
 
-    /// The power target with the zone of the live power, such as `Under` and `285–300 W`.
-    static func power(_ zone: TargetZoneStatus, minWatts: Double, maxWatts: Double) -> TargetStatus {
-        let target = "\(WatchNumber.text(minWatts))\u{2013}\(WatchNumber.text(maxWatts)) W"
+    /// The target with the zone of the live value, such as `Under` and `285–300 W`. Without a value it has no word.
+    static func target(_ zone: TargetZoneStatus, detail target: String) -> TargetStatus {
         let colour = zoneColour(zone)
         switch zone {
         case .under: return TargetStatus(symbol: "arrow.down", word: "Under", detail: target, colour: colour)
@@ -490,7 +595,8 @@ struct TargetStatus {
 struct TargetRow: View {
     let status: TargetStatus
     let target: PreparedStepTarget
-    let power: Double?
+    /// The live value in the unit of the target.
+    let value: Double?
     let chip: String?
     @Environment(\.isLuminanceReduced) private var isDimmed
 
@@ -504,7 +610,7 @@ struct TargetRow: View {
             row(wordSize: 11, laneWidth: nil, isChipShort: true)
             // The battery needs the place of the word. The symbol and the colour still show the zone.
             row(wordSize: nil, laneWidth: nil, isChipShort: true)
-            // A long text without a target, such as a step name, can still shrink.
+            // A long text without a target can still shrink.
             StatusLine(status: status, isDimmed: isDimmed)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -521,8 +627,8 @@ struct TargetRow: View {
             Spacer(minLength: 0)
             if let chip {
                 BatteryChip(text: chip, isShort: isChipShort)
-            } else if let laneWidth, case let .power(minWatts, maxWatts) = target {
-                TargetLane(minimum: minWatts, maximum: maxWatts, value: power)
+            } else if let laneWidth, target.measure != nil {
+                TargetLane(position: target.lanePosition(of: value))
                     .frame(width: laneWidth, height: 8)
             }
         }
@@ -558,23 +664,49 @@ private struct StatusLine: View {
 }
 
 /// The lower rows of the live screen: lap pace and pace, then distance, heart rate and elapsed time.
+/// The power takes the cell of the value that is the main number.
 private struct LowerMetricRows: View {
     let session: RunSession
+
+    private var display: WatchDisplay { session.display }
+
+    private func power(size: CGFloat) -> some View {
+        MetricCell(
+            label: session.podGapSeconds.map { "Pod lost \(WatchFormat.clock($0))" } ?? "Power",
+            value: display.powerText(session.livePower), unit: display.shortPowerUnit, size: size, role: .live
+        )
+    }
+
+    /// The pace of the open lap after a press in a run without steps, or else of the open kilometer or mile.
+    private var lapPace: Double? {
+        guard let lap = session.recorder.openLap else { return session.splitter.lapPaceSecPerKm }
+        return lap.paceSecPerKm(elapsedSec: session.elapsed, distanceM: session.distance)
+    }
 
     var body: some View {
         VStack(spacing: 4) {
             Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
             HStack(spacing: 0) {
-                MetricCell(label: "Lap pace", value: WatchFormat.pace(session.splitter.lapPaceSecPerKm), unit: "/km", size: 24, role: .live)
+                MetricCell(label: "Lap pace", value: display.paceText(lapPace), unit: display.unit.paceSymbol, size: 24, role: .live)
                 Rectangle().fill(Tokens.Watch.hairline).frame(width: 1)
-                MetricCell(label: "Pace", value: WatchFormat.pace(speed: session.speed), unit: "/km", size: 24, role: .live)
-                    .padding(.leading, 6)
+                Group {
+                    if session.mainMeasure == .pace {
+                        power(size: 24)
+                    } else {
+                        MetricCell(label: "Pace", value: display.paceText(speed: session.speed), unit: display.unit.paceSymbol, size: 24, role: .live)
+                    }
+                }
+                .padding(.leading, 6)
             }
             .fixedSize(horizontal: false, vertical: true)
             Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
             HStack(spacing: 6) {
-                MetricCell(label: "Dist", labelUnit: "km", value: WatchFormat.kilometers(session.distance), unit: nil, size: 18, role: .live)
-                MetricCell(label: "\u{2665} HR", value: WatchFormat.whole(session.heartRate), unit: nil, size: 18, role: .live)
+                MetricCell(label: "Dist", labelUnit: display.unit.symbol, value: display.distanceText(session.distance), unit: nil, size: 18, role: .live)
+                if session.mainMeasure == .heartRate {
+                    power(size: 18)
+                } else {
+                    MetricCell(label: "\u{2665} HR", value: WatchFormat.whole(session.liveHeartRate), unit: nil, size: 18, role: .live)
+                }
                 MetricCell(label: "Elapsed", value: WatchFormat.clock(session.elapsed), unit: nil, size: 18, role: .live)
             }
         }
@@ -623,19 +755,15 @@ struct MetricCell: View {
     }
 }
 
-/// A short bar with the target band in the middle and a tick for the live value.
+/// A short bar with the target band in the middle third and a tick at the place of the live value.
 private struct TargetLane: View {
-    let minimum: Double
-    let maximum: Double
-    let value: Double?
+    /// The place of the tick from 0 to 1, or `nil` without a live value.
+    let position: Double?
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            let span = max(maximum - minimum, 1)
-            let low = minimum - span
-            let position = value.map { min(max(($0 - low) / (span * 3), 0), 1) }
             ZStack(alignment: .leading) {
                 Capsule().fill(Tokens.Watch.hairline)
                     .frame(height: 3)
@@ -654,11 +782,12 @@ private struct TargetLane: View {
     }
 }
 
-/// The compact card of the step that just ended: its average power, pace and heart rate, and the
-/// zone against its target. A bar shows the 4 seconds of the card.
+/// The compact card of the step that just ended: the average of its target value, the two other averages, and
+/// the zone against its target. A bar shows the 4 seconds of the card.
 private struct CompletedStepCard: View {
     let summary: WatchStepSummary
     let plan: RunPlan
+    let display: WatchDisplay
     @Environment(\.isLuminanceReduced) private var isDimmed
     @State private var shown = false
 
@@ -674,17 +803,18 @@ private struct CompletedStepCard: View {
             .foregroundStyle(colour)
             HStack(alignment: .firstTextBaseline) {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(WatchFormat.whole(summary.actualAvgPowerW))
+                    Text(display.text(summary.average(of: measure), of: measure))
                         .watchFont(.hero, size: 36)
                         .foregroundStyle(colour)
-                    Text("W")
+                    Text(display.unitText(of: measure))
                         .watchFont(.micro, size: 13, role: .live)
                         .foregroundStyle(colour)
                 }
                 Spacer(minLength: 2)
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(WatchFormat.pace(summary.averagePaceSecPerKm)) /km")
-                    Text("\(WatchFormat.whole(summary.actualAvgHrBpm)) bpm")
+                    ForEach([StepMeasure.power, .pace, .heartRate].filter { $0 != measure }, id: \.self) { other in
+                        Text("\(display.text(summary.average(of: other), of: other)) \(display.unitText(of: other))")
+                    }
                 }
                 .watchFont(.number, size: 14, role: .live)
                 .foregroundStyle(Color.white.dimmed(isDimmed))
@@ -716,17 +846,12 @@ private struct CompletedStepCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var title: String {
-        guard summary.kind == .work else { return summary.name }
-        let work = plan.steps.indices.filter { plan.steps[$0].kind == .work }
-        guard let place = work.firstIndex(of: summary.stepIndex), !summary.name.contains(where: \.isNumber) else {
-            return summary.name
-        }
-        return "Rep \(place + 1)"
-    }
+    private var measure: StepMeasure { summary.target.measure ?? .power }
+
+    private var title: String { plan.steps.isEmpty ? summary.name : plan.stepTitle(summary.stepIndex) }
 
     private var zoneText: String {
-        switch summary.powerZone {
+        switch summary.zone {
         case .under: return "Under"
         case .inTarget: return "In target"
         case .over: return "Over"
@@ -735,7 +860,7 @@ private struct CompletedStepCard: View {
     }
 
     private var colour: Color {
-        let base = summary.powerZone == .none ? Tokens.Watch.label : zoneColour(summary.powerZone)
+        let base = summary.zone == .none ? Tokens.Watch.label : zoneColour(summary.zone)
         return base.dimmed(isDimmed)
     }
 }
@@ -743,27 +868,37 @@ private struct CompletedStepCard: View {
 // MARK: - Race
 
 /// The live screen of the half marathon race: the finish time at the present pace, the gap to the
-/// goal, the course bar with the fuel marks, the lap pace, the last kilometer and the power cap.
+/// goal, the course bar with the fuel marks, the lap pace, the last kilometer or mile and the power cap.
+/// Without a goal it shows no gap.
 private struct RaceLiveView: View {
     let session: RunSession
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
+        LiveTextFit { rows }
+            .padding(.horizontal, 6)
+            .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var rows: some View {
         let projection = session.projection
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                MicroLabel(
-                    "\(WatchFormat.kilometers(projection?.distanceM ?? 0, decimals: 1)) km",
-                    size: 12,
-                    colour: Tokens.Watch.label.dimmed(isDimmed),
-                    role: .live
-                )
-                MicroLabel(
-                    "\(WatchFormat.kilometers(projection?.remainingM ?? 0, decimals: 1)) left",
-                    size: 12,
-                    colour: Tokens.Watch.label.dimmed(isDimmed),
-                    role: .live
-                )
+        let display = session.display
+        return VStack(alignment: .leading, spacing: 4) {
+            DoubleTapTarget(session: session) {
+                HStack(spacing: 8) {
+                    MicroLabel(
+                        "\(display.distanceText(projection?.distanceM ?? 0, decimals: 1)) \(display.unit.symbol)",
+                        size: 12,
+                        colour: Tokens.Watch.label.dimmed(isDimmed),
+                        role: .live
+                    )
+                    MicroLabel(
+                        "\(display.distanceText(projection?.remainingM ?? 0, decimals: 1)) left",
+                        size: 12,
+                        colour: Tokens.Watch.label.dimmed(isDimmed),
+                        role: .live
+                    )
+                }
             }
             .padding(.trailing, 44)
             if let race = session.race {
@@ -775,19 +910,18 @@ private struct RaceLiveView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     MicroLabel("ETA", size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
                     Spacer(minLength: 4)
-                    Text(WatchFormat.signedClock(projection?.deltaSec ?? 0))
-                        .watchFont(.number, size: 18, role: .live)
-                        .foregroundStyle(deltaColour.dimmed(isDimmed))
-                    MicroLabel(
-                        (projection?.deltaSec ?? 0) <= 0 ? "Ahead" : "Behind",
-                        size: 9,
-                        colour: Tokens.Watch.label.dimmed(isDimmed),
-                        role: .live
-                    )
+                    if let delta = projection?.deltaSec, let standing = projection?.standing {
+                        if standing != .onGoal {
+                            Text(WatchFormat.signedClock(delta))
+                                .watchFont(.number, size: 18, role: .live)
+                                .foregroundStyle(standingColour.dimmed(isDimmed))
+                        }
+                        MicroLabel(standingWord(standing), size: 9, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
+                    }
                 }
-                Text(WatchFormat.clock(projection?.etaSec ?? 0))
+                Text(projection?.etaSec.map(WatchFormat.clock) ?? "--:--")
                     .watchFont(.hero, size: 42)
-                    .foregroundStyle(deltaColour.dimmed(isDimmed))
+                    .foregroundStyle(standingColour.dimmed(isDimmed))
                     .contentTransition(.identity)
                     .minimumScaleFactor(0.5)
             }
@@ -806,49 +940,60 @@ private struct RaceLiveView: View {
                 VStack(spacing: 4) {
                     Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
                     HStack(spacing: 0) {
-                        MetricCell(label: "Lap pace", value: WatchFormat.pace(session.splitter.lapPaceSecPerKm), unit: "/km", size: 24, role: .live)
+                        MetricCell(label: "Lap pace", value: display.paceText(session.splitter.lapPaceSecPerKm), unit: display.unit.paceSymbol, size: 24, role: .live)
                         Rectangle().fill(Tokens.Watch.hairline).frame(width: 1)
-                        MetricCell(label: "Last km", value: WatchFormat.pace(session.splitter.lastSplit?.durationSec), unit: lastKmDelta, size: 24, role: .live)
+                        MetricCell(label: "Last \(display.unit.symbol)", value: session.splitter.lastSplit.map { WatchFormat.clock($0.durationSec.rounded()) } ?? "--:--", unit: splitDelta, size: 24, role: .live)
                             .padding(.leading, 6)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
                     HStack(spacing: 6) {
-                        MetricCell(label: powerLabel, value: WatchFormat.whole(session.livePower), unit: "W", size: 18, colour: powerColour, role: .live)
+                        MetricCell(label: powerLabel, value: display.powerText(session.livePower), unit: display.shortPowerUnit, size: 18, colour: powerColour, role: .live)
                         MetricCell(label: "Elapsed", value: WatchFormat.clock(session.elapsed), unit: nil, size: 18, role: .live)
-                        MetricCell(label: "\u{2665} HR", value: WatchFormat.whole(session.heartRate), unit: nil, size: 18, role: .live)
+                        MetricCell(label: "\u{2665} HR", value: WatchFormat.whole(session.liveHeartRate), unit: nil, size: 18, role: .live)
                     }
                 }
                 .opacity(session.markerFlash == nil ? 1 : 0)
                 if let flash = session.markerFlash {
-                    MarkerFlashCard(flash: flash)
+                    MarkerFlashCard(flash: flash, unit: display.unit.symbol)
                 }
             }
         }
-        .padding(.horizontal, 6)
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    /// The goal line: a sage check while the estimate is ahead of the goal, an amber arrow while it is behind.
+    /// The goal line: a sage check on or ahead of the goal, an amber arrow behind it, no mark before the projection.
     private var goalStatus: TargetStatus {
-        let goal = WatchFormat.clock(session.race?.goalSec ?? 0)
-        guard let delta = session.projection?.deltaSec else {
-            return TargetStatus(symbol: nil, word: "Goal", detail: goal, colour: Tokens.Watch.label)
+        guard let goalSec = session.race?.goalSec else {
+            return TargetStatus(symbol: nil, word: nil, detail: "No goal", colour: Tokens.Watch.label)
         }
-        return delta <= 0
-            ? TargetStatus(symbol: "checkmark", word: "Goal", detail: goal, colour: Tokens.Watch.inTarget)
-            : TargetStatus(symbol: "arrow.down", word: "Goal", detail: goal, colour: Tokens.Watch.under)
+        let goal = WatchFormat.clock(goalSec)
+        switch session.projection?.standing {
+        case nil: return TargetStatus(symbol: nil, word: "Goal", detail: goal, colour: Tokens.Watch.label)
+        case .ahead, .onGoal: return TargetStatus(symbol: "checkmark", word: "Goal", detail: goal, colour: Tokens.Watch.inTarget)
+        case .behind: return TargetStatus(symbol: "arrow.down", word: "Goal", detail: goal, colour: Tokens.Watch.under)
+        }
     }
 
-    private var deltaColour: Color {
-        guard let delta = session.projection?.deltaSec else { return .white }
-        return delta <= 0 ? Tokens.Watch.inTarget : Tokens.Watch.under
+    private func standingWord(_ standing: RaceProjection.Standing) -> String {
+        switch standing {
+        case .ahead: return "Ahead"
+        case .onGoal: return "On goal"
+        case .behind: return "Behind"
+        }
+    }
+
+    private var standingColour: Color {
+        switch session.projection?.standing {
+        case nil: return .white
+        case .ahead, .onGoal: return Tokens.Watch.inTarget
+        case .behind: return Tokens.Watch.under
+        }
     }
 
     private var powerLabel: String {
         if let gap = session.podGapSeconds { return "Pod lost \(WatchFormat.clock(gap))" }
         guard let cap = session.race?.powerCapW else { return "Power" }
-        return "Power ≤\(WatchNumber.text(cap))"
+        return "Power ≤\(session.display.powerText(cap))"
     }
 
     private var powerColour: Color {
@@ -856,10 +1001,11 @@ private struct RaceLiveView: View {
         return power > cap ? Tokens.Watch.over : .white
     }
 
-    /// The last kilometer against the goal pace, such as `−2 s`.
-    private var lastKmDelta: String? {
-        guard let split = session.splitter.lastSplit, let race = session.race else { return nil }
-        let delta = WatchNumber.whole(split.durationSec.rounded() - race.goalPaceSecPerKm.rounded()) ?? 0
+    /// The last kilometer or mile against the goal pace, such as `−2 s`, or `nil` without a goal.
+    private var splitDelta: String? {
+        guard let split = session.splitter.lastSplit, let goalPace = session.race?.goalPaceSecPerKm else { return nil }
+        let goal = goalPace * session.display.unit.meters / 1000
+        let delta = WatchNumber.whole(split.durationSec.rounded() - goal.rounded()) ?? 0
         if delta == 0 { return "0 s" }
         return delta < 0 ? "\u{2212}\(-delta) s" : "+\(delta) s"
     }
@@ -905,9 +1051,10 @@ private struct CourseBar: View {
     }
 }
 
-/// The flash after a press at a course marker: the kilometer that the distance snapped to, or no marker.
+/// The flash after a press at a course marker: the kilometer or mile that the distance snapped to, or no marker.
 private struct MarkerFlashCard: View {
     let flash: RunSession.MarkerFlash
+    let unit: String
 
     var body: some View {
         VStack(spacing: 4) {
@@ -927,7 +1074,7 @@ private struct MarkerFlashCard: View {
 
     private var text: String {
         switch flash {
-        case let .snapped(kilometer): return "\(kilometer) km"
+        case let .snapped(marker): return "\(marker) \(unit)"
         case .noMarker: return "No marker"
         }
     }
@@ -956,11 +1103,11 @@ private struct ControlsPage: View {
                         session.snapMarker()
                         back()
                     } label: {
-                        Label("Km marker", systemImage: "flag.fill")
+                        Label(session.display.unit == .km ? "Km marker" : "Mile marker", systemImage: "flag.fill")
                     }
                     .buttonStyle(WatchButtonStyle(.action))
                     .handGestureShortcut(.primaryAction)
-                } else if !session.plan.steps.isEmpty {
+                } else if session.canLap {
                     Button {
                         session.lap()
                         back()
@@ -970,13 +1117,13 @@ private struct ControlsPage: View {
                     .buttonStyle(WatchButtonStyle(.secondary))
                     .handGestureShortcut(.primaryAction)
                 }
-                Button {
-                    Task { await session.end() }
-                } label: {
-                    Label("Finish", systemImage: "stop.fill")
+                HoldToFinishButton(session: session)
+                    .padding(.top, 8)
+                if session.isUnprotected {
+                    Text(noBackupText)
+                        .watchFont(.text(.semibold), size: 13)
+                        .foregroundStyle(Tokens.Watch.under)
                 }
-                .buttonStyle(WatchButtonStyle(.secondary))
-                .padding(.top, 8)
                 if let lowPower = session.battery.lowPowerText {
                     Text(lowPower)
                         .watchFont(.text(.semibold), size: 13)
@@ -984,6 +1131,21 @@ private struct ControlsPage: View {
                 }
             }
             .padding(.horizontal, 4)
+        }
+        .coversClockRow()
+    }
+}
+
+/// Ends and saves the run after a hold of 1 second. A tap does nothing, so a touch by accident never ends a run.
+private struct HoldToFinishButton: View {
+    let session: RunSession
+
+    var body: some View {
+        HoldToConfirmButton(
+            title: "Hold to finish", holdSeconds: HoldToConfirmButton.finishSeconds, fill: Tokens.Watch.raised,
+            accessibilityHint: "Ends the run and saves it."
+        ) {
+            Task { await session.end() }
         }
     }
 }
@@ -1010,38 +1172,27 @@ private struct BatteryChip: View {
 }
 
 /// The offer to finish and save the run at a low battery. It does not block the live screen: the run goes on
-/// until the runner taps it. A tap ends the run and saves it, the same as Finish.
+/// until the runner holds it for 1 second, the same as on the controls page.
 private struct SaveNowPill: View {
     let battery: WatchBatteryStatus
     let save: () -> Void
 
     var body: some View {
-        Button(action: save) {
-            HStack(spacing: 6) {
-                Image(systemName: "battery.0percent")
-                    .watchFont(.text(.bold), size: 14, role: .live)
-                Text("Finish and save")
-                    .watchFont(.text(.bold), size: 16, role: .live)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Tokens.Watch.ground)
-            .padding(.horizontal, 16)
-            .frame(minHeight: Tokens.Watch.touchTarget)
-            .background(Capsule().fill(Tokens.Watch.under))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
+        HoldToConfirmButton(
+            title: "Hold to finish", holdSeconds: HoldToConfirmButton.finishSeconds, fill: Tokens.Watch.under,
+            ink: Tokens.Watch.ground,
+            accessibilityHint: battery.percent.map { "The watch battery is at \($0)%." } ?? "The watch battery is low.",
+            action: save
+        )
+        .padding(.horizontal, 6)
         .padding(.bottom, 2)
-        .accessibilityLabel("Finish and save")
-        .accessibilityHint(battery.percent.map { "The watch battery is at \($0)%." } ?? "The watch battery is low.")
     }
 }
 
 // MARK: - Paused
 
 /// The paused screen: the reason badge, the strip, the time and distance, and the actions.
-/// Resume sits apart from Finish and Discard, so a tap in motion does not end the run.
+/// Resume sits apart from Finish and Discard. Finish needs a hold, and Discard opens its own confirmation.
 private struct PausedView: View {
     let session: RunSession
     let discard: () -> Void
@@ -1089,14 +1240,14 @@ private struct PausedView: View {
                 }
                 .buttonStyle(WatchButtonStyle(.primary))
                 .padding(.top, 6)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { endButtons }
-                    VStack(spacing: 8) { endButtons }
-                }
-                .padding(.top, 18)
+                HoldToFinishButton(session: session)
+                    .padding(.top, 18)
+                Button("Discard", action: discard)
+                    .buttonStyle(WatchButtonStyle(.outline))
             }
             .padding(.horizontal, 4)
         }
+        .coversClockRow()
     }
 
     private var time: some View {
@@ -1106,30 +1257,19 @@ private struct PausedView: View {
     }
 
     @ViewBuilder private var distance: some View {
-        Text(WatchFormat.kilometers(session.distance))
+        Text(session.display.distanceText(session.distance))
             .watchFont(.number, size: 24, role: .live)
             .foregroundStyle(.white)
-        MicroLabel("Km", size: 10, role: .live)
+        MicroLabel(session.display.unit.symbol, size: 10, role: .live)
     }
 
     @ViewBuilder private var averages: some View {
-        Text("Avg \(averagePace) /km")
-        Text("\(WatchFormat.whole(session.averagePower)) W")
+        Text("Avg \(session.display.paceText(averagePace)) \(session.display.unit.paceSymbol)")
+        Text("\(session.display.powerText(session.averagePower)) \(session.display.powerUnit)")
     }
 
-    @ViewBuilder private var endButtons: some View {
-        Button {
-            Task { await session.end() }
-        } label: {
-            Label("Finish", systemImage: "stop.fill")
-        }
-        .buttonStyle(WatchButtonStyle(.secondary))
-        Button("Discard", action: discard)
-            .buttonStyle(WatchButtonStyle(.outline))
-    }
-
-    private var averagePace: String {
-        session.distance >= 10 ? WatchFormat.pace(session.elapsed / session.distance * 1000) : "--:--"
+    private var averagePace: Double? {
+        session.distance >= 10 ? session.elapsed / session.distance * 1000 : nil
     }
 }
 
@@ -1160,16 +1300,17 @@ private struct HoldToDiscardView: View {
                     HStack(alignment: .firstTextBaseline) {
                         distance
                         Spacer(minLength: 2)
-                        time
+                        time()
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         distance
-                        time
+                        time(alignment: .leading)
                     }
                 }
                 .lineLimit(1)
                 HoldToConfirmButton(
                     title: "Hold 2 s to discard",
+                    holdSeconds: HoldToConfirmButton.discardSeconds,
                     fill: Tokens.Watch.discard,
                     accessibilityHint: "Hold for 2 seconds. This cannot be undone."
                 ) {
@@ -1182,21 +1323,22 @@ private struct HoldToDiscardView: View {
             }
             .padding(.horizontal, 4)
         }
+        .coversClockRow()
     }
 
     private var distance: some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(WatchFormat.kilometers(session.distance))
+            Text(session.display.distanceText(session.distance))
                 .watchFont(.hero, size: 40)
                 .foregroundStyle(.white)
-            Text("km")
+            Text(session.display.unit.symbol)
                 .watchFont(.text(.medium), size: 14)
                 .foregroundStyle(Tokens.Watch.label)
         }
     }
 
-    private var time: some View {
-        VStack(alignment: .trailing, spacing: 0) {
+    private func time(alignment: HorizontalAlignment = .trailing) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
             Text(WatchFormat.clock(session.elapsed))
                 .watchFont(.number, size: 20)
                 .foregroundStyle(.white)
@@ -1211,19 +1353,21 @@ private struct HoldToDiscardView: View {
 /// laps or a 2 by 2 grid of averages, the save state, and Done.
 private struct RunSavedView: View {
     let session: RunSession
-    let queued: Bool
+    /// The state of the recording, or `nil` when the queue refused it.
+    let recording: WatchModel.RecordingState?
     let healthSaved: Bool
     let close: () -> Void
     @State private var showLaps = false
 
     var body: some View {
         let totals = session.totals
+        let queued = recording != nil && recording != .held
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
                     Image(systemName: queued ? "checkmark" : "exclamationmark.circle")
                         .watchFont(.text(.heavy), size: 12)
-                    MicroLabel(queued ? "Run saved" : "Not saved", size: 14, colour: queued ? Tokens.Watch.inTarget : Tokens.Watch.over)
+                    MicroLabel(queued ? "Run saved" : recording == nil ? "Not saved" : "Not saved yet", size: 14, colour: queued ? Tokens.Watch.inTarget : Tokens.Watch.over)
                 }
                 .foregroundStyle(queued ? Tokens.Watch.inTarget : Tokens.Watch.over)
                 MicroLabel(session.plan.name, size: 11)
@@ -1235,7 +1379,7 @@ private struct RunSavedView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         distance(totals)
-                        time(totals)
+                        time(totals, alignment: .leading)
                     }
                 }
                 .lineLimit(1)
@@ -1244,16 +1388,21 @@ private struct RunSavedView: View {
                         .frame(height: 7)
                 }
                 if let share = totals?.inTargetShare {
+                    // Below half of the time in target, a check mark and its colour would praise a miss.
+                    let isMostlyIn = share >= 0.5
+                    let colour = isMostlyIn ? Tokens.Watch.inTarget : Tokens.Watch.label
                     HStack(spacing: 3) {
-                        Image(systemName: "checkmark")
-                            .watchFont(.text(.heavy), size: 10)
+                        if isMostlyIn {
+                            Image(systemName: "checkmark")
+                                .watchFont(.text(.heavy), size: 10)
+                        }
                         Text("\(WatchNumber.text(share * 100))% in target")
                             .watchFont(.text(.bold), size: 13)
                     }
-                    .foregroundStyle(Tokens.Watch.inTarget)
+                    .foregroundStyle(colour)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Tokens.Watch.inTarget.opacity(0.14)))
+                    .background(Capsule().fill(colour.opacity(0.14)))
                 }
                 if session.totalPowerGapSeconds > 0 {
                     Text("Power gap \(WatchFormat.clock(session.totalPowerGapSeconds))")
@@ -1265,7 +1414,7 @@ private struct RunSavedView: View {
                         showLaps.toggle()
                     } label: {
                         HStack {
-                            MicroLabel(showLaps ? "Totals" : "\(reps.count) rep laps", size: 12)
+                            MicroLabel(showLaps ? "Totals" : "\(reps.count) \(hasSteps ? "rep " : "")\(reps.count == 1 ? "lap" : "laps")", size: 12)
                             Spacer()
                             Image(systemName: showLaps ? "chevron.up" : "arrow.right")
                                 .watchFont(.text(.bold), size: 12)
@@ -1277,13 +1426,13 @@ private struct RunSavedView: View {
                     .buttonStyle(.plain)
                 }
                 if showLaps {
-                    RepLaps(reps: reps)
+                    RepLaps(reps: reps, name: hasSteps ? "Rep" : "Lap", display: session.display)
                 } else {
-                    TotalsGrid(totals: totals)
+                    TotalsGrid(totals: totals, display: session.display)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    SaveLine(done: queued, text: queued ? "Queued for upload" : "Recording not saved")
-                    SaveLine(done: healthSaved, text: healthSaved ? "In Apple Health" : "Not in Apple Health")
+                    SaveLine(state: recordingLine.state, text: recordingLine.text)
+                    SaveLine(state: healthSaved ? .done : .failed, text: healthSaved ? "In Apple Health" : "Not in Apple Health")
                 }
                 Button("Done", action: close)
                     .buttonStyle(WatchButtonStyle(.primary))
@@ -1291,7 +1440,23 @@ private struct RunSavedView: View {
             }
             .padding(.horizontal, 4)
         }
+        .coversClockRow()
     }
+
+    /// The way of the recording to the server.
+    private var recordingLine: (state: SaveLine.State, text: String) {
+        switch recording {
+        case nil: return (.failed, "Recording not saved")
+        case .held: return (.waiting, "Storage full")
+        case .sent: return (.done, "Sent")
+        case .queued(.uploading): return (.waiting, "Uploading")
+        case .queued(.viaPhone): return (.waiting, "Waiting for iPhone")
+        case .queued(.waiting), .queued(.failed): return (.waiting, "Waiting for upload")
+        case let .queued(.refused(message)): return (.failed, message)
+        }
+    }
+
+    private var hasSteps: Bool { !session.plan.steps.isEmpty }
 
     private var reps: [WatchStepSummary] {
         (session.finished?.steps ?? []).filter { $0.kind == .work }
@@ -1299,17 +1464,17 @@ private struct RunSavedView: View {
 
     private func distance(_ totals: RunTotals?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(WatchFormat.kilometers(totals?.distanceM ?? session.distance))
+            Text(session.display.distanceText(totals?.distanceM ?? session.distance))
                 .watchFont(.hero, size: 44)
                 .foregroundStyle(.white)
-            Text("km")
+            Text(session.display.unit.symbol)
                 .watchFont(.text(.medium), size: 14)
                 .foregroundStyle(Tokens.Watch.label)
         }
     }
 
-    private func time(_ totals: RunTotals?) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
+    private func time(_ totals: RunTotals?, alignment: HorizontalAlignment = .trailing) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
             Text(WatchFormat.clock(totals?.movingSec ?? session.elapsed))
                 .watchFont(.number, size: 22)
                 .foregroundStyle(.white)
@@ -1318,34 +1483,49 @@ private struct RunSavedView: View {
     }
 }
 
-/// One line of the save state: a check mark and the state, or the failure in pink.
+/// One line of the save state: a check mark, a clock for a state that still changes, or the failure in pink.
 private struct SaveLine: View {
-    let done: Bool
+    enum State {
+        case waiting
+        case done
+        case failed
+    }
+
+    let state: State
     let text: String
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: done ? "checkmark" : "xmark")
+            Image(systemName: mark.symbol)
                 .watchFont(.text(.heavy), size: 11)
-                .foregroundStyle(done ? Tokens.Watch.inTarget : Tokens.Watch.over)
+                .foregroundStyle(mark.colour)
             Text(text)
                 .watchFont(.text(.regular), size: 14)
-                .foregroundStyle(done ? .white : Tokens.Watch.over)
+                .foregroundStyle(state == .failed ? Tokens.Watch.over : .white)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var mark: (symbol: String, colour: Color) {
+        switch state {
+        case .waiting: return ("clock", Tokens.Watch.label)
+        case .done: return ("checkmark", Tokens.Watch.inTarget)
+        case .failed: return ("xmark", Tokens.Watch.over)
+        }
     }
 }
 
 /// The 2 by 2 grid of averages after the finish. The columns stack at a large text size.
 private struct TotalsGrid: View {
     let totals: RunTotals?
+    let display: WatchDisplay
 
     var body: some View {
         VStack(spacing: 4) {
             Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
             WatchColumns(count: 2) {
-                MetricCell(label: "Avg pace", value: WatchFormat.pace(totals?.averagePaceSecPerKm), unit: "/km", size: 22)
-                MetricCell(label: "Avg power", value: WatchFormat.whole(totals?.averagePowerW), unit: "W", size: 22)
+                MetricCell(label: "Avg pace", value: display.paceText(totals?.averagePaceSecPerKm), unit: display.unit.paceSymbol, size: 22)
+                MetricCell(label: "Avg power", value: display.powerText(totals?.averagePowerW), unit: display.powerUnit, size: 22)
             }
             Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
             WatchColumns(count: 2) {
@@ -1356,21 +1536,27 @@ private struct TotalsGrid: View {
     }
 }
 
-/// The work steps of the run: the average power, the pace and the zone of each rep, in aligned columns.
+/// The work steps or the laps of the run in aligned columns: the average of the target value, a second average
+/// and the zone of each rep.
 ///
-/// At a large text size each rep becomes a block: the rep on one line, its power and pace with units under it.
+/// Power and pace are the columns, or heart rate and pace for reps on heart rate. Pace is first for reps on pace.
+/// At a large text size each rep becomes a block: the rep on one line, its two averages with units under it.
 private struct RepLaps: View {
     let reps: [WatchStepSummary]
+    /// The name of one row, `Rep` or `Lap`.
+    let name: String
+    let display: WatchDisplay
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .caption2) private var place: CGFloat = 34
 
     private static let mark: CGFloat = 14
 
     private func spoken(index: Int, rep: WatchStepSummary) -> String {
-        var parts = ["Rep \(index + 1)"]
-        if rep.actualAvgPowerW != nil { parts.append("\(WatchFormat.whole(rep.actualAvgPowerW)) watts") }
-        if rep.averagePaceSecPerKm != nil { parts.append("\(WatchFormat.pace(rep.averagePaceSecPerKm)) per kilometer") }
-        switch rep.powerZone {
+        var parts = ["\(name) \(index + 1)"]
+        for measure in columns where rep.average(of: measure) != nil {
+            parts.append("\(display.text(rep.average(of: measure), of: measure)) \(spokenUnit(measure))")
+        }
+        switch rep.zone {
         case .under: parts.append("under target")
         case .inTarget: parts.append("in target")
         case .over: parts.append("over target")
@@ -1379,14 +1565,35 @@ private struct RepLaps: View {
         return parts.joined(separator: ", ")
     }
 
+    private func spokenUnit(_ measure: StepMeasure) -> String {
+        switch measure {
+        case .power: return display.cpWatts == nil ? "watts" : "percent of critical power"
+        case .heartRate: return "beats per minute"
+        case .pace: return display.unit == .km ? "per kilometer" : "per mile"
+        }
+    }
+
+    /// The two values of each row. Reps with different targets show the power first.
+    private var columns: [StepMeasure] {
+        let targets = Set(reps.compactMap(\.target.measure))
+        let first = targets.count == 1 ? targets.first ?? .power : .power
+        return [first, first == .pace ? .power : .pace]
+    }
+
+    /// The colour of a value: the zone when the target of the rep is about this value.
+    private func colour(_ rep: WatchStepSummary, _ measure: StepMeasure) -> Color {
+        rep.target.measure == measure && rep.zone != .none ? zoneColour(rep.zone) : .white
+    }
+
     var body: some View {
         let stacked = WatchTypeScale.stacksColumns(textSizeStep: textSize.step, columnCount: 3)
         VStack(spacing: 0) {
             if !stacked {
                 HStack(spacing: 6) {
-                    MicroLabel("Rep", size: 11).frame(width: place, alignment: .leading)
-                    MicroLabel("W", size: 11).frame(maxWidth: .infinity, alignment: .trailing)
-                    MicroLabel("/km", size: 11).frame(maxWidth: .infinity, alignment: .trailing)
+                    MicroLabel(name, size: 11).frame(width: place, alignment: .leading)
+                    ForEach(columns, id: \.self) { measure in
+                        MicroLabel(display.unitText(of: measure), size: 11).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                     Color.clear.frame(width: Self.mark, height: 1)
                 }
                 .accessibilityHidden(true)
@@ -1410,14 +1617,12 @@ private struct RepLaps: View {
         HStack(spacing: 6) {
             MicroLabel("\(index + 1)", size: 12)
                 .frame(width: place, alignment: .leading)
-            Text(WatchFormat.whole(rep.actualAvgPowerW))
-                .watchFont(.number, size: 17)
-                .foregroundStyle(rep.powerZone == .none ? .white : zoneColour(rep.powerZone))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            Text(WatchFormat.pace(rep.averagePaceSecPerKm))
-                .watchFont(.number, size: 17)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            ForEach(columns, id: \.self) { measure in
+                Text(display.text(rep.average(of: measure), of: measure))
+                    .watchFont(.number, size: 17)
+                    .foregroundStyle(colour(rep, measure))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             zoneMark(rep)
                 .frame(width: Self.mark, alignment: .trailing)
         }
@@ -1429,25 +1634,24 @@ private struct RepLaps: View {
     private func stackedRow(index: Int, rep: WatchStepSummary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                MicroLabel("Rep \(index + 1)", size: 12)
+                MicroLabel("\(name) \(index + 1)", size: 12)
                 Spacer(minLength: 4)
                 zoneMark(rep)
             }
-            Text("\(WatchFormat.whole(rep.actualAvgPowerW)) W")
-                .watchFont(.number, size: 17)
-                .foregroundStyle(rep.powerZone == .none ? .white : zoneColour(rep.powerZone))
-            Text("\(WatchFormat.pace(rep.averagePaceSecPerKm)) /km")
-                .watchFont(.number, size: 17)
-                .foregroundStyle(.white)
+            ForEach(columns, id: \.self) { measure in
+                Text("\(display.text(rep.average(of: measure), of: measure)) \(display.unitText(of: measure))")
+                    .watchFont(.number, size: 17)
+                    .foregroundStyle(colour(rep, measure))
+            }
         }
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func zoneMark(_ rep: WatchStepSummary) -> some View {
-        Image(systemName: rep.powerZone == .inTarget ? "checkmark" : "minus")
+        Image(systemName: rep.zone == .inTarget ? "checkmark" : "minus")
             .watchFont(.text(.heavy), size: 10)
-            .foregroundStyle(rep.powerZone == .inTarget ? Tokens.Watch.inTarget : Tokens.Watch.label.opacity(0.5))
+            .foregroundStyle(rep.zone == .inTarget ? Tokens.Watch.inTarget : Tokens.Watch.label.opacity(0.5))
     }
 }
 
@@ -1463,7 +1667,7 @@ private struct RunFailedView: View {
                 Image(systemName: "exclamationmark.circle")
                     .watchFont(.text(.semibold), size: 22)
                     .foregroundStyle(Tokens.Watch.over)
-                Text(WatchFormat.kilometers(session.distance) + " km")
+                Text("\(session.display.distanceText(session.distance)) \(session.display.unit.symbol)")
                     .watchFont(.hero, size: 30)
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -1484,5 +1688,6 @@ private struct RunFailedView: View {
             }
             .padding(.horizontal, 6)
         }
+        .coversClockRow()
     }
 }

@@ -230,6 +230,8 @@ export const RunStepResult = Schema.Struct({
   stepIndex: Schema.Int,
   name: Schema.NonEmptyString,
   kind: StepKind,
+  /** `true` for a lap of a run without a plan. Absent for a step of a plan. See `RecordingStepEvent`. */
+  isLap: Schema.optionalKey(Schema.Boolean),
   startedAtSec: Schema.Int,
   endedAtSec: Schema.Int,
   actualDurationSec: Schema.Int,

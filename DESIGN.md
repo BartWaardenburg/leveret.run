@@ -115,10 +115,15 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - Black ground. Apple Watch shape.
 - Type (Direction 3): the one main number of a screen is a heavy sans with tabular figures, so the digits do not move while they change. The other numbers are a bold sans with tabular figures. The micro labels, such as `LAP PACE` or `REP 4 / 5`, are uppercase monospaced text. The watch uses no serif.
 - Luminous colours on the black ground: sage `#B6D47A` in the target and for the main action, pink heather `#E3A6CF` over the target, amber `#E9B45C` under the target, and warm off-white `#E3D6C1` for labels.
-- One main number per step. The workout strip shows the position in the workout.
-- A step change is a full-screen signal with a haptic pattern.
+- One main number per step: the value of its target, which is power, heart rate or pace. The workout strip shows the position in the workout.
+- The main number never loses a digit, at each case size and text size. The time or the distance left next to it gets smaller first. The label under that number holds its unit, such as `MI LEFT`. A pace has its unit in the target row under it.
+- At a large text size, a live screen lowers the growth of its text until its last row fits the height of the case.
+- A step without a target shows `No target` in the target row.
+- When the storage is full, the pre-run screen, the live screen and the controls page show that the run has no backup.
+- A step change fills the screen for 3 seconds with one short haptic. It shows the name of the new step, its length as the largest number and its target. The bottom line keeps the power, the pace and the heart rate of the step that ended. The Paper board is A3-03, screen 2. The ground is black, so the always-on screen shows the same picture with less light. A touch or the lap button closes the signal and does not end the new step.
+- The controls page shows no step signal. A lap of an open run and the end of the last step show a card over the lower rows for 4 seconds.
 - No illustration during a run.
-- The power target shows in full at each case size and text size, and its numbers never shrink. When space is short, the target bar gets shorter first, then the word `Under`, `In` or `Over` gets smaller, and then the bar goes away. A low battery replaces the bar. When the battery has no space, its text shortens to the percentage, and then the arrow and its colour show the zone without the word.
+- The target of the step shows in full at each case size and text size, and its numbers never shrink. When space is short, the target bar gets shorter first, then the word `Under`, `In` or `Over` gets smaller, and then the bar goes away. A low battery replaces the bar. When the battery has no space, its text shortens to the percentage, and then the arrow and its colour show the zone without the word.
 
 ### Route page
 

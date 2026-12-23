@@ -129,3 +129,25 @@ private func handoff(server: String = "https://leveret.run/api", user: String = 
 @Test func theWatchRefusesACredentialOfAnotherOwner() {
     #expect(WatchPairingPlan.check(handoff(user: "u2"), buildServer: nil, ownerId: "u1", nowMs: now) == .ownerMismatch)
 }
+
+@Test func theWatchRefusesACredentialFromBeforeItsUnpairing() {
+    func check(startedAtMs: Int64?, unpairedAtMs: Int64?) -> WatchCredentialResult.Outcome? {
+        var credential = handoff()
+        credential.startedAtMs = startedAtMs
+        return WatchPairingPlan.check(credential, buildServer: nil, ownerId: nil, unpairedAtMs: unpairedAtMs, nowMs: now)
+    }
+    #expect(check(startedAtMs: now - 2000, unpairedAtMs: now - 1000) == .unpaired)
+    #expect(check(startedAtMs: now - 1000, unpairedAtMs: now - 1000) == .unpaired)
+    // The runner started this pairing after the unpairing.
+    #expect(check(startedAtMs: now - 500, unpairedAtMs: now - 1000) == nil)
+    #expect(check(startedAtMs: now - 2000, unpairedAtMs: nil) == nil)
+    // An older phone does not send the start.
+    #expect(check(startedAtMs: nil, unpairedAtMs: now - 1000) == nil)
+}
+
+@Test func anEndedSessionKeepsTheAccountOfTheRecordings() {
+    #expect(StoredWatchPairing(hasToken: true, owner: "a") == .paired(owner: "a"))
+    #expect(StoredWatchPairing(hasToken: false, owner: "a") == .sessionEnded(owner: "a"))
+    #expect(StoredWatchPairing(hasToken: true, owner: nil) == .unpaired)
+    #expect(StoredWatchPairing(hasToken: false, owner: "") == .unpaired)
+}

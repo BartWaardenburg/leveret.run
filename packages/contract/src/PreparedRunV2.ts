@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { UnreadableIds } from "./Lists.ts";
 import { PreparedStep } from "./PreparedRun.ts";
 import { PowerSource } from "./Recording.ts";
+import { DistanceUnit, PowerDisplay } from "./Settings.ts";
 import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
 import { EntityId, IsoDate } from "./Workouts.ts";
@@ -28,6 +29,7 @@ export const OPEN_DOCUMENT_SCHEMAS: ReadonlySet<string> = new Set([
   "PreparedRunSet",
   "PreparedRunV2",
   "WatchRoute",
+  "WatchDisplaySettings",
 ]);
 
 /** The first 16 hexadecimal characters of the SHA-256 of the watch line. */
@@ -42,6 +44,11 @@ export const PreparedRunV2 = Schema.Struct({
   date: IsoDate,
   family: Schema.optionalKey(WorkoutFamily),
   steps: Schema.Array(PreparedStep),
+  /**
+   * `true` when the workout has targets in percent of critical power and the
+   * runner has no critical power. These steps then come without a target.
+   */
+  powerTargetsOff: Schema.optionalKey(Schema.Boolean),
   /** The route of the run. Absent without a route. */
   routeId: Schema.optionalKey(EntityId),
   /** The hash of the route file that the watch needs for this run. Present together with `routeId`. */
@@ -66,6 +73,16 @@ export const WatchRoute = Schema.Struct({
 
 export type WatchRoute = typeof WatchRoute.Type;
 
+/** The account settings that change the numbers on the watch. */
+export const WatchDisplaySettings = Schema.Struct({
+  /** The `changeSeq` of the settings. The phone also sends the settings, and the higher number wins. */
+  changeSeq: Schema.Int,
+  distanceUnit: DistanceUnit,
+  powerDisplay: PowerDisplay,
+}).annotate({ identifier: "WatchDisplaySettings" });
+
+export type WatchDisplaySettings = typeof WatchDisplaySettings.Type;
+
 /** The answer of `GET /prepared-runs`. */
 export const PreparedRunSet = Schema.Struct({
   version: Schema.Literal(PREPARED_RUN_SET_VERSION).check(Schema.isInt()),
@@ -80,6 +97,13 @@ export const PreparedRunSet = Schema.Struct({
    * settings, so the watch never compares a source with older targets.
    */
   cpSource: Schema.optionalKey(PowerSource),
+  /** Absent in an answer of an older server. */
+  display: Schema.optionalKey(WatchDisplaySettings),
+  /**
+   * The goal time of the goal race when that race is a half marathon of today
+   * or later. Absent without such a goal.
+   */
+  halfMarathonGoalSec: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   runs: Schema.Array(PreparedRunV2),
   /** Each route that a run of `runs` names, one time. */
   routes: Schema.Array(WatchRoute),

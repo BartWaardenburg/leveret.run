@@ -261,6 +261,10 @@ export const runTitle = (
   return parts === null ? capitalised(family) : `${dayPart(parts.hour)} ${family}`;
 };
 
+/** `true` for a work step of a plan. A lap of a run without a plan has the kind `work`, and it is no rep. */
+export const isRep = (step: Pick<RunStepResult, "kind" | "isLap">): boolean =>
+  step.kind === "work" && step.isLap !== true;
+
 /** The planned extent of a step as words: `4 min`, `4:30`, `1 km` or `400 m`. */
 const extentText = (
   step: Pick<RunStepResult, "plannedDurationSec" | "plannedDistanceM" | "actualDurationSec">,
@@ -289,7 +293,7 @@ const sharedExtent = (steps: ReadonlyArray<RunStepResult>): string | null => {
 export const structureText = (steps: ReadonlyArray<RunStepResult>): string | null => {
   const ofKind = (kind: RunStepResult["kind"]): ReadonlyArray<RunStepResult> =>
     Arr.filter(steps, (step) => step.kind === kind);
-  const work = ofKind("work");
+  const work = Arr.filter(steps, isRep);
   const recovery = ofKind("recovery");
   const workExtent = sharedExtent(work);
   const recoveryExtent = sharedExtent(recovery);

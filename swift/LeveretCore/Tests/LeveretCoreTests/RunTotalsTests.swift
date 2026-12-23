@@ -43,12 +43,33 @@ private let steps = [
     #expect(abs(share - 2.0 / 3.0) < 1e-12)
 
     let rep = try #require(finished.steps.first { $0.kind == .work })
-    #expect(rep.powerZone == .inTarget)
+    #expect(rep.zone == .inTarget)
     let repPace = try #require(rep.averagePaceSecPerKm)
     #expect(abs(repPace - 200) < 1e-9)
 }
 
-@Test func aRunWithoutAPowerTargetHasNoInTargetShare() throws {
+@Test func theTotalsCountEachTargetInItsOwnMeasure() throws {
+    var recorder = WatchRunRecorder(identity: identity, steps: [
+        PreparedStep(name: "HR", kind: .work, end: .time(seconds: 4), target: .heartRate(minBeatsPerMinute: 140, maxBeatsPerMinute: 150)),
+        PreparedStep(name: "Pace", kind: .work, end: .time(seconds: 4), target: .pace(minSecondsPerKilometer: 240, maxSecondsPerKilometer: 260)),
+        PreparedStep(name: "Out", kind: .coolDown, end: .button, target: .none),
+    ])
+    let heartRates: [Double?] = [139, 145, nil, 150]
+    let speeds: [Double?] = [4, 5, 0, 4]
+    for second in 0..<9 {
+        recorder.record(WatchRunSample(
+            elapsedSec: Double(second), distanceM: Double(second) * 4, powerW: 400,
+            heartRateBpm: second < 4 ? heartRates[second] : 145, speedMps: (4..<8).contains(second) ? speeds[second - 4] : 4
+        ))
+    }
+    let finished = try recorder.finish()
+    // Heart rate: 2 of 3 readings in the target. Pace: 2 of 3, because a speed of zero has no pace.
+    #expect(RunTotals.of(finished.recording).inTargetShare == 4.0 / 6.0)
+    #expect(finished.steps.map(\.zone) == [.inTarget, .inTarget, .none])
+    #expect(finished.steps[0].measuredAverage == finished.steps[0].actualAvgHrBpm)
+}
+
+@Test func aRunWithoutATargetHasNoInTargetShare() throws {
     var recorder = WatchRunRecorder(identity: identity, steps: [])
     recorder.record(WatchRunSample(elapsedSec: 0, distanceM: 0, powerW: 250))
     recorder.record(WatchRunSample(elapsedSec: 1, distanceM: 3, powerW: 260))
@@ -67,6 +88,6 @@ private let steps = [
     (Double?.some(.nan), TargetZoneStatus.none),
 ])
 func theLivePowerZoneUsesTheBoundsOfThePowerTarget(power: Double?, expected: TargetZoneStatus) {
-    #expect(PreparedStepTarget.power(minWatts: 280, maxWatts: 300).powerZone(power) == expected)
-    #expect(PreparedStepTarget.heartRate(minBeatsPerMinute: 140, maxBeatsPerMinute: 150).powerZone(power) == .none)
+    #expect(PreparedStepTarget.power(minWatts: 280, maxWatts: 300).zone(of: power) == expected)
+    #expect(PreparedStepTarget.none.zone(of: power) == .none)
 }

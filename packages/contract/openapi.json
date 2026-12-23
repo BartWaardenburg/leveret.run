@@ -6576,6 +6576,9 @@
           "kind": {
             "$ref": "#/components/schemas/StepKind"
           },
+          "isLap": {
+            "type": "boolean"
+          },
           "startedAtSec": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -10749,6 +10752,14 @@
           "cpSource": {
             "$ref": "#/components/schemas/PowerSource"
           },
+          "display": {
+            "$ref": "#/components/schemas/WatchDisplaySettings"
+          },
+          "halfMarathonGoalSec": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
           "runs": {
             "type": "array",
             "items": {
@@ -10834,6 +10845,9 @@
               "$ref": "#/components/schemas/PreparedStep"
             }
           },
+          "powerTargetsOff": {
+            "type": "boolean"
+          },
           "routeId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
@@ -10855,6 +10869,27 @@
           "name",
           "date",
           "steps"
+        ]
+      },
+      "WatchDisplaySettings": {
+        "type": "object",
+        "properties": {
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "distanceUnit": {
+            "$ref": "#/components/schemas/DistanceUnit"
+          },
+          "powerDisplay": {
+            "$ref": "#/components/schemas/PowerDisplay"
+          }
+        },
+        "required": [
+          "changeSeq",
+          "distanceUnit",
+          "powerDisplay"
         ]
       },
       "RunDetailDocument": {

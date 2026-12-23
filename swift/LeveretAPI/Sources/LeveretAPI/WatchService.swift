@@ -44,6 +44,8 @@ public enum WatchServiceError: Error, Hashable, Sendable {
     case unauthorized
     /// The server allows no more requests for now.
     case rateLimited
+    /// The watch stopped the request. This says nothing about the server or the network.
+    case cancelled
     /// The server or the network failed.
     case unavailable(String)
 }
@@ -185,6 +187,7 @@ public struct WatchService: Sendable {
 
     /// Maps a thrown client error to a service error. A response with an unexpected body still gives its status.
     private static func classify(_ error: any Error) -> WatchServiceError {
+        if isCancellation(error) { return .cancelled }
         switch status(of: error) {
         case 401:
             return .unauthorized
@@ -193,6 +196,12 @@ public struct WatchService: Sendable {
         default:
             return .unavailable(error.localizedDescription)
         }
+    }
+
+    /// `true` when the caller stopped the request: its task or the URL task was cancelled.
+    private static func isCancellation(_ error: any Error) -> Bool {
+        let cause = (error as? ClientError)?.underlyingError ?? error
+        return cause is CancellationError || (cause as? URLError)?.code == .cancelled
     }
 
     private static func status(of error: any Error) -> Int? {

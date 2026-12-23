@@ -482,7 +482,7 @@ const OPTIONAL_VALUES = [
      shoe_id = (SELECT id FROM shoes), scheduled_run_id = 's', time_zone = 'UTC',
      weather_json = '{"tempC":4,"apparentTempC":1,"humidity":0.8,"windKph":9,"condition":"Clear","fetchedAt":1}'
    WHERE id = 'run-1'`,
-  `UPDATE run_step_results SET average_power_w = 250, average_heart_rate_bpm = 150,
+  `UPDATE run_step_results SET is_lap = 1, average_power_w = 250, average_heart_rate_bpm = 150,
      average_speed_mps = 3, planned_duration_sec = 30, planned_distance_m = 90,
      planned_min_power_w = 240, planned_max_power_w = 260, in_target_pct = 90`,
   "UPDATE best_efforts SET avg_power = 270, avg_hr = 160",
@@ -834,6 +834,7 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     step_index: "runs.stepResults.stepIndex",
     name: "runs.stepResults.name",
     kind: "runs.stepResults.kind",
+    is_lap: "runs.stepResults.isLap",
     started_at_sec: "runs.stepResults.startedAtSec",
     ended_at_sec: "runs.stepResults.endedAtSec",
     actual_duration_sec: "runs.stepResults.actualDurationSec",

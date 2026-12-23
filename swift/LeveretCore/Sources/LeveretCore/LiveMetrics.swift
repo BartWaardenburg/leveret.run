@@ -1,16 +1,16 @@
 import Foundation
 
-/// The rolling average of the power readings over a ``PowerSmoothingWindow``.
+/// The rolling average of the readings of one sensor over a ``PowerSmoothingWindow``, for example the power.
 ///
 /// The average works on whole seconds of moving time. A second without a reading does not count,
 /// so a short drop of the pod does not pull the average to zero. A window without a reading gives `nil`.
-public struct RollingPowerAverage: Hashable, Sendable {
+public struct RollingAverage: Hashable, Sendable {
     public let window: PowerSmoothingWindow
     private var readings: [Reading] = []
 
     private struct Reading: Hashable, Sendable {
         let second: Int
-        let watts: Double
+        let value: Double
     }
 
     public init(window: PowerSmoothingWindow) {
@@ -21,10 +21,10 @@ public struct RollingPowerAverage: Hashable, Sendable {
     ///
     /// The average ignores a reading that is not finite or negative, and a second that is not later than the last second.
     @discardableResult
-    public mutating func add(second: Int, watts: Double?) -> Double? {
+    public mutating func add(second: Int, value: Double?) -> Double? {
         if let last = readings.last, second <= last.second { return average(at: last.second) }
-        if let watts, watts.isFinite, watts >= 0 {
-            readings.append(Reading(second: second, watts: watts))
+        if let value, value.isFinite, value >= 0 {
+            readings.append(Reading(second: second, value: value))
         }
         let oldest = second - window.seconds + 1
         readings.removeAll { $0.second < oldest }
@@ -36,7 +36,7 @@ public struct RollingPowerAverage: Hashable, Sendable {
         let oldest = second - window.seconds + 1
         let inWindow = readings.filter { $0.second >= oldest && $0.second <= second }
         guard !inWindow.isEmpty else { return nil }
-        return inWindow.reduce(0) { $0 + $1.watts } / Double(inWindow.count)
+        return inWindow.reduce(0) { $0 + $1.value } / Double(inWindow.count)
     }
 }
 
@@ -124,33 +124,33 @@ public struct AutoPauseDetector: Hashable, Sendable {
     }
 }
 
-/// One closed kilometer of a run.
-public struct KilometerSplit: Hashable, Sendable {
-    /// The number of the kilometer, from 1.
-    public let kilometer: Int
-    /// The moving seconds of the kilometer.
+/// One closed split of a run: a kilometer, or a mile for a runner who uses miles.
+public struct DistanceSplit: Hashable, Sendable {
+    /// The number of the split, from 1.
+    public let number: Int
+    /// The moving seconds of the split.
     public let durationSec: Double
-    /// The average power of the samples in the kilometer, or `nil` without a reading.
+    /// The average power of the samples in the split, or `nil` without a reading.
     public let averagePowerW: Double?
 
-    public init(kilometer: Int, durationSec: Double, averagePowerW: Double?) {
-        self.kilometer = kilometer
+    public init(number: Int, durationSec: Double, averagePowerW: Double?) {
+        self.number = number
         self.durationSec = durationSec
         self.averagePowerW = averagePowerW
     }
 }
 
-/// Closes a ``KilometerSplit`` each time the distance passes a whole kilometer.
+/// Closes a ``DistanceSplit`` each time the distance passes a whole kilometer, or a whole mile.
 ///
 /// The splitter puts the time of the crossing on a straight line between the two samples around it.
-/// The pace of a split is its duration, in seconds per kilometer.
-public struct KilometerSplitter: Hashable, Sendable {
-    /// The length of one split in meters.
-    public static let splitMeters = 1000.0
+/// The pace of a split is its duration, in seconds per unit.
+public struct DistanceSplitter: Hashable, Sendable {
+    /// The unit of one split.
+    public let unit: DistanceUnitChoice
     /// The open split needs this distance before it gives a lap pace.
     public static let minimumLapMeters = 50.0
 
-    public private(set) var splits: [KilometerSplit] = []
+    public private(set) var splits: [DistanceSplit] = []
     private var splitStartSec: Double = 0
     private var splitStartDistanceM: Double = 0
     private var lastElapsedSec: Double?
@@ -161,11 +161,13 @@ public struct KilometerSplitter: Hashable, Sendable {
     /// Creates a splitter for a run from its start.
     ///
     /// A run that continues after an interruption replays its samples first, so each split has
-    /// the moving time of the full kilometer. ``RunJournal/resume(_:)`` does that replay.
-    public init() {}
+    /// its full moving time. ``RunJournal/resume(_:unit:)`` does that replay.
+    public init(unit: DistanceUnitChoice = .km) {
+        self.unit = unit
+    }
 
-    /// The last closed split, or `nil` before the first kilometer.
-    public var lastSplit: KilometerSplit? { splits.last }
+    /// The last closed split, or `nil` before the first one.
+    public var lastSplit: DistanceSplit? { splits.last }
 
     /// Adds one sample of moving time and distance.
     public mutating func record(elapsedSec: Double, distanceM: Double, powerW: Double?) {
@@ -178,12 +180,12 @@ public struct KilometerSplitter: Hashable, Sendable {
             powerSum += powerW
             powerCount += 1
         }
-        var nextMark = Double(splits.count + 1) * Self.splitMeters
+        var nextMark = Double(splits.count + 1) * unit.meters
         while distance >= nextMark {
             let share = distance > previousDistance ? (nextMark - previousDistance) / (distance - previousDistance) : 1
             let crossing = previousElapsed + (elapsedSec - previousElapsed) * min(max(share, 0), 1)
-            splits.append(KilometerSplit(
-                kilometer: splits.count + 1,
+            splits.append(DistanceSplit(
+                number: splits.count + 1,
                 durationSec: crossing - splitStartSec,
                 averagePowerW: powerCount > 0 ? powerSum / Double(powerCount) : nil
             ))
@@ -191,7 +193,7 @@ public struct KilometerSplitter: Hashable, Sendable {
             splitStartDistanceM = nextMark
             powerSum = 0
             powerCount = 0
-            nextMark = Double(splits.count + 1) * Self.splitMeters
+            nextMark = Double(splits.count + 1) * unit.meters
         }
         lastElapsedSec = elapsedSec
         lastDistanceM = distance

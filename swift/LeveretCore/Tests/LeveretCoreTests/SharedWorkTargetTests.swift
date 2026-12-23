@@ -1,3 +1,4 @@
+import Foundation
 import LeveretCore
 import Testing
 
@@ -38,4 +39,16 @@ private func step(_ index: Int, _ kind: PreparedStepKind, low: Double? = nil, hi
     // Limits in the wrong order are no target.
     (heart.plannedMinHeartRateBpm, heart.plannedMaxHeartRateBpm) = (160, 150)
     #expect(heart.target == nil)
+}
+
+/// A lap of a run without a plan is no rep, so a review keeps it out of the rep numbers.
+@Test func aLapIsNoRep() throws {
+    let json = """
+    [{"stepIndex":0,"name":"Lap 1","kind":"work","isLap":true,"startedAtSec":0,"endedAtSec":60,"actualDurationSec":60,"actualDistanceM":200,"inTargetPct":50},
+     {"stepIndex":1,"name":"Rep 1","kind":"work","startedAtSec":60,"endedAtSec":120,"actualDurationSec":60,"actualDistanceM":200,"inTargetPct":100},
+     {"stepIndex":2,"name":"Easy","kind":"recovery","startedAtSec":120,"endedAtSec":180,"actualDurationSec":60,"actualDistanceM":100}]
+    """
+    let steps = try JSONDecoder().decode([RunStepResult].self, from: Data(json.utf8))
+    #expect(steps.map(\.isRep) == [false, true, false])
+    #expect(RunStepResult.inTargetShare(steps) == 1)
 }

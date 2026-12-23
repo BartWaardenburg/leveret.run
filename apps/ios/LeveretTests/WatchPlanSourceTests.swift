@@ -35,11 +35,11 @@ import Testing
 
             // The same file gives the same answer after a restart of the watch app.
             let restarted = try #require(WatchPreparedRunFiles.runs(WatchPlanLibrary(folder: folder).held()).first)
-            #expect(restarted == pod && restarted.targetCheck(recording: .watch).droppedScale == .pod)
+            #expect(restarted == pod && restarted.targetCheck(recording: .watch).reason == .scale(.pod))
 
             let watch = try await accept(context(cpSource: "watch", generatedAt: 2000, watts: 270), at: 2000, in: library)
             #expect(watch.targetCheck(recording: .watch).steps == watch.steps)
-            #expect(watch.targetCheck(recording: .pod).droppedScale == .watch)
+            #expect(watch.targetCheck(recording: .pod).reason == .scale(.watch))
         }
     }
 
@@ -51,6 +51,40 @@ import Testing
             for recording in [RecordingPowerSource.pod, .watch] {
                 #expect(plan.targetCheck(recording: recording).steps == plan.steps && plan.targetCheck(recording: recording).warning == nil)
             }
+        }
+    }
+
+    /// The live title counts the work steps. A name that has a number already keeps it.
+    @Test func aWorkStepShowsItsPlace() async throws {
+        let step = { (name: String, kind: String) in
+            #"{"name":"\#(name)","kind":"\#(kind)","end":{"type":"time","seconds":60},"target":{"type":"none"}}"#
+        }
+        let steps = [("Easy", "warmUp"), ("Rep", "work"), ("Float", "recovery"), ("Rep", "work"), ("Hill 3", "work")]
+        let json = Data(#"""
+        {"version":2,"generatedAt":1000,"today":"2026-12-23","routes":[],"runs":[
+          {"id":"sr.a.1","scheduledRunId":"a","name":"Reps","date":"2999-01-01","steps":[\#(steps.map(step).joined(separator: ","))]}
+        ]}
+        """#.utf8)
+        try await withLibrary { library, _ in
+            let plan = try await accept(json, at: 1000, in: library)
+            #expect(plan.steps.indices.map(plan.stepTitle) == ["Easy", "Rep 1 / 3", "Float", "Rep 2 / 3", "Hill 3"])
+            #expect(plan.stepTitle(9) == "Reps")
+        }
+    }
+
+    /// A runner without a critical power still gets the steps, and the watch tells why the targets are gone.
+    @Test func aRunWithoutACriticalPowerKeepsItsStepsOnTheWatch() async throws {
+        let json = Data(#"""
+        {"version":2,"generatedAt":1000,"today":"2026-12-23","routes":[],"runs":[
+          {"id":"sr.a.1","scheduledRunId":"a","name":"Reps","date":"2999-01-01","powerTargetsOff":true,"steps":[
+            {"name":"Rep","kind":"work","end":{"type":"time","seconds":60},"target":{"type":"none"}}
+          ]}
+        ]}
+        """#.utf8)
+        try await withLibrary { library, _ in
+            let plan = try await accept(json, at: 1000, in: library)
+            #expect(plan.steps.map(\.end) == [.time(seconds: 60)])
+            #expect(plan.targetCheck(recording: .pod).warning == "Power targets off: no CP")
         }
     }
 }

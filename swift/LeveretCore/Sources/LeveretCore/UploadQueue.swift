@@ -57,6 +57,7 @@ public struct UploadQueue: Sendable {
 
     /// The file extension of a recording in the queue.
     static let dataExtension = "lvrr"
+    static let journalDirectoryName = "journal"
     private static let entryExtension = "json"
     private static let maxRunIdLength = 128
 
@@ -68,7 +69,7 @@ public struct UploadQueue: Sendable {
     /// The directory of the ``RunJournal`` files of the runs of this queue. ``RunJournal/recover(in:into:)``
     /// turns them into entries of this queue.
     public var journalDirectory: URL {
-        directory.appendingPathComponent("journal", isDirectory: true)
+        directory.appendingPathComponent(Self.journalDirectoryName, isDirectory: true)
     }
 
     /// The directory of the relay ledger of this queue. The queue reads only the files directly in
@@ -81,17 +82,16 @@ public struct UploadQueue: Sendable {
     public static func forOwner(_ owner: String, root: URL) throws(UploadQueueError) -> UploadQueue {
         guard !owner.isEmpty else { throw .invalidOwner }
         let name = "owner-\(SHA256.hex(Data(owner.utf8)))"
-        return try UploadQueue(directory: root.appendingPathComponent(name, isDirectory: true))
+        return UploadQueue(directory: root.appendingPathComponent(name, isDirectory: true))
     }
 
-    /// Opens the queue in `directory`, and creates the directory when it does not exist.
-    public init(directory: URL) throws(UploadQueueError) {
+    /// Opens the queue in `directory`, and creates the directory when the disk allows it.
+    ///
+    /// ``enqueue(runId:sha256:recording:)`` creates a directory that is not there yet. So a full disk never refuses the
+    /// queue itself, and a run can keep its recording until the disk has space.
+    public init(directory: URL) {
         self.directory = directory
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            throw .storage(operation: "createDirectory", message: error.localizedDescription)
-        }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
     /// Adds a recording to the queue and returns its entry.
@@ -104,6 +104,11 @@ public struct UploadQueue: Sendable {
         let actual = SHA256.hex(recording)
         guard actual == sha256 else {
             throw .hashMismatch(declared: sha256, actual: actual)
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            throw .storage(operation: "createDirectory", message: error.localizedDescription)
         }
         let queued = try pending()
         switch load(runId: runId) {
@@ -267,7 +272,9 @@ public struct UploadQueue: Sendable {
         }
     }
 
+    /// The names of the files in ``directory``. A queue without its directory is empty.
     private func listNames() throws(UploadQueueError) -> [String] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
         do {
             return try FileManager.default.contentsOfDirectory(atPath: directory.path)
         } catch {

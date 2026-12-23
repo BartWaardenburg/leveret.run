@@ -34,13 +34,25 @@ struct SettingsView: View {
                 SettingsRow(title: "Watch", value: watchValue)
             }
         }
+        .coversClockRow()
         .navigationTitle("Settings")
         .tint(Tokens.Watch.inTarget)
     }
 
     private var watchValue: String {
         if ProcessInfo.processInfo.isLowPowerModeEnabled { return "Low Power" }
-        return model.isPaired ? "Paired" : "Not paired"
+        return model.accountText
+    }
+}
+
+extension WatchModel {
+    /// The pairing for a settings row.
+    var accountText: String {
+        switch pairing {
+        case .paired: return "Paired"
+        case .sessionEnded: return "Signed out"
+        default: return "Not paired"
+        }
     }
 }
 
@@ -178,6 +190,11 @@ private struct RunSettingsView: View {
                 } label: {
                     SettingsRow(title: "Water lock", value: store.settings.waterLockAtStart ? "On at start" : "Off")
                 }
+                Button {
+                    store.settings.targetAlerts.toggle()
+                } label: {
+                    SettingsRow(title: "Target alerts", value: store.settings.targetAlerts ? "On" : "Off")
+                }
                 NavigationLink {
                     RaceGoalView(store: store)
                 } label: {
@@ -185,6 +202,7 @@ private struct RunSettingsView: View {
                 }
             }
         }
+        .coversClockRow()
         .navigationTitle("Run")
         .tint(Tokens.Watch.inTarget)
     }
@@ -207,7 +225,7 @@ private struct RunSettingsView: View {
 
     /// The goal time, and the power cap on a second line when the goal has one.
     private var raceText: String {
-        let goal = WatchFormat.clock(store.race.goalSec)
+        let goal = store.race.choice.goalSec.map(WatchFormat.clock) ?? "No goal"
         guard let cap = store.race.powerCapW else { return goal }
         return "\(goal)\n≤\(Int(cap.rounded())) W"
     }
@@ -217,10 +235,11 @@ private struct RunSettingsView: View {
 private struct WatchStatusView: View {
     let model: WatchModel
     @State private var battery = WatchBatteryStatus(level: -1, lowPowerMode: false)
+    @State private var asksUnpair = false
 
     var body: some View {
         List {
-            SettingsRow(title: "Account", value: model.isPaired ? "Paired" : "Not paired")
+            SettingsRow(title: "Account", value: model.accountText)
             SettingsRow(title: "Battery", value: battery.percent.map { "\($0)%" } ?? "--")
             SettingsRow(
                 title: "Low Power",
@@ -232,7 +251,22 @@ private struct WatchStatusView: View {
             } label: {
                 SettingsRow(title: "Pod test", value: "Diagnostics")
             }
+            if model.isPaired {
+                Button { asksUnpair = true } label: {
+                    Text("Unpair")
+                        .watchFont(.text(.semibold), size: 17)
+                        .foregroundStyle(Tokens.Watch.over)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget, alignment: .leading)
+                }
+            }
         }
+        .alert("Unpair this watch?", isPresented: $asksUnpair) {
+            Button("Unpair", role: .destructive) { model.unpair() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let text = model.uploadSummary.unpairText { Text(text) }
+        }
+        .coversClockRow()
         .navigationTitle("Watch")
         .onAppear {
             let device = WKInterfaceDevice.current()
@@ -249,16 +283,24 @@ private struct WatchStatusView: View {
 }
 
 /// Sets the half marathon goal time with the Digital Crown in steps of 1 minute, and the power cap in steps of 5 W.
-private struct RaceGoalView: View {
+///
+/// Without a goal it shows no time. The first step sets one.
+struct RaceGoalView: View {
     let store: WatchSettingsStore
-    @State private var goalMinutes = 105.0
-    @State private var capWatts = 0.0
+    @State private var goalMinutes: Double
+    @State private var capWatts: Double
+
+    init(store: WatchSettingsStore) {
+        self.store = store
+        _goalMinutes = State(initialValue: ((store.race.choice.goalSec ?? RaceSettings.firstGoalSec) / 60).rounded())
+        _capWatts = State(initialValue: store.race.powerCapW ?? 0)
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsLabel("Goal time")
-                Text(WatchFormat.clock(goalMinutes * 60))
+                Text(store.race.choice.goalSec.map(WatchFormat.clock) ?? "No goal")
                     .watchFont(.hero, size: 38)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -274,7 +316,7 @@ private struct RaceGoalView: View {
                         isHapticFeedbackEnabled: true
                     )
                 StepButtons(
-                    lower: ("-1 min", { goalMinutes = max(goalMinutes - 1, RaceSettings.goalRange.lowerBound / 60) }),
+                    lower: ("−1 min", { goalMinutes = max(goalMinutes - 1, RaceSettings.goalRange.lowerBound / 60) }),
                     raise: ("+1 min", { goalMinutes = min(goalMinutes + 1, RaceSettings.goalRange.upperBound / 60) })
                 )
                 SettingsLabel("Power cap")
@@ -293,12 +335,11 @@ private struct RaceGoalView: View {
             }
             .padding(.horizontal, 4)
         }
-        .onAppear {
-            goalMinutes = (store.race.goalSec / 60).rounded()
-            capWatts = store.race.powerCapW ?? 0
-        }
+        .coversClockRow()
         .onChange(of: goalMinutes) { _, minutes in
-            store.race.goalSec = min(max(minutes.rounded() * 60, RaceSettings.goalRange.lowerBound), RaceSettings.goalRange.upperBound)
+            store.race.choice.choose(
+                min(max(minutes.rounded() * 60, RaceSettings.goalRange.lowerBound), RaceSettings.goalRange.upperBound)
+            )
         }
         .onChange(of: capWatts) { _, watts in
             store.race.powerCapW = watts > 0 ? watts : nil

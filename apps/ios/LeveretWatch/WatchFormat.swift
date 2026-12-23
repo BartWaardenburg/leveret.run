@@ -1,7 +1,7 @@
 import Foundation
 import LeveretCore
 
-/// The number formats of the watch screens.
+/// The number formats of the watch screens that do not follow the settings of the account. See `WatchDisplay` for the others.
 enum WatchFormat {
     /// An elapsed time, rounded down to the second, such as `4:05` or `1:24:42`.
     static func clock(_ seconds: Double) -> String {
@@ -13,29 +13,11 @@ enum WatchFormat {
         format(max(WatchNumber.whole(seconds.rounded(.up)) ?? 0, 0))
     }
 
-    /// A time difference with its sign, such as `-0:18` or `+1:05`.
+    /// A time difference with its sign, such as `-0:18` or `+1:05`, and `0:00` without a difference.
     static func signedClock(_ seconds: Double) -> String {
         let rounded = WatchNumber.whole(seconds) ?? 0
-        return (rounded < 0 ? "\u{2212}" : "+") + format(abs(rounded))
-    }
-
-    /// A pace in minutes and seconds per kilometer, or `--:--` without a pace.
-    static func pace(_ secondsPerKilometer: Double?) -> String {
-        guard let secondsPerKilometer, secondsPerKilometer > 0, secondsPerKilometer < 3600,
-              let seconds = WatchNumber.whole(secondsPerKilometer)
-        else { return "--:--" }
-        return format(seconds)
-    }
-
-    /// The pace of a speed in meters per second, or `--:--` without a useful speed.
-    static func pace(speed: Double?) -> String {
-        guard let speed, speed > 0.5 else { return "--:--" }
-        return pace(1000 / speed)
-    }
-
-    /// A distance in kilometers with `decimals` decimals.
-    static func kilometers(_ meters: Double, decimals: Int = 2) -> String {
-        String(format: "%.\(decimals)f", max(meters, 0) / 1000)
+        let sign = rounded == 0 ? "" : (rounded < 0 ? "\u{2212}" : "+")
+        return sign + format(abs(rounded))
     }
 
     /// A whole number, or `--` without a value.

@@ -143,6 +143,8 @@ public struct WatchCredentialResult: Codable, Hashable, Sendable {
         case ownerMismatch
         /// The credential expired before it arrived.
         case expired
+        /// The runner unpaired the watch after the start of the pairing.
+        case unpaired
         /// The Keychain of the watch refused the credential.
         case keychainFailed
 
@@ -153,6 +155,7 @@ public struct WatchCredentialResult: Codable, Hashable, Sendable {
             case .serverMismatch: "The watch uses another server."
             case .ownerMismatch: "The watch is paired with another account."
             case .expired: "The pairing expired before it reached the watch."
+            case .unpaired: "Unpaired on Apple Watch"
             case .keychainFailed: "The watch could not store the pairing."
             }
         }

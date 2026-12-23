@@ -9,6 +9,7 @@ struct RootView: View {
     @State private var settings = WatchSettingsStore()
     @State private var run: RunSession?
     @State private var phoneLink = WatchPhoneLink()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -16,10 +17,11 @@ struct RootView: View {
                 ActiveRunView(session: run) { self.run = nil }
             } else {
                 switch model.pairing {
-                case .paired:
+                case .paired, .sessionEnded:
                     if let offered = model.offeredRun {
                         InterruptedRunView(
                             run: offered,
+                            display: settings.display,
                             queuedCount: model.uploads.count,
                             saveFailed: model.interruptedSaveFailed,
                             resume: resumeInterrupted,
@@ -36,7 +38,15 @@ struct RootView: View {
             }
         }
         .background(Tokens.Watch.ground)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            guard phase == .active else { return }
+            model.refreshAtFront(runOnScreen: run?.isOver == false)
+        }
         .onAppear {
+            // Before the first command, so the recovery never finds the session of a new run.
+            if !model.hasInterruptedRun {
+                Task { await WorkoutRecovery.endUnusedSession { run == nil } }
+            }
             RunCommandRouter.shared.connect { handle($0) }
             phoneLink.start(model: model, settings: settings)
         }
@@ -48,7 +58,7 @@ struct RootView: View {
 
     private func makeSession(_ plan: RunPlan) -> RunSession {
         RunSession(
-            plan: plan, model: model, settings: settings.settings, race: settings.race.goal
+            plan: plan, model: model, store: settings
         )
     }
 
@@ -62,8 +72,7 @@ struct RootView: View {
             let session = try RunSession(
                 resuming: interrupted,
                 model: model,
-                settings: settings.settings,
-                race: settings.race.goal
+                store: settings
             )
             model.clearInterrupted()
             run = session
@@ -84,28 +93,34 @@ struct RootView: View {
 
     /// Acts on a command of the Action button or the side buttons.
     ///
-    /// Without a run, a start command starts a run of its style at once. On the pre-run screen it
-    /// starts the armed run. During a run it is the primary action of the run. An interrupted run
-    /// waits for the choice of the runner, so a command does nothing then.
+    /// Without a run, a start command starts a run of its style at once. On the pre-run screen each press
+    /// starts the armed run: the system sees the prepared session as a workout, so it sends the next action there.
+    /// During a run a press is the primary action of the run. An interrupted run waits for the choice of the
+    /// runner, so a command does nothing then.
     private func handle(_ command: RunCommand) {
         switch command {
         case let .start(style):
-            if let run {
-                switch run.phase {
-                case .ready: Task { await run.start() }
-                case .running: run.primaryAction()
-                default: break
-                }
-                return
-            }
-            guard model.pairing == .paired, model.offeredRun == nil else { return }
+            guard run == nil else { return press() }
+            guard model.canRecord, model.offeredRun == nil else { return }
             let session = makeSession(plan(for: style))
             run = session
             Task { await session.start() }
+        case .primaryAction:
+            press()
         case .pause:
             run?.pause()
         case .resume:
             run?.resume()
+        }
+    }
+
+    /// Starts the armed run, or does the primary action of the run in progress.
+    private func press() {
+        guard let run else { return }
+        switch run.phase {
+        case .ready: Task { await run.start() }
+        case .running: run.primaryAction()
+        default: break
         }
     }
 
@@ -261,10 +276,15 @@ struct WatchButtonStyle: ButtonStyle {
 /// A ring fills during the hold. A release before the end resets the ring. Use it for an action that
 /// cannot be undone, so a tap in motion never starts it. VoiceOver offers the action directly.
 struct HoldToConfirmButton: View {
-    static let holdSeconds = 2.0
+    /// The hold that ends a run. The recording stays.
+    static let finishSeconds = 1.0
+    /// The hold that deletes a run.
+    static let discardSeconds = 2.0
 
     let title: String
+    let holdSeconds: Double
     let fill: Color
+    var ink = Color.white
     let accessibilityHint: String
     let action: () -> Void
     @State private var progress = 0.0
@@ -273,16 +293,16 @@ struct HoldToConfirmButton: View {
     var body: some View {
         layout {
             ZStack {
-                Circle().stroke(Color.white.opacity(0.3), lineWidth: 3)
+                Circle().stroke(ink.opacity(0.3), lineWidth: 3)
                 Circle().trim(from: 0, to: progress)
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 24, height: 24)
             // The title wraps to as many lines as the text size needs, so no word of the action drops.
             Text(title)
                 .watchFont(.text(.bold), size: 16)
-                .foregroundStyle(.white)
+                .foregroundStyle(ink)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -292,11 +312,11 @@ struct HoldToConfirmButton: View {
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget)
         .background(shape.fill(fill))
         .contentShape(shape)
-        .onLongPressGesture(minimumDuration: Self.holdSeconds) {
+        .onLongPressGesture(minimumDuration: holdSeconds) {
             action()
         } onPressingChanged: { pressing in
             if pressing {
-                withAnimation(.linear(duration: Self.holdSeconds)) { progress = 1 }
+                withAnimation(.linear(duration: holdSeconds)) { progress = 1 }
             } else {
                 withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
             }
@@ -349,6 +369,17 @@ struct MicroLabel: View {
     }
 }
 
+extension View {
+    /// Covers the row of the system clock with the black ground, so scrolled text never runs through the clock.
+    func coversClockRow() -> some View {
+        overlay(alignment: .top) {
+            Color.clear.frame(height: 0)
+                .background(Tokens.Watch.ground, ignoresSafeAreaEdges: .top)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 extension Color {
     /// The colour on the always-on screen: the same hue at a lower luminance.
     func dimmed(_ isDimmed: Bool) -> Color {
@@ -394,7 +425,7 @@ struct PairingView: View {
                         .watchFont(.text(.regular), size: 13)
                         .foregroundStyle(Tokens.Watch.label)
                         .multilineTextAlignment(.center)
-                case .unpaired, .paired:
+                case .unpaired, .sessionEnded, .paired:
                     LeveretMark().frame(width: 44, height: 44)
                     Text("Leveret")
                         .watchFont(.text(.heavy), size: 26)
@@ -406,6 +437,11 @@ struct PairingView: View {
                         .watchFont(.text(.regular), size: 13)
                         .foregroundStyle(Tokens.Watch.label)
                         .multilineTextAlignment(.center)
+                    if let waiting = model.uploadSummary.accountText {
+                        Text(waiting)
+                            .watchFont(.text(.semibold), size: 15)
+                            .foregroundStyle(Tokens.Watch.label)
+                    }
                 case .requesting:
                     ProgressView().tint(Tokens.Watch.inTarget)
                 case let .showing(code):
@@ -417,11 +453,14 @@ struct PairingView: View {
                         .multilineTextAlignment(.center)
                     Button("New code") { model.startPairing() }
                         .buttonStyle(WatchButtonStyle(.primary))
+                    Button("Cancel") { model.cancelPairing() }
+                        .buttonStyle(WatchButtonStyle(.outline))
                 }
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 160)
         }
+        .coversClockRow()
         .background(Tokens.Watch.ground)
         .onDisappear { model.cancelPairing() }
     }
@@ -480,6 +519,7 @@ struct HomeView: View {
     let model: WatchModel
     let settings: WatchSettingsStore
     let start: (RunPlan) -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -487,13 +527,13 @@ struct HomeView: View {
                 launcher(today: WatchDay.today(at: context.date))
             }
             .tint(Tokens.Watch.inTarget)
-            .refreshable {
-                await model.refreshRuns()
-                await model.uploadPending()
-            }
-            .task {
-                await model.refreshRuns()
-                await model.uploadPending()
+            .coversClockRow()
+            // A list on watchOS has no pull to refresh, so the open screen loads the runs again each minute.
+            .task(id: scenePhase) {
+                while scenePhase == .active, !Task.isCancelled {
+                    model.refreshAtFront(runOnScreen: false)
+                    try? await Task.sleep(for: .seconds(60))
+                }
             }
         }
     }
@@ -506,10 +546,24 @@ struct HomeView: View {
     private func launcher(today: String) -> some View {
         let ordered = WatchPlanDay.order(dates: model.runs.map { $0.date ?? "" }, today: today).map { model.runs[$0] }
         return List {
+            if model.pairing == .sessionEnded {
+                Section {
+                    Text(model.uploadSummary.sessionEndedText)
+                        .watchFont(.text(.semibold), size: 15)
+                        .foregroundStyle(Tokens.Watch.label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .listRowBackground(Color.clear)
+                    Button("Pair Watch") { model.startPairing() }
+                        .buttonStyle(WatchButtonStyle(.primary))
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                }
+            }
             Section {
                 if let first = ordered.first {
                     Button { start(first) } label: {
-                        PlanCard(plan: first, today: today, route: routeState(first))
+                        PlanCard(plan: first, today: today, route: routeState(first), display: settings.display)
                     }
                     .listRowBackground(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -530,7 +584,7 @@ struct HomeView: View {
                                 .lineLimit(2)
                             WorkoutStrip(plan: plan, activeIndex: nil, progress: nil)
                                 .frame(height: 6)
-                            PlanRouteRow(state: routeState(plan))
+                            PlanRouteRow(state: routeState(plan), display: settings.display)
                         }
                         .padding(.vertical, 6)
                         .frame(minHeight: Tokens.Watch.touchTarget)
@@ -543,7 +597,7 @@ struct HomeView: View {
                     LauncherRow(
                         title: "Half marathon",
                         detail: nil,
-                        trailing: WatchFormat.clock(settings.race.goalSec)
+                        trailing: settings.race.choice.goalSec.map(WatchFormat.clock)
                     )
                 }
                 NavigationLink {
@@ -601,6 +655,7 @@ struct PlanRouteRow: View {
     }
 
     let state: State
+    let display: WatchDisplay
 
     var body: some View {
         switch state {
@@ -632,7 +687,7 @@ struct PlanRouteRow: View {
     }
 
     private func length(_ route: WatchRouteIndex.Summary) -> some View {
-        Text("\(WatchFormat.kilometers(route.distanceM, decimals: 1)) km")
+        Text("\(display.distanceText(route.distanceM, decimals: 1)) \(display.unit.symbol)")
             .watchFont(.number, size: 14)
             .foregroundStyle(Tokens.Watch.label)
             .fixedSize()
@@ -644,6 +699,7 @@ struct PlanCard: View {
     let plan: RunPlan
     let today: String
     let route: PlanRouteRow.State
+    let display: WatchDisplay
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -655,12 +711,12 @@ struct PlanCard: View {
                 .minimumScaleFactor(0.8)
             WorkoutStrip(plan: plan, activeIndex: nil, progress: nil)
                 .frame(height: 7)
-            if let planned = plan.plannedText {
+            if let planned = plan.plannedText(in: display) {
                 Text(planned)
                     .watchFont(.number, size: 14)
                     .foregroundStyle(Tokens.Watch.label)
             }
-            PlanRouteRow(state: route)
+            PlanRouteRow(state: route, display: display)
         }
         .padding(.vertical, 6)
         .frame(minHeight: Tokens.Watch.touchTarget)

@@ -56,6 +56,17 @@ private final class FakeServer: ClientTransport, @unchecked Sendable {
     }
 }
 
+/// A transport whose requests fail with `error`.
+private struct FailingServer: ClientTransport {
+    let error: any Error & Sendable
+
+    func send(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        throw error
+    }
+}
+
 private let serverURL = URL(string: "https://api.example.test")
 
 private func service(_ server: FakeServer, token: String?) throws -> WatchService {
@@ -199,4 +210,26 @@ private func service(_ server: FakeServer, token: String?) throws -> WatchServic
     #expect(urlRequest.httpMethod == "PUT")
     #expect(urlRequest.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
     #expect(urlRequest.httpBody == Data([1]))
+}
+
+/// The watch shows a failed upload as a failure, but a stopped request says nothing about the server.
+@Test func aStoppedRequestIsNoFailureOfTheServer() async throws {
+    let url = try #require(serverURL)
+    for stopped: any Error & Sendable in [URLError(.cancelled), CancellationError()] {
+        let service = WatchService(serverURL: url, transport: FailingServer(error: stopped), token: { "t" })
+        await #expect(throws: WatchServiceError.cancelled) {
+            try await service.uploadRecording(runId: "run", sha256: "00", data: Data())
+        }
+        await #expect(throws: WatchServiceError.cancelled) { try await service.preparedRuns(today: "2026-12-23") }
+    }
+    let lost = WatchService(serverURL: url, transport: FailingServer(error: URLError(.timedOut)), token: { "t" })
+    do {
+        _ = try await lost.uploadRecording(runId: "run", sha256: "00", data: Data())
+        Issue.record("The upload must fail")
+    } catch {
+        guard case .unavailable = error else {
+            Issue.record("A lost network gives \(error)")
+            return
+        }
+    }
 }

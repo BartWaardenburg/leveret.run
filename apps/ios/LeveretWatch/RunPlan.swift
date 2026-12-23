@@ -27,6 +27,8 @@ struct RunPlan: Identifiable, Hashable, Sendable {
     var route: WatchRouteFile?
     /// The source of the critical power behind the power targets, from the document of the steps. `nil` when it is not known.
     private var cpSource: RecordingPowerSource?
+    /// `true` when the server sent the run without its power targets, because the runner has no critical power.
+    private var powerTargetsOff = false
     /// The totals that the server planned, or `nil` when it sent none.
     private var serverSeconds: Double?
     private var serverDistanceM: Double?
@@ -65,6 +67,7 @@ struct RunPlan: Identifiable, Hashable, Sendable {
             route = WatchRouteFile(routeId: routeId, hash: hash)
         }
         self.cpSource = cpSource
+        powerTargetsOff = run.powerTargetsOff ?? false
         serverSeconds = run.plannedSeconds
         serverDistanceM = run.plannedDistanceM
     }
@@ -121,7 +124,18 @@ struct RunPlan: Identifiable, Hashable, Sendable {
 
     /// The steps of this plan for a run that records the power of `source`. See ``PowerTargetCheck``.
     func targetCheck(recording source: RecordingPowerSource) -> PowerTargetCheck {
-        PowerTargetCheck(steps: steps, recording: source, criticalPowerSource: cpSource)
+        PowerTargetCheck(steps: steps, recording: source, criticalPowerSource: cpSource, serverDroppedTargets: powerTargetsOff)
+    }
+
+    /// The title of a step on the live screens. A work step without a number in its name gets its place, such as `Rep 2 / 5`.
+    func stepTitle(_ index: Int) -> String {
+        guard steps.indices.contains(index) else { return name }
+        let step = steps[index]
+        let work = steps.indices.filter { steps[$0].kind == .work }
+        guard step.kind == .work, work.count > 1, !step.name.contains(where: \.isNumber), let place = work.firstIndex(of: index) else {
+            return step.name
+        }
+        return "Rep \(place + 1) / \(work.count)"
     }
 
     /// The planned seconds of each step, for the width of the blocks in the workout strip.
@@ -140,10 +154,10 @@ struct RunPlan: Identifiable, Hashable, Sendable {
     /// The planned time or distance, such as `25 min` or `18.0 km`, or `nil` for a run without steps.
     ///
     /// A run without totals of the server gets the sum of ``stripSeconds``.
-    var plannedText: String? {
+    func plannedText(in display: WatchDisplay) -> String? {
         if let minutes = serverSeconds.flatMap({ WatchNumber.whole($0 / 60) }) { return "\(minutes) min" }
         if let meters = serverDistanceM, meters.isFinite, meters > 0, meters <= PreparedStep.maximumMeters {
-            return "\(WatchFormat.kilometers(meters, decimals: 1)) km"
+            return "\(display.distanceText(meters, decimals: 1)) \(display.unit.symbol)"
         }
         guard !steps.isEmpty else { return nil }
         return "\(WatchNumber.text(stripSeconds.reduce(0, +) / 60)) min"

@@ -297,6 +297,47 @@ describe("the review of a workout run", () => {
     },
   );
 
+  const lapApi = apiRoutes({
+    ...workoutRoutes,
+    [`/runs/${workoutRun.id}`]: {
+      status: 200,
+      body: {
+        ...workoutDetail,
+        stepResults: Arr.map(workoutDetail.stepResults ?? [], (step, index) => ({
+          ...step,
+          name: `Lap ${index + 1}`,
+          kind: "work",
+          isLap: true,
+          plannedDurationSec: null,
+          plannedDistanceM: null,
+          plannedMinPowerW: null,
+          plannedMaxPowerW: null,
+          inTargetPct: null,
+        })),
+      },
+    },
+  });
+
+  layer(appTest(`/runs/${workoutRun.id}`, lapApi.layer), { buildPerTest: true })(
+    "/runs/:runId of a family run with laps",
+    (it) => {
+      it.effect("shows the laps as laps and keeps the comparison of a run without steps", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(HtmlLocator.role("table", { name: "Averages" })).toHaveCount(1);
+          yield* play
+            .expect(HtmlLocator.role("group", { name: "Avg power" }))
+            .toHaveText("Avg power270 W");
+          const table = play.root.get(HtmlLocator.role("table", { name: "Laps" }));
+          const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
+          expect(rows[0]).toBe("LapTimeKmPace /kmPower WHR bpm");
+          expect(Str.startsWith("Lap 1")(rows[1] ?? "")).toBe(true);
+          expect(rows).toHaveLength((workoutDetail.stepResults ?? []).length + 1);
+        }),
+      );
+    },
+  );
+
   const equalApi = apiRoutes({
     ...workoutRoutes,
     "/runs/run_reps_1": {
@@ -458,5 +499,12 @@ describe("the steady section of a run", () => {
   it("reads the decoupling of 600 seconds of work", () => {
     const steps = [step(0, "work", 0, 600), step(1, "coolDown", 600, 900)];
     expect(steadySection(detail(900), steps)?.name).toBe("Steady reps");
+  });
+
+  it("reads a run with laps as one steady run", () => {
+    const laps = [step(0, "work", 0, 300), step(1, "work", 300, 900)];
+    const marked = Arr.map(laps, (lap) => ({ ...lap, isLap: true }));
+    expect(steadySection(detail(900), marked)?.name).toBe("Steady run");
+    expect(steadySection(detail(900), marked)).toStrictEqual(steadySection(detail(900), []));
   });
 });

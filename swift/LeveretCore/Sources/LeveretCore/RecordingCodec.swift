@@ -114,6 +114,9 @@ public struct RecordingStepEvent: Codable, Equatable, Sendable {
     public let stepIndex: Int
     public let name: String
     public let kind: RecordingStepKind
+    /// `true` for a lap of a run without a plan, or `nil` for a step of a plan. The encoder omits the key when it is `nil`.
+    /// The kind of a lap is `work`, so a server that does not know this key still accepts it.
+    public let isLap: Bool?
     public let startedAtSec: Int
     public let endedAtSec: Int
     public let target: RecordingStepTarget
@@ -124,6 +127,7 @@ public struct RecordingStepEvent: Codable, Equatable, Sendable {
         stepIndex: Int,
         name: String,
         kind: RecordingStepKind,
+        isLap: Bool? = nil,
         startedAtSec: Int,
         endedAtSec: Int,
         target: RecordingStepTarget,
@@ -133,6 +137,7 @@ public struct RecordingStepEvent: Codable, Equatable, Sendable {
         self.stepIndex = stepIndex
         self.name = name
         self.kind = kind
+        self.isLap = isLap
         self.startedAtSec = startedAtSec
         self.endedAtSec = endedAtSec
         self.target = target

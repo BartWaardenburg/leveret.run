@@ -7,6 +7,7 @@ import SwiftUI
 /// Save as is ends the run with the samples up to the interruption.
 struct InterruptedRunView: View {
     let run: InterruptedRun
+    let display: WatchDisplay
     let queuedCount: Int
     /// `true` when the last save as is failed.
     let saveFailed: Bool
@@ -23,7 +24,10 @@ struct InterruptedRunView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 4) {
                         Circle().fill(Tokens.Watch.under).frame(width: 6, height: 6)
-                        MicroLabel("Interrupted run found", size: 12, colour: Tokens.Watch.under)
+                        ViewThatFits(in: .horizontal) {
+                            MicroLabel("Interrupted run found", size: 12, colour: Tokens.Watch.under)
+                            MicroLabel("Interrupted run", size: 12, colour: Tokens.Watch.under)
+                        }
                     }
                     Text(run.name ?? "Run")
                         .watchFont(.text(.semibold), size: 16)
@@ -74,6 +78,7 @@ struct InterruptedRunView: View {
             }
             .padding(.horizontal, 4)
         }
+        .coversClockRow()
     }
 
     private var time: some View {
@@ -82,8 +87,8 @@ struct InterruptedRunView: View {
 
     private var distance: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(WatchFormat.kilometers(run.distanceM, decimals: 1)).watchFont(.hero, size: 28)
-            Text("km")
+            Text(display.distanceText(run.distanceM, decimals: 1)).watchFont(.hero, size: 28)
+            Text(display.unit.symbol)
                 .watchFont(.text(.medium), size: 13)
                 .foregroundStyle(Tokens.Watch.label)
         }

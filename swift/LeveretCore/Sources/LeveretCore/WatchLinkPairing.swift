@@ -65,6 +65,23 @@ public struct WatchPairingFacts: Hashable, Sendable {
     }
 }
 
+/// The pairing that the watch finds in its own storage at a launch.
+public enum StoredWatchPairing: Hashable, Sendable {
+    case paired(owner: String)
+    /// The session of the account ended. The recordings of `owner` wait on the watch for a pairing with that account.
+    case sessionEnded(owner: String)
+    case unpaired
+
+    /// A token without its account comes from an older build. The watch must pair again.
+    public init(hasToken: Bool, owner: String?) {
+        guard let owner, !owner.isEmpty else {
+            self = .unpaired
+            return
+        }
+        self = hasToken ? .paired(owner: owner) : .sessionEnded(owner: owner)
+    }
+}
+
 /// What the phone does about the pairing of its own watch.
 public enum WatchPairingDecision: Hashable, Sendable {
     case none
@@ -147,16 +164,20 @@ public enum WatchPairingPlan {
     /// - Parameters:
     ///   - buildServer: the API address of the watch build, or `nil` when the build has none.
     ///   - ownerId: the account of the stored watch token, or `nil` without a pairing.
+    ///   - unpairedAtMs: the time of the last unpairing on the watch, or `nil`. A credential can arrive long after the
+    ///     phone sent it, and one from before the unpairing would pair the watch again.
     public static func check(
         _ handoff: WatchCredentialHandoff,
         buildServer: String?,
         ownerId: String?,
+        unpairedAtMs: Int64? = nil,
         nowMs: Int64
     ) -> WatchCredentialResult.Outcome? {
         if let buildServer, !sameServer(buildServer, handoff.apiBaseURL) { return .serverMismatch }
         guard isHTTPAddress(handoff.apiBaseURL) else { return .serverMismatch }
         guard handoff.expiresAtMs > nowMs else { return .expired }
         if let ownerId, ownerId != handoff.userId { return .ownerMismatch }
+        if let unpairedAtMs, let startedAtMs = handoff.startedAtMs, startedAtMs <= unpairedAtMs { return .unpaired }
         return nil
     }
 

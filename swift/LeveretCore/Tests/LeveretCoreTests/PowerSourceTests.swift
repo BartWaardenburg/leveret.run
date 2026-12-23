@@ -60,6 +60,14 @@ func theSameOrAnUnknownSourceKeepsTheTargets(recording: RecordingPowerSource, cr
     #expect(check.steps == [intervals[0], intervals[2]] && check.warning == nil)
 }
 
+@Test(arguments: [RecordingPowerSource.pod, .watch])
+func aRunWithoutACriticalPowerSaysSo(recording: RecordingPowerSource) {
+    let steps = [PreparedStep(name: "Rep", kind: .work, end: .time(seconds: 60), target: .none), intervals[2]]
+    let check = PowerTargetCheck(steps: steps, recording: recording, criticalPowerSource: nil, serverDroppedTargets: true)
+    #expect(check.steps == steps)
+    #expect(check.warning == "Power targets off: no CP")
+}
+
 @Test func theRecordingOfARunOnTheOtherSourceHasNoPowerTargetAndItsStepsGoOn() throws {
     let steps = [
         PreparedStep(name: "Rep", kind: .work, end: .time(seconds: 5), target: .power(minWatts: 285, maxWatts: 300)),

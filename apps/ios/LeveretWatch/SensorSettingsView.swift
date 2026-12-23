@@ -32,6 +32,7 @@ struct SensorSettingsView: View {
                 SettingsRow(title: "Distance", value: store.settings.distanceSource == .pod ? "Pod" : "Watch")
             }
         }
+        .coversClockRow()
         .navigationTitle("Sensors")
         .tint(Tokens.Watch.inTarget)
     }
@@ -76,6 +77,7 @@ private struct PodPairingView: View {
             }
             .padding(.horizontal, 4)
         }
+        .coversClockRow()
         .navigationTitle("Pod")
         .onDisappear { scanner.stop() }
     }
@@ -138,6 +140,7 @@ private struct PodPairingView: View {
             .disabled(scanner.pairingId != nil)
             HoldToConfirmButton(
                 title: "Hold 2 s to unpair",
+                holdSeconds: HoldToConfirmButton.discardSeconds,
                 fill: Tokens.Watch.discard,
                 accessibilityHint: "Hold for 2 seconds. The watch forgets the pod."
             ) {
@@ -284,6 +287,7 @@ private struct CalibrationView: View {
             }
             .padding(.horizontal, 4)
         }
+        .coversClockRow()
         .navigationTitle("Calibration")
         .onAppear {
             factor = store.settings.podCalibration
@@ -398,6 +402,7 @@ private struct SourcePowerView: View {
                 SettingsLabel("Power smoothing")
             }
         }
+        .coversClockRow()
         .navigationTitle("Power source")
         .tint(Tokens.Watch.inTarget)
     }

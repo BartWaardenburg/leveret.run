@@ -65,7 +65,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func aResumedRunGivesTheSameRecordingAsARunWithoutInterruption() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let journalDirectory = root.appendingPathComponent("journal")
     let runIdentity = identity("run-resume", startedAt: 3_000)
 
@@ -99,6 +99,18 @@ private func sample(_ second: Int) -> WatchRunSample {
     #expect(RunJournal.interrupted(in: journalDirectory).isEmpty)
 }
 
+@Test func theAveragePowerAfterAResumeIsOfTheFullRun() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let journal = try RunJournal.start(directory: root, identity: identity("run-a", startedAt: 1_000), steps: steps)
+    for second in 0..<3 { try journal.append(sample(second)) }
+    let interrupted = try #require(RunJournal.interrupted(in: root).first)
+    var recorder = try RunJournal.resume(interrupted, unit: .km).recorder
+    #expect(recorder.averagePowerW == 201)
+    _ = recorder.record(sample(3))
+    #expect(recorder.averagePowerW == 201.5)
+}
+
 @Test func aResumeRemovesALineThatACrashCutShort() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -125,7 +137,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func saveAsIsQueuesTheRecordingOfTheJournalAndRemovesIt() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let journalDirectory = root.appendingPathComponent("journal")
     let runIdentity = identity("run-save", startedAt: 5_000)
 
@@ -172,7 +184,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func aResumeKeepsACompleteLastSampleThatLostOnlyItsNewline() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let journalDirectory = root.appendingPathComponent("journal")
     let runIdentity = identity("run-newline", startedAt: 8_000)
 
@@ -207,7 +219,7 @@ private func sample(_ second: Int) -> WatchRunSample {
 @Test func aJournalOfARunThatIsAlreadyQueuedIsRemovedInsteadOfOffered() throws {
     let root = makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
-    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queue = UploadQueue(directory: root.appendingPathComponent("queue"))
     let queuedIdentity = identity("run-queued", startedAt: 10_000)
 
     var reference = WatchRunRecorder(identity: queuedIdentity, steps: steps)
@@ -275,13 +287,13 @@ private func raceSample(_ second: Int) -> WatchRunSample {
     let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: root).first))
     #expect(resumed.courseOffsetM == 40)
     var splitter = resumed.splitter
-    #expect(splitter.splits.map(\.kilometer) == [1, 2, 3, 4])
+    #expect(splitter.splits.map(\.number) == [1, 2, 3, 4])
     let fourth = 990 + 40.0 / 44.0
     for second in 1201...1260 {
         splitter.record(elapsedSec: Double(second), distanceM: Double(second) * 4 + 40, powerW: 250)
     }
     let split = try #require(splitter.lastSplit)
-    #expect(split.kilometer == 5)
+    #expect(split.number == 5)
     #expect(abs(split.durationSec - (1240 - fourth)) < 1e-9)
     #expect(split.averagePowerW == 250)
 }
@@ -427,7 +439,7 @@ private func powerSample(_ second: Int, hasPower: Bool) -> WatchRunSample {
         lines[0] = String(decoding: try JSONSerialization.data(withJSONObject: header), as: UTF8.self)
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: journal.url)
         let run = try #require(RunJournal.interrupted(in: directory).first)
-        return (run, try UploadQueue(directory: directory.appendingPathComponent("queue")))
+        return (run, UploadQueue(directory: directory.appendingPathComponent("queue")))
     }
 
     @Test(arguments: ["routeId", "routeHash", "name", "steps", "distanceSource"])

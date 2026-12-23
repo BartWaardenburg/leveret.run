@@ -58,11 +58,41 @@ private let utc = TimeZone(identifier: "UTC") ?? .current
     #expect(UploadQueue.otherAccountRecordingCount(root: missing, excludingOwner: nil) == 0)
 }
 
+/// The run of another account that stopped without a finish also waits for that account.
+@Test func theOtherAccountCountHoldsAnUnfinishedRun() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("upload-root-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let theirs = try UploadQueue.forOwner("other", root: root)
+    func start(_ runId: String) throws -> RunJournal {
+        try RunJournal.start(
+            directory: theirs.journalDirectory,
+            identity: WatchRunIdentity(
+                runId: runId, preparedRunId: nil, family: nil, powerSource: .watch, device: "Watch", startedAt: 1
+            ),
+            steps: []
+        )
+    }
+    // A journal without a sample gives no recording.
+    let empty = try start("empty")
+    #expect(UploadQueue.otherAccountRecordingCount(root: root, excludingOwner: "me") == 0)
+    let open = try start("open")
+    try open.append(WatchRunSample(elapsedSec: 0, distanceM: 0))
+    #expect(UploadQueue.otherAccountRecordingCount(root: root, excludingOwner: "me") == 1)
+    #expect(UploadQueue.otherAccountRecordingCount(root: root, excludingOwner: "other") == 0)
+
+    // A crash after the enqueue leaves the recording and the journal of one run.
+    let data = Data("recording".utf8)
+    try theirs.enqueue(runId: "open", sha256: SHA256.hex(data), recording: data)
+    #expect(UploadQueue.otherAccountRecordingCount(root: root, excludingOwner: "me") == 1)
+    withExtendedLifetime((empty, open)) {}
+}
+
 @Test func theSizeComesFromTheFileOnDiskWhenItIsThere() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("upload-size-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let queue = try UploadQueue(directory: directory)
+    let queue = UploadQueue(directory: directory)
     let data = Data(repeating: 7, count: 2_500_000)
     let stored = try queue.enqueue(runId: "run-1", sha256: SHA256.hex(data), recording: data)
     let wrong = UploadQueueEntry(runId: stored.runId, sha256: stored.sha256, sequence: stored.sequence, byteCount: 10)
@@ -85,4 +115,19 @@ private let utc = TimeZone(identifier: "UTC") ?? .current
     let synced = UploadQueueSummary(waitingCount: 0, byteCount: 0, lastAttempt: lastTry, otherAccountCount: 0)
     #expect(synced.headerFields == ["All synced"])
     #expect(synced.lastTryText(timeZone: utc) == nil)
+}
+
+@Test(arguments: [(0, "Signed out", nil), (1, "Signed out, 1 run waits", "1 run waits."), (2, "Signed out, 2 runs wait", "2 runs wait.")]
+    as [(Int, String, String?)])
+func anEndedSessionAndAnUnpairingNameTheWaitingRuns(count: Int, line: String, question: String?) {
+    let summary = UploadQueueSummary(waitingCount: count, byteCount: 0, lastAttempt: nil, otherAccountCount: 5)
+    #expect(summary.sessionEndedText == line)
+    #expect(summary.unpairText.map { text in question.map { text.hasPrefix($0) } ?? false } ?? (question == nil))
+}
+
+@Test func anEmptyQueueIsNotSyncedWhileRunsOfAnotherAccountWait() {
+    let summary = UploadQueueSummary(waitingCount: 0, byteCount: 0, lastAttempt: nil, otherAccountCount: 2)
+    #expect(summary.settingsValue == "2 runs need account")
+    #expect(summary.headerFields == [])
+    #expect(summary.header() == "2 runs need account")
 }

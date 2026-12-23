@@ -47,6 +47,7 @@ private struct WatchFontModifier: ViewModifier {
     let base: CGFloat
     let role: WatchTextRole
     @ScaledMetric private var scaled: CGFloat
+    @Environment(\.liveTextLimit) private var limit
 
     init(face: WatchFace, base: CGFloat, role: WatchTextRole) {
         self.face = face
@@ -60,9 +61,28 @@ private struct WatchFontModifier: ViewModifier {
             base: Double(base),
             scaled: Double(scaled),
             role: role,
-            screenWidth: Double(WKInterfaceDevice.current().screenBounds.width)
+            screenWidth: Double(WKInterfaceDevice.current().screenBounds.width),
+            limit: limit
         )
         content.font(face.font(size: CGFloat(size)))
+    }
+}
+
+extension EnvironmentValues {
+    /// The largest growth of the live text on this screen. See ``WatchTypeScale/liveLimits``.
+    @Entry var liveTextLimit = WatchTypeScale.liveLimits[0]
+}
+
+/// Shows a live screen with the largest text that fits the height of the case.
+struct LiveTextFit<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            ForEach(WatchTypeScale.liveLimits, id: \.self) { limit in
+                content().environment(\.liveTextLimit, limit)
+            }
+        }
     }
 }
 

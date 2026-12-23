@@ -45,6 +45,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import {
   clockText,
   finite,
+  isRep,
   isoText,
   numberText,
   paceSecPerKm,
@@ -588,7 +589,7 @@ const workTotalRow = <M>(
   units: ReviewUnits,
 ) => {
   const unit = units.distance;
-  const work = Arr.filter(steps, (step) => step.kind === "work");
+  const work = Arr.filter(steps, isRep);
   if (work.length === 0) {
     return null;
   }
@@ -629,7 +630,7 @@ const stepsTable = <M>(
   units: ReviewUnits,
 ) => {
   const shown = Arr.filter(steps, (step) => step.kind !== "recovery");
-  const target = sharedRange(Arr.filter(shown, (step) => step.kind === "work"));
+  const target = sharedRange(Arr.filter(shown, isRep));
   return h.div.class("rr-card", "rr-rv-steps").children(
     h.div
       .class("rr-table-wrap")
@@ -656,6 +657,73 @@ const stepsTable = <M>(
       ),
   );
 };
+
+/** The column heads of the laps table. */
+const lapColumns = ({ distance: unit, power }: ReviewUnits): ReadonlyArray<string> => [
+  "Lap",
+  "Time",
+  UNIT_HEADS[unit],
+  `Pace /${unit}`,
+  `Power ${power}`,
+  "HR bpm",
+];
+
+/** The laps of a run without a plan. A lap has no target, so the table has no columns for one. */
+const lapsTable = <M>(
+  h: Html.H<M>,
+  laps: ReadonlyArray<RunStepResult>,
+  units: ReviewUnits,
+): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
+  const unit = units.distance;
+  return h.div.class("rr-card", "rr-rv-steps").children(
+    h.div
+      .class("rr-table-wrap")
+      .attrs({ tabindex: "0", role: "region", "aria-label": "Laps of the run" })
+      .children(
+        h.table
+          .class("rr-table", "rr-rv-table")
+          .attr("aria-label", "Laps")
+          .children(
+            h.thead(
+              h.tr(
+                Arr.map(lapColumns(units), (label, index) =>
+                  h.th
+                    .key(label)
+                    .attrs({ scope: "col", "data-align": index === 0 ? "start" : "end" })
+                    .class(index > 0 && "rr-num")
+                    .children(label),
+                ),
+              ),
+            ),
+            h.tbody(
+              Arr.map(laps, (lap) =>
+                h.tr
+                  .key(String(lap.stepIndex))
+                  .children(
+                    h.td.children(h.span.class("rr-rv-step-name").children(lap.name)),
+                    numberCell(h, clockText(lap.actualDurationSec)),
+                    numberCell(h, distanceNumber(lap.actualDistanceM, unit)),
+                    numberCell(h, paceNumber(paceSecPerKm(lap.averageSpeedMps), unit)),
+                    numberCell(h, numberText(lap.averagePowerW), true),
+                    numberCell(h, numberText(lap.averageHeartRateBpm)),
+                  ),
+              ),
+            ),
+          ),
+      ),
+  );
+};
+
+/** The laps of a run without a plan, or the planned and actual steps of a workout. */
+const structureTable = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+  units: ReviewUnits,
+) =>
+  Arr.every(steps, (step) => step.isLap === true)
+    ? lapsTable(h, steps, units)
+    : stepsTable(h, detail, steps, units);
 
 /** The message of a range event of the chart. */
 const chartMessage = (event: ChartEvents): ReviewMessage => {
@@ -966,7 +1034,7 @@ const routeCard = <M>(
 
 /**
  * The aerobic decoupling and efficiency of the steady section of a run: the
- * work steps of a workout, or the whole run without steps. `null` below 10
+ * work steps of a workout, or the whole run without them. `null` below 10
  * minutes of samples with power and heart rate.
  */
 export const steadySection = (
@@ -977,7 +1045,7 @@ export const steadySection = (
   readonly decouplingPct: number;
   readonly efficiency: number;
 } | null => {
-  const work = Arr.filter(steps, (step) => step.kind === "work");
+  const work = Arr.filter(steps, isRep);
   const columns = detail.columns;
   const keep = (index: number): boolean => {
     if (work.length === 0) {
@@ -1258,7 +1326,7 @@ const review = (
     streamsCard(h, inUnit, stepsInUnit, model.selection, model.touch, units),
     inspectorSlot(h, userId, detail, summary, model, unit, page),
     detail.planned === undefined ? null : plannedCard(h, detail.planned, run, unit),
-    steps.length === 0 ? null : stepsTable(h, inUnit, stepsInUnit, units),
+    steps.length === 0 ? null : structureTable(h, inUnit, stepsInUnit, units),
   );
 };
 

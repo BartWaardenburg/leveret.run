@@ -504,6 +504,7 @@ const computeStepResults = (
       stepIndex: event.stepIndex,
       name: event.name,
       kind: event.kind,
+      ...(event.isLap === true ? { isLap: true } : {}),
       startedAtSec: event.startedAtSec,
       endedAtSec: event.endedAtSec,
       actualDurationSec,

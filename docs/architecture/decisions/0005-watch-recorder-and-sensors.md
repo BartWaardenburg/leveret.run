@@ -56,8 +56,27 @@ Form power, leg spring stiffness and air power come from private characteristics
 ### During the run
 
 - One state machine for the steps (see 0002). It runs on the samples of the session.
-- A step change gives one short haptic of the type `start` or `stop`, and the step name on the screen. No haptic chain, because a haptic stops the heart-rate sensor.
-- Target alerts use a hysteresis: the value must be outside the range for some seconds before an alert, and an alert repeats at most one time per fixed period. The numbers come from field tests.
+- A press of the lap button ends the active step, also before its time or its distance is over. The recording keeps the plan of the step next to its real end, so a review shows that it ended early.
+- When a step reaches its own end on the sample of the press, the press does not end the next step too. A press in the 2 seconds after such an end also does nothing: the runner pressed for the step that just ended.
+- A second press inside 1 second does not count.
+- In a run without steps, a press ends a lap. The recording holds the laps as step events without a target and with `isLap`. Their kind is `work`, so a server or a phone that does not know `isLap` still reads them. A review shows laps as laps, and it leaves them out of the reps and out of the comparison of a plan. Without a press the recording has no step events.
+- A sample with a press has the field `endsAnyStep`. A stored press without that field comes from an older build, and it ends only a button step.
+- The main number is the value of the target of the step: power, heart rate or pace. The target, the bar and the word `Under`, `In` or `Over` follow that value. `Over` is always more effort, so a faster pace than the target is `Over`. A step without a target shows power.
+- Without a fresh value the state is unknown and no word shows. A pod value counts for 3 seconds. A value of the watch counts for 15 seconds, because the watch sends one each few seconds.
+- The recording uses the same limits, so a sensor that stops gives a gap and not its last number again and again. The averages and the load leave out the seconds of that gap. The auto-pause keeps its state without a speed.
+- The half marathon mode projects the finish from 500 m. Before that point the pace of the start is too irregular. When the finish time equals the goal, the screen shows `On goal`.
+- A step change gives one short haptic of the type `start`, and the step signal fills the screen for 3 seconds (`DESIGN.md`). A press of the lap button in that time only closes the signal. A pause gives the type `stop`. No haptic chain, because a haptic stops the heart-rate sensor.
+- The Action button and the double tap of the hand do the same as the lap button. In the half marathon mode they set the marker. The system sends a press of the Action button during a workout session only to the next action of the application, so each run donates one. The prepared session of the pre-run screen counts as such a session.
+- `Finish` needs a hold of 1 second, and `Discard` needs a hold of 2 seconds. A tap by accident never ends or deletes a run.
+- The start stays at the bottom of the pre-run screen, so it is in view at each case size.
+- A target alert is one short haptic for a value that stays outside the target of the step. Over the target it has the type `directionUp`, and under the target the type `directionDown`. The rule is `TargetAlerts` in `LeveretCore`:
+  - The value is outside the target, on one side, for 10 seconds without a break. A second without a fresh value is a break, and a pause is a break.
+  - The first 15 seconds of a step do not count, so the first alert of a step comes after 25 seconds at the earliest.
+  - The watch plays at most one alert per 60 seconds.
+  - A step signal and the off-route alert win. The target alert then waits for the next second.
+  - A step without a target, and a run without its power targets, give no alert.
+  - The switch `Target alerts` in the run settings of the watch turns the alerts off. They are on by default.
+  - These numbers are a choice at a desk. A field test must confirm them, together with the lost heart rate samples of spike 4.
 - The off-route alert is one short haptic when the runner leaves the route, at most one time per 60 seconds. The 60 seconds start when the watch plays the haptic. When a step haptic plays in the same second, the alert waits one second.
 - The recorder and the journal take each sample first. The place on the route comes after them, and the recorder never reads it. A missing or broken route file only removes the route page.
 - The main actor takes the samples. An actor of its own reads, checks and writes the prepared runs and the route files (`WatchPlanLibrary`), so a file from the phone cannot delay a sample.
@@ -67,6 +86,8 @@ Form power, leg spring stiffness and air power come from private characteristics
 ### Safety of the recording
 
 - The watch appends the samples to a file every few seconds. A crash loses at most that period.
+- The pre-run screen checks the free space for that file. When the storage is full, the watch shows it before and during the run, and the run stays in memory. The watch tries again every 10 samples, and then writes the missing samples too.
+- When the storage has no space for the finished recording, the watch keeps it in memory and tries again every 15 seconds.
 - At a start after a crash, the application calls `recoverActiveWorkoutSession` and continues the file.
 - The first line of that file names the route of the run. A resume loads the route again and gives the stored positions to it, so the place on the route is right.
 - Each position in that file has its accuracy. A position without an accuracy, from an older build, never counts as off the route. The stored positions give no haptic.
