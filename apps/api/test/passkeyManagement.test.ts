@@ -491,6 +491,67 @@ describe("the removal of a passkey", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("ends the check of the other sessions of the user, and no session", () =>
+    Effect.gen(function* () {
+      const { api, second } = yield* openTwo;
+      yield* api.addPasskey(yield* makePasskey, "user-2");
+      const checked = { passkeyCheckedAt: START_MS };
+      yield* api.addSession("lost", "full", FULL_END, checked);
+      yield* api.addSession("other", "full", FULL_END, { ...checked, userId: "user-2" });
+      expect((yield* remove(api, "token", second.id)).status).toBe(200);
+      expect(yield* api.checkedAt("lost")).toBeNull();
+      expect(yield* api.checkedAt("token")).toBe(START_MS);
+      expect(yield* api.checkedAt("other")).toBe(START_MS);
+      const add = yield* send(api, "lost", "POST", `${PASSKEYS}/options`);
+      expect(yield* outcomeOf(add)).toStrictEqual(REQUIRED);
+      expect((yield* api.request(PASSKEYS, withBearer("lost"))).status).toBe(200);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("ends no check when it is refused", () =>
+    Effect.gen(function* () {
+      const { api, passkey } = yield* openChecked();
+      yield* api.addSession("phone", "full", FULL_END, { passkeyCheckedAt: START_MS });
+      expect(yield* outcomeOf(yield* remove(api, "token", passkey.id))).toStrictEqual(CONFLICT);
+      expect(yield* api.checkedAt("phone")).toBe(START_MS);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stops a sign-in and a check with that passkey before their write", () =>
+    Effect.gen(function* () {
+      const { api, passkey } = yield* openChecked({
+        sql: (sql): AccountsSql => ({
+          ...sql,
+          batch: (statements) =>
+            Effect.andThen(sql.execute("DELETE FROM passkeys"), sql.batch(statements)),
+        }),
+      });
+      yield* toMinute(20);
+      const login = yield* api.auth.beginLogin;
+      const refused = yield* Effect.flip(
+        api.auth.completeLogin({
+          challengeId: login.challengeId,
+          deviceLabel: undefined,
+          response: yield* passkey.answer(String(login.options["challenge"])),
+        }),
+      );
+      expect(refused._tag).toBe(SIGNED_OUT.tag);
+      expect(yield* api.sql.query("SELECT token_hash FROM sessions")).toHaveLength(1);
+      expect(yield* api.sql.query("SELECT id FROM devices")).toHaveLength(1);
+
+      yield* api.addPasskey(passkey);
+      const check = yield* send(api, "token", "POST", "/auth/passkey/check/options");
+      const asked = yield* Schema.decodeUnknownEffect(Asked)(yield* jsonOf(check));
+      const answer = yield* send(api, "token", "POST", "/auth/passkey/check/verify", {
+        challengeId: asked.challengeId,
+        response: yield* passkey.answer(asked.options.challenge),
+      });
+      expect(yield* outcomeOf(answer)).toStrictEqual(REFUSED);
+      expect(yield* api.checkedAt("token")).toBe(START_MS);
+      expect(yield* eventsOf(api)).toStrictEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("does not reach another account", () =>
     Effect.gen(function* () {
       const { api, other } = yield* openTwoAccounts;

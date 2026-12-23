@@ -268,19 +268,25 @@ interface PasskeyUse {
 
 /**
  * Stores a use of a passkey. The counter and the time of the last use never go
- * down, and a verified user never goes back to 0.
+ * down, and a verified user never goes back to 0. Gives no row when the passkey
+ * was removed after the check of its signature.
  */
 const storePasskeyUse = (use: PasskeyUse): AccountsStatement => ({
   sql: `UPDATE passkeys
         SET counter = max(counter, ?), user_verified = max(user_verified, ?),
           last_used_at = max(coalesce(last_used_at, 0), ?)
-        WHERE id = ?`,
+        WHERE id = ?
+        RETURNING id`,
   params: [use.newCounter, use.userVerified ? 1 : 0, use.nowMs, use.passkeyId],
 });
+
+/** The condition of a passkey that still exists. It takes the identifier of the passkey. */
+const PASSKEY_EXISTS = "EXISTS (SELECT 1 FROM passkeys p WHERE p.id = ?)";
 
 /**
  * Atomically stores the use of the passkey, records the device,
  * creates the session, and logs the login security event in one D1 `batch()`.
+ * Gives `false` and stores nothing when the passkey was removed before the write.
  */
 export const completeLoginBatch = (
   sql: AccountsSql,
@@ -294,17 +300,25 @@ export const completeLoginBatch = (
     readonly passkeyCheckedAt: number | null;
     readonly securityEventId: string;
   },
-): Effect.Effect<void, AccountsStoreError> =>
-  Effect.asVoid(
+): Effect.Effect<boolean, AccountsStoreError> =>
+  Effect.map(
     sql.batch([
       storePasskeyUse(input),
       {
-        sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
-        params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
+        sql: `INSERT INTO devices (id, user_id, label, kind, created_at)
+            SELECT ?, ?, ?, ?, ? WHERE ${PASSKEY_EXISTS}`,
+        params: [
+          input.deviceId,
+          input.userId,
+          input.deviceLabel,
+          "web",
+          input.nowMs,
+          input.passkeyId,
+        ],
       },
       {
         sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at, passkey_checked_at)
-            VALUES (?, ?, ?, 'full', ?, ?, NULL, ?)`,
+            SELECT ?, ?, ?, 'full', ?, ?, NULL, ? WHERE ${PASSKEY_EXISTS}`,
         params: [
           input.tokenHash,
           input.userId,
@@ -312,20 +326,23 @@ export const completeLoginBatch = (
           input.nowMs,
           input.expiresAt,
           input.passkeyCheckedAt,
+          input.passkeyId,
         ],
       },
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
-            VALUES (?, ?, ?, ?, ?)`,
+            SELECT ?, ?, ?, ?, ? WHERE ${PASSKEY_EXISTS}`,
         params: [
           input.securityEventId,
           input.userId,
           "passkey_login",
           input.nowMs,
           input.deviceLabel,
+          input.passkeyId,
         ],
       },
     ]),
+    ([used = []]) => used.length > 0,
   );
 
 /** The condition of an open full session. It takes the token hash and the time. */
@@ -334,7 +351,8 @@ const OPEN_FULL_SESSION = `token_hash = ? AND scope = 'full' AND revoked_at IS N
 /**
  * Atomically stores the use of the passkey, logs the check, and stores its time
  * in the session. A session that ended before the write gets no check and no
- * event. A late write never moves the time back.
+ * event. A late write never moves the time back. Gives `false` and stores
+ * nothing when the passkey was removed before the write.
  */
 export const completeCheckBatch = (
   sql: AccountsSql,
@@ -343,27 +361,30 @@ export const completeCheckBatch = (
     readonly tokenHash: string;
     readonly securityEventId: string;
   },
-): Effect.Effect<void, AccountsStoreError> =>
-  Effect.asVoid(
+): Effect.Effect<boolean, AccountsStoreError> =>
+  Effect.map(
     sql.batch([
       storePasskeyUse(input),
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
-            SELECT ?, user_id, 'passkey_check', ?, ? FROM sessions WHERE ${OPEN_FULL_SESSION}`,
+            SELECT ?, user_id, 'passkey_check', ?, ? FROM sessions
+            WHERE ${OPEN_FULL_SESSION} AND ${PASSKEY_EXISTS}`,
         params: [
           input.securityEventId,
           input.nowMs,
           input.deviceLabel,
           input.tokenHash,
           input.nowMs,
+          input.passkeyId,
         ],
       },
       {
         sql: `UPDATE sessions SET passkey_checked_at = max(coalesce(passkey_checked_at, 0), ?)
-            WHERE ${OPEN_FULL_SESSION}`,
-        params: [input.nowMs, input.tokenHash, input.nowMs],
+            WHERE ${OPEN_FULL_SESSION} AND ${PASSKEY_EXISTS}`,
+        params: [input.nowMs, input.tokenHash, input.nowMs, input.passkeyId],
       },
     ]),
+    ([used = []]) => used.length > 0,
   );
 
 const AccountPasskeyRow = Schema.Struct({
@@ -495,13 +516,16 @@ export const renamePasskeyBatch = (
 /**
  * Removes a passkey of a user, with one security event. The count of the
  * passkeys is part of the statements, so two removals at the same time cannot
- * take the last one.
+ * take the last one. The other sessions of the user lose their passkey check, so
+ * a lost device cannot add a passkey after the removal of its own.
  */
 export const removePasskeyBatch = (
   sql: AccountsSql,
   input: {
     readonly userId: string;
     readonly passkeyId: string;
+    /** The session that asks for the removal. It keeps its passkey check. */
+    readonly tokenHash: string;
     readonly securityEventId: string;
     readonly nowMs: number;
   },
@@ -509,11 +533,17 @@ export const removePasskeyBatch = (
   Effect.gen(function* () {
     const removable = `id = ? AND user_id = ?
       AND (SELECT count(*) FROM passkeys o WHERE o.user_id = passkeys.user_id) > 1`;
-    const [, removed = [], left = []] = yield* sql.batch([
+    const [, , removed = [], left = []] = yield* sql.batch([
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
               SELECT ?, user_id, 'passkey_removed', ?, device_label FROM passkeys WHERE ${removable}`,
         params: [input.securityEventId, input.nowMs, input.passkeyId, input.userId],
+      },
+      {
+        sql: `UPDATE sessions SET passkey_checked_at = NULL
+              WHERE user_id = ? AND token_hash <> ?
+                AND EXISTS (SELECT 1 FROM passkeys WHERE ${removable})`,
+        params: [input.userId, input.tokenHash, input.passkeyId, input.userId],
       },
       {
         sql: `DELETE FROM passkeys WHERE ${removable} RETURNING id`,

@@ -1919,8 +1919,8 @@ export const makeApiRoutes = (
       )
       .handle("removePasskey", ({ params: { passkeyId } }) =>
         Effect.gen(function* () {
-          const { userId } = yield* requirePasskeyCheck;
-          yield* backend.auth.removePasskey({ userId, passkeyId });
+          const { userId, tokenHash } = yield* requirePasskeyCheck;
+          yield* backend.auth.removePasskey({ userId, tokenHash, passkeyId });
           return { version: PASSKEY_DOCUMENT_VERSION, removedPasskeyId: passkeyId };
         }),
       )

@@ -274,6 +274,7 @@ export interface PasskeyAuthService {
   /** Removes a passkey. The last one of an account stays, because no other sign-in method exists. */
   readonly removePasskey: (input: {
     readonly userId: string;
+    readonly tokenHash: string;
     readonly passkeyId: string;
   }) => Effect.Effect<void, NotFoundError | ConflictError | InternalError>;
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
@@ -693,7 +694,7 @@ export const makePasskeyAuthService = (
         );
         const expiresAt = sessionEnd("full", nowMs, nowMs);
 
-        yield* completeLoginBatch(sql, {
+        const isStored = yield* completeLoginBatch(sql, {
           passkeyId: passkey.id,
           newCounter,
           userVerified,
@@ -706,6 +707,9 @@ export const makePasskeyAuthService = (
           securityEventId: randomId(),
           nowMs,
         }).pipe(orInternal("auth.completeLogin"));
+        if (!isStored) {
+          return yield* new Unauthorized({ message: "Passkey authentication failed." });
+        }
 
         return { userId: passkey.userId, deviceId, sessionToken, expiresAt };
       }),
@@ -795,7 +799,7 @@ export const makePasskeyAuthService = (
         if (!countsAsCheck(passkey, userVerified)) {
           return yield* refusedPasskey();
         }
-        yield* completeCheckBatch(sql, {
+        const isStored = yield* completeCheckBatch(sql, {
           passkeyId: passkey.id,
           newCounter,
           userVerified,
@@ -804,6 +808,9 @@ export const makePasskeyAuthService = (
           securityEventId: randomId(),
           nowMs,
         }).pipe(orInternal("auth.completeCheck"));
+        if (!isStored) {
+          return yield* refusedPasskey();
+        }
         // The session can end between the start of the request and the write.
         const session = yield* findActiveSession(sql, tokenHash, nowMs).pipe(
           orInternal("auth.completeCheck"),
@@ -892,11 +899,12 @@ export const makePasskeyAuthService = (
         return passkey ?? (yield* new NotFoundError({ message: "Passkey not found." }));
       }),
 
-    removePasskey: ({ userId, passkeyId }) =>
+    removePasskey: ({ userId, tokenHash, passkeyId }) =>
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
         const end = yield* removePasskeyBatch(sql, {
           userId,
+          tokenHash,
           passkeyId,
           securityEventId: randomId(),
           nowMs,
