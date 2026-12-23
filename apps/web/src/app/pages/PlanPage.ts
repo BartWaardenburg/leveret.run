@@ -13,6 +13,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Head, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { clockSubscription } from "../clock.ts";
+import { focusWhenLost } from "../focus.ts";
 import { unsavedChanges } from "../leaveGuard.ts";
 import {
   GetPlan,
@@ -621,12 +622,10 @@ const PlanEditor = Html.component({
               blocks: before.submission.undo,
             },
           });
-          return hadForm ? next.run(HtmlCommand.focus(EDIT_GOAL_REF, () => Component.noop)) : next;
+          return hadForm ? next.run(focusWhenLost(EDIT_GOAL_REF)) : next;
         }
         return write._tag === "Conflicted"
-          ? $.evolve({ write: () => write, form: () => null }).run(
-              HtmlCommand.focus(CONFLICT_REF, () => Component.noop),
-            )
+          ? $.evolve({ write: () => write, form: () => null }).run(focusWhenLost(CONFLICT_REF))
           : $.evolve({ write: () => write });
       },
       SettledByRead: ($) => {

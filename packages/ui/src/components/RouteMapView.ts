@@ -31,7 +31,7 @@ const SHARED_LABEL_PX = 16;
 const KM_MARK_RADIUS = 2.6;
 
 /** The size of the micro text on the map and the profile, in pixels. */
-const MICRO_FONT = "8.5";
+const MICRO_FONT = "11";
 
 /**
  * The casing under a highlighted part of the trace: a deep heather edge

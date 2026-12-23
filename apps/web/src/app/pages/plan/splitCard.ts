@@ -59,10 +59,6 @@ const splitColumns = (
   ["Cumulative", true],
 ];
 
-/** A share of the CP as `94%`, or `-`. */
-const shareText = (share: number | null): string =>
-  share === null ? "-" : `${numberText(share)}%`;
-
 /** One row of the split targets, with the texts that the table shows. */
 interface SplitRow {
   readonly label: string;
@@ -134,7 +130,7 @@ const splitRow = <M>(
       display.unit === "W"
         ? h.td.class("rr-num", "rr-plan-power").children(numberText(row.watts))
         : null,
-      h.td.class("rr-num", "rr-plan-share").children(shareText(row.share)),
+      h.td.class("rr-num", "rr-plan-share").children(numberText(row.share)),
       h.td.class("rr-num").children(paceNumber(paceSecPerKm(row.speed), unit)),
       h.td.class("rr-num").children(clockText(row.seconds)),
       h.td.class("rr-num", "rr-plan-power").children(clockText(row.cumulative)),
@@ -163,7 +159,7 @@ const splitTotal = <M>(
       : null,
     h.td
       .class("rr-num", "rr-plan-share")
-      .children(shareText(cpShare(averageWatts, display.cpWatts))),
+      .children(numberText(cpShare(averageWatts, display.cpWatts))),
     h.td.class("rr-num").children(paceNumber(targetSec === null ? null : targetSec / km, unit)),
     h.td,
     h.td.class("rr-num", "rr-plan-total").children(clockText(targetSec)),

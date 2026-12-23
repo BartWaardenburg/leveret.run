@@ -13,6 +13,7 @@ import {
 import { type GeoPoint, haversineM, nearestSegment, offsetPoint } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
+import { SketchView } from "../../map/SketchMap.ts";
 import { UiSchema } from "effect/ui";
 
 /** The most drafts that undo keeps. */
@@ -283,8 +284,21 @@ export type ExportOpener = typeof ExportOpener.Type;
 
 /** What the runner and the API do in the route builder. */
 export const BuilderMessage = UiSchema.TaggedEnum({
-  ClickedMap: { lon: Schema.Finite, lat: Schema.Finite },
-  DraggedWaypoint: { id: Schema.String, lon: Schema.Finite, lat: Schema.Finite },
+  /** The live map cannot start, so the sketch map stays. */
+  LostMap: {},
+  /** `view` is the view of the sketch map, absent for the live map. */
+  ClickedMap: {
+    lon: Schema.Finite,
+    lat: Schema.Finite,
+    view: Schema.optionalKey(SketchView),
+  },
+  DraggedWaypoint: {
+    id: Schema.String,
+    lon: Schema.Finite,
+    lat: Schema.Finite,
+    view: Schema.optionalKey(SketchView),
+  },
+  MovedSketch: { view: SketchView },
   ChoseWaypoint: { id: Schema.String },
   AddedAtCentre: {},
   RemovedSelected: {},

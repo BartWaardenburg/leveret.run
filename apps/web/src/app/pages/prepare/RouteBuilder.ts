@@ -6,8 +6,9 @@
  * 250 ms after the last change of a draft with two waypoints or more.
  * Save and Export read only the answer for the current draft.
  */
-import { CreateRouteRequest } from "@leveret/contract/Routes";
+import { CreateRouteRequest, type RouteListDocument } from "@leveret/contract/Routes";
 import { SnapRouteRequest, SnapRouteResponse } from "@leveret/contract/Routing";
+import type { RunDetailDocument } from "@leveret/contract/Runs";
 import {
   cumulativeDistancesM,
   decodePolyline,
@@ -30,9 +31,13 @@ import { numberText } from "../../format.ts";
 import { DownloadGpx } from "../../gpx.ts";
 import { afterGuard, unsavedChanges } from "../../leaveGuard.ts";
 import {
+  GetMapManifest,
   GetRouterStatus,
+  GetRun,
   GetSettings,
   LeveretClient,
+  ListRoutes,
+  ListRuns,
   RoutesTag,
   shownValue,
   userQueryArgs,
@@ -47,12 +52,20 @@ import {
   send,
   writerOf,
 } from "../../write.ts";
-import { MapCanvas } from "../../map/MapCanvas.ts";
+import { hasNoTiles, MapCanvas } from "../../map/MapCanvas.ts";
 import { type MapData, routeMapData } from "../../map/mapData.ts";
+import {
+  fitSketch,
+  panSketch,
+  sketchAt,
+  type SketchEvent,
+  SketchMap,
+  SketchView,
+} from "../../map/SketchMap.ts";
 import { AppRoute } from "../../routes.ts";
 import { distanceText, UNIT_HEADS, unitOf } from "../../units.ts";
 import { ariaFlag, oldBanner } from "../../view.ts";
-import { builderInspector, type InspectorView } from "./BuilderInspector.ts";
+import { builderInspector, type InspectorView, REMOVE_WAYPOINT_REF } from "./BuilderInspector.ts";
 import {
   addWaypoint,
   answered,
@@ -83,7 +96,7 @@ import { elevationStrip } from "./ElevationStrip.ts";
 import { builderRibbon } from "./PrepareRibbon.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
-import { routeMap, SHAPE_NAMES } from "./RoutesLibrary.ts";
+import { SHAPE_NAMES } from "./RoutesLibrary.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -105,6 +118,9 @@ const EXPORT_REFS = {
   banner: Html.ref("BuilderExportBanner", "button"),
 } satisfies Record<ExportOpener, unknown>;
 
+/** The keyboard host over the map. It takes the focus when no waypoint is left. */
+const MAP_HOST_REF = Html.ref("BuilderMapHost", "div");
+
 /** A save of the drawn route. */
 const RouteAttempt = attemptOf(CreateRouteRequest);
 
@@ -117,10 +133,16 @@ const BuilderModel = Schema.Struct({
   route: Schema.NullOr(SnapRouteResponse),
   /** The centre of the live map camera, or `null` before the live map reports one. */
   camera: Schema.NullOr(Schema.Struct({ lat: Schema.Finite, lon: Schema.Finite })),
+  /** The view of the sketch map after the runner used it, or `null` before that. */
+  sketch: Schema.NullOr(SketchView),
+  /** The live map cannot start in this browser. */
+  mapFailed: Schema.Boolean,
   /** The last keyboard pan of the camera. A new `seq` moves the live map. */
   pan: Schema.Struct({ seq: Schema.Int, x: Schema.Finite, y: Schema.Finite }),
   name: Schema.String,
   nudging: Schema.NullOr(Schema.String),
+  /** The waypoint whose Remove button took the focus last. */
+  focusId: Schema.NullOr(Schema.String),
   saving: Schema.Boolean,
   /** The draft and the name that the last save sent, or `null` before a save and after a failed one. */
   sent: Schema.NullOr(Schema.Struct({ draft: Draft, name: Schema.String })),
@@ -262,6 +284,16 @@ const shiftWaypoint = <L>($: BuilderStep<L>, id: string, by: number) => {
     : edit($, reorderWaypoint($.model.builder, id, index.value + by));
 };
 
+/** The waypoint that takes the place of a removed one: the next, else the one before it. */
+const waypointAfter = ({ waypoints }: Draft, id: string): string | null =>
+  Option.match(
+    Arr.findFirstIndex(waypoints, (waypoint) => waypoint.id === id),
+    {
+      onNone: () => null,
+      onSome: (index) => (waypoints[index + 1] ?? waypoints[index - 1])?.id ?? null,
+    },
+  );
+
 /** The positions of a list of points as `[lon, lat]`. */
 const positions = (points: ReadonlyArray<GeoPoint>): ReadonlyArray<readonly [number, number]> =>
   Arr.map(points, (point) => [point.lon, point.lat]);
@@ -339,30 +371,48 @@ const builderMapData = (
   };
 };
 
-/** The middle of the drawn data, or the default centre without data. */
-const dataCentre = (data: MapData): GeoPoint => {
-  if (data.bounds === null) {
-    return DEFAULT_CENTRE;
+/** The queries that tell where the runner runs. */
+interface HomeQueries {
+  readonly routes: AsyncResult.AsyncResult<RouteListDocument, unknown>;
+  readonly lastRun: AsyncResult.AsyncResult<RunDetailDocument, unknown>;
+}
+
+/** The bounds of the last route, else of the last run, or `null` when none has a place. */
+const homeBounds = ({ routes, lastRun }: HomeQueries): MapData["bounds"] => {
+  const bounds = Arr.findFirst(shownValue(routes)?.routes ?? [], (route) =>
+    Option.fromNullishOr(boundsOf(decodePolyline(route.polyline))),
+  );
+  if (Option.isSome(bounds)) {
+    return bounds.value;
   }
-  const [west, south, east, north] = data.bounds;
-  return { lat: (south + north) / 2, lon: (west + east) / 2 };
+  const columns = shownValue(lastRun)?.columns;
+  return columns === undefined
+    ? null
+    : boundsOf(
+        Arr.getSomes(
+          Arr.zipWith(columns.lat, columns.lon, (lat, lon) =>
+            lat === null || lon === null ? Option.none() : Option.some({ lat, lon }),
+          ),
+        ),
+      );
 };
 
 /**
- * The centre where Enter adds a waypoint: the centre of the live map
- * camera, or, before the live map reports one, the middle of the data.
+ * The view of the sketch map: the view that the runner used, else the drawn
+ * data, else the place where the runner runs.
  */
-const centreOf = (model: BuilderModel): GeoPoint => {
-  if (model.camera !== null) {
-    return model.camera;
+const sketchView = (model: BuilderModel, home: HomeQueries): SketchView => {
+  if (model.sketch !== null) {
+    return model.sketch;
   }
-  const route = model.route;
-  const line = route === null ? [] : decodePolyline(route.polyline);
-  return dataCentre(builderMapData(model.builder.draft, route, line, null, "km"));
+  const line = model.route === null ? [] : decodePolyline(model.route.polyline);
+  const bounds = boundsOf([...line, ...model.builder.draft.waypoints]) ?? homeBounds(home);
+  return bounds === null ? sketchAt(DEFAULT_CENTRE) : fitSketch(bounds);
 };
 
 /** What the map tells the builder. */
 type MapEvent =
+  | { readonly _tag: "MapFailed" }
   | { readonly _tag: "CameraMoved"; readonly lon: number; readonly lat: number }
   | { readonly _tag: "Clicked"; readonly lon: number; readonly lat: number }
   | {
@@ -376,12 +426,33 @@ type MapEvent =
 /** The builder message of a map event. */
 const mapMessage = (event: MapEvent): BuilderMessage => {
   switch (event._tag) {
+    case "MapFailed":
+      return BuilderMessage.LostMap();
     case "CameraMoved":
       return BuilderMessage.MovedCamera({ lon: event.lon, lat: event.lat });
     case "Clicked":
       return BuilderMessage.ClickedMap({ lon: event.lon, lat: event.lat });
     case "WaypointMoved":
       return BuilderMessage.DraggedWaypoint({ id: event.id, lon: event.lon, lat: event.lat });
+    case "WaypointSelected":
+      return BuilderMessage.ChoseWaypoint({ id: event.id });
+  }
+};
+
+/** The builder message of an event of the sketch map. */
+const sketchMessage = (event: SketchEvent): BuilderMessage => {
+  switch (event._tag) {
+    case "ViewMoved":
+      return BuilderMessage.MovedSketch({ view: event.view });
+    case "Clicked":
+      return BuilderMessage.ClickedMap({ lon: event.lon, lat: event.lat, view: event.view });
+    case "WaypointMoved":
+      return BuilderMessage.DraggedWaypoint({
+        id: event.id,
+        lon: event.lon,
+        lat: event.lat,
+        view: event.view,
+      });
     case "WaypointSelected":
       return BuilderMessage.ChoseWaypoint({ id: event.id });
   }
@@ -595,47 +666,54 @@ const HOST_KEYS: ReadonlyMap<string, BuilderMessage> = new Map<string, BuilderMe
 const hostKey = ({ key }: { readonly key: string }): BuilderMessage | undefined =>
   HOST_KEYS.get(key);
 
-/** The SVG map under the live map: the drawn line on the grid of the route cards. */
-const fallbackMap = (h: Html.H<BuilderMessage>, model: BuilderModel, unit: DistanceUnit) => {
-  const route = model.route;
-  return routeMap(
-    h,
-    {
-      name: routeName(model.name),
-      polyline: route === null ? "" : route.polyline,
-      distanceM: route === null ? 0 : route.distanceM,
-      shape: route === null ? "point_to_point" : shapeOf(model.builder.draft, route),
-    },
-    unit,
-  );
-};
-
 /**
  * The map stage: the map, the keyboard host over it, the toolbar, the
  * legend, and the status region of the route update.
  */
-const mapStage = (h: Html.H<BuilderMessage>, model: BuilderModel, unit: DistanceUnit) => {
+const mapStage = (
+  h: Html.H<BuilderMessage>,
+  model: BuilderModel,
+  unit: DistanceUnit,
+  view: SketchView,
+  mapDown: boolean,
+) => {
   const route = model.route;
   const line = route === null ? [] : decodePolyline(route.polyline);
+  const data = builderMapData(model.builder.draft, route, line, model.builder.selectedId, unit);
   return h.div.class("rr-builder-stage").children(
     MapCanvas(h, {
       key: "builder-map",
       props: {
-        data: builderMapData(model.builder.draft, route, line, model.builder.selectedId, unit),
+        data,
         interactive: "edit",
         label: "Route map",
         frame: "builder",
         distanceUnit: unit,
         pan: model.pan,
       },
-      slots: { fallback: fallbackMap(h, model, unit) },
+      slots: {
+        fallback: SketchMap(h, {
+          key: "sketch-map",
+          props: { data, view, active: mapDown, distanceUnit: unit },
+          onEmit: sketchMessage,
+        }),
+      },
       onEmit: mapMessage,
     }),
     h.div
+      .ref(MAP_HOST_REF)
       .class("rr-builder-host")
       .attrs({ tabindex: "0", role: "application", "aria-label": "Route map" })
       .on("keydown", hostKey, { preventDefault: true }),
-    h.div.class("rr-builder-panels").children(toolbar(h, model), legend(h, unit)),
+    h.div
+      .class("rr-builder-panels")
+      .children(
+        toolbar(h, model),
+        mapDown
+          ? h.p.class("rr-builder-offline").attr("role", "note").children("Map unavailable")
+          : null,
+        legend(h, unit),
+      ),
     h.p
       .class("rr-builder-status")
       .attrs({ role: "status", "data-state": model.request._tag })
@@ -664,6 +742,7 @@ const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView =
     })),
     selectedId: model.builder.selectedId,
     nudging: model.nudging,
+    focusId: model.focusId,
     canSave: readyRoute(model) !== null,
     blocked:
       model.request._tag === "Ready" && hasNoDistance(model.request.route) ? NO_DISTANCE : null,
@@ -699,6 +778,21 @@ export const RouteBuilder = Html.component({
   queries: {
     router: { query: GetRouterStatus, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
+    manifest: { query: GetMapManifest, args: () => ({}) },
+    routes: { query: ListRoutes, args: userQueryArgs },
+    /** The runs give the place of a runner without a saved route. */
+    runs: {
+      query: ListRuns,
+      args: ({ props, queries }) =>
+        shownValue(queries.routes)?.routes.length === 0 ? { userId: props.userId } : undefined,
+    },
+    lastRun: {
+      query: GetRun,
+      args: ({ props, queries }) => {
+        const [run] = shownValue(queries.runs)?.runs ?? [];
+        return run === undefined ? undefined : { userId: props.userId, runId: run.id };
+      },
+    },
   },
 })
   .make({
@@ -708,9 +802,12 @@ export const RouteBuilder = Html.component({
       seq: 0,
       route: null,
       camera: null,
+      sketch: null,
+      mapFailed: false,
       pan: { seq: 0, x: 0, y: 0 },
       name: "",
       nudging: null,
+      focusId: null,
       saving: false,
       sent: null,
       failure: null,
@@ -718,18 +815,40 @@ export const RouteBuilder = Html.component({
       exportFrom: null,
     }),
     update: {
-      ClickedMap: ($, point) => {
+      LostMap: ($) => $.evolve({ mapFailed: true, camera: null }),
+      ClickedMap: ($, { lat, lon, view }) => {
         const line = $.model.route === null ? [] : decodePolyline($.model.route.polyline);
         const legEnds =
           $.model.route === null ? [] : Arr.map($.model.route.legs, (leg) => leg.endIndex);
-        return edit($, clickWaypoint($.model.builder, point, line, legEnds));
+        return edit(
+          $.evolve({ sketch: (sketch) => view ?? sketch }),
+          clickWaypoint($.model.builder, { lat, lon }, line, legEnds),
+        );
       },
-      DraggedWaypoint: ($, { id, lon, lat }) =>
-        edit($, moveWaypoint($.model.builder, id, { lat, lon })),
+      DraggedWaypoint: ($, { id, lon, lat, view }) =>
+        edit(
+          $.evolve({ sketch: (sketch) => view ?? sketch }),
+          moveWaypoint($.model.builder, id, { lat, lon }),
+        ),
+      MovedSketch: ($, { view }) => $.evolve({ sketch: () => view }),
       ChoseWaypoint: ($, { id }) => $.evolve({ builder: selectWaypoint($.model.builder, id) }),
-      AddedAtCentre: ($) => edit($, addWaypoint($.model.builder, centreOf($.model))),
+      AddedAtCentre: ($) => {
+        const { camera } = $.model;
+        if (camera !== null) {
+          return edit($, addWaypoint($.model.builder, camera));
+        }
+        const view = sketchView($.model, $.queries);
+        return edit(
+          $.evolve({ sketch: () => view }),
+          addWaypoint($.model.builder, { lat: view.lat, lon: view.lon }),
+        );
+      },
       MovedCamera: ($, camera) => $.evolve({ camera }),
-      Panned: ($, { x, y }) => $.evolve({ pan: { seq: $.model.pan.seq + 1, x, y } }),
+      Panned: ($, { x, y }) =>
+        $.evolve({
+          pan: { seq: $.model.pan.seq + 1, x, y },
+          sketch: () => panSketch(sketchView($.model, $.queries), x, y),
+        }),
       RemovedSelected: ($) =>
         $.model.builder.selectedId === null
           ? $.evolve({})
@@ -739,16 +858,23 @@ export const RouteBuilder = Html.component({
       Redid: ($) => edit($, redo($.model.builder)),
       ToggledOutAndBack: ($) => edit($, toggleOutAndBack($.model.builder)),
       Reversed: ($) => edit($, reverse($.model.builder)),
-      Cleared: ($) => edit($, clear($.model.builder)),
+      Cleared: ($) =>
+        edit($, clear($.model.builder)).run(HtmlCommand.focus(MAP_HOST_REF, () => Component.noop)),
       ChosePreference: ($, { preference }) => edit($, setPreference($.model.builder, preference)),
       EditedName: ($, { name }) => $.evolve({ name }),
       MovedEarlier: ($, { id }) => shiftWaypoint($, id, -1),
       MovedLater: ($, { id }) => shiftWaypoint($, id, 1),
-      Removed: ($, { id }) =>
-        edit(
-          $.evolve({ nudging: $.model.nudging === id ? null : $.model.nudging }),
+      Removed: ($, { id }) => {
+        const focusId = waypointAfter($.model.builder.draft, id);
+        return edit(
+          $.evolve({ nudging: $.model.nudging === id ? null : $.model.nudging, focusId }),
           removeWaypoint($.model.builder, id),
-        ),
+        ).run(
+          focusId === null
+            ? HtmlCommand.focus(MAP_HOST_REF, () => Component.noop)
+            : HtmlCommand.focus(REMOVE_WAYPOINT_REF, () => Component.noop),
+        );
+      },
       ToggledNudge: ($, { id }) =>
         $.evolve({
           nudging: $.model.nudging === id ? null : id,
@@ -873,7 +999,13 @@ export const RouteBuilder = Html.component({
               .class("rr-builder-main")
               .children(
                 oldBanner(h, [h.queries.settings, h.queries.router]),
-                mapStage(h, model, unit),
+                mapStage(
+                  h,
+                  model,
+                  unit,
+                  sketchView(model, h.queries),
+                  model.mapFailed || hasNoTiles(h.queries.manifest),
+                ),
                 serviceDown
                   ? serviceDownPanel(h, readyRoute(model) !== null)
                   : snapRetry(h, model.request),
@@ -907,6 +1039,10 @@ export const RouteBuilder = Html.component({
       Layer.mergeAll(
         GetRouterStatus.layer,
         GetSettings.layer,
+        GetMapManifest.layer,
+        ListRoutes.layer,
+        ListRuns.layer,
+        GetRun.layer,
         SnapRoute.layer,
         SaveDrawnRoute.layer,
       ),

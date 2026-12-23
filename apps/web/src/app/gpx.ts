@@ -6,6 +6,7 @@
  */
 import type { CreateRouteRequest } from "@leveret/contract/Routes";
 import type { ElevationProfile } from "@leveret/contract/Routing";
+import { GPX_CUT_OFF, isCutOffGpx } from "@leveret/ingest/GpxText";
 import {
   elevationGainM,
   elevationSamples,
@@ -138,6 +139,9 @@ const fileProfile = (points: ReadonlyArray<TrackPoint>): ElevationProfile | null
  * without them gives no profile, so the caller asks `POST /routes/elevation`.
  */
 export const routeFromGpx = (text: string, filename: string): GpxImport => {
+  if (isCutOffGpx(text)) {
+    return { ok: false, reason: GPX_CUT_OFF };
+  }
   const points = gpxPoints(text);
   if (points.length < MIN_POINTS) {
     return {

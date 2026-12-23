@@ -16,6 +16,10 @@ const FIELD_FOCUS = "0 0 0 1.5px var(--color-olive), 0 0 0 4px #56633F24";
 const MICRO =
   "font-size: 10px; font-weight: 500; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase;";
 
+/** The micro label in a chart or in its legend: 11 px, the smallest chart text. */
+const CHART_MICRO =
+  "font-size: 11px; font-weight: 500; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase;";
+
 /** The width of the streams chart, in pixels (Paper: 1296). CSS scales it to the card. */
 export const CHART_WIDTH = 1296;
 
@@ -68,9 +72,10 @@ export const reviewStyle = `
 .rr-rv-readouts[data-layout="plain-compare"] { grid-template-columns: minmax(0, 1fr) 372px; }
 .rr-rv-gauge { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 12px 12px 10px; }
 .rr-rv-gauge svg { display: block; width: 248px; max-width: 100%; height: auto; }
+.rr-rv-gauge text { font-size: 11px; }
 .rr-rv-gauge-value { position: absolute; top: 66px; left: 0; right: 0; display: grid; justify-items: center; gap: 2px; pointer-events: none; }
 .rr-rv-gauge-value b { font-size: 36px; font-weight: 600; letter-spacing: -0.03em; line-height: 36px; font-variant-numeric: var(--font-numeric); }
-.rr-rv-gauge-value span { color: var(--color-label); ${MICRO} }
+.rr-rv-gauge-value span { color: var(--color-label); ${CHART_MICRO} }
 .rr-rv-shares { display: grid; gap: 5px; width: 240px; max-width: 100%; }
 .rr-rv-shares-bar { display: flex; gap: 1.5px; height: 6px; }
 .rr-rv-shares-bar span { display: block; min-width: 0; border-radius: 2px; }
@@ -79,8 +84,8 @@ export const reviewStyle = `
 .rr-rv-shares-bar [data-side="over"] { background: var(--color-deep-heather); }
 .rr-rv-shares dl { display: flex; justify-content: space-between; margin: 0; }
 .rr-rv-shares dl div { display: flex; gap: 5px; }
-.rr-rv-shares dt { color: var(--color-label); ${MICRO} }
-.rr-rv-shares dd { margin: 0; color: var(--color-ink); font-size: 10px; font-weight: 600; line-height: 12px; font-variant-numeric: var(--font-numeric); }
+.rr-rv-shares dt { color: var(--color-label); ${CHART_MICRO} }
+.rr-rv-shares dd { margin: 0; color: var(--color-ink); font-size: 11px; font-weight: 600; line-height: 12px; font-variant-numeric: var(--font-numeric); }
 
 .rr-rv-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; }
 .rr-rv-cell { display: grid; align-content: space-between; gap: 6px; min-width: 0; padding: 13px 16px 12px; border-right: 1px solid var(--color-hairline); border-bottom: 1px solid var(--color-hairline); }
@@ -122,7 +127,7 @@ export const reviewStyle = `
 
 .rr-review .rr-rv-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 10px; }
 .rr-review .rr-rv-card-head .rr-card-title { color: var(--color-ink); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; }
-.rr-review .rr-legend { gap: 6px 16px; color: var(--color-label); ${MICRO} }
+.rr-review .rr-legend { gap: 6px 16px; color: var(--color-label); ${CHART_MICRO} }
 .rr-review .rr-legend span { gap: 6px; }
 .rr-review .rr-swatch-line { width: 14px; border-top-width: 3px; border-radius: 2px; }
 
@@ -131,6 +136,8 @@ export const reviewStyle = `
 .rr-rv-route-body { display: grid; grid-template-columns: minmax(0, 916fr) minmax(260px, 360fr); gap: 20px; align-items: start; }
 .rr-rv-route-map { overflow: hidden; border-radius: 8px; box-shadow: inset 0 0 0 1px #1F1D1A0F; }
 .rr-rv-route-map svg { display: block; width: 100%; height: auto; }
+.rr-rv-route-map, .rr-rv-elevation { container-type: inline-size; }
+.rr-rv-route-map text { font-size: ${screenText(916)}; }
 .rr-rv-route-side { display: grid; align-content: start; gap: 16px; }
 .rr-rv-route-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
 .rr-rv-route-stats dt { color: var(--color-label); ${MICRO} }
@@ -139,6 +146,8 @@ export const reviewStyle = `
 .rr-rv-route-stats small { color: var(--color-label); font-size: 11px; font-weight: 500; }
 .rr-rv-route-side svg[data-elevation] { display: block; width: 100%; max-width: 360px; height: auto; }
 .rr-rv-elevation { display: flex; flex-direction: column; gap: 6px; }
+.rr-rv-elevation text { font-size: ${screenText(360, "min(100cqi, 360px)")}; }
+.rr-rv-elevation svg { overflow: visible; }
 
 .rr-rv-streams { padding: 13px 16px 12px; container: streams / inline-size; }
 .rr-rv-streams-body { min-width: ${STREAMS_MIN_WIDTH}px; container: streams-body / inline-size; }
@@ -159,7 +168,7 @@ export const reviewStyle = `
 .rr-rv-streams .rr-chart svg { display: block; width: 100%; height: auto; }
 .rr-rv-streams .rr-readout { position: absolute; top: 4px; margin: 0; }
 .rr-rv-streams .rr-readout:empty { display: none; }
-.rr-readout-tag { display: inline-flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 6px; background: var(--color-ink); box-shadow: 0 4px 12px -4px #1F1D1A59; color: var(--color-surface); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase; white-space: nowrap; font-variant-numeric: var(--font-numeric); }
+.rr-readout-tag { display: inline-flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 6px; background: var(--color-ink); box-shadow: 0 4px 12px -4px #1F1D1A59; color: var(--color-surface); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase; white-space: nowrap; font-variant-numeric: var(--font-numeric); }
 .rr-readout-step { color: #BDB5A9; font-weight: 500; }
 
 .rr-rv-steps { overflow: clip; }
@@ -207,14 +216,9 @@ export const reviewStyle = `
   .rr-rv-target svg { width: 160px; height: auto; }
 }
 
-/* A phone shows the streams at their own size, and sets the text of the other charts to 11 px on the screen. */
+/* A phone shows the streams at their own size. */
 @media (max-width: 760px) {
   .rr-rv-streams-body { min-width: ${CHART_WIDTH}px; }
-  .rr-rv-gauge text { font-size: 11px; }
-  .rr-rv-route-map, .rr-rv-elevation { container-type: inline-size; }
-  .rr-rv-route-map text { font-size: ${screenText(916)}; }
-  .rr-rv-elevation text { font-size: ${screenText(360)}; }
-  .rr-rv-elevation svg { overflow: visible; }
   .rr-rv-head { grid-template-columns: minmax(0, 1fr); }
   .rr-rv-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
   .rr-rv-actions .rr-actions { justify-content: flex-start; }

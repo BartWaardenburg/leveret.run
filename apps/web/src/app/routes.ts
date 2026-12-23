@@ -4,7 +4,8 @@ import { Route } from "effect/ui";
 /** The routes of the web application. `/*` is the catch-all. */
 export const AppRoute = Route.union({
   Home: Route.make("/"),
-  Runs: Route.make("/runs"),
+  /** `deleted` says that the runner comes from a run that is now deleted. */
+  Runs: Route.make("/runs", { search: { deleted: Schema.optional(Schema.String) } }),
   RunReview: Route.make("/runs/:runId", { params: { runId: Schema.NonEmptyString } }),
   Import: Route.make("/import"),
   Fitness: Route.make("/fitness"),

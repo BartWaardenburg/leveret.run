@@ -203,6 +203,18 @@ describe("the split targets of the goal race", () => {
           const shown = heads(play, "Race power plan");
           expect(shown).toContain("% CP");
           expect(shown.includes("Target W")).toBe(expected);
+          // The unit is in the head, so no cell repeats it.
+          yield* play
+            .expect(
+              Locator.inside(
+                HtmlLocator.role("table", { name: "Race power plan" }),
+                Locator.and(
+                  Locator.className("rr-plan-share"),
+                  Locator.text("%", { exact: false }),
+                ),
+              ),
+            )
+            .toBeAbsent();
         }),
       );
     });

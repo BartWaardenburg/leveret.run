@@ -51,6 +51,35 @@ const STILL_GPX = `<?xml version="1.0"?>
 <trkpt lat="52.0000" lon="5.0000"></trkpt>
 </trkseg></trk></gpx>`;
 
+describe("the prepare page with two routes", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/routes": {
+      status: 200,
+      body: {
+        version: 1,
+        routes: [sampleRoute, { ...sampleRoute, id: "route_dike", name: "Dike loop" }],
+      },
+    },
+    "DELETE /routes/route_river": {
+      status: 200,
+      body: { version: 1, deletedRouteId: "route_river", changeSeq: 9 },
+    },
+  });
+
+  layer(appTest("/prepare", api.layer), { buildPerTest: true })("/prepare", (it) => {
+    it.effect("moves the focus from a deleted route to the next one", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Delete River loop" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Delete route" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Route deleted.");
+        yield* play.expect(HtmlLocator.role("button", { name: "Delete Dike loop" })).toBeFocused();
+      }),
+    );
+  });
+});
+
 describe("the prepare page", () => {
   const api = apiRoutes({
     ...prepareRoutes,
@@ -151,6 +180,7 @@ describe("the prepare page", () => {
         expect(sent(api, "DELETE")).toStrictEqual([]);
         yield* play.click(HtmlLocator.role("button", { name: "Delete route" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Route deleted.");
+        yield* play.expect(HtmlLocator.role("link", { name: "New route" })).toBeFocused();
         expect(urlsOf(sent(api, "DELETE"))).toStrictEqual(["http://api.test/routes/route_river"]);
       }),
     );
@@ -226,7 +256,7 @@ describe("the plan page", () => {
         yield* play.expect(Locator.attr("aria-label", /^Predicted \d/u)).toExist();
         const season = HtmlLocator.role("list", { name: "12-week season" });
         yield* play
-          .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 12, Peak, load \d/u)))
+          .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 12, Peak, budget \d/u)))
           .toExist();
         yield* play
           .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 13,/u)))
@@ -509,9 +539,35 @@ describe("the run controls of a run review", () => {
             Locator.inside(confirm, HtmlLocator.role("button", { name: "Delete run" })),
           );
           yield* play.expect(HtmlLocator.role("heading", { name: "Runs", level: 1 })).toExist();
+          yield* play
+            .expect(Locator.and(HtmlLocator.role("status"), Locator.className("rr-status")))
+            .toHaveText("Run deleted.");
           expect(urlsOf(sent(api, "DELETE"))).toStrictEqual([
             `http://api.test/runs/${sampleRun.id}`,
           ]);
+        }),
+      );
+
+      it.effect("tells once that a run is deleted: not after a reload, and not after Back", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const router = yield* Router.Router;
+          const message = Locator.text("Run deleted.");
+          yield* play.click(HtmlLocator.role("button", { name: "Delete run" }));
+          yield* play.click(
+            Locator.inside(
+              HtmlLocator.role("group", { name: "Delete run" }),
+              HtmlLocator.role("button", { name: "Delete run" }),
+            ),
+          );
+          yield* play.expect(message).toExist();
+          // A reload opens this URL again.
+          expect(router.location().url).toBe("/runs");
+          yield* router.navigate(AppRoute.Fitness.href());
+          yield* play.expect(message).toBeAbsent();
+          yield* router.back;
+          yield* play.expect(HtmlLocator.role("heading", { name: "Runs", level: 1 })).toExist();
+          yield* play.expect(message).toBeAbsent();
         }),
       );
     },

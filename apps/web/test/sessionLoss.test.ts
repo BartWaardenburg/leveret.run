@@ -616,7 +616,7 @@ describe("a session that ends while a page is open", () => {
       });
 
     for (const [name, routes] of [
-      ["the runs", [AppRoute.Runs(), plan]],
+      ["the runs", [AppRoute.Runs({ search: {} }), plan]],
       ["the sign-in page", [AppRoute.SignIn(), plan]],
       [
         "an unknown page",
@@ -637,7 +637,7 @@ describe("a session that ends while a page is open", () => {
 
     it.effect("keeps the unsaved goal for a runner who signs in on another page", () =>
       Effect.gen(function* () {
-        const play = yield* leaveWithDraft([AppRoute.Runs()]);
+        const play = yield* leaveWithDraft([AppRoute.Runs({ search: {} })]);
         yield* play.click(signIn);
         yield* play.expect(signOut).toExist();
         expect(isShown(play)).toBe(false);
@@ -650,7 +650,7 @@ describe("a session that ends while a page is open", () => {
 
     it.effect("drops the unsaved goal when another user signs in on another page", () =>
       Effect.gen(function* () {
-        const play = yield* leaveWithDraft([AppRoute.Runs()]);
+        const play = yield* leaveWithDraft([AppRoute.Runs({ search: {} })]);
         browser.passkey = "user-2";
         yield* play.click(signIn);
         yield* play.expect(signOut).toExist();
@@ -758,7 +758,7 @@ describe("a session that ends while a page is open", () => {
   /** Each page of a user. */
   const PAGES = [
     AppRoute.Home(),
-    AppRoute.Runs(),
+    AppRoute.Runs({ search: {} }),
     AppRoute.RunReview({ params: { runId: sampleRun.id } }),
     AppRoute.Import(),
     AppRoute.Fitness(),
@@ -792,7 +792,7 @@ describe("a session that ends while a page is open", () => {
       Effect.gen(function* () {
         const play = yield* editGoal;
         yield* inOtherTab(null);
-        yield* goTo(AppRoute.Runs());
+        yield* goTo(AppRoute.Runs({ search: {} }));
         browser.reads = [];
         yield* inOtherTab("user-1");
         yield* play.expect(signOut).toExist();

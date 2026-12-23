@@ -69,7 +69,8 @@ The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/s
 - The start mark is a white disc with an ink ring and an olive dot. The finish mark is a white disc with an ink ring. A kilometre pin is an ink disc with the number in paper text.
 - Labels are small and muted. Roads use the label colour, water and green areas use their own grey-green.
 - The attribution "© OpenStreetMap contributors" sits in the bottom right corner of each live map.
-- Without tiles, without WebGL, or before the map is ready, the page shows the SVG map.
+- Without tiles, without WebGL, or before the map is ready, the page shows the SVG map. One failed tile does not remove the live map.
+- The route builder shows a paper grid with a scale in place of the SVG map, and the text `Map unavailable`. A click adds a waypoint there as on the live map.
 
 | Role | Web | Phone |
 | --- | --- | --- |
@@ -91,7 +92,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - Compare like with like. The run families are: Easy, Reps, Long, Steady hard and Test. Each family has its own view and its own main comparison.
 - Compare a run with earlier runs of the same family and the same structure. Prefer recent runs. Never compare with all runs.
 - One device everywhere: this run is solid, the earlier run is pale. Show the difference as a number.
-- Put values that a runner compares in a table: one column per value, numbers on the right edge, tabular figures, and the unit in the column head. This applies to before and after, planned and done, and rep by rep.
+- Put values that a runner compares in a table: one column per value, numbers on the right edge, text on the left edge, tabular figures, and the unit in the column head. A cell does not repeat the unit. This applies to before and after, planned and done, and rep by rep.
 - When no comparable run exists, show the run alone.
 - A race has an ink badge "Race" beside the badge of its family, in the runs list and in the head of the review. A race is not a family.
 
@@ -103,7 +104,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - Use a chart title, axis units and a legend when colour has a meaning that is not obvious.
 - Name the power source of a run and of the critical power: `Pod`, `Watch` or `Unknown`. The two devices have different scales.
 - Put `~` directly before a load from the critical power of the other power source, such as `~52`. A screen reader says `estimated 52`.
-- The text of the load chart and of the streams is at least 11 px on the screen at each width. On a phone, that holds for each chart. A chart that does not fit scrolls sideways.
+- The text in a chart, in its legend and on a map is at least 11 px on the screen at each width. The text in a chart does not grow with the chart: it is 12 px at most. A chart that does not fit scrolls sideways.
 - A chart of past days opens at its newest day, and its value axis stays in view. The streams of one run open at the start of the run.
 - Do not put a dot, a pipe, a slash or an arrow between facts. Use a comma, a preposition, or space between separate elements.
 - Do not write a caption that says what the reader can see.

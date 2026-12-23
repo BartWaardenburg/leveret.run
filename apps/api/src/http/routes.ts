@@ -811,7 +811,7 @@ const importStravaActivity = (
         path: activity.path,
         message: stored.failure.message,
       });
-      return stravaResult(activity, "failed", null, "The API could not store this run.");
+      return stravaResult(activity, "failed", null, "Not stored");
     }
     known.push({ id: stored.success.runId, ...window });
     return stravaResult(

@@ -4,7 +4,7 @@
  * conflict first reads the run again. The write then goes again by itself
  * while no other device changed the range.
  */
-import { ConflictError } from "@leveret/contract/Errors";
+import { BadRequestError, ConflictError } from "@leveret/contract/Errors";
 import { type RunDetailDocument, RunTrimRange } from "@leveret/contract/Runs";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -16,6 +16,13 @@ export const RangeBase = Schema.Struct({
   changeSeq: Schema.Int,
   trim: Schema.NullOr(RunTrimRange),
 });
+
+/**
+ * The text of a refused range write. The API names its own fields and seconds
+ * in a refusal of the range, so the page shows its own text for that.
+ */
+export const rangeRefusal = (reason: string, error: unknown): string =>
+  Schema.is(BadRequestError)(error) ? "Range not valid for this run" : reason;
 
 /**
  * Sends `write` until the run has the range `wanted`. Fails with a conflict

@@ -66,7 +66,7 @@ export const SignInPage = Html.component({
           RunPasskeyCeremony.make({ action: "signIn" }),
         ),
       SucceededPasskey: ($) =>
-        $.set(SignInModel.Idle()).run(AppNavigation.Runs.push().pipe(Command.asNoop)),
+        $.set(SignInModel.Idle()).run(AppNavigation.Runs.push({ search: {} }).pipe(Command.asNoop)),
       FailedPasskey: ($, { message }) => $.set(SignInModel.Failed({ message })),
     },
     head: () => [Head.title("Sign in")],

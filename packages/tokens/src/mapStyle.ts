@@ -375,7 +375,7 @@ const labelLayers = (theme: MapTheme): Array<LayerSpecification> => [
       "symbol-placement": "line",
       "text-field": ["get", "name"],
       "text-font": [MAP_FONTS.regular],
-      "text-size": 10.5,
+      "text-size": 11,
     },
     paint: { "text-color": theme.roadLabel, ...halo(theme.road) },
   },
@@ -389,7 +389,7 @@ const labelLayers = (theme: MapTheme): Array<LayerSpecification> => [
     layout: {
       "text-field": ["get", "name"],
       "text-font": [MAP_FONTS.medium],
-      "text-size": 10,
+      "text-size": 11,
       "text-transform": "uppercase",
       "text-letter-spacing": 0.08,
       "text-max-width": 8,
@@ -405,7 +405,7 @@ const labelLayers = (theme: MapTheme): Array<LayerSpecification> => [
     layout: {
       "text-field": ["get", "name"],
       "text-font": [MAP_FONTS.medium],
-      "text-size": ["interpolate", ["linear"], ["zoom"], 8, 10, 14, 12],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 14, 12],
       "text-transform": "uppercase",
       "text-letter-spacing": 0.08,
       "text-max-width": 8,

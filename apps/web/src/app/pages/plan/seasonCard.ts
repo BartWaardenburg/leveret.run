@@ -126,7 +126,7 @@ const groupedText = (value: number): string => Math.round(value).toLocaleString(
 const weekAriaLabel = (week: SeasonWeek): string => {
   const tags = [...(week.isDeload ? ["Deload"] : []), ...(week.isBRace ? ["B-race"] : [])];
   const suffix = tags.length === 0 ? "" : `, ${Arr.join(tags, ", ")}`;
-  return `Week ${week.week}, ${PHASE_NAMES[week.phase]}${suffix}, load ${week.load}`;
+  return `Week ${week.week}, ${PHASE_NAMES[week.phase]}${suffix}, budget ${week.load}`;
 };
 
 /** The short name of each change in the tag of a changed week. */
@@ -283,9 +283,7 @@ const seasonLegend = <M>(h: Html.H<M>, previewing: boolean) =>
   h.div
     .class("rr-legend")
     .children(
-      h.span
-        .key("planned")
-        .children(h.i.class("rr-swatch").attr("data-mark", "planned"), "Planned load"),
+      h.span.key("planned").children(h.i.class("rr-swatch").attr("data-mark", "planned"), "Budget"),
       previewing
         ? [
             h.span
@@ -367,7 +365,7 @@ export const seasonCard = <M, R>(
             .children(
               h.h2(name),
               proposal === null && applied.length > 0
-                ? h.span(`Load ${groupedText(loadOf(applied))}`)
+                ? h.span(`Budget ${groupedText(loadOf(applied))}`)
                 : null,
             ),
           applied.length === 0 ? null : seasonLegend(h, proposal !== null),
@@ -476,7 +474,7 @@ const changeTrigger = <M>(h: Html.H<M>, view: SeasonView, send: (message: AdaptM
 };
 
 /**
- * The before and after table of a plan change: the load of the season, and a
+ * The before and after table of a plan change: the budget of the season, and a
  * row per changed week with its dates.
  */
 const diffTable = <M>(
@@ -495,12 +493,12 @@ const diffTable = <M>(
     columns: ["Measure", "Before", "After", "Change"],
     strong: [1, 2],
     rows: [
-      { key: "season", name: "Season load", cells: cells(loadOf(before), loadOf(after)) },
+      { key: "season", name: "Season budget", cells: cells(loadOf(before), loadOf(after)) },
       ...Arr.map(planDiff(before, after), (row) => {
         const start = weekStart(block.weeks, row.week);
         return {
           key: String(row.week),
-          name: `Week ${row.week} load`,
+          name: `Week ${row.week} budget`,
           note: start === null ? undefined : rangeText(start, addDays(start, 6)),
           cells: cells(row.before, row.after),
         };

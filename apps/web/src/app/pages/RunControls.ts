@@ -18,6 +18,7 @@ import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { focusWhenLost } from "../focus.ts";
 import { clockText } from "../format.ts";
 import { unsavedChanges } from "../leaveGuard.ts";
 import {
@@ -32,7 +33,7 @@ import {
 } from "../leveret.ts";
 import { compareTable } from "../compareTable.ts";
 import { Writer } from "../pageUser.ts";
-import { RangeBase, saveRange } from "../rangeWrite.ts";
+import { RangeBase, rangeRefusal, saveRange } from "../rangeWrite.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
@@ -316,7 +317,8 @@ class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
           ),
           {
             stored: (document) => ControlsMessage.RestoredRun({ document }),
-            refused: (reason) => ControlsMessage.FailedRestore({ reason }),
+            refused: (reason, error) =>
+              ControlsMessage.FailedRestore({ reason: rangeRefusal(reason, error) }),
           },
         );
     }),
@@ -608,6 +610,7 @@ const versionsCard = (
           label: "Run versions",
           columns: ["Field", "Yours", "Newer"],
           strong: [0, 1],
+          text: [0, 1],
           rows: Arr.map(
             Arr.filter(EDIT_FIELDS, ([field]) => Arr.contains(contested, field)),
             ([field, name]) => ({
@@ -769,13 +772,9 @@ export const RunControls = Html.component({
           ? saveEdit($, { userId: $.props.userId, runId: $.props.run.id }, $.model.edit)
           : $.evolve({}),
       SavedRun: ($) =>
-        $.evolve({ panel: Panel.Closed(), saved: true }).run(
-          HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
-        ),
+        $.evolve({ panel: Panel.Closed(), saved: true }).run(focusWhenLost(EDIT_RUN_REF)),
       ConflictedRun: ($, { newer }) =>
-        $.evolve({ panel: Panel.Conflicted({ newer }) }).run(
-          HtmlCommand.focus(VERSIONS_REF, () => Component.noop),
-        ),
+        $.evolve({ panel: Panel.Conflicted({ newer }) }).run(focusWhenLost(VERSIONS_REF)),
       TookNewer: ($) => {
         const { panel, edit } = $.model;
         if (panel._tag !== "Conflicted") {
@@ -807,7 +806,9 @@ export const RunControls = Html.component({
               DeleteRun.make({ writer: writerOf($.props.userId), runId: $.props.run.id }),
             ),
       DeletedRun: ($) =>
-        $.evolve({ panel: Panel.Closed() }).run(AppNavigation.Runs.push().pipe(Command.asNoop)),
+        $.evolve({ panel: Panel.Closed() }).run(
+          AppNavigation.Runs.push({ search: { deleted: "run" } }).pipe(Command.asNoop),
+        ),
       Failed: ($, { reason }) =>
         $.evolve({
           failure: reason,

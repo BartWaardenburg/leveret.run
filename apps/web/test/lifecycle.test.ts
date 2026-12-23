@@ -23,7 +23,7 @@ import { mondayOf, type PlanBlock, withAdaptation, withoutAdaptation } from "../
 import { AppRoute } from "../src/app/routes.ts";
 import { blockWeeks } from "./blockWeeks.ts";
 import { planServer } from "./planFake.ts";
-import { chartHost, dragSlots, pointerAt } from "./chartInput.ts";
+import { chartHost, dragSlots, pointerAt, scrolls } from "./chartInput.ts";
 import {
   apiRoutes,
   bodiesOf,
@@ -248,7 +248,7 @@ describe("the trim, restore and export of a run review", () => {
       status: 400,
       body: {
         _tag: "@leveret/contract/BadRequestError",
-        message: "Trimmed run must keep at least 10 seconds.",
+        message: "Trim endSec (2871) cannot exceed run duration (2700).",
       },
     },
   });
@@ -260,9 +260,7 @@ describe("the trim, restore and export of a run review", () => {
         yield* dragSlots(play, 27, 106);
         yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
         yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
-        yield* play
-          .expect(HtmlLocator.role("alert"))
-          .toHaveText("Trimmed run must keep at least 10 seconds.");
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Range not valid for this run");
         yield* play.expect(HtmlLocator.role("group", { name: "Trim run" })).toExist();
         yield* play.expect(Locator.className("rr-trim-badge")).toBeAbsent();
       }),
@@ -346,6 +344,14 @@ describe("the trim, restore and export of a run review", () => {
             yield* play.expect(confirm).toBeAbsent();
           } else {
             yield* play.expect(HtmlLocator.role("alert")).toHaveText("Changed elsewhere");
+            // The reason is below the chart, off the screen of a phone.
+            expect(scrolls.at(-1)).toStrictEqual({ behavior: "instant", block: "nearest" });
+            // The run is now 50 s to 300 s, so the selected seconds are another part of it.
+            yield* play.expect(HtmlLocator.role("region", { name: "Selected range" })).toBeAbsent();
+            yield* play.expect(Locator.attr("data-selection")).toBeAbsent();
+            yield* play
+              .expect(HtmlLocator.role("button", { name: "Save as stretch" }))
+              .toBeAbsent();
           }
           expect(yield* bodiesOf(sent(conflictApi, "POST"))).toStrictEqual(
             Arr.map(bases, (baseChangeSeq) => ({ ...wanted, baseChangeSeq })),
@@ -512,7 +518,7 @@ describe("the persisted plan", () => {
         yield* router.navigate(AppRoute.Plan.href());
         yield* play.expect(status).toHaveText("Saved");
         expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 5"]);
-        yield* play.expect(seasonWeek("Week 5, Build, load 114")).toExist();
+        yield* play.expect(seasonWeek("Week 5, Build, budget 114")).toExist();
       }),
     );
   });
@@ -532,7 +538,7 @@ describe("the persisted plan", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         expect(HtmlLocator.value(play.root.get(goal))).toBe("1:40:00");
         expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 3"]);
-        yield* play.expect(seasonWeek("Week 3, Base, load 320")).toExist();
+        yield* play.expect(seasonWeek("Week 3, Base, budget 320")).toExist();
         yield* play
           .expect(HtmlLocator.role("button", { name: "Remove Vacation, week 3" }))
           .toBeAbsent();
@@ -577,8 +583,8 @@ describe("the persisted plan", () => {
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
           yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
           expect(HtmlLocator.value(play.root.get(goal))).toBe("2:52:30");
-          yield* play.expect(seasonWeek("Week 1, Base, load 320")).toExist();
-          yield* play.expect(seasonWeek("Week 12, Race, load 180")).toExist();
+          yield* play.expect(seasonWeek("Week 1, Base, budget 320")).toExist();
+          yield* play.expect(seasonWeek("Week 12, Race, budget 180")).toExist();
           expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 3"]);
 
           yield* play.type(goal, "2:48:00");

@@ -303,6 +303,21 @@ const onboardingRules = `
 .rr-imp-detail { margin-top: -8px; color: var(--color-muted); font-size: 13px; line-height: 19px; }
 .rr-imp-choose { display: inline-flex; align-items: center; height: 34px; margin-top: 4px; padding: 0 14px; border-radius: 8px; background: var(--color-deep-olive); box-shadow: inset 0 1px 0 #FFFFFF1F, 0 1px 2px #1F1D1A29; color: var(--color-paper); font-size: 13px; font-weight: 600; line-height: 16px; }
 .rr-imp-drop:focus-within .rr-imp-choose { outline: 2px solid var(--color-olive); outline-offset: 2px; }
+.rr-imp-strava { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.rr-imp-status { margin: 0; color: var(--color-muted); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+.rr-imp-status[role="alert"] { color: var(--color-deep-heather); }
+.rr-imp-status:focus-visible, .rr-imp-failures:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
+.rr-imp-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.rr-imp-progress progress { flex: 1 1 160px; height: 8px; border: 0; border-radius: 4px; background: var(--color-well); accent-color: var(--color-olive); overflow: hidden; }
+.rr-imp-progress progress::-webkit-progress-bar { background: var(--color-well); }
+.rr-imp-progress progress::-webkit-progress-value { background: var(--color-olive); }
+.rr-imp-progress progress::-moz-progress-bar { background: var(--color-olive); }
+.rr-imp-count { color: var(--color-ink); font-size: 13px; font-weight: 500; font-variant-numeric: var(--font-numeric); white-space: nowrap; }
+.rr-imp-failures { max-height: 320px; overflow-y: auto; }
+.rr-imp-failures .rr-table { width: 100%; }
+.rr-imp-failures .rr-table th { position: sticky; top: 0; z-index: 1; background: var(--color-surface); }
+.rr-imp-failures .rr-table td { height: 36px; white-space: normal; overflow-wrap: anywhere; }
+.rr-imp-failures .rr-table :is(th, td):first-child { width: 45%; }
 .rr-imp-cp { max-width: 200px; }
 
 .rr-banner { position: relative; display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 14px 12px 18px; overflow: clip; border-radius: 10px; background: var(--color-surface); box-shadow: inset 3px 0 0 var(--color-tick), 0 0 0 1px #1F1D1A12; color: var(--color-muted); font-size: 12px; line-height: 16px; }

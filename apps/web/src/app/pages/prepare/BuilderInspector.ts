@@ -32,6 +32,8 @@ export interface InspectorView {
   readonly waypoints: ReadonlyArray<WaypointRow>;
   readonly selectedId: string | null;
   readonly nudging: string | null;
+  /** The waypoint whose Remove button takes the focus. */
+  readonly focusId: string | null;
   readonly canSave: boolean;
   /** The label of the reason that the route cannot save, or `null`. */
   readonly blocked: string | null;
@@ -64,6 +66,9 @@ const readout = (
       detail === null ? null : h.dd.class("rr-builder-readout-detail").children(detail),
     );
 
+/** The Remove button that takes the focus after the waypoint before it went away. */
+export const REMOVE_WAYPOINT_REF = Html.ref("BuilderRemoveWaypoint", "button");
+
 /** The buttons of one waypoint row: move earlier, move later, nudge, and remove. */
 const rowActions = (
   h: Html.H<BuilderMessage>,
@@ -71,6 +76,7 @@ const rowActions = (
   index: number,
   count: number,
   nudging: boolean,
+  focused: boolean,
 ) => {
   const number = index + 1;
   return h.div.class("rr-builder-row-actions").children(
@@ -97,7 +103,7 @@ const rowActions = (
         { preventDefault: true },
       )
       .children("Nudge"),
-    h.button
+    (focused ? h.button.ref(REMOVE_WAYPOINT_REF) : h.button)
       .attrs({ type: "button", "aria-label": `Remove waypoint ${number}` })
       .on("click", BuilderMessage.Removed({ id: row.id }))
       .children("Remove"),
@@ -125,7 +131,14 @@ const waypointList = (h: Html.H<BuilderMessage>, view: InspectorView) =>
               h.span
                 .class("rr-builder-row-distance")
                 .children(distanceNumber(row.distanceM, view.unit), h.small(` ${view.unit}`)),
-              rowActions(h, row, index, view.waypoints.length, view.nudging === row.id),
+              rowActions(
+                h,
+                row,
+                index,
+                view.waypoints.length,
+                view.nudging === row.id,
+                view.focusId === row.id,
+              ),
             ),
         ),
       );

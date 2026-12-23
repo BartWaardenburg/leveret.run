@@ -13,8 +13,11 @@ import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { distanceText } from "../../units.ts";
 
-/** The drawing frame of the strip, in pixels. CSS scales it to the column. */
-const FRAME = { width: 1000, height: 120, left: 34, right: 8, top: 8, bottom: 20 };
+/**
+ * The drawing frame of the profile. CSS stretches it to the column at a fixed
+ * height, so the axis texts are HTML around it: they keep their size at each width.
+ */
+const FRAME = { width: 1000, height: 92, top: 2 };
 
 /** A grade band: under 2%, 2 to 5%, or over 5%. */
 type GradeBand = "flat" | "mid" | "steep";
@@ -50,13 +53,12 @@ const plotOf = (profile: ElevationProfile): Plot | null => {
   const totalM = Math.max(1, distances[count - 1] ?? 1);
   const lowM = Math.min(...elevations);
   const highM = Math.max(lowM + 1, ...elevations);
-  const plotWidth = FRAME.width - FRAME.left - FRAME.right;
-  const plotHeight = FRAME.height - FRAME.top - FRAME.bottom;
   return {
-    xs: Arr.map(distances, (distanceM) => FRAME.left + (distanceM / totalM) * plotWidth),
+    xs: Arr.map(distances, (distanceM) => (distanceM / totalM) * FRAME.width),
     ys: Arr.map(
       elevations,
-      (elevationM) => FRAME.top + (1 - (elevationM - lowM) / (highM - lowM)) * plotHeight,
+      (elevationM) =>
+        FRAME.top + (1 - (elevationM - lowM) / (highM - lowM)) * (FRAME.height - FRAME.top),
     ),
     lowM,
     highM,
@@ -64,15 +66,12 @@ const plotOf = (profile: ElevationProfile): Plot | null => {
   };
 };
 
-/** The baseline of the plot. */
-const BASELINE = FRAME.height - FRAME.bottom;
-
 /** The points from sample `from` to sample `to` along the line, as SVG coordinates. */
 const linePoints = (plot: Plot, from: number, to: number): string =>
   Arr.join(
     Arr.map(Arr.range(from, to), (index) => {
       const x = plot.xs[index] ?? 0;
-      const y = plot.ys[index] ?? BASELINE;
+      const y = plot.ys[index] ?? FRAME.height;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     }),
     " ",
@@ -80,7 +79,7 @@ const linePoints = (plot: Plot, from: number, to: number): string =>
 
 /** One area under the line from sample `from` to sample `to`, as polygon points. */
 const areaPoints = (plot: Plot, from: number, to: number): string =>
-  `${(plot.xs[from] ?? 0).toFixed(1)},${BASELINE} ${linePoints(plot, from, to)} ${(plot.xs[to] ?? 0).toFixed(1)},${BASELINE}`;
+  `${(plot.xs[from] ?? 0).toFixed(1)},${FRAME.height} ${linePoints(plot, from, to)} ${(plot.xs[to] ?? 0).toFixed(1)},${FRAME.height}`;
 
 /** One run of samples with the same grade band. */
 interface BandRun {
@@ -106,23 +105,18 @@ const bandRuns = (profile: ElevationProfile, count: number): ReadonlyArray<BandR
   return runs;
 };
 
-/** The ticks of the distance axis. */
-const distanceTicks = <M>(h: Html.H<M>, plot: Plot, unit: DistanceUnit) => {
+/** The distance axis: a number at each step, at its share of the width. */
+const distanceAxis = <M>(h: Html.H<M>, plot: Plot, unit: DistanceUnit) => {
   const total = plot.totalM / METRES_PER_UNIT[unit];
   const step = distanceStep(total);
-  const plotWidth = FRAME.width - FRAME.left - FRAME.right;
-  return Arr.map(Arr.range(0, Math.floor(total / step)), (index) => {
-    const distance = index * step;
-    return h.svgText
-      .key(`distance${distance}`)
-      .attrs({
-        x: (FRAME.left + (distance / total) * plotWidth).toFixed(1),
-        y: String(FRAME.height - 6),
-        "text-anchor": "middle",
-        class: "rr-builder-axis",
-      })
-      .children(String(distance));
-  });
+  return h.div.class("rr-builder-plot-x").children(
+    Arr.map(Arr.range(0, Math.floor(total / step)), (index) =>
+      h.span
+        .key(String(index))
+        .style({ left: `${((index * step * 100) / total).toFixed(2)}%` })
+        .children(String(index * step)),
+    ),
+  );
 };
 
 /** The summary line of the strip: the climb and the descent, or nothing for a synthetic profile. */
@@ -169,44 +163,53 @@ export const elevationStrip = <M>(
                 ),
               ),
       ),
-      h.svg
-        .attrs({
-          viewBox: `0 0 ${FRAME.width} ${FRAME.height}`,
-          role: "img",
-          "aria-label":
-            plot === null
-              ? "No profile"
-              : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${distanceText(plot.totalM, unit)}`,
-        })
-        .children(
-          plot === null || profile === null
-            ? null
-            : h.g.children(
-                synthetic
-                  ? h.polygon.attrs({ points: areaPoints(plot, 0, count - 1), fill: palette.well })
-                  : h.g.children(
-                      Arr.map(bandRuns(profile, count), (run) =>
-                        h.polygon.key(`band${run.from}`).attrs({
-                          points: areaPoints(plot, run.from, run.to),
-                          fill: BANDS[run.band].fill,
-                        }),
-                      ),
-                    ),
-                h.polyline.attrs({
-                  points: linePoints(plot, 0, count - 1),
-                  fill: "none",
-                  stroke: palette.ink,
-                  "stroke-width": "1.2",
-                  "stroke-linejoin": "round",
-                }),
-                h.svgText
-                  .attrs({ x: "2", y: String(FRAME.top + 8), class: "rr-builder-axis" })
-                  .children(`${numberText(plot.highM)} m`),
-                h.svgText
-                  .attrs({ x: "2", y: String(BASELINE), class: "rr-builder-axis" })
-                  .children(`${numberText(plot.lowM)} m`),
-                ...distanceTicks(h, plot, unit),
+      h.div.class("rr-builder-plot").children(
+        plot === null
+          ? null
+          : h.div
+              .class("rr-builder-plot-y")
+              .children(
+                h.span.children(`${numberText(plot.highM)} m`),
+                h.span.children(`${numberText(plot.lowM)} m`),
               ),
-        ),
+        h.svg
+          .attrs({
+            viewBox: `0 0 ${FRAME.width} ${FRAME.height}`,
+            preserveAspectRatio: "none",
+            role: "img",
+            "aria-label":
+              plot === null
+                ? "No profile"
+                : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${distanceText(plot.totalM, unit)}`,
+          })
+          .children(
+            plot === null || profile === null
+              ? null
+              : h.g.children(
+                  synthetic
+                    ? h.polygon.attrs({
+                        points: areaPoints(plot, 0, count - 1),
+                        fill: palette.well,
+                      })
+                    : h.g.children(
+                        Arr.map(bandRuns(profile, count), (run) =>
+                          h.polygon.key(`band${run.from}`).attrs({
+                            points: areaPoints(plot, run.from, run.to),
+                            fill: BANDS[run.band].fill,
+                          }),
+                        ),
+                      ),
+                  h.polyline.attrs({
+                    points: linePoints(plot, 0, count - 1),
+                    fill: "none",
+                    stroke: palette.ink,
+                    "stroke-width": "1.2",
+                    "stroke-linejoin": "round",
+                    "vector-effect": "non-scaling-stroke",
+                  }),
+                ),
+          ),
+        plot === null ? null : distanceAxis(h, plot, unit),
+      ),
     );
 };

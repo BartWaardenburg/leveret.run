@@ -1,6 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
-import { Html } from "effect/ui/html";
+import { Component, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { RailIconName, railIcon } from "./icons.ts";
 import { leveretMark } from "./LeveretMark.ts";
 
@@ -27,6 +28,14 @@ const AppShellProps = Schema.Struct({
  */
 const MARK_SIZE = 24;
 
+/** The page beside the rail. */
+const CONTENT_REF = Html.ref("AppShellContent", "main");
+
+/** The id of the page beside the rail, so the skip link works before the page has its scripts. */
+const CONTENT_ID = "content";
+
+const ShellMessage = UiSchema.TaggedEnum({ SkippedRail: {} });
+
 /** One link of the rail: the glyph, and the name in a tooltip and as the accessible name. */
 const railLink = <M>(h: Html.H<M>, link: typeof NavLink.Type, current: string) =>
   h.li.key(link.href).children(
@@ -42,7 +51,7 @@ const railLink = <M>(h: Html.H<M>, link: typeof NavLink.Type, current: string) =
  * The frame of each web page: a 56 px white icon rail on the left with the
  * hare mark at the top, the navigation, and the foot links and account
  * actions at the foot, and the page with an optional telemetry ribbon above
- * it. Each rail link shows its name in a tooltip on hover and on keyboard
+ * it. The first link of the page skips the rail. Each rail link shows its name in a tooltip on hover and on keyboard
  * focus, and the name stays the accessible name of the link. The current
  * link sits in the rail-active well with an ink glyph. On a narrow screen
  * the rail becomes a bar above the page. The classes come from
@@ -52,13 +61,20 @@ export const AppShell = Html.component({
   name: "AppShell",
   props: AppShellProps,
   model: Schema.Null,
-  message: Schema.Never,
+  message: ShellMessage,
   slots: ["content", "actions", "ribbon"],
 }).make({
   init: () => null,
-  update: ($) => $.model,
+  update: {
+    SkippedRail: ($) => $.set($.model).run(HtmlCommand.focus(CONTENT_REF, () => Component.noop)),
+  },
   view: (h) =>
     h.div.class("rr-shell").children(
+      h.a
+        .class("rr-skip")
+        .attr("href", `#${CONTENT_ID}`)
+        .on("click", ShellMessage.SkippedRail(), { preventDefault: true })
+        .children("Skip to content"),
       h.aside.class("rr-rail").children(
         h.a
           .class("rr-brand")
@@ -78,6 +94,10 @@ export const AppShell = Html.component({
           h.slots.actions,
         ),
       ),
-      h.main.class("rr-main").children(h.slots.ribbon, h.slots.content),
+      h.main
+        .ref(CONTENT_REF)
+        .class("rr-main")
+        .attrs({ id: CONTENT_ID, tabindex: "-1" })
+        .children(h.slots.ribbon, h.slots.content),
     ),
 });

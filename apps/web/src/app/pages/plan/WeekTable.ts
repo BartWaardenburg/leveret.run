@@ -16,9 +16,10 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Component, Subscription, UiSchema, type View } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import { clockSubscription } from "../../clock.ts";
 import { rangeText } from "../../dateText.ts";
+import { focusWhenLost } from "../../focus.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   GetFitness,
@@ -375,14 +376,10 @@ const isFocusLost = (before: WeekModel, after: WeekModel): boolean =>
 const settledCommands = (before: WeekModel, after: WeekModel, today: string | null) => {
   return [
     ...(isFocusLost(before, after)
-      ? [
-          isFocusShown(after, today)
-            ? HtmlCommand.focus(DAY_REF, () => Component.noop)
-            : HtmlCommand.focus(CARD_REF, () => Component.noop),
-        ]
+      ? [isFocusShown(after, today) ? focusWhenLost(DAY_REF) : focusWhenLost(CARD_REF)]
       : []),
     ...(before.write._tag !== "Conflicted" && after.write._tag === "Conflicted"
-      ? [HtmlCommand.focus(VERSIONS_REF, () => Component.noop)]
+      ? [focusWhenLost(VERSIONS_REF)]
       : []),
     ...(after.notice === before.notice ? [] : [EndNotice.make({ notice: after.notice })]),
   ];

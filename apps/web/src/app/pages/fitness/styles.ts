@@ -46,7 +46,7 @@ export const fitnessStyle = `
 .rr-fit-load-title { display: flex; align-items: center; gap: 10px; }
 .rr-fit-load-title .rr-micro { font-variant-numeric: var(--font-numeric); }
 .rr-fit-load-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
-.rr-fit-legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-fit-legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--color-label); font-size: 11px; font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-fit-swatch { display: inline-flex; flex: none; gap: 2px; }
 .rr-fit-legend-item[data-series="load"] .rr-fit-swatch { width: 8px; height: 10px; border-radius: 2px; background: var(--color-line); }
 .rr-fit-legend-item[data-series="fitness"] .rr-fit-swatch { width: 14px; height: 2.2px; background: var(--color-deep-olive); }
@@ -67,8 +67,9 @@ export const fitnessStyle = `
 
 .rr-fit-history { flex: 1 1 auto; min-width: 0; overflow: clip; }
 .rr-fit-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-hairline); }
-.rr-fit-legend { display: flex; align-items: center; gap: 8px; }
-.rr-fit-legend-type { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: var(--radius-sm); font-size: 9px; font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-fit-legend { display: flex; flex: none; align-items: center; gap: 8px; }
+.rr-fit-legend .rr-micro, .rr-fit-type { font-size: 11px; }
+.rr-fit-legend-type { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: var(--radius-sm); font-size: 11px; font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-fit-legend-type[data-type="test"], .rr-fit-type[data-type="test"] { background: var(--color-ink); color: var(--color-paper); }
 .rr-fit-legend-type[data-type="auto"], .rr-fit-type[data-type="auto"] { background: var(--color-well); color: var(--color-muted); }
 .rr-fit-legend-type[data-type="unknown"], .rr-fit-type[data-type="unknown"] { color: var(--color-muted); box-shadow: inset 0 0 0 1px var(--color-tick); }
@@ -110,10 +111,12 @@ export const fitnessStyle = `
 .rr-fit-pd { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; padding: 13px 16px 12px; }
 .rr-fit-pd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rr-fit-pd-legend { display: flex; align-items: center; gap: 12px; }
-.rr-fit-pd-legend span { display: inline-flex; align-items: center; gap: 5px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-fit-pd-legend span { display: inline-flex; align-items: center; gap: 5px; color: var(--color-label); font-size: 11px; font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-fit-pd-legend i { display: block; width: 14px; height: 2px; background: var(--color-ink); }
 .rr-fit-pd-legend [data-series="previous"] i { background: ${PREVIOUS_CURVE}; }
+.rr-fit-pd-plot { container-type: inline-size; }
 .rr-fit-pd-chart { display: block; width: 100%; height: auto; }
+.rr-fit-pd-chart text { font-size: ${screenText(404)}; }
 .rr-fit-model { display: flex; flex-direction: column; gap: 6px; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--color-hairline); }
 .rr-fit-model-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .rr-fit-model-value { margin: 0; color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 14px; font-variant-numeric: var(--font-numeric); }
@@ -154,8 +157,6 @@ a.rr-fit-best-meta:hover { color: var(--color-ink); text-decoration: underline; 
 /* A phone shows the load chart at its own size. */
 @media (max-width: 760px) {
   .rr-fit-chart-frame { min-width: ${LOAD_CHART_WIDTH}px; }
-  .rr-fit-pd-plot { container-type: inline-size; }
-  .rr-fit-pd-chart text { font-size: ${screenText(404)}; }
 }
 
 @media (max-width: 560px) {

@@ -591,7 +591,7 @@ const gauge = <M>(
                       dx: `${Math.round(side * 90) / 100}em`,
                       y: String(Math.round((text.y + 3) * 10) / 10),
                       "text-anchor": "middle",
-                      "font-size": "8",
+                      "font-size": "11",
                       "letter-spacing": "0.04em",
                       fill: "var(--color-label)",
                     })

@@ -57,6 +57,7 @@ interface FakeValhalla {
 /** The options of the fake Valhalla. */
 interface FakeOptions {
   readonly failLeg?: GeoPoint;
+  readonly nearestPath?: { readonly waypoint: GeoPoint; readonly path: GeoPoint };
   readonly down?: boolean;
   readonly heightStatus?: number;
   readonly legElevation?: boolean;
@@ -88,8 +89,15 @@ const routeReply = (options: FakeOptions, body: unknown) =>
     if (fails) {
       return { status: 400, body: { error_code: 171, error: "No suitable edges near location" } };
     }
+    const { nearestPath } = options;
+    const onPath = (point: GeoPoint): GeoPoint =>
+      nearestPath !== undefined &&
+      point.lat === nearestPath.waypoint.lat &&
+      point.lon === nearestPath.waypoint.lon
+        ? nearestPath.path
+        : point;
     const leg = {
-      shape: encodePolyline(fakeShape(from, to), 6),
+      shape: encodePolyline(fakeShape(onPath(from), onPath(to)), 6),
       summary: { length: 1.2 },
       ...(options.legElevation === false ? {} : { elevation: [2, 6, 10, 6] }),
     };
@@ -99,7 +107,8 @@ const routeReply = (options: FakeOptions, body: unknown) =>
 
 /**
  * A fake Valhalla on the transport seam. `failLeg` answers 400 for a leg
- * that starts at that point. `down` fails every call as a transport error.
+ * that starts at that point. `nearestPath` gives the place on a path that
+ * Valhalla takes for one waypoint. `down` fails every call as a transport error.
  * `heightStatus` sets the status of each `/height` answer, and
  * `legElevation: false` gives each routed leg no elevation.
  */
@@ -160,6 +169,25 @@ describe("the routing service", () => {
       // The direct leg has no Valhalla elevation, so the service asks `/height` for the line.
       expect(answer.elevation.source).toBe("terrain");
       expect(valhalla.calls).toContain("/height");
+    }),
+  );
+
+  it.effect("draws a leg straight when the nearest path is more than 50 m from a waypoint", () =>
+    Effect.gen(function* () {
+      const snapAt = (northM: number) => {
+        const path = { lat: VONDELPARK.lat + northM / 111_195, lon: VONDELPARK.lon };
+        const valhalla = fakeValhalla({ nearestPath: { waypoint: VONDELPARK, path } });
+        const service = makeRouteService({ valhalla: makeValhallaClient(valhalla.send) });
+        return service.snap(request([DAM, WESTERKERK, VONDELPARK, RIJKSMUSEUM]));
+      };
+      const near = yield* snapAt(45);
+      expect(Arr.map(near.legs, (leg) => leg.snapped)).toStrictEqual([true, true, true]);
+      const far = yield* snapAt(3000);
+      // Both legs of the far waypoint are straight, and the route goes through the waypoint.
+      expect(Arr.map(far.legs, (leg) => leg.snapped)).toStrictEqual([true, false, false]);
+      expect(far.waypoints[2]).toStrictEqual(VONDELPARK);
+      expect(far.routingSource).toBe("valhalla");
+      expect(far.fallbackReason).toBeNull();
     }),
   );
 

@@ -1,22 +1,35 @@
 import { colorValue } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
+import { Unauthorized } from "@leveret/contract/Errors";
 import { MAX_FIT_BASE64_LENGTH } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlFiles } from "effect/ui/html";
 import { bytesToBase64 } from "../base64.ts";
 import { DeviceTimeZone } from "../days.ts";
+import { focusWhenLost } from "../focus.ts";
+import { unsavedChanges } from "../leaveGuard.ts";
 import { ApiUnavailable, LeveretClient, RunsTag, withAnswerLimit } from "../leveret.ts";
-import { Writer } from "../pageUser.ts";
+import { isSameSession, Writer } from "../pageUser.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
-import { fileZipSource, importStravaArchive } from "../stravaImport.ts";
-import { headCell, numberCell, pageHeading } from "../view.ts";
+import {
+  baseName,
+  fileZipSource,
+  importStravaArchive,
+  settledCount,
+  StravaReport,
+} from "../stravaImport.ts";
+import { ariaFlag, headCell, numberCell, pageHeading } from "../view.ts";
 
 /** The import state of one chosen file. */
 const FileStatus = Schema.Literals(["importing", "imported", "duplicate", "failed"]);
@@ -40,20 +53,34 @@ const ImportMessage = UiSchema.TaggedEnum({
   SucceededImportFit: { key: Schema.String, runId: Schema.String, deduplicated: Schema.Boolean },
   FailedImportFit: { key: Schema.String, reason: Schema.String },
   ChoseStravaArchive: { files: Files },
-  ImportedStrava: { imported: Schema.Int, skipped: Schema.Int, failed: Schema.Int },
+  ProgressedStrava: { report: StravaReport },
+  CancelledStrava: {},
+  ImportedStrava: { report: StravaReport },
   FailedStrava: { reason: Schema.String },
 });
 
-/** The state of the Strava export import: the counts when it is done, or the reason it stopped. */
+/**
+ * The state of the Strava export import.
+ *
+ * - `Importing`: `report` is `null` until the directory of the ZIP is read.
+ *   After a cancel, the import waits for the answer of the sent files.
+ * - `Ended`: each activity has a result, or the runner cancelled before that.
+ * - `Stopped`: the import cannot go on, for `reason`. `report` holds what it
+ *   did, or `null` when it did not start.
+ */
 const StravaState = Schema.Union([
-  Schema.TaggedStruct("Importing", { name: Schema.String }),
-  Schema.TaggedStruct("Done", {
+  Schema.TaggedStruct("Importing", {
+    id: Schema.String,
     name: Schema.String,
-    imported: Schema.Int,
-    skipped: Schema.Int,
-    failed: Schema.Int,
+    report: Schema.NullOr(StravaReport),
+    cancelling: Schema.Boolean,
   }),
-  Schema.TaggedStruct("Stopped", { name: Schema.String, reason: Schema.String }),
+  Schema.TaggedStruct("Ended", { name: Schema.String, report: StravaReport }),
+  Schema.TaggedStruct("Stopped", {
+    name: Schema.String,
+    reason: Schema.String,
+    report: Schema.NullOr(StravaReport),
+  }),
 ]);
 
 type StravaState = typeof StravaState.Type;
@@ -129,62 +156,146 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** Reads a Strava export ZIP in the browser and imports its runs in batches. */
+/** The identifiers of the Strava imports that the runner cancelled. */
+class CancelledImports extends Context.Service<CancelledImports, Ref.Ref<ReadonlyArray<string>>>()(
+  "@leveret/web/CancelledImports",
+) {
+  static readonly layer = Layer.effect(CancelledImports, Ref.make<ReadonlyArray<string>>([]));
+}
+
+/** Asks a Strava import to end before its next request. */
+class CancelStravaImport extends Command.Service<CancelStravaImport>()(
+  "leveret/CancelStravaImport",
+  { args: { id: Schema.String } },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const cancelled = yield* CancelledImports;
+      return ({ id }) => Ref.update(cancelled, (ids) => [...ids, id]);
+    }),
+  ).pipe(Layer.provide(CancelledImports.layer));
+}
+
+/** Reads a Strava export ZIP in the browser, imports its runs in batches, and reports after each one. */
 class ImportStravaFile extends Command.Service<ImportStravaFile>()("leveret/ImportStravaFile", {
-  args: { writer: Writer, file: Schema.instanceOf(File) },
+  args: { writer: Writer, id: Schema.String, file: Schema.instanceOf(File) },
   success: ImportMessage,
   mode: "queue",
+  stream: true,
   invalidates: () => [RunsTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       const timeZone = yield* DeviceTimeZone;
-      return ({ writer, file }) =>
-        send(
-          writer,
-          importStravaArchive(fileZipSource(file), (activities) =>
-            client.imports
-              .importStrava({
-                payload: {
-                  activities: Arr.map(activities, (activity) => ({ ...activity, timeZone })),
-                },
-              })
-              .pipe(withAnswerLimit(UPLOAD_LIMIT)),
+      const cancelled = yield* CancelledImports;
+      return ({ writer, id, file }) =>
+        Stream.callback<typeof ImportMessage.Type>((queue) =>
+          send(
+            writer,
+            importStravaArchive(
+              fileZipSource(file),
+              (activities) =>
+                client.imports
+                  .importStrava({
+                    payload: {
+                      activities: Arr.map(activities, (activity) => ({ ...activity, timeZone })),
+                    },
+                  })
+                  .pipe(
+                    withAnswerLimit(UPLOAD_LIMIT),
+                    Effect.mapError((error) =>
+                      isSameSession(writer) ? error : new Unauthorized({ message: "Signed out." }),
+                    ),
+                  ),
+              {
+                onProgress: (report) =>
+                  Effect.asVoid(Queue.offer(queue, ImportMessage.ProgressedStrava({ report }))),
+                isCancelled: Effect.map(Ref.get(cancelled), Arr.contains(id)),
+              },
+            ),
+            {
+              stored: (report) => ImportMessage.ImportedStrava({ report }),
+              refused: (reason, error) =>
+                ImportMessage.FailedStrava({
+                  reason: Schema.is(ApiUnavailable)(error) ? reason : error.message,
+                }),
+            },
+            ARCHIVE_LIMIT,
+          ).pipe(
+            Effect.flatMap((message) => Queue.offer(queue, message)),
+            Effect.andThen(Queue.end(queue)),
           ),
-          {
-            stored: (totals) => ImportMessage.ImportedStrava(totals),
-            refused: (reason, error) =>
-              ImportMessage.FailedStrava({
-                reason: Schema.is(ApiUnavailable)(error) ? reason : error.message,
-              }),
-          },
-          ARCHIVE_LIMIT,
         );
     }),
-  ).pipe(Layer.provide(LeveretClient.layer));
+  ).pipe(Layer.provide([LeveretClient.layer, CancelledImports.layer]));
 }
 
-/** The summary of a Strava import: one row per result, counts aligned on the right. */
-const stravaSummary = <M>(h: Html.H<M>, state: StravaState) => {
-  if (state._tag === "Importing") {
-    return h.p.class("rr-imp-detail").attr("role", "status").children(`Importing ${state.name}`);
+/** The status line of a Strava import, which takes the focus from the Cancel button. */
+const STRAVA_STATUS = Html.ref("StravaStatus", "p");
+
+/** The place of an import in its export, for example `120 of 300`. */
+const placeText = (report: StravaReport): string => `${settledCount(report)} of ${report.total}`;
+
+/** The outcome of an import that ended. It says "Imported" only when a run is new. */
+const endedText = (name: string, report: StravaReport): string => {
+  if (settledCount(report) < report.total) {
+    return `Cancelled at ${placeText(report)}`;
   }
-  if (state._tag === "Stopped") {
-    return h.p
-      .class("rr-imp-detail")
-      .attr("role", "alert")
-      .style({ color: colorValue("deepHeather") })
-      .children(`${state.name}: ${state.reason}`);
+  return report.imported === 0 ? `Nothing imported from ${name}` : `Imported ${name}`;
+};
+
+/** What the status line of a Strava import says. */
+const stravaStatus = (state: StravaState): string => {
+  switch (state._tag) {
+    case "Importing":
+      return state.cancelling ? `Cancelling ${state.name}` : `Importing ${state.name}`;
+    case "Ended":
+      return endedText(state.name, state.report);
+    case "Stopped":
+      return state.report === null
+        ? `${state.name}: ${state.reason}`
+        : `Stopped at ${placeText(state.report)}: ${state.reason}`;
   }
+};
+
+/** The number of settled activities with a bar, and the Cancel button. */
+const stravaProgress = (
+  h: Html.H<typeof ImportMessage.Type>,
+  report: StravaReport | null,
+  cancelling: boolean,
+) =>
+  h.div
+    .key("progress")
+    .class("rr-imp-progress")
+    .children(
+      report === null
+        ? null
+        : h.progress.attrs({
+            max: String(report.total),
+            value: String(settledCount(report)),
+            "aria-label": "Activities",
+          }),
+      report === null ? null : h.span.class("rr-imp-count").children(placeText(report)),
+      h.button
+        .attrs({ type: "button", "aria-busy": ariaFlag(cancelling) })
+        .class("rr-button", "rr-button-quiet")
+        .disabled(cancelling)
+        .on("click", ImportMessage.CancelledStrava())
+        .children(cancelling ? "Cancelling" : "Cancel"),
+    );
+
+/** The totals of a Strava import: one row per result, counts aligned on the right. */
+const stravaTotals = <M>(h: Html.H<M>, name: string, report: StravaReport) => {
   const rows: ReadonlyArray<readonly [string, number]> = [
-    ["Imported", state.imported],
-    ["Skipped", state.skipped],
-    ["Failed", state.failed],
+    ["Imported", report.imported],
+    ["Skipped", report.skipped],
+    ["Failed", report.failures.length],
   ];
   return h.table
+    .key("totals")
     .class("rr-table")
-    .attr("aria-label", `Strava import of ${state.name}`)
+    .attr("aria-label", `Strava import of ${name}`)
     .children(
       h.thead(h.tr(headCell(h, "Result", false), headCell(h, "Activities", true))),
       h.tbody(
@@ -194,6 +305,50 @@ const stravaSummary = <M>(h: Html.H<M>, state: StravaState) => {
       ),
     );
 };
+
+/** The failed files of a Strava import with their reasons. A long list scrolls under its head. */
+const stravaFailures = <M>(h: Html.H<M>, { failures }: StravaReport) =>
+  failures.length === 0
+    ? null
+    : h.div
+        .key("failures")
+        .class("rr-imp-failures")
+        .attrs({ tabindex: "0", role: "region", "aria-label": "Failed files" })
+        .children(
+          h.table
+            .class("rr-table")
+            .attr("aria-label", "Failed files")
+            .children(
+              h.thead(h.tr(headCell(h, "Failed file", false), headCell(h, "Reason", false))),
+              h.tbody(
+                Arr.map(failures, ({ path, reason }, index) =>
+                  h.tr
+                    .key(`${index} ${path}`)
+                    .children(h.td.children(baseName(path)), h.td.children(reason)),
+                ),
+              ),
+            ),
+        );
+
+/** The state of a Strava import: its status, the progress while it runs, and the totals after it. */
+const stravaSummary = (h: Html.H<typeof ImportMessage.Type>, state: StravaState) =>
+  h.div.class("rr-imp-strava").children(
+    h.p
+      .key("status")
+      .ref(STRAVA_STATUS)
+      .class("rr-imp-status")
+      .attrs({ role: state._tag === "Stopped" ? "alert" : "status", tabindex: "-1" })
+      .children(stravaStatus(state)),
+    state._tag === "Importing" ? stravaProgress(h, state.report, state.cancelling) : null,
+    state._tag === "Importing" || state.report === null
+      ? null
+      : stravaTotals(h, state.name, state.report),
+    state._tag === "Importing" || state.report === null ? null : stravaFailures(h, state.report),
+  );
+
+/** The commands after the end of an import. After a cancel, the focus goes from the removed Cancel button to the result. */
+const afterImport = (before: StravaState | null) =>
+  before?._tag === "Importing" && before.cancelling ? [focusWhenLost(STRAVA_STATUS)] : [];
 
 const updateRow = (
   rows: ReadonlyArray<ImportRow>,
@@ -230,7 +385,7 @@ const statusCell = <M>(h: Html.H<M>, row: ImportRow) =>
 /** The import of Stryd FIT files: each chosen file becomes a run. */
 export const ImportPage = Html.component({
   name: "ImportPage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     cp: Schema.String,
     nextKey: Schema.Int,
@@ -246,7 +401,12 @@ export const ImportPage = Html.component({
     ),
     strava:
       model.strava?._tag === "Importing"
-        ? { _tag: "Stopped" as const, name: model.strava.name, reason: NO_ANSWER }
+        ? {
+            _tag: "Stopped" as const,
+            name: model.strava.name,
+            reason: NO_ANSWER,
+            report: model.strava.report,
+          }
         : model.strava,
   }),
 })
@@ -302,24 +462,51 @@ export const ImportPage = Html.component({
         if (file === undefined || $.model.strava?._tag === "Importing") {
           return $;
         }
-        return $.evolve({ strava: { _tag: "Importing", name: file.name } }).run(
-          ImportStravaFile.make({ writer: writerOf($.props.userId), file }),
-        );
-      },
-      ImportedStrava: ($, { imported, skipped, failed }) =>
-        $.evolve({
-          strava: (state) => ({
-            _tag: "Done",
-            name: state?.name ?? "",
-            imported,
-            skipped,
-            failed,
+        const id = `${$.props.userId} ${$.model.nextKey}`;
+        return $.evolve({
+          nextKey: $.model.nextKey + 1,
+          strava: () => ({
+            _tag: "Importing" as const,
+            id,
+            name: file.name,
+            report: null,
+            cancelling: false,
           }),
-        }),
-      FailedStrava: ($, { reason }) =>
+        }).run(ImportStravaFile.make({ writer: writerOf($.props.userId), id, file }));
+      },
+      ProgressedStrava: ($, { report }) =>
         $.evolve({
-          strava: (state) => ({ _tag: "Stopped", name: state?.name ?? "", reason }),
+          strava: (state) => (state?._tag === "Importing" ? { ...state, report } : state),
         }),
+      CancelledStrava: ($) => {
+        const { strava } = $.model;
+        return strava?._tag !== "Importing" || strava.cancelling
+          ? $.evolve({})
+          : $.evolve({ strava: () => ({ ...strava, cancelling: true }) }).run(
+              CancelStravaImport.make({ id: strava.id }),
+            );
+      },
+      ImportedStrava: ($, { report }) => {
+        const { strava } = $.model;
+        const name = strava?.name ?? "";
+        return $.evolve({
+          strava: () =>
+            report.stop === null
+              ? { _tag: "Ended" as const, name, report }
+              : { _tag: "Stopped" as const, name, reason: report.stop, report },
+        }).run(...afterImport(strava));
+      },
+      FailedStrava: ($, { reason }) => {
+        const { strava } = $.model;
+        return $.evolve({
+          strava: () => ({
+            _tag: "Stopped" as const,
+            name: strava?.name ?? "",
+            reason,
+            report: strava?.report ?? null,
+          }),
+        }).run(...afterImport(strava));
+      },
     },
     head: () => [Head.title("Import")],
     view: (h, model) =>
@@ -430,6 +617,11 @@ export const ImportPage = Html.component({
                     ),
                   ),
               ),
+        unsavedChanges(h, h.props.shown && model.strava?._tag === "Importing"),
       ),
   })
-  .pipe(Component.provide(Layer.mergeAll(ImportFitFile.layer, ImportStravaFile.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(ImportFitFile.layer, ImportStravaFile.layer, CancelStravaImport.layer),
+    ),
+  );

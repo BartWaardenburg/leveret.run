@@ -248,7 +248,7 @@ describe("POST /imports/strava", () => {
         Arr.map(response.results, (result) => [result.path, result.status, result.reason]),
       ).toEqual([
         ["activities/301.gpx", "imported", null],
-        ["activities/302.gpx", "failed", "The API could not store this run."],
+        ["activities/302.gpx", "failed", "Not stored"],
       ]);
       expect({ imported: response.imported, failed: response.failed }).toEqual({
         imported: 1,

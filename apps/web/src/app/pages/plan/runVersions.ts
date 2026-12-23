@@ -303,6 +303,7 @@ export const runVersions = <M>(
         label: "Run versions",
         columns: ["Field", "Yours", "Newer"],
         strong: [0, 1],
+        text: [0, 1],
         rows: view.kept === null ? [] : versionRows(view.kept, view.opened, view.runs, view.names),
       }),
     );

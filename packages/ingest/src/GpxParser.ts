@@ -14,8 +14,9 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { RunSampleColumns } from "./ColumnCodec.ts";
 import { MAX_FIT_DURATION_SEC, type ParsedRun, TOO_LONG } from "./FitParser.ts";
+import { GPX_CUT_OFF, isCutOffGpx } from "./GpxText.ts";
 
-/** The GPX file has no timed track points or a track that is too long. */
+/** The GPX file is incomplete, has no timed track points or has a track that is too long. */
 export class GpxParseError extends Schema.TaggedError<GpxParseError>()(
   "@leveret/ingest/GpxParseError",
   {
@@ -191,6 +192,9 @@ export const parseGpxText = (
   sourceId?: string,
 ): Effect.Effect<ParsedRun, GpxParseError> =>
   Effect.gen(function* () {
+    if (isCutOffGpx(xml)) {
+      return yield* new GpxParseError({ message: GPX_CUT_OFF });
+    }
     const points = readTrackPoints(xml);
     const first = points[0];
     const last = points[points.length - 1];
