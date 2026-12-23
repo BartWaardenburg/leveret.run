@@ -8,16 +8,15 @@ import { DatabaseSync } from "node:sqlite";
 import {
   createRoute,
   createShoe,
-  createStretch,
   deleteRoute,
   getRecords,
   getSettings,
   listRoutes,
   listShoes,
-  listStretches,
   updateSettings,
   updateShoe,
 } from "../src/userStore/entities.ts";
+import { createStretch, listStretches } from "../src/userStore/stretches.ts";
 import { applyScheduledRuns } from "../src/userStore/scheduledRuns.ts";
 import { LATEST_SCHEMA_VERSION } from "../src/userStore/schema.ts";
 import {
@@ -48,7 +47,7 @@ describe("user store SQLite migrations and change counter", () => {
         schemaVersion: LATEST_SCHEMA_VERSION,
         changeSeq: 1,
       });
-      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 15, currentVersion: 15 });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 16, currentVersion: 16 });
     }).pipe(Effect.scoped),
   );
 
@@ -96,7 +95,7 @@ describe("user store SQLite migrations and change counter", () => {
       );
       expect(yield* atMigration(migrateStore(sql))).toEqual({
         previousVersion: 9,
-        currentVersion: 15,
+        currentVersion: 16,
       });
 
       expect(yield* getRun(sql, "old-run")).toMatchObject({

@@ -15,9 +15,14 @@ import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, emptyWeek, pending, prepareRoutes, samplePlan, sampleRun } from "./apiFake.ts";
 import { planServer } from "./planFake.ts";
 
-const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
+/** `flush` is the moment of a render. A browser can render after all other work, as with `last`. */
+const appTest = (
+  url: string,
+  api: Layer.Layer<HttpClient.HttpClient>,
+  flush: TestHost.Flush = "queued",
+) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
-    Layer.provideMerge(TestHost.layer()),
+    Layer.provideMerge(TestHost.layer({ flush })),
   );
 
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -286,4 +291,22 @@ describe("a sign-out with unsaved changes", () => {
       }),
     );
   });
+
+  for (const flush of ["queued", "first", "last", { seed: 1 }, { seed: 2 }] as const) {
+    const render = typeof flush === "string" ? flush : `at seed ${flush.seed}`;
+    const services = appTest("/settings", signOut.layer, flush);
+    layer(services, { buildPerTest: true })(`/settings, with the render ${render}`, (it) => {
+      it.effect("goes to the sign-in page after Leave", () =>
+        Effect.gen(function* () {
+          const play = yield* open;
+          yield* play.type(HtmlLocator.label("Token name"), "Desk");
+          yield* play.click(button("Sign out"));
+          yield* play.click(Locator.inside(question, button("Leave")));
+          yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
+          const router = yield* Router.Router;
+          expect(router.location().route._tag).toBe("SignIn");
+        }),
+      );
+    });
+  }
 });

@@ -960,9 +960,9 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/shoes`.
             public var shoes: [Components.Schemas.Shoe]
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/routes`.
-            public var routes: [Components.Schemas.ExportedRoute]
+            public var routes: [Components.Schemas.SavedRoute]
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/stretches`.
-            public var stretches: [Components.Schemas.PersonalStretch]
+            public var stretches: [Components.Schemas.ExportedStretch]
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/plan`.
             public var plan: Components.Schemas.ExportedPlan?
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/runs`.
@@ -1010,8 +1010,8 @@ extension Components {
                 exportedAt: Components.Schemas.IsoDateTime,
                 settings: Components.Schemas.UserSettings,
                 shoes: [Components.Schemas.Shoe],
-                routes: [Components.Schemas.ExportedRoute],
-                stretches: [Components.Schemas.PersonalStretch],
+                routes: [Components.Schemas.SavedRoute],
+                stretches: [Components.Schemas.ExportedStretch],
                 plan: Components.Schemas.ExportedPlan? = nil,
                 runs: [Components.Schemas.ExportedRun],
                 workouts: [Components.Schemas.ExportedWorkout],
@@ -1080,11 +1080,11 @@ extension Components {
                     forKey: .shoes
                 )
                 self.routes = try container.decode(
-                    [Components.Schemas.ExportedRoute].self,
+                    [Components.Schemas.SavedRoute].self,
                     forKey: .routes
                 )
                 self.stretches = try container.decode(
-                    [Components.Schemas.PersonalStretch].self,
+                    [Components.Schemas.ExportedStretch].self,
                     forKey: .stretches
                 )
                 self.plan = try container.decodeIfPresent(
@@ -5013,25 +5013,31 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/PersonalStretch`.
-        public struct PersonalStretch: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/id`.
+        /// - Remark: Generated from `#/components/schemas/ExportedStretch`.
+        public struct ExportedStretch: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/id`.
             public var id: Swift.String
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/name`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/name`.
             public var name: Swift.String
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/routeId`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/routeId`.
             public var routeId: Swift.String?
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/distanceM`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/distanceM`.
             public var distanceM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/elevationGainM`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/elevationGainM`.
             public var elevationGainM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/avgGradePct`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/avgGradePct`.
             public var avgGradePct: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/attempts`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/attempts`.
             public var attempts: [Components.Schemas.StretchAttempt]
-            /// - Remark: Generated from `#/components/schemas/PersonalStretch/changeSeq`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/matching`.
+            public var matching: Components.Schemas.StretchMatching?
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/changeSeq`.
             public var changeSeq: Swift.Int
-            /// Creates a new `PersonalStretch`.
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/line`.
+            public var line: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/source`.
+            public var source: Components.Schemas.StretchSource?
+            /// Creates a new `ExportedStretch`.
             ///
             /// - Parameters:
             ///   - id:
@@ -5041,7 +5047,10 @@ extension Components {
             ///   - elevationGainM:
             ///   - avgGradePct:
             ///   - attempts:
+            ///   - matching:
             ///   - changeSeq:
+            ///   - line:
+            ///   - source:
             public init(
                 id: Swift.String,
                 name: Swift.String,
@@ -5050,7 +5059,10 @@ extension Components {
                 elevationGainM: Swift.Double,
                 avgGradePct: Swift.Double,
                 attempts: [Components.Schemas.StretchAttempt],
-                changeSeq: Swift.Int
+                matching: Components.Schemas.StretchMatching? = nil,
+                changeSeq: Swift.Int,
+                line: Swift.String? = nil,
+                source: Components.Schemas.StretchSource? = nil
             ) {
                 self.id = id
                 self.name = name
@@ -5059,7 +5071,10 @@ extension Components {
                 self.elevationGainM = elevationGainM
                 self.avgGradePct = avgGradePct
                 self.attempts = attempts
+                self.matching = matching
                 self.changeSeq = changeSeq
+                self.line = line
+                self.source = source
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -5069,7 +5084,10 @@ extension Components {
                 case elevationGainM
                 case avgGradePct
                 case attempts
+                case matching
                 case changeSeq
+                case line
+                case source
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -5101,9 +5119,21 @@ extension Components {
                     [Components.Schemas.StretchAttempt].self,
                     forKey: .attempts
                 )
+                self.matching = try container.decodeIfPresent(
+                    Components.Schemas.StretchMatching.self,
+                    forKey: .matching
+                )
                 self.changeSeq = try container.decode(
                     Swift.Int.self,
                     forKey: .changeSeq
+                )
+                self.line = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .line
+                )
+                self.source = try container.decodeIfPresent(
+                    Components.Schemas.StretchSource.self,
+                    forKey: .source
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "id",
@@ -5113,9 +5143,67 @@ extension Components {
                     "elevationGainM",
                     "avgGradePct",
                     "attempts",
-                    "changeSeq"
+                    "matching",
+                    "changeSeq",
+                    "line",
+                    "source"
                 ])
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/StretchSource`.
+        public struct StretchSource: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/StretchSource/runId`.
+            public var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/StretchSource/startSec`.
+            public var startSec: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/StretchSource/endSec`.
+            public var endSec: Swift.Double
+            /// Creates a new `StretchSource`.
+            ///
+            /// - Parameters:
+            ///   - runId:
+            ///   - startSec:
+            ///   - endSec:
+            public init(
+                runId: Swift.String,
+                startSec: Swift.Double,
+                endSec: Swift.Double
+            ) {
+                self.runId = runId
+                self.startSec = startSec
+                self.endSec = endSec
+            }
+            public enum CodingKeys: String, CodingKey {
+                case runId
+                case startSec
+                case endSec
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.runId = try container.decode(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.startSec = try container.decode(
+                    Swift.Double.self,
+                    forKey: .startSec
+                )
+                self.endSec = try container.decode(
+                    Swift.Double.self,
+                    forKey: .endSec
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "runId",
+                    "startSec",
+                    "endSec"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StretchMatching`.
+        @frozen public enum StretchMatching: String, Codable, Hashable, Sendable, CaseIterable {
+            case none = "none"
+            case pending = "pending"
+            case done = "done"
         }
         /// - Remark: Generated from `#/components/schemas/StretchAttempt`.
         public struct StretchAttempt: Codable, Hashable, Sendable {
@@ -5135,6 +5223,8 @@ extension Components {
             public var averageHeartRateBpm: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/StretchAttempt/efficiencyWPerBpm`.
             public var efficiencyWPerBpm: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/StretchAttempt/startSec`.
+            public var startSec: Swift.Double?
             /// Creates a new `StretchAttempt`.
             ///
             /// - Parameters:
@@ -5146,6 +5236,7 @@ extension Components {
             ///   - averagePowerW:
             ///   - averageHeartRateBpm:
             ///   - efficiencyWPerBpm:
+            ///   - startSec:
             public init(
                 id: Swift.String,
                 stretchId: Swift.String,
@@ -5154,7 +5245,8 @@ extension Components {
                 elapsedSeconds: Swift.Double,
                 averagePowerW: Swift.Double? = nil,
                 averageHeartRateBpm: Swift.Double? = nil,
-                efficiencyWPerBpm: Swift.Double? = nil
+                efficiencyWPerBpm: Swift.Double? = nil,
+                startSec: Swift.Double? = nil
             ) {
                 self.id = id
                 self.stretchId = stretchId
@@ -5164,6 +5256,7 @@ extension Components {
                 self.averagePowerW = averagePowerW
                 self.averageHeartRateBpm = averageHeartRateBpm
                 self.efficiencyWPerBpm = efficiencyWPerBpm
+                self.startSec = startSec
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -5174,6 +5267,7 @@ extension Components {
                 case averagePowerW
                 case averageHeartRateBpm
                 case efficiencyWPerBpm
+                case startSec
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -5209,6 +5303,10 @@ extension Components {
                     Swift.Double.self,
                     forKey: .efficiencyWPerBpm
                 )
+                self.startSec = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .startSec
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "id",
                     "stretchId",
@@ -5217,39 +5315,40 @@ extension Components {
                     "elapsedSeconds",
                     "averagePowerW",
                     "averageHeartRateBpm",
-                    "efficiencyWPerBpm"
+                    "efficiencyWPerBpm",
+                    "startSec"
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/ExportedRoute`.
-        public struct ExportedRoute: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/id`.
+        /// - Remark: Generated from `#/components/schemas/SavedRoute`.
+        public struct SavedRoute: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/id`.
             public var id: Swift.String
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/name`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/name`.
             public var name: Swift.String
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/distanceM`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/distanceM`.
             public var distanceM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/elevationGainM`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/elevationGainM`.
             public var elevationGainM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/shape`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/shape`.
             public var shape: Components.Schemas.RouteShape
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/surfaceBreakdown`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/surfaceBreakdown`.
             public var surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/waytypeBreakdown`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/waytypeBreakdown`.
             public var waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/polyline`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/polyline`.
             public var polyline: Swift.String
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/controlPoints`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/controlPoints`.
             public var controlPoints: [Components.Schemas.RouteCoordinate]
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/watchPolyline`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/watchPolyline`.
             public var watchPolyline: Swift.String
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/elevation`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/elevation`.
             public var elevation: Components.Schemas.ElevationProfile?
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/changeSeq`.
-            public var changeSeq: Swift.Int
-            /// - Remark: Generated from `#/components/schemas/ExportedRoute/preference`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/preference`.
             public var preference: Components.Schemas.RoutePreference?
-            /// Creates a new `ExportedRoute`.
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `SavedRoute`.
             ///
             /// - Parameters:
             ///   - id:
@@ -5263,8 +5362,8 @@ extension Components {
             ///   - controlPoints:
             ///   - watchPolyline:
             ///   - elevation:
-            ///   - changeSeq:
             ///   - preference:
+            ///   - changeSeq:
             public init(
                 id: Swift.String,
                 name: Swift.String,
@@ -5277,8 +5376,8 @@ extension Components {
                 controlPoints: [Components.Schemas.RouteCoordinate],
                 watchPolyline: Swift.String,
                 elevation: Components.Schemas.ElevationProfile? = nil,
-                changeSeq: Swift.Int,
-                preference: Components.Schemas.RoutePreference? = nil
+                preference: Components.Schemas.RoutePreference? = nil,
+                changeSeq: Swift.Int
             ) {
                 self.id = id
                 self.name = name
@@ -5291,8 +5390,8 @@ extension Components {
                 self.controlPoints = controlPoints
                 self.watchPolyline = watchPolyline
                 self.elevation = elevation
-                self.changeSeq = changeSeq
                 self.preference = preference
+                self.changeSeq = changeSeq
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -5306,8 +5405,8 @@ extension Components {
                 case controlPoints
                 case watchPolyline
                 case elevation
-                case changeSeq
                 case preference
+                case changeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -5355,13 +5454,13 @@ extension Components {
                     Components.Schemas.ElevationProfile.self,
                     forKey: .elevation
                 )
-                self.changeSeq = try container.decode(
-                    Swift.Int.self,
-                    forKey: .changeSeq
-                )
                 self.preference = try container.decodeIfPresent(
                     Components.Schemas.RoutePreference.self,
                     forKey: .preference
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "id",
@@ -5375,8 +5474,8 @@ extension Components {
                     "controlPoints",
                     "watchPolyline",
                     "elevation",
-                    "changeSeq",
-                    "preference"
+                    "preference",
+                    "changeSeq"
                 ])
             }
         }
@@ -7039,6 +7138,59 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/DeleteStretchResponse`.
+        public struct DeleteStretchResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DeleteStretchResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/DeleteStretchResponse/version`.
+            public var version: Components.Schemas.DeleteStretchResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/DeleteStretchResponse/deletedStretchId`.
+            public var deletedStretchId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DeleteStretchResponse/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `DeleteStretchResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - deletedStretchId:
+            ///   - changeSeq:
+            public init(
+                version: Components.Schemas.DeleteStretchResponse.VersionPayload,
+                deletedStretchId: Swift.String,
+                changeSeq: Swift.Int
+            ) {
+                self.version = version
+                self.deletedStretchId = deletedStretchId
+                self.changeSeq = changeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case deletedStretchId
+                case changeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.DeleteStretchResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.deletedStretchId = try container.decode(
+                    Swift.String.self,
+                    forKey: .deletedStretchId
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "deletedStretchId",
+                    "changeSeq"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/StretchResponse`.
         public struct StretchResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/StretchResponse/version`.
@@ -7081,6 +7233,159 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PersonalStretch`.
+        public struct PersonalStretch: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/routeId`.
+            public var routeId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/elevationGainM`.
+            public var elevationGainM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/avgGradePct`.
+            public var avgGradePct: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/attempts`.
+            public var attempts: [Components.Schemas.StretchAttempt]
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/matching`.
+            public var matching: Components.Schemas.StretchMatching?
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `PersonalStretch`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - name:
+            ///   - routeId:
+            ///   - distanceM:
+            ///   - elevationGainM:
+            ///   - avgGradePct:
+            ///   - attempts:
+            ///   - matching:
+            ///   - changeSeq:
+            public init(
+                id: Swift.String,
+                name: Swift.String,
+                routeId: Swift.String? = nil,
+                distanceM: Swift.Double,
+                elevationGainM: Swift.Double,
+                avgGradePct: Swift.Double,
+                attempts: [Components.Schemas.StretchAttempt],
+                matching: Components.Schemas.StretchMatching? = nil,
+                changeSeq: Swift.Int
+            ) {
+                self.id = id
+                self.name = name
+                self.routeId = routeId
+                self.distanceM = distanceM
+                self.elevationGainM = elevationGainM
+                self.avgGradePct = avgGradePct
+                self.attempts = attempts
+                self.matching = matching
+                self.changeSeq = changeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case name
+                case routeId
+                case distanceM
+                case elevationGainM
+                case avgGradePct
+                case attempts
+                case matching
+                case changeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.name = try container.decode(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.routeId = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .routeId
+                )
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.elevationGainM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elevationGainM
+                )
+                self.avgGradePct = try container.decode(
+                    Swift.Double.self,
+                    forKey: .avgGradePct
+                )
+                self.attempts = try container.decode(
+                    [Components.Schemas.StretchAttempt].self,
+                    forKey: .attempts
+                )
+                self.matching = try container.decodeIfPresent(
+                    Components.Schemas.StretchMatching.self,
+                    forKey: .matching
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "name",
+                    "routeId",
+                    "distanceM",
+                    "elevationGainM",
+                    "avgGradePct",
+                    "attempts",
+                    "matching",
+                    "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UpdateStretchRequest`.
+        public struct UpdateStretchRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UpdateStretchRequest/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/UpdateStretchRequest/baseChangeSeq`.
+            public var baseChangeSeq: Swift.Int?
+            /// Creates a new `UpdateStretchRequest`.
+            ///
+            /// - Parameters:
+            ///   - name:
+            ///   - baseChangeSeq:
+            public init(
+                name: Swift.String,
+                baseChangeSeq: Swift.Int? = nil
+            ) {
+                self.name = name
+                self.baseChangeSeq = baseChangeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case name
+                case baseChangeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.name = try container.decode(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.baseChangeSeq = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .baseChangeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "name",
+                    "baseChangeSeq"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/CreateStretchRequest`.
         public struct CreateStretchRequest: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/id`.
@@ -7097,6 +7402,8 @@ extension Components {
             public var avgGradePct: Swift.Double
             /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/attempts`.
             public var attempts: [Components.Schemas.CreateStretchAttemptInput]?
+            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/source`.
+            public var source: Components.Schemas.StretchSource?
             /// Creates a new `CreateStretchRequest`.
             ///
             /// - Parameters:
@@ -7107,6 +7414,7 @@ extension Components {
             ///   - elevationGainM:
             ///   - avgGradePct:
             ///   - attempts:
+            ///   - source:
             public init(
                 id: Swift.String? = nil,
                 name: Swift.String,
@@ -7114,7 +7422,8 @@ extension Components {
                 distanceM: Swift.Double,
                 elevationGainM: Swift.Double,
                 avgGradePct: Swift.Double,
-                attempts: [Components.Schemas.CreateStretchAttemptInput]? = nil
+                attempts: [Components.Schemas.CreateStretchAttemptInput]? = nil,
+                source: Components.Schemas.StretchSource? = nil
             ) {
                 self.id = id
                 self.name = name
@@ -7123,6 +7432,7 @@ extension Components {
                 self.elevationGainM = elevationGainM
                 self.avgGradePct = avgGradePct
                 self.attempts = attempts
+                self.source = source
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -7132,6 +7442,7 @@ extension Components {
                 case elevationGainM
                 case avgGradePct
                 case attempts
+                case source
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -7163,6 +7474,10 @@ extension Components {
                     [Components.Schemas.CreateStretchAttemptInput].self,
                     forKey: .attempts
                 )
+                self.source = try container.decodeIfPresent(
+                    Components.Schemas.StretchSource.self,
+                    forKey: .source
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "id",
                     "name",
@@ -7170,7 +7485,8 @@ extension Components {
                     "distanceM",
                     "elevationGainM",
                     "avgGradePct",
-                    "attempts"
+                    "attempts",
+                    "source"
                 ])
             }
         }
@@ -7523,6 +7839,223 @@ extension Components {
                     "version",
                     "deletedRouteId",
                     "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RouteResponse`.
+        public struct RouteResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
+            public var version: Components.Schemas.RouteResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/RouteResponse/route`.
+            public var route: Components.Schemas.SavedRoute
+            /// Creates a new `RouteResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - route:
+            public init(
+                version: Components.Schemas.RouteResponse.VersionPayload,
+                route: Components.Schemas.SavedRoute
+            ) {
+                self.version = version
+                self.route = route
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case route
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.RouteResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.route = try container.decode(
+                    Components.Schemas.SavedRoute.self,
+                    forKey: .route
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "route"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UpdateRouteRequest`.
+        public struct UpdateRouteRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UpdateRouteRequest/name`.
+            public var name: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/UpdateRouteRequest/drawing`.
+            public var drawing: Components.Schemas.RouteDrawing?
+            /// - Remark: Generated from `#/components/schemas/UpdateRouteRequest/baseChangeSeq`.
+            public var baseChangeSeq: Swift.Int?
+            /// Creates a new `UpdateRouteRequest`.
+            ///
+            /// - Parameters:
+            ///   - name:
+            ///   - drawing:
+            ///   - baseChangeSeq:
+            public init(
+                name: Swift.String? = nil,
+                drawing: Components.Schemas.RouteDrawing? = nil,
+                baseChangeSeq: Swift.Int? = nil
+            ) {
+                self.name = name
+                self.drawing = drawing
+                self.baseChangeSeq = baseChangeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case name
+                case drawing
+                case baseChangeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.name = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.drawing = try container.decodeIfPresent(
+                    Components.Schemas.RouteDrawing.self,
+                    forKey: .drawing
+                )
+                self.baseChangeSeq = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .baseChangeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "name",
+                    "drawing",
+                    "baseChangeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RouteDrawing`.
+        public struct RouteDrawing: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/elevationGainM`.
+            public var elevationGainM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/shape`.
+            public var shape: Components.Schemas.RouteShape
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/surfaceBreakdown`.
+            public var surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]?
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/waytypeBreakdown`.
+            public var waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]?
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/polyline`.
+            public var polyline: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/controlPoints`.
+            public var controlPoints: [Components.Schemas.RouteCoordinate]
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/watchPolyline`.
+            public var watchPolyline: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/elevation`.
+            public var elevation: Components.Schemas.ElevationProfile?
+            /// - Remark: Generated from `#/components/schemas/RouteDrawing/preference`.
+            public var preference: Components.Schemas.RoutePreference?
+            /// Creates a new `RouteDrawing`.
+            ///
+            /// - Parameters:
+            ///   - distanceM:
+            ///   - elevationGainM:
+            ///   - shape:
+            ///   - surfaceBreakdown:
+            ///   - waytypeBreakdown:
+            ///   - polyline:
+            ///   - controlPoints:
+            ///   - watchPolyline:
+            ///   - elevation:
+            ///   - preference:
+            public init(
+                distanceM: Swift.Double,
+                elevationGainM: Swift.Double,
+                shape: Components.Schemas.RouteShape,
+                surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
+                waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
+                polyline: Swift.String,
+                controlPoints: [Components.Schemas.RouteCoordinate],
+                watchPolyline: Swift.String? = nil,
+                elevation: Components.Schemas.ElevationProfile? = nil,
+                preference: Components.Schemas.RoutePreference? = nil
+            ) {
+                self.distanceM = distanceM
+                self.elevationGainM = elevationGainM
+                self.shape = shape
+                self.surfaceBreakdown = surfaceBreakdown
+                self.waytypeBreakdown = waytypeBreakdown
+                self.polyline = polyline
+                self.controlPoints = controlPoints
+                self.watchPolyline = watchPolyline
+                self.elevation = elevation
+                self.preference = preference
+            }
+            public enum CodingKeys: String, CodingKey {
+                case distanceM
+                case elevationGainM
+                case shape
+                case surfaceBreakdown
+                case waytypeBreakdown
+                case polyline
+                case controlPoints
+                case watchPolyline
+                case elevation
+                case preference
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.elevationGainM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elevationGainM
+                )
+                self.shape = try container.decode(
+                    Components.Schemas.RouteShape.self,
+                    forKey: .shape
+                )
+                self.surfaceBreakdown = try container.decodeIfPresent(
+                    [Components.Schemas.RouteBreakdownEntry].self,
+                    forKey: .surfaceBreakdown
+                )
+                self.waytypeBreakdown = try container.decodeIfPresent(
+                    [Components.Schemas.RouteBreakdownEntry].self,
+                    forKey: .waytypeBreakdown
+                )
+                self.polyline = try container.decode(
+                    Swift.String.self,
+                    forKey: .polyline
+                )
+                self.controlPoints = try container.decode(
+                    [Components.Schemas.RouteCoordinate].self,
+                    forKey: .controlPoints
+                )
+                self.watchPolyline = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .watchPolyline
+                )
+                self.elevation = try container.decodeIfPresent(
+                    Components.Schemas.ElevationProfile.self,
+                    forKey: .elevation
+                )
+                self.preference = try container.decodeIfPresent(
+                    Components.Schemas.RoutePreference.self,
+                    forKey: .preference
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "distanceM",
+                    "elevationGainM",
+                    "shape",
+                    "surfaceBreakdown",
+                    "waytypeBreakdown",
+                    "polyline",
+                    "controlPoints",
+                    "watchPolyline",
+                    "elevation",
+                    "preference"
                 ])
             }
         }
@@ -7955,196 +8488,6 @@ extension Components {
                     "waypoints",
                     "preference",
                     "snapToPaths"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/RouteResponse`.
-        public struct RouteResponse: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
-            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
-                case _1 = 1
-            }
-            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
-            public var version: Components.Schemas.RouteResponse.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/RouteResponse/route`.
-            public var route: Components.Schemas.SavedRoute
-            /// Creates a new `RouteResponse`.
-            ///
-            /// - Parameters:
-            ///   - version:
-            ///   - route:
-            public init(
-                version: Components.Schemas.RouteResponse.VersionPayload,
-                route: Components.Schemas.SavedRoute
-            ) {
-                self.version = version
-                self.route = route
-            }
-            public enum CodingKeys: String, CodingKey {
-                case version
-                case route
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.version = try container.decode(
-                    Components.Schemas.RouteResponse.VersionPayload.self,
-                    forKey: .version
-                )
-                self.route = try container.decode(
-                    Components.Schemas.SavedRoute.self,
-                    forKey: .route
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "version",
-                    "route"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/SavedRoute`.
-        public struct SavedRoute: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/id`.
-            public var id: Swift.String
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/name`.
-            public var name: Swift.String
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/distanceM`.
-            public var distanceM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/elevationGainM`.
-            public var elevationGainM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/shape`.
-            public var shape: Components.Schemas.RouteShape
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/surfaceBreakdown`.
-            public var surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/waytypeBreakdown`.
-            public var waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/polyline`.
-            public var polyline: Swift.String
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/controlPoints`.
-            public var controlPoints: [Components.Schemas.RouteCoordinate]
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/watchPolyline`.
-            public var watchPolyline: Swift.String
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/elevation`.
-            public var elevation: Components.Schemas.ElevationProfile?
-            /// - Remark: Generated from `#/components/schemas/SavedRoute/changeSeq`.
-            public var changeSeq: Swift.Int
-            /// Creates a new `SavedRoute`.
-            ///
-            /// - Parameters:
-            ///   - id:
-            ///   - name:
-            ///   - distanceM:
-            ///   - elevationGainM:
-            ///   - shape:
-            ///   - surfaceBreakdown:
-            ///   - waytypeBreakdown:
-            ///   - polyline:
-            ///   - controlPoints:
-            ///   - watchPolyline:
-            ///   - elevation:
-            ///   - changeSeq:
-            public init(
-                id: Swift.String,
-                name: Swift.String,
-                distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
-                shape: Components.Schemas.RouteShape,
-                surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry],
-                waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry],
-                polyline: Swift.String,
-                controlPoints: [Components.Schemas.RouteCoordinate],
-                watchPolyline: Swift.String,
-                elevation: Components.Schemas.ElevationProfile? = nil,
-                changeSeq: Swift.Int
-            ) {
-                self.id = id
-                self.name = name
-                self.distanceM = distanceM
-                self.elevationGainM = elevationGainM
-                self.shape = shape
-                self.surfaceBreakdown = surfaceBreakdown
-                self.waytypeBreakdown = waytypeBreakdown
-                self.polyline = polyline
-                self.controlPoints = controlPoints
-                self.watchPolyline = watchPolyline
-                self.elevation = elevation
-                self.changeSeq = changeSeq
-            }
-            public enum CodingKeys: String, CodingKey {
-                case id
-                case name
-                case distanceM
-                case elevationGainM
-                case shape
-                case surfaceBreakdown
-                case waytypeBreakdown
-                case polyline
-                case controlPoints
-                case watchPolyline
-                case elevation
-                case changeSeq
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.id = try container.decode(
-                    Swift.String.self,
-                    forKey: .id
-                )
-                self.name = try container.decode(
-                    Swift.String.self,
-                    forKey: .name
-                )
-                self.distanceM = try container.decode(
-                    Swift.Double.self,
-                    forKey: .distanceM
-                )
-                self.elevationGainM = try container.decode(
-                    Swift.Double.self,
-                    forKey: .elevationGainM
-                )
-                self.shape = try container.decode(
-                    Components.Schemas.RouteShape.self,
-                    forKey: .shape
-                )
-                self.surfaceBreakdown = try container.decode(
-                    [Components.Schemas.RouteBreakdownEntry].self,
-                    forKey: .surfaceBreakdown
-                )
-                self.waytypeBreakdown = try container.decode(
-                    [Components.Schemas.RouteBreakdownEntry].self,
-                    forKey: .waytypeBreakdown
-                )
-                self.polyline = try container.decode(
-                    Swift.String.self,
-                    forKey: .polyline
-                )
-                self.controlPoints = try container.decode(
-                    [Components.Schemas.RouteCoordinate].self,
-                    forKey: .controlPoints
-                )
-                self.watchPolyline = try container.decode(
-                    Swift.String.self,
-                    forKey: .watchPolyline
-                )
-                self.elevation = try container.decodeIfPresent(
-                    Components.Schemas.ElevationProfile.self,
-                    forKey: .elevation
-                )
-                self.changeSeq = try container.decode(
-                    Swift.Int.self,
-                    forKey: .changeSeq
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "id",
-                    "name",
-                    "distanceM",
-                    "elevationGainM",
-                    "shape",
-                    "surfaceBreakdown",
-                    "waytypeBreakdown",
-                    "polyline",
-                    "controlPoints",
-                    "watchPolyline",
-                    "elevation",
-                    "changeSeq"
                 ])
             }
         }

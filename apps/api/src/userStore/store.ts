@@ -77,6 +77,7 @@ import { cpSettingOn, type DayCpSetting, FITTED_CP, readUsableCpSettings } from 
 import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./predictionState.ts";
 import { isRaceRun, RaceChoice, type RaceGoal, raceMarkOf, readRaceGoal } from "./raceMark.ts";
 import { closeUserStore } from "./closed.ts";
+import { forgetRunMatches, queueRun, queueTrimmedRun, saveRunBox } from "./stretchQueue.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
 import {
   addDays,
@@ -807,6 +808,10 @@ const insertRunAndUpdateFitness = <R>(
       [`cp:${input.id}`, runDate, input.id, input.strydCpWatts, changeSeq],
     );
     yield* recomputeModels(sql, { activeBefore, fromDate: runDate, changeSeq });
+    if (input.box !== undefined) {
+      yield* saveRunBox(sql, input.id, input.box);
+    }
+    yield* queueRun(sql, input.id);
     return changeSeq;
   });
 
@@ -1699,7 +1704,7 @@ export const deleteRun = <R>(
       const changeSeq = yield* incrementChangeSeq(sql);
       const deletedAtMs = yield* Clock.currentTimeMillis;
       yield* releaseRun(sql, runId, changeSeq);
-      yield* sql.exec("DELETE FROM stretch_attempts WHERE run_id = ?", [runId]);
+      yield* forgetRunMatches(sql, runId);
       yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM run_best_powers WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM run_step_results WHERE run_id = ?", [runId]);
@@ -1856,6 +1861,13 @@ export const applyRunMetricsUpdate = <R>(
       );
 
       yield* recomputeModels(sql, { activeBefore, fromDate: runDate, changeSeq });
+      yield* queueTrimmedRun(
+        sql,
+        runId,
+        update.trimStartSec === null || update.trimEndSec === null
+          ? null
+          : { startSec: update.trimStartSec, endSec: update.trimEndSec },
+      );
 
       return yield* getRun(sql, runId);
     }),
@@ -2038,6 +2050,8 @@ const CHILD_TABLES: ReadonlyArray<string> = [
   "cp_history",
   "best_efforts",
   "stretch_attempts",
+  "stretch_matches",
+  "run_boxes",
 ];
 
 const TableNameRow = Schema.Struct({ name: Schema.String });

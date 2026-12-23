@@ -1,11 +1,11 @@
 /**
  * UserStore v6 entity operations: Best Efforts records, shoe garage, saved GPX
- * routes, Personal Stretches, and per-user settings.
+ * routes, and per-user settings.
  */
 import { PowerSource } from "@leveret/contract/Recording";
 import { BestEffortRecord } from "@leveret/contract/Records";
 import { RouteBreakdownEntry, RouteShape } from "@leveret/contract/Routes";
-import { ElevationProfile, RouteCoordinate } from "@leveret/contract/Routing";
+import { ElevationProfile, RouteCoordinate, RoutePreference } from "@leveret/contract/Routing";
 import {
   CpMode,
   DEFAULT_ZONE_BOUNDARIES_PCT,
@@ -15,17 +15,14 @@ import {
   PowerSmoothingSec,
   TempUnit,
 } from "@leveret/contract/Settings";
-import { type CreateStretchAttemptInput, StretchAttempt } from "@leveret/contract/Stretches";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { rankBestEfforts } from "@leveret/models/bestEfforts";
-import { computeEfficiency } from "@leveret/models/Load";
 import { decodePolyline, encodePolyline, simplifyPolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -40,14 +37,12 @@ import {
   type StoredAccountDeletionState,
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
-  type StoredCreateStretchInput,
   type StoredList,
-  type StoredPartList,
   type StoredRecordsReport,
   type StoredRoute,
   type StoredSettings,
   type StoredShoe,
-  type StoredStretch,
+  type StoredUpdateRouteInput,
   type StoredUpdateSettingsInput,
   type StoredUpdateShoeInput,
   UserStoreError,
@@ -59,7 +54,7 @@ import {
 } from "./schema.ts";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
 import { recordCpSetting, recordManualCpSource } from "./predictionState.ts";
-import { releaseRoute } from "./runLink.ts";
+import { refreshRouteRuns, releaseRoute } from "./runLink.ts";
 import {
   incrementChangeSeq,
   migrateStore,
@@ -129,30 +124,8 @@ const RawRouteRow = Schema.Struct({
   control_points: Schema.String,
   watch_polyline: Schema.String,
   elevation_profile: NullableString,
+  preference: Schema.NullOr(RoutePreference),
   change_seq: Schema.Finite,
-});
-
-const RawPreferenceRow = Schema.Struct({ preference: NullableString });
-
-const RawStretchRow = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  route_id: NullableString,
-  distance_m: Schema.Finite,
-  elevation_gain_m: Schema.Finite,
-  avg_grade_pct: Schema.Finite,
-  change_seq: Schema.Finite,
-});
-
-const RawStretchAttemptRow = Schema.Struct({
-  id: Schema.String,
-  stretch_id: Schema.String,
-  run_id: Schema.String,
-  date: Schema.String,
-  elapsed_seconds: Schema.Finite,
-  average_power_w: NullableFinite,
-  average_heart_rate_bpm: NullableFinite,
-  efficiency_w_per_bpm: NullableFinite,
 });
 
 const RawSettingsRow = Schema.Struct({
@@ -314,7 +287,7 @@ export const listShoes = <R>(
     );
   });
 
-const itemConflict = (item: string, id: string): PlanWriteError =>
+export const itemConflict = (item: string, id: string): PlanWriteError =>
   new PlanWriteError({
     code: "conflict",
     message: `${item} ${id} exists with other content, or it is deleted.`,
@@ -487,17 +460,18 @@ const hydrateRoute = (row: typeof RawRouteRow.Type): Effect.Effect<StoredRoute, 
       controlPoints: Arr.fromIterable(controlPoints),
       watchPolyline: row.watch_polyline,
       elevation,
+      ...(row.preference === null ? {} : { preference: row.preference }),
       changeSeq: row.change_seq,
     };
   });
 
-/** Lists all saved GPX routes for the user. */
+/** Lists all saved GPX routes for the user, the newest first. An edit keeps the place of a route. */
 export const listRoutes = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredList<StoredRoute>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const rows = yield* sql.exec("SELECT * FROM routes ORDER BY change_seq DESC");
+    const rows = yield* sql.exec("SELECT * FROM routes ORDER BY rowid DESC");
     return yield* readableList(rows, (raw) =>
       Effect.flatMap(decodeRow(RawRouteRow, "listRoutes.row", raw), hydrateRoute),
     );
@@ -521,6 +495,7 @@ const routeOf = (id: string, input: StoredCreateRouteInput): Omit<StoredRoute, "
   watchPolyline:
     input.watchPolyline ?? encodePolyline(simplifyPolyline(decodePolyline(input.polyline))),
   elevation: input.elevation ?? null,
+  ...(input.preference === undefined ? {} : { preference: input.preference }),
 });
 
 /** The `store_meta` key that marks a deleted route, so a late repeat of its create does not restore it. */
@@ -530,7 +505,6 @@ const deletedRouteKey = (routeId: string): string => `deleted_route:${routeId}`;
 const repeatedRoute = <R>(
   sql: UserStoreSql<R>,
   route: Omit<StoredRoute, "changeSeq">,
-  preference: string | null,
 ): Effect.Effect<StoredRoute | null, PlanWriteError | UserStoreError, R> =>
   Effect.gen(function* () {
     const first = Arr.head(yield* sql.exec("SELECT * FROM routes WHERE id = ?", [route.id]));
@@ -544,11 +518,61 @@ const repeatedRoute = <R>(
       decodeRow(RawRouteRow, "createRoute.stored", first.value),
       hydrateRoute,
     );
-    const row = yield* decodeRow(RawPreferenceRow, "createRoute.preference", first.value);
-    return row.preference === preference &&
-      Equal.equals(stored, { ...route, changeSeq: stored.changeSeq })
+    return Equal.equals(stored, { ...route, changeSeq: stored.changeSeq })
       ? stored
       : yield* itemConflict("Route", route.id);
+  });
+
+/** Stores a route with all its columns. A stored route keeps its place in the list. */
+const writeRoute = <R>(
+  sql: UserStoreSql<R>,
+  route: StoredRoute,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    yield* sql.exec(
+      `INSERT INTO routes (
+         id, name, distance_m, elevation_gain_m, shape,
+         surface_breakdown, waytype_breakdown, polyline,
+         control_points, watch_polyline, elevation_profile, preference, change_seq
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET
+         name = excluded.name, distance_m = excluded.distance_m,
+         elevation_gain_m = excluded.elevation_gain_m, shape = excluded.shape,
+         surface_breakdown = excluded.surface_breakdown,
+         waytype_breakdown = excluded.waytype_breakdown, polyline = excluded.polyline,
+         control_points = excluded.control_points, watch_polyline = excluded.watch_polyline,
+         elevation_profile = excluded.elevation_profile, preference = excluded.preference,
+         change_seq = excluded.change_seq`,
+      [
+        route.id,
+        route.name,
+        route.distanceM,
+        route.elevationGainM,
+        route.shape,
+        yield* encodeJsonField(
+          BreakdownJsonSchema,
+          "writeRoute.surfaceBreakdown",
+          route.surfaceBreakdown,
+        ),
+        yield* encodeJsonField(
+          BreakdownJsonSchema,
+          "writeRoute.waytypeBreakdown",
+          route.waytypeBreakdown,
+        ),
+        route.polyline,
+        yield* encodeJsonField(
+          ControlPointsJsonSchema,
+          "writeRoute.controlPoints",
+          route.controlPoints,
+        ),
+        route.watchPolyline,
+        route.elevation === null
+          ? null
+          : yield* encodeJsonField(ElevationJsonSchema, "writeRoute.elevation", route.elevation),
+        route.preference ?? null,
+        route.changeSeq,
+      ],
+    );
   });
 
 /**
@@ -564,49 +588,92 @@ export const createRoute = <R>(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
       const route = routeOf(id, input);
-      const preference = input.preference ?? null;
-      const stored = yield* repeatedRoute(sql, route, preference);
+      const stored = yield* repeatedRoute(sql, route);
       if (stored !== null) {
         return stored;
       }
       const changeSeq = yield* incrementChangeSeq(sql);
-      yield* sql.exec(
-        `INSERT INTO routes (
-          id, name, distance_m, elevation_gain_m, shape,
-          surface_breakdown, waytype_breakdown, polyline,
-          control_points, watch_polyline, elevation_profile, preference, change_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
-          route.name,
-          route.distanceM,
-          route.elevationGainM,
-          route.shape,
-          yield* encodeJsonField(
-            BreakdownJsonSchema,
-            "createRoute.surfaceBreakdown",
-            route.surfaceBreakdown,
-          ),
-          yield* encodeJsonField(
-            BreakdownJsonSchema,
-            "createRoute.waytypeBreakdown",
-            route.waytypeBreakdown,
-          ),
-          route.polyline,
-          yield* encodeJsonField(
-            ControlPointsJsonSchema,
-            "createRoute.controlPoints",
-            route.controlPoints,
-          ),
-          route.watchPolyline,
-          route.elevation === null
-            ? null
-            : yield* encodeJsonField(ElevationJsonSchema, "createRoute.elevation", route.elevation),
-          preference,
-          changeSeq,
-        ],
-      );
+      yield* writeRoute(sql, { ...route, changeSeq });
       return { ...route, changeSeq };
+    }),
+  );
+
+/** Tells if the watch draws another line or shows another distance for the changed route. */
+const hasNewLine = (stored: StoredRoute, next: StoredRoute): boolean =>
+  stored.polyline !== next.polyline ||
+  stored.watchPolyline !== next.watchPolyline ||
+  stored.distanceM !== next.distanceM;
+
+/** The stored route with the name and the drawing of an update. */
+const changedRoute = (
+  stored: StoredRoute,
+  { drawing, name }: StoredUpdateRouteInput,
+): Effect.Effect<StoredRoute, PlanWriteError> => {
+  const named = { ...stored, name: name ?? stored.name };
+  if (drawing === undefined) {
+    return Effect.succeed(named);
+  }
+  return stored.controlPoints.length === 0
+    ? Effect.fail(
+        new PlanWriteError({
+          code: "invalid",
+          message: `Route ${stored.id} has no control points, so only its name can change.`,
+        }),
+      )
+    : Effect.succeed({
+        ...routeOf(stored.id, {
+          ...drawing,
+          name: named.name,
+          preference: drawing.preference ?? stored.preference,
+        }),
+        changeSeq: stored.changeSeq,
+      });
+};
+
+/**
+ * Renames a route or replaces its drawing, or gives `null` for an unknown one.
+ * The content that the route already has changes nothing, from each base.
+ * Another base conflicts. An imported route has no control points, so it only
+ * takes a name. A new line goes to the planned runs that use the route.
+ */
+export const updateRoute = <R>(
+  sql: UserStoreSql<R>,
+  routeId: string,
+  input: StoredUpdateRouteInput,
+): Effect.Effect<
+  StoredRoute | null,
+  PlanWriteError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const [raw] = yield* sql.exec("SELECT * FROM routes WHERE id = ?", [routeId]);
+      if (raw === undefined) {
+        return null;
+      }
+      const stored = yield* Effect.flatMap(
+        decodeRow(RawRouteRow, "updateRoute.stored", raw),
+        hydrateRoute,
+      );
+      const next = yield* changedRoute(stored, input);
+      if (Equal.equals(next, stored)) {
+        return stored;
+      }
+      if (input.baseChangeSeq !== undefined && input.baseChangeSeq !== stored.changeSeq) {
+        return yield* new PlanWriteError({
+          code: "conflict",
+          message: `Route ${routeId} changed. Read it again.`,
+        });
+      }
+      const changeSeq = yield* incrementChangeSeq(sql);
+      const written = { ...next, changeSeq };
+      yield* writeRoute(sql, written);
+      if (hasNewLine(stored, next)) {
+        const today = localDateOf(yield* Clock.currentTimeMillis, yield* readTimeZone(sql));
+        yield* refreshRouteRuns(sql, routeId, today, changeSeq);
+      }
+      return written;
     }),
   );
 
@@ -634,236 +701,6 @@ export const deleteRoute = <R>(
         changeSeq,
       ]);
       return { deletedId: routeId, changeSeq };
-    }),
-  );
-
-/** Reads an attempt and checks it against the contract, so it never breaks the answer of its stretch. */
-export const decodeStretchAttempt = (raw: SqlRow): Effect.Effect<StretchAttempt, UserStoreError> =>
-  Effect.flatMap(decodeRow(RawStretchAttemptRow, "stretches.attempt", raw), (row) =>
-    decodeRow(Schema.toType(StretchAttempt), "stretches.attemptDocument", {
-      id: row.id,
-      stretchId: row.stretch_id,
-      runId: row.run_id,
-      date: row.date,
-      elapsedSeconds: row.elapsed_seconds,
-      averagePowerW: row.average_power_w,
-      averageHeartRateBpm: row.average_heart_rate_bpm,
-      efficiencyWPerBpm: row.efficiency_w_per_bpm,
-    }),
-  );
-
-const storedStretchOf = (
-  row: typeof RawStretchRow.Type,
-  attempts: ReadonlyArray<StretchAttempt>,
-): StoredStretch => ({
-  id: row.id,
-  name: row.name,
-  routeId: row.route_id,
-  distanceM: row.distance_m,
-  elevationGainM: row.elevation_gain_m,
-  avgGradePct: row.avg_grade_pct,
-  attempts,
-  changeSeq: row.change_seq,
-});
-
-/**
- * Lists all Personal Stretches with the matched attempts that read.
- * `incompleteIds` names the stretches of the other attempts.
- */
-export const listStretches = <R>(
-  sql: UserStoreSql<R>,
-): Effect.Effect<StoredPartList<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const stretchRows = yield* sql.exec("SELECT * FROM stretches ORDER BY change_seq DESC");
-    const attemptRows = yield* sql.exec(
-      "SELECT * FROM stretch_attempts ORDER BY date DESC, change_seq DESC",
-    );
-
-    const attemptsByStretch = new Map<string, Array<StretchAttempt>>();
-    const attempts = yield* readableList(attemptRows, decodeStretchAttempt, "stretch_id");
-    for (const attempt of attempts.items) {
-      const list = attemptsByStretch.get(attempt.stretchId) ?? [];
-      list.push(attempt);
-      attemptsByStretch.set(attempt.stretchId, list);
-    }
-
-    const stretches = yield* readableList(stretchRows, (raw) =>
-      Effect.map(decodeRow(RawStretchRow, "listStretches.row", raw), (row) =>
-        storedStretchOf(row, attemptsByStretch.get(row.id) ?? []),
-      ),
-    );
-    return { ...stretches, incompleteIds: Arr.dedupe(attempts.unreadableIds) };
-  });
-
-/** A new stretch, and the route and the runs that it names and that do not exist. */
-interface NewStretch {
-  /** The stretch without the missing route and without the attempts of missing runs. */
-  readonly stretch: Omit<StoredStretch, "changeSeq">;
-  readonly missing: ReadonlyArray<string>;
-}
-
-const attemptOf = (
-  stretchId: string,
-  index: number,
-  attempt: CreateStretchAttemptInput,
-): StretchAttempt => {
-  const { averagePowerW, averageHeartRateBpm } = attempt;
-  const efficiency =
-    averagePowerW === null || averageHeartRateBpm === null
-      ? null
-      : computeEfficiency(averagePowerW, averageHeartRateBpm);
-  return {
-    id: `${stretchId}_att_${index + 1}`,
-    stretchId,
-    runId: attempt.runId,
-    date: attempt.date,
-    elapsedSeconds: attempt.elapsedSeconds,
-    averagePowerW,
-    averageHeartRateBpm,
-    efficiencyWPerBpm: efficiency === null ? null : Math.round(efficiency * 1000) / 1000,
-  };
-};
-
-const newStretchOf = <R>(
-  sql: UserStoreSql<R>,
-  id: string,
-  input: StoredCreateStretchInput,
-): Effect.Effect<NewStretch, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const routeId = input.routeId ?? null;
-    const routeExists =
-      routeId === null ||
-      (yield* sql.exec("SELECT id FROM routes WHERE id = ?", [routeId])).length > 0;
-    const attempts = Arr.map(input.attempts ?? [], (attempt, index) =>
-      attemptOf(id, index, attempt),
-    );
-    const runIds = new Set(
-      yield* Effect.filter(Arr.dedupe(Arr.map(attempts, ({ runId }) => runId)), (runId) =>
-        Effect.map(
-          sql.exec("SELECT id FROM runs WHERE id = ?", [runId]),
-          (rows) => rows.length > 0,
-        ),
-      ),
-    );
-    return {
-      stretch: {
-        id,
-        name: input.name,
-        routeId: routeExists ? routeId : null,
-        distanceM: input.distanceM,
-        elevationGainM: input.elevationGainM,
-        avgGradePct: input.avgGradePct,
-        attempts: Arr.filter(attempts, ({ runId }) => runIds.has(runId)),
-      },
-      missing: [
-        ...(routeExists ? [] : [`Route ${routeId}`]),
-        ...Arr.map(
-          Arr.filter(attempts, ({ runId }) => !runIds.has(runId)),
-          ({ runId }) => `Run ${runId}`,
-        ),
-      ],
-    };
-  });
-
-const byAttemptId = Arr.sort(Order.mapInput(Order.String, ({ id }: StretchAttempt) => id));
-
-/**
- * The stored stretch of a repeated create, or `null` for a new identifier. The
- * delete of a route or a run also changes the stretch, so the comparison leaves
- * out what does not exist any more.
- */
-const repeatedStretch = <R>(
-  sql: UserStoreSql<R>,
-  stretch: NewStretch["stretch"],
-): Effect.Effect<StoredStretch | null, PlanWriteError | UserStoreError, R> =>
-  Effect.gen(function* () {
-    const first = Arr.head(yield* sql.exec("SELECT * FROM stretches WHERE id = ?", [stretch.id]));
-    if (Option.isNone(first)) {
-      return null;
-    }
-    const row = yield* decodeRow(RawStretchRow, "createStretch.stored", first.value);
-    const attemptRows = yield* sql.exec(
-      "SELECT * FROM stretch_attempts WHERE stretch_id = ? ORDER BY date DESC, change_seq DESC",
-      [stretch.id],
-    );
-    const attempts = yield* Effect.forEach(attemptRows, decodeStretchAttempt);
-    const stored = storedStretchOf(row, attempts);
-    return Equal.equals(
-      { ...stored, attempts: byAttemptId(attempts) },
-      { ...stretch, attempts: byAttemptId(stretch.attempts), changeSeq: stored.changeSeq },
-    )
-      ? stored
-      : yield* itemConflict("Stretch", stretch.id);
-  });
-
-const insertStretchAttempt = <R>(
-  sql: UserStoreSql<R>,
-  attempt: StretchAttempt,
-  changeSeq: number,
-): Effect.Effect<unknown, UserStoreError, R> =>
-  sql.exec(
-    `INSERT INTO stretch_attempts (
-      id, stretch_id, run_id, date, elapsed_seconds,
-      average_power_w, average_heart_rate_bpm, efficiency_w_per_bpm, change_seq
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      attempt.id,
-      attempt.stretchId,
-      attempt.runId,
-      attempt.date,
-      attempt.elapsedSeconds,
-      attempt.averagePowerW,
-      attempt.averageHeartRateBpm,
-      attempt.efficiencyWPerBpm,
-      changeSeq,
-    ],
-  );
-
-/**
- * Creates a Personal Stretch with its first attempts. A repeat with the same
- * identifier and content gives the stored stretch. Other content conflicts.
- */
-export const createStretch = <R>(
-  sql: UserStoreSql<R>,
-  id: string,
-  input: StoredCreateStretchInput,
-): Effect.Effect<StoredStretch, PlanWriteError | UserStoreError | UserStoreMigrationError, R> =>
-  sql.transaction(
-    Effect.gen(function* () {
-      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-      const { stretch, missing } = yield* newStretchOf(sql, id, input);
-      const stored = yield* repeatedStretch(sql, stretch);
-      if (stored !== null) {
-        return stored;
-      }
-      if (missing[0] !== undefined) {
-        return yield* new PlanWriteError({
-          code: "invalid",
-          message: `${missing[0]} does not exist.`,
-        });
-      }
-      const changeSeq = yield* incrementChangeSeq(sql);
-      yield* sql.exec(
-        `INSERT INTO stretches (
-          id, name, route_id, distance_m, elevation_gain_m, avg_grade_pct, change_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
-          stretch.name,
-          stretch.routeId,
-          stretch.distanceM,
-          stretch.elevationGainM,
-          stretch.avgGradePct,
-          changeSeq,
-        ],
-      );
-      yield* Effect.forEach(
-        stretch.attempts,
-        (attempt) => insertStretchAttempt(sql, attempt, changeSeq),
-        { discard: true },
-      );
-      return { ...stretch, changeSeq };
     }),
   );
 

@@ -1,5 +1,5 @@
 import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
-import { CreateStretchRequest } from "@leveret/contract/Stretches";
+import { CreateStretchRequest, StretchSource } from "@leveret/contract/Stretches";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -101,9 +101,8 @@ const SheetProps = Schema.Struct({
   display: PowerDisplayProps,
   old: Schema.Boolean,
   shown: Schema.Boolean,
-  runId: Schema.String,
-  /** The start on the wall clock of the run. */
-  startedAt: Schema.Finite,
+  /** The selected range on the original recording. */
+  source: StretchSource,
   durationSec: Schema.Finite,
   distanceM: Schema.NullOr(Schema.Finite),
   elevationGainM: Schema.NullOr(Schema.Finite),
@@ -182,10 +181,7 @@ export const SaveStretchSheet = Html.component({
         if ($.model.state._tag === "Saving") {
           return $.evolve({});
         }
-        const checked = stretchFromRange($.model.draft, $.props, {
-          id: $.props.runId,
-          startedAt: $.props.startedAt,
-        });
+        const checked = stretchFromRange($.model.draft, $.props, $.props.source);
         if (!checked.ok) {
           return $.evolve({
             state: SheetState.Failed({ field: checked.field, reason: checked.reason }),

@@ -109,6 +109,15 @@ Spike 1 numbers: not measured. `tooling/valhalla/README.md` holds the record tab
 
 Rejected: GraphHopper and Stadia as a service (storage terms). Rejected: OSRM (no elevation, weak for trails). BRouter stays the second choice: it needs little memory (128 MB heap, verified), but it has no map matching.
 
+#### Change a saved route
+
+- The web opens a built route in the builder with its control points and its stored line. It asks the router only after the first change.
+- `preference` in the stored route is the path preference of the drawing. A route from before this key opens with the default preference.
+- A save sends the whole drawing to `PATCH /routes/:routeId`, and the route keeps its identifier.
+- When another client deletes the route during the edit, the builder keeps the drawing. It shows `Deleted elsewhere`, and the runner can save the drawing as a new route.
+- An imported route has no control points, so the runner can only rename it.
+- [0006](0006-sync-and-offline.md) holds the conflict rules, and the effect on the planned runs and on the watch.
+
 ### Elevation
 
 - A built route gets its profile from Valhalla, which reads elevation tiles at graph build.

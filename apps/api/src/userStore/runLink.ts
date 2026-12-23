@@ -64,6 +64,27 @@ export const releaseRun = <R>(
     );
   });
 
+/**
+ * Raises the revision of each planned run of today and later that uses a route
+ * with a new line, as an edit of its workout does. The watch then gets the new
+ * line. A done run and a run of an earlier day keep their revision.
+ */
+export const refreshRouteRuns = <R>(
+  sql: UserStoreSql<R>,
+  routeId: string,
+  today: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    yield* sql.exec(
+      `UPDATE scheduled_runs
+       SET revision = revision + 1, updated_at = ?, change_seq = ?
+       WHERE route_id = ? AND status = 'planned' AND date >= ?`,
+      [nowMs, changeSeq, routeId, today],
+    );
+  });
+
 /** Takes a deleted route from each scheduled run that used it. */
 export const releaseRoute = <R>(
   sql: UserStoreSql<R>,

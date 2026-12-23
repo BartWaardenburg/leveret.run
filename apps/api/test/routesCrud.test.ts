@@ -15,7 +15,8 @@ import * as Schema from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
 import { makeApiRoutes } from "../src/http/routes.ts";
 import { makeMemorySql, makeSqliteBackend } from "./support/userStore.ts";
-import { listRoutes, listStretches } from "../src/userStore/entities.ts";
+import { listRoutes } from "../src/userStore/entities.ts";
+import { listStretches } from "../src/userStore/stretches.ts";
 import { getFitnessReport, migrateStore, recordRun } from "../src/userStore/store.ts";
 import { decodePolyline, encodePolyline } from "@leveret/models/Route";
 

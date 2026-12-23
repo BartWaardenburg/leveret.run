@@ -1072,7 +1072,7 @@ const INSPECTOR_SLOT = Html.ref("RangeInspectorSlot", "div");
 const inspectorSlot = (
   h: Html.H<ReviewMessage>,
   userId: string,
-  run: RunSummary,
+  detail: RunDetailDocument,
   summary: RangeSummary | null,
   model: ReviewModel,
   unit: DistanceUnit,
@@ -1094,7 +1094,7 @@ const inspectorSlot = (
             open,
             {
               state: model.trim,
-              runDurationSec: run.durationSec,
+              runDurationSec: detail.run.durationSec,
               failure: model.trimFailure,
             },
             unit,
@@ -1111,8 +1111,7 @@ const inspectorSlot = (
               display,
               old,
               shown,
-              runId: run.id,
-              startedAt: runClock(run),
+              source: { runId: detail.run.id, ...trimRequest(detail, summary.range) },
               durationSec: summary.durationSec,
               distanceM: summary.distanceM,
               elevationGainM: summary.elevationGainM,
@@ -1257,7 +1256,7 @@ const review = (
     detail.predictionEffect === undefined ? null : effectRow(h, detail.predictionEffect, unit),
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, inUnit, stepsInUnit, model.selection, model.touch, units),
-    inspectorSlot(h, userId, run, summary, model, unit, page),
+    inspectorSlot(h, userId, detail, summary, model, unit, page),
     detail.planned === undefined ? null : plannedCard(h, detail.planned, run, unit),
     steps.length === 0 ? null : stepsTable(h, inUnit, stepsInUnit, units),
   );

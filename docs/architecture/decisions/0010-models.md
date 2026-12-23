@@ -28,6 +28,7 @@ Stryd does not publish its critical power algorithm or the constants of its stre
 | Ingest workflow (Worker)                                          | The values of one run: power curve, load, step results, structure signature, efficiency, decoupling |
 | Fitness update (after each ingest)                                | Critical power, fitness, fatigue, form                                                              |
 | Request time                                                      | Reads of stored values. The first read after a change computes the prediction rows that the change made old. |
+| User store, on an alarm | The passes of each run over each stretch (see [0006](0006-sync-and-offline.md)) |
 | Watch and phone                                                   | No model. The watch runs only the step state machine (see 0002).                                    |
 
 Each model is a pure function in `packages/models`. The package imports only `effect` and does no I/O, as `packages/scanner` in isagentready. A fallow zone enforces this.
@@ -174,6 +175,52 @@ The server keeps the prediction in this way:
 - A new model version makes all rows old. The rebuild reads the rows of the user store, and not the samples in R2.
 - The rebuild must fit critical power for each day of a run, so its time grows with the number of runs in the window of 90 days.
 
+### The passes over a stretch
+
+`packages/models/src/Stretch.ts` takes a track with times and the line of a stretch, and gives the start and the end of each pass.
+
+- The line comes from the samples of the source run, without GPS spikes and smoothed.
+- The matcher puts points at one spacing on the track and on the line, and aligns them in order. Each part where the two lie more than 30 m apart costs its length.
+- The cost of a pass is at most 10% of the line. A detour, a shortcut and a GPS gap all use this same budget.
+- A pass starts and ends when the track passes the two ends of the line, at most 25 m away. `packages/models/src/StretchEnd.ts` finds that second.
+  - The progress of a position is its way along the line, before the end or past it. The second that divides the progress best in a part before the end and a part past it is the passing.
+  - All positions of a stop thus decide together on which side of the end the runner stood.
+  - The time comes from an interpolation at the nearest place to the end within 5 s of the passing.
+- A pass in the other direction reaches the end of the line before its start, so it is no attempt.
+- A stop between the two ends counts in the time, and a stop outside them does not. A stop on an end or up to 4 m past it counts too, because a time that is too long is no false best.
+- A loop that the runner does without a stop gives one attempt for each lap. A rest on the start of a loop counts in the lap before it and in the lap after it.
+- A line shorter than 50 m has no matching, because the circles around its two ends overlap.
+- For a trimmed run, the matcher reads only the kept range.
+- On the source run, the range that the runner chose is the first attempt. Another pass that overlaps more than half with it does not count.
+
+Measured error of the elapsed time, on made tracks at 3 m/s with a clean line and 100 or 200 seeds for each case:
+
+| Signal                                                  | Median       | 95%         |
+| ------------------------------------------------------- | ------------ | ----------- |
+| No noise, 1 sample per second, straight ends            | 0 to 0.3 s   | 0.3 s       |
+| Independent noise of 5 m, 1 sample per second           | 0.7 to 1.4 s | 2 to 4 s    |
+| Independent noise of 5 m, 1 sample per 5 seconds        | 1.3 to 2.0 s | 4 to 5 s    |
+| Noise of 5 m that drifts slowly, as a real receiver has | 1.5 to 2.3 s | 4 to 6 s    |
+
+- A runner who turns back less than 15 m past an end gets a time that is up to about 2 s too long.
+- No case that must give no pass gave one. In 1 to 2% of the seeds, the matcher missed a true pass with a side trip close to the budget.
+- A road nearer than 30 m that runs along the line is the same ground for the matcher.
+- A change of the matcher needs a migration that puts each pair of a run and a stretch in `stretch_matches` again.
+
+Measured error of the elapsed time with one stop of 60 s near an end, on the same road, with 200 seeds and 1 sample per second. A negative error is a time that is too short. The range has the start and the end of the line.
+
+| Place of the stop        | No noise, median | Drift of 5 m, median | Drift of 5 m, more than 10 s too short |
+| ------------------------ | ---------------- | -------------------- | -------------------------------------- |
+| 10 m inside              | 0 s              | -0.4 s               | 0 to 1%                                |
+| 5 m inside               | 0 s              | -0.8 to -0.9 s       | 4 to 6%                                |
+| 2 m inside               | -0.5 s           | -2.1 to -2.5 s       | 16 to 19%                              |
+| On the end               | -2.4 to -3.7 s   | -3.2 to -4.2 s       | 32 to 35%                              |
+| 2 m outside              | 55 s             | 48 to 53 s           | 0%                                     |
+| 5 m outside              | 0.1 s            | 7 to 14 s            | 0%                                     |
+| 10 m outside             | 0 s              | 0.2 s                | 0%                                     |
+
+With drift, the positions do not always show on which side of the end the runner stood. For a stop on the end, about one time in three is then too short by more than 10 s. Most of the others hold the stop.
+
 ## Tests
 
 Each model has an oracle that does not come from our own code.
@@ -189,6 +236,7 @@ Each model has an oracle that does not come from our own code.
 | Structure           | Made signals, for example 6 times 800 m with noise: the change points within 10 seconds and the exact signature. The planned runs of the owner are the real test: the detection must find the planned structure without the plan.                                                                             |
 | Same kind           | Pairs that the owner marks as the same or as different.                                                                                                                                                                                                                                                       |
 | Decoupling          | 190 W at 140 beats, then 188 W at 148 beats, gives about 6.4% (inferred by arithmetic).                                                                                                                                                                                                                       |
+| Stretch passes | Made tracks with a known crossing time, with noise, GPS gaps, a parallel road, an out-and-back, a loop and a figure of eight. |
 
 The package also has mutation tests, as the scanner of isagentready (`packages/scanner/mutation`).
 

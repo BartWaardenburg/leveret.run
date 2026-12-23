@@ -175,7 +175,7 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-stretch-row[aria-pressed="true"]::before { position: absolute; top: 16px; left: 0; width: 3px; height: 40px; border-radius: 0 2px 2px 0; background: var(--color-olive); content: ""; }
 .rr-prep-stretch-icon { display: grid; grid-area: 1 / 1 / 3 / 2; align-self: center; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: var(--color-ground); box-shadow: 0 0 0 1px #1F1D1A14; }
 .rr-prep-stretch-row[aria-pressed="true"] .rr-prep-stretch-icon { background: var(--color-surface); }
-.rr-prep-stretch-cols, .rr-prep-stretch-values { display: grid; grid-template-columns: 40px 60px 72px minmax(48px, 1fr) 64px; align-items: baseline; text-align: right; }
+.rr-prep-stretch-cols, .rr-prep-stretch-values { display: grid; grid-template-columns: 40px 60px 66px minmax(48px, 1fr) 64px; align-items: baseline; text-align: right; }
 .rr-prep-stretch-cols { padding: 10px 16px 8px 60px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; white-space: nowrap; }
 .rr-prep-stretch-name { grid-area: 1 / 2; align-self: end; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .rr-prep-stretch-values { grid-area: 2 / 2; align-self: start; color: var(--color-muted); font-size: 12px; line-height: 16px; font-variant-numeric: var(--font-numeric); white-space: nowrap; }
@@ -186,6 +186,12 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-stretch-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 18px 20px; border-bottom: 1px solid var(--color-hairline); }
 .rr-prep-stretch-head h2 { margin: 0 0 4px; font-family: var(--font-serif); font-size: 26px; font-weight: 600; letter-spacing: var(--tracking-tight); line-height: 32px; }
 .rr-prep-stretch-head p { margin: 0; color: var(--color-muted); font-size: 12px; line-height: 16px; font-variant-numeric: var(--font-numeric); }
+.rr-prep-stretch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.rr-prep-stretch-actions .rr-button { min-height: 32px; padding: 0 12px; font-size: 12px; }
+.rr-prep-stretch-actions > b { flex-basis: 100%; color: var(--color-deep-heather); font-size: 12px; font-weight: 600; }
+.rr-prep-stretch-actions .rr-alert { margin: 0; font-size: 13px; }
+.rr-prep-rename { margin-top: auto; padding-top: 14px; }
+.rr-prep-matching { margin-right: auto; color: var(--color-muted); font-size: 11.5px; line-height: 14px; }
 .rr-prep-stretch-head dl { display: flex; margin: 0; }
 .rr-prep-stretch-head dl > div { display: grid; gap: 4px; padding: 0 20px; }
 .rr-prep-stretch-head dl > div + div { border-left: 1px solid var(--color-hairline); }
@@ -202,7 +208,9 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-eff-chip { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 600; line-height: 12px; }
 .rr-prep-eff-chip[data-up="true"] { background: #EEF1E6; color: #37422A; }
 .rr-prep-eff-chip[data-up="false"] { background: #F4EAF1; color: #7D4470; }
-.rr-prep-eff-chart { display: block; width: 100%; min-width: 880px; height: auto; }
+.rr-prep-eff-chart { display: flex; width: 100%; min-width: 880px; }
+.rr-prep-eff-chart > svg { display: block; flex-basis: 0; min-width: 0; height: auto; }
+.rr-prep-eff-axis { position: sticky; left: 0; background: var(--color-surface); }
 .rr-prep-eff-chart text { fill: var(--color-label); font-size: calc(11px * tan(atan2(880px, max(100cqi, 880px)))); font-variant-numeric: var(--font-numeric); }
 .rr-prep-stretch-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--color-hairline); }
 .rr-prep-stretch-split > .rr-prep-eff { border-bottom: 0; border-left: 1px solid var(--color-hairline); }
@@ -252,11 +260,6 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
   .rr-prep-stretch-head dl > div:first-child { padding-left: 0; }
   .rr-prep-stretch-head dd { font-size: 18px; }
   .rr-prep-stretch-form { grid-template-columns: minmax(0, 1fr); }
-}
-
-@media (max-width: 760px) {
-  .rr-prep-eff .rr-prep-eff-chart { width: auto; min-width: 0; max-width: none; }
-  .rr-prep-eff .rr-prep-eff-chart text { font-size: 11px; }
 }
 
 @media (max-width: 480px) {

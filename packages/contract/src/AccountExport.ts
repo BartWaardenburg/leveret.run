@@ -7,12 +7,11 @@ import * as Schema from "effect/Schema";
 import { PlanAdaptation, PlanGeneration, TrainingPlan } from "./Plan.ts";
 import { PredictionPoint, RacePrediction } from "./Prediction.ts";
 import { BestEffortRecord } from "./Records.ts";
-import { SavedRoute } from "./Routes.ts";
-import { RoutePreference } from "./Routing.ts";
 import { RunStepResult, RunSummary, RunTrimRange } from "./Runs.ts";
 import { StoredScheduledRun } from "./ScheduledRuns.ts";
 import { PowerSource } from "./Recording.ts";
 import { CpMode } from "./Settings.ts";
+import { PersonalStretch, StretchSource } from "./Stretches.ts";
 import { EpochMillis } from "./Time.ts";
 import { IsoDate, SavedWorkout } from "./Workouts.ts";
 
@@ -120,13 +119,16 @@ export const ExportedRun = Schema.Struct({
 
 export type ExportedRun = typeof ExportedRun.Type;
 
-/** A route of the export with the preference that the runner drew it with. */
-export const ExportedRoute = Schema.Struct({
-  ...SavedRoute.fields,
-  preference: Schema.optionalKey(RoutePreference),
-}).annotate({ identifier: "ExportedRoute" });
+/** A stretch of the export with its ground. A stretch without matching has none of the two keys. */
+export const ExportedStretch = Schema.Struct({
+  ...PersonalStretch.fields,
+  /** The ground that the server searches in each run, encoded with five decimals. */
+  line: Schema.optionalKey(Schema.String),
+  /** The part of a run that the stretch comes from. The runner can delete that run later. */
+  source: Schema.optionalKey(StretchSource),
+}).annotate({ identifier: "ExportedStretch" });
 
-export type ExportedRoute = typeof ExportedRoute.Type;
+export type ExportedStretch = typeof ExportedStretch.Type;
 
 /** A saved workout of the export with the times that the app does not show. */
 export const ExportedWorkout = Schema.Struct({

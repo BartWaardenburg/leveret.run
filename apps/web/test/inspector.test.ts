@@ -62,6 +62,9 @@ const detail: RunDetailDocument = {
   },
 };
 
+/** The range of the recording that a saved stretch takes its ground from. */
+const SOURCE = { runId: "run_climb", startSec: 19, endSec: 94 };
+
 describe("the GPX export", () => {
   it("writes a GPX 1.1 track that the GPX import reads back to the same route", () => {
     const text = gpxFromRun(track);
@@ -173,7 +176,7 @@ describe("the range inspector", () => {
     });
   });
 
-  it("builds the stretch request of a range with the range as the first attempt", () => {
+  it("builds the stretch request of a range with the range as its source", () => {
     const summary = rangeSummary(detail, { startSec: 19, endSec: 94 });
     expect(summary).not.toBeNull();
     if (summary === null) {
@@ -186,37 +189,29 @@ describe("the range inspector", () => {
       distance: "0.25",
       elevationGainM: "6",
     });
-    expect(stretchFromRange(draft, summary, detail.run)).toStrictEqual({
+    expect(stretchFromRange(draft, summary, SOURCE)).toStrictEqual({
       ok: false,
       field: "name",
       reason: "Enter a name.",
     });
     expect(
-      stretchFromRange({ ...draft, name: "Dike", distance: "0" }, summary, detail.run),
+      stretchFromRange({ ...draft, name: "Dike", distance: "0" }, summary, SOURCE),
     ).toStrictEqual({
       ok: false,
       field: "distance",
       reason: "Distance must be a positive number of km.",
     });
     expect(
-      stretchFromRange({ ...draft, name: "Dike", elevationGainM: "-1" }, summary, detail.run),
+      stretchFromRange({ ...draft, name: "Dike", elevationGainM: "-1" }, summary, SOURCE),
     ).toStrictEqual({ ok: false, field: "elevationGainM", reason: "Gain cannot be negative." });
-    expect(stretchFromRange({ ...draft, name: " Dike " }, summary, detail.run)).toStrictEqual({
+    expect(stretchFromRange({ ...draft, name: " Dike " }, summary, SOURCE)).toStrictEqual({
       ok: true,
       request: {
         name: "Dike",
         distanceM: 250,
         elevationGainM: 6,
         avgGradePct: 3,
-        attempts: [
-          {
-            runId: "run_climb",
-            date: "2026-10-15",
-            elapsedSeconds: 75,
-            averagePowerW: 254,
-            averageHeartRateBpm: 140,
-          },
-        ],
+        source: SOURCE,
       },
     });
   });
@@ -233,14 +228,14 @@ describe("the stretch of a range without an altitude", () => {
       averageHeartRateBpm: null,
     };
     const draft = { ...stretchDraft(summary, "km"), name: "Dike" };
-    expect(stretchFromRange(draft, summary, detail.run)).toStrictEqual({
+    expect(stretchFromRange(draft, summary, SOURCE)).toStrictEqual({
       ok: false,
       field: "elevationGainM",
       reason: "Enter the gain in m.",
     });
-    expect(stretchFromRange({ ...draft, elevationGainM: "10" }, summary, detail.run)).toMatchObject(
-      { request: { elevationGainM: 10, avgGradePct: 2 } },
-    );
+    expect(stretchFromRange({ ...draft, elevationGainM: "10" }, summary, SOURCE)).toMatchObject({
+      request: { elevationGainM: 10, avgGradePct: 2 },
+    });
   });
 });
 

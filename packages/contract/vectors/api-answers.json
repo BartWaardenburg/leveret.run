@@ -1866,6 +1866,7 @@
             "distanceM": [1.5],
             "elevationM": [1.5]
           },
+          "preference": "trail",
           "changeSeq": 1
         }
       ],
@@ -1910,6 +1911,7 @@
           "distanceM": [1.5],
           "elevationM": [1.5]
         },
+        "preference": "trail",
         "changeSeq": 1
       }
     },
@@ -2017,6 +2019,62 @@
       "state": "unconfigured"
     }
   ],
+  "routes.update": [
+    {
+      "version": 1,
+      "route": {
+        "id": "item-1",
+        "name": "Park loop",
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "shape": "loop",
+        "surfaceBreakdown": [
+          {
+            "label": "Desk",
+            "pct": 1.5
+          }
+        ],
+        "waytypeBreakdown": [
+          {
+            "label": "Desk",
+            "pct": 1.5
+          }
+        ],
+        "polyline": "_p~iF~ps|U_ulLnnqC",
+        "controlPoints": [
+          {
+            "lat": 1.5,
+            "lon": 1.5
+          }
+        ],
+        "watchPolyline": "watch-polyline",
+        "elevation": {
+          "source": "terrain",
+          "distanceM": [1.5],
+          "elevationM": [1.5]
+        },
+        "preference": "trail",
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "route": {
+        "id": "item-1",
+        "name": "Park loop",
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "shape": "point_to_point",
+        "surfaceBreakdown": [],
+        "waytypeBreakdown": [],
+        "polyline": "_p~iF~ps|U_ulLnnqC",
+        "controlPoints": [],
+        "watchPolyline": "watch-polyline",
+        "elevation": null,
+        "changeSeq": 1
+      }
+    }
+  ],
   "routes.remove": [
     {
       "version": 1,
@@ -2071,9 +2129,11 @@
               "elapsedSeconds": 1.5,
               "averagePowerW": 1.5,
               "averageHeartRateBpm": 1.5,
-              "efficiencyWPerBpm": 1.5
+              "efficiencyWPerBpm": 1.5,
+              "startSec": 1.5
             }
           ],
+          "matching": "pending",
           "changeSeq": 1
         }
       ],
@@ -2104,9 +2164,11 @@
             "elapsedSeconds": 1.5,
             "averagePowerW": 1.5,
             "averageHeartRateBpm": 1.5,
-            "efficiencyWPerBpm": 1.5
+            "efficiencyWPerBpm": 1.5,
+            "startSec": 1.5
           }
         ],
+        "matching": "pending",
         "changeSeq": 1
       }
     },
@@ -2122,6 +2184,54 @@
         "attempts": [],
         "changeSeq": 1
       }
+    }
+  ],
+  "stretches.update": [
+    {
+      "version": 1,
+      "stretch": {
+        "id": "item-1",
+        "name": "Park loop",
+        "routeId": "route-id",
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "avgGradePct": 1.5,
+        "attempts": [
+          {
+            "id": "item-1",
+            "stretchId": "stretch-id",
+            "runId": "run-id",
+            "date": "2026-12-21",
+            "elapsedSeconds": 1.5,
+            "averagePowerW": 1.5,
+            "averageHeartRateBpm": 1.5,
+            "efficiencyWPerBpm": 1.5,
+            "startSec": 1.5
+          }
+        ],
+        "matching": "pending",
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "stretch": {
+        "id": "item-1",
+        "name": "Park loop",
+        "routeId": null,
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "avgGradePct": 1.5,
+        "attempts": [],
+        "changeSeq": 1
+      }
+    }
+  ],
+  "stretches.remove": [
+    {
+      "version": 1,
+      "deletedStretchId": "deleted-stretch-id",
+      "changeSeq": 1
     }
   ],
   "settings.get": [
@@ -2551,10 +2661,18 @@
               "elapsedSeconds": 1.5,
               "averagePowerW": 1.5,
               "averageHeartRateBpm": 1.5,
-              "efficiencyWPerBpm": 1.5
+              "efficiencyWPerBpm": 1.5,
+              "startSec": 1.5
             }
           ],
-          "changeSeq": 1
+          "matching": "pending",
+          "changeSeq": 1,
+          "line": "_p~iF~ps|U_ulLnnqC",
+          "source": {
+            "runId": "run-id",
+            "startSec": 1.5,
+            "endSec": 1.5
+          }
         }
       ],
       "plan": {

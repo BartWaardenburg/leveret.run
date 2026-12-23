@@ -5,7 +5,7 @@
  * makes. Every value that the samples do not give is `null`.
  */
 import type { RunDetailDocument } from "@leveret/contract/Runs";
-import type { CreateStretchRequest } from "@leveret/contract/Stretches";
+import type { CreateStretchRequest, StretchSource } from "@leveret/contract/Stretches";
 import { elevationGainM } from "@leveret/models/Route";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
@@ -13,7 +13,6 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { finite } from "./format.ts";
 import { typedNumber } from "./format.ts";
-import { isoDate } from "./days.ts";
 import { distanceInput, typedMetres } from "./units.ts";
 
 /** A time range of a run, in whole seconds from the start. */
@@ -187,17 +186,14 @@ const draftMetres = (draft: StretchDraft, rangeM: number | null): number | null 
     : typedMetres(draft.distance, draft.unit);
 
 /**
- * The `POST /stretches` request of a draft, with the range as the first
- * attempt of the run, or the failing field and reason when the draft is invalid.
- * `startedAt` is the start on the wall clock of the run.
+ * The `POST /stretches` request of a draft, or the failing field and reason
+ * when the draft is invalid. `source` is the part of the run that gives the
+ * ground and the first attempt, in seconds of the original recording.
  */
 export const stretchFromRange = (
   draft: StretchDraft,
-  summary: Pick<
-    RangeSummary,
-    "distanceM" | "durationSec" | "averagePowerW" | "averageHeartRateBpm" | "avgGradePct"
-  >,
-  run: { readonly id: string; readonly startedAt: number },
+  summary: Pick<RangeSummary, "distanceM" | "avgGradePct">,
+  source: StretchSource,
 ):
   | { readonly ok: true; readonly request: CreateStretchRequest }
   | { readonly ok: false; readonly field: StretchDraftField; readonly reason: string } => {
@@ -220,9 +216,6 @@ export const stretchFromRange = (
   if (gain < 0) {
     return { ok: false, field: "elevationGainM", reason: "Gain cannot be negative." };
   }
-  const date = isoDate(run.startedAt);
-  const power = summary.averagePowerW;
-  const heartRate = summary.averageHeartRateBpm;
   return {
     ok: true,
     request: {
@@ -231,19 +224,7 @@ export const stretchFromRange = (
       elevationGainM: Math.round(gain),
       avgGradePct:
         summary.avgGradePct === null ? climbGradePct(gain, distanceM) : tenths(summary.avgGradePct),
-      ...(date === null || summary.durationSec <= 0
-        ? {}
-        : {
-            attempts: [
-              {
-                runId: run.id,
-                date,
-                elapsedSeconds: summary.durationSec,
-                averagePowerW: power === null ? null : Math.round(power),
-                averageHeartRateBpm: heartRate === null ? null : Math.round(heartRate),
-              },
-            ],
-          }),
+      source,
     },
   };
 };

@@ -5,10 +5,11 @@
  * on the page, or leaves without the changes.
  */
 import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Router, Subscription, UiAtom, UiSchema } from "effect/ui";
+import { Command, Component, Router, Subscription, UiAtom, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 /** The choices of the dialog. */
@@ -112,9 +113,55 @@ const WaitForPage = Command.make("leveret/WaitForPage", { args: {} }, () =>
   Effect.sleep(LEAVE_TIME),
 );
 
+/** The number of guards that the router still has. */
+const heldGuards = Atom.make(0).pipe(Atom.keepAlive);
+
+/**
+ * Stops each navigation as long as the subscription runs. The scope closes in
+ * reverse order, so `heldGuards` counts a guard until the router let it go.
+ */
+const holdGuard = Subscription.make(
+  "leveret/holdGuard",
+  Stream.callback<Router.Attempt, never, AtomRegistry.AtomRegistry | Router.Router>((attempts) =>
+    Effect.gen(function* () {
+      const registry = yield* AtomRegistry.AtomRegistry;
+      const router = yield* Router.Router;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => registry.update(heldGuards, (guards) => guards + 1)),
+        () => Effect.sync(() => registry.update(heldGuards, (guards) => guards - 1)),
+      );
+      yield* router.block("unsaved-changes", (attempt) => Queue.offerUnsafe(attempts, attempt));
+    }),
+  ).pipe(Stream.map((attempt) => LeaveMessage.Stopped({ attempt }))),
+);
+
+/**
+ * Waits until the router has no guard. A guard goes away some renders and
+ * some tasks of the browser after its form has no changes, and their number
+ * depends on the time that each render takes.
+ */
+const guardsReleased = (registry: AtomRegistry.AtomRegistry): Effect.Effect<void> =>
+  AtomRegistry.toStream(registry, heldGuards).pipe(
+    Stream.takeUntil((guards) => guards === 0),
+    Stream.runDrain,
+  );
+
+/** Sends a stopped navigation again after the guard that stopped it is gone. */
+class RetryAfterGuard extends Command.Service<RetryAfterGuard>()("leveret/RetryAfterGuard", {
+  args: { attempt: Router.Attempt },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const registry = yield* AtomRegistry.AtomRegistry;
+      const router = yield* Router.Router;
+      return ({ attempt }) => Effect.andThen(guardsReleased(registry), router.retry(attempt));
+    }),
+  );
+}
+
 /** Sends the stopped navigation again. The router follows a link at once, and the browser does the others later. */
 const retry = (attempt: Router.Attempt) =>
-  Router.Retry.make({ attempt }).pipe(
+  RetryAfterGuard.make({ attempt }).pipe(
     Command.map(() =>
       attempt._tag === "Navigate" ? LeaveMessage.WaitedForPage() : LeaveMessage.Retried(),
     ),
@@ -128,28 +175,30 @@ const LeaveQuestion = Html.component({
   name: "LeaveQuestion",
   model: Schema.Struct({ attempt: Schema.NullOr(Router.Attempt), off: Schema.Boolean }),
   message: LeaveMessage,
-}).make({
-  init: () => ({ attempt: null, off: false }),
-  update: {
-    Stopped: ($, { attempt }) => $.evolve({ attempt: () => attempt }),
-    Stayed: ($) => $.evolve({ attempt: () => null }),
-    Left: ($) =>
-      $.model.attempt === null
-        ? $.evolve({})
-        : $.set({ attempt: null, off: true }).run(retry($.model.attempt)),
-    Retried: ($) =>
-      $.evolve({}).run(WaitForPage.make({}).pipe(Command.map(() => LeaveMessage.WaitedForPage()))),
-    WaitedForPage: ($) => $.evolve({ off: false }),
-  },
-  subscriptions: ({ model }) => [
-    !model.off && Router.blocked("unsaved-changes", (attempt) => LeaveMessage.Stopped({ attempt })),
-  ],
-  view: (h, model) =>
-    leaveDialog(h, model.attempt !== null, {
-      stay: LeaveMessage.Stayed(),
-      leave: LeaveMessage.Left(),
-    }),
-});
+})
+  .make({
+    init: () => ({ attempt: null, off: false }),
+    update: {
+      Stopped: ($, { attempt }) => $.evolve({ attempt: () => attempt }),
+      Stayed: ($) => $.evolve({ attempt: () => null }),
+      Left: ($) =>
+        $.model.attempt === null
+          ? $.evolve({})
+          : $.set({ attempt: null, off: true }).run(retry($.model.attempt)),
+      Retried: ($) =>
+        $.evolve({}).run(
+          WaitForPage.make({}).pipe(Command.map(() => LeaveMessage.WaitedForPage())),
+        ),
+      WaitedForPage: ($) => $.evolve({ off: false }),
+    },
+    subscriptions: ({ model }) => [!model.off && holdGuard],
+    view: (h, model) =>
+      leaveDialog(h, model.attempt !== null, {
+        stay: LeaveMessage.Stayed(),
+        leave: LeaveMessage.Left(),
+      }),
+  })
+  .pipe(Component.provide(RetryAfterGuard.layer));
 
 /**
  * The guard of the App. It is outside the pages, so the question also shows
@@ -166,16 +215,21 @@ export const LeaveGuard = Html.component({
   view: (h) => h.div.children(h.reads.forms > 0 ? LeaveQuestion(h, { key: "question" }) : null),
 });
 
-/** Waits for one turn of the event loop. A render that waits runs in a microtask, so it is done then. */
-const WaitForRender = Command.make("leveret/WaitForRender", { args: {} }, () => Effect.yieldNow);
+/** Waits until no guard stops a navigation. A component that uses `afterGuard` provides its layer. */
+export class WaitForGuard extends Command.Service<WaitForGuard>()("leveret/WaitForGuard", {
+  args: {},
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(AtomRegistry.AtomRegistry, (registry) => () => guardsReleased(registry)),
+  );
+}
 
 /**
- * Sends the message of `f` after the render of this update. The commands of
- * an update run before its render, so a guard that goes away in the render
- * still stops a navigation of that update. A page that leaves after a save
- * or a sign-out navigates on this message.
+ * Sends the message of `f` when the guard is gone. The update that asks for it
+ * must leave no form with unsaved changes. A page that leaves after a save or
+ * a sign-out navigates on this message: the guard would stop a navigation of
+ * the same update.
  */
 export const afterGuard = <M>(
   f: () => M,
-): Command.Mapped<ReturnType<typeof WaitForRender.make>, M> =>
-  Command.map(WaitForRender.make({}), f);
+): Command.Mapped<ReturnType<typeof WaitForGuard.make>, M> => Command.map(WaitForGuard.make({}), f);

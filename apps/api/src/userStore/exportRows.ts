@@ -16,7 +16,8 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import { usableCpWatts } from "../plan/effectiveCp.ts";
-import { decodeBestEffort, decodeStretchAttempt } from "./entities.ts";
+import { decodeBestEffort } from "./entities.ts";
+import { decodeStretchAttempt } from "./stretches.ts";
 import {
   decodeRow,
   type SqlRow,
@@ -42,11 +43,6 @@ const RunColumns = Schema.Struct({
   race_choice: Schema.NullOr(Schema.String),
 });
 
-const RouteColumns = Schema.Struct({
-  id: Schema.String,
-  preference: Schema.NullOr(Schema.String),
-});
-
 const WorkoutColumns = Schema.Struct({
   id: Schema.String,
   created_at: Schema.Finite,
@@ -59,6 +55,14 @@ const ScheduledRunColumns = Schema.Struct({
   plan_slot: Schema.NullOr(Schema.String),
 });
 
+const StretchColumns = Schema.Struct({
+  id: Schema.String,
+  line: Schema.NullOr(Schema.String),
+  source_run_id: Schema.NullOr(Schema.String),
+  source_start_sec: Schema.NullOr(Schema.Finite),
+  source_end_sec: Schema.NullOr(Schema.Finite),
+});
+
 /** The rows that only the export reads. */
 export interface ExportRows {
   readonly stepResults: StoredList<ChildRow<RunStepResult>>;
@@ -69,7 +73,7 @@ export interface ExportRows {
   readonly criticalPowerSettings: StoredList<ExportedCriticalPowerSetting>;
   readonly predictions: StoredList<ExportedPrediction>;
   readonly runColumns: StoredList<typeof RunColumns.Type>;
-  readonly routeColumns: StoredList<typeof RouteColumns.Type>;
+  readonly stretchColumns: StoredList<typeof StretchColumns.Type>;
   readonly workoutColumns: StoredList<typeof WorkoutColumns.Type>;
   readonly scheduledRunColumns: StoredList<typeof ScheduledRunColumns.Type>;
   readonly removedRuns: StoredList<ExportedRemovedRun>;
@@ -211,8 +215,9 @@ export const readExportRows = <R>(
     runColumns: read("SELECT id, load_base, race_choice FROM runs", (row) =>
       decodeRow(RunColumns, "export.runs", row),
     ),
-    routeColumns: read("SELECT id, preference FROM routes", (row) =>
-      decodeRow(RouteColumns, "export.routes", row),
+    stretchColumns: read(
+      "SELECT id, line, source_run_id, source_start_sec, source_end_sec FROM stretches",
+      (row) => decodeRow(StretchColumns, "export.stretches", row),
     ),
     workoutColumns: read("SELECT id, created_at, deleted_at FROM workouts", (row) =>
       decodeRow(WorkoutColumns, "export.workouts", row),

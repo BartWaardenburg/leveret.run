@@ -1,7 +1,7 @@
 import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import { CreateStretchRequest } from "@leveret/contract/Stretches";
 import type { SavedRoute } from "@leveret/contract/Routes";
-import type { PersonalStretch, StretchAttempt } from "@leveret/contract/Stretches";
+import type { PersonalStretch, StretchAttempt, StretchMatching } from "@leveret/contract/Stretches";
 import { palette } from "@leveret/tokens/tokens";
 import { heartRateMicroBar, type ResultTone, resultPill } from "@leveret/ui/components/EffortView";
 import { icon } from "@leveret/ui/components/icons";
@@ -17,9 +17,10 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { focusWhenLost } from "../../focus.ts";
 import { type Checked, FormState, formActions, formInput, submitForm } from "../../forms.ts";
-import { clockText, numberText, signedWhole, typedNumber } from "../../format.ts";
+import { clockText, numberText, signedTenths, signedWhole, typedNumber } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   distanceNumber,
@@ -31,6 +32,7 @@ import {
 } from "../../units.ts";
 import {
   GetSettings,
+  isOld,
   keptResult,
   LeveretClient,
   ListRoutes,
@@ -41,9 +43,18 @@ import {
 } from "../../leveret.ts";
 import { keptForm } from "../../forms.ts";
 import { Writer } from "../../pageUser.ts";
-import { attemptAfter, attemptOf, isRepeat, MakeId, send, writerOf } from "../../write.ts";
+import {
+  attemptAfter,
+  attemptOf,
+  isRepeat,
+  MakeId,
+  NO_ANSWER,
+  send,
+  writerOf,
+} from "../../write.ts";
 import { climbGradePct, NO_GAIN } from "../../rangeInspector.ts";
 import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
+import { RenameForm } from "./RenameForm.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
 /** The text fields of the new stretch form, and the unit of the distance. */
@@ -78,9 +89,47 @@ const StretchesMessage = UiSchema.TaggedEnum({
   SavedStretch: { name: Schema.String },
   ChoseStretch: { stretchId: Schema.String },
   FailedStretch: { reason: Schema.String },
+  AskedRename: { stretchId: Schema.String },
+  ClosedRename: { stretchId: Schema.String },
+  AskedDelete: { stretchId: Schema.String },
+  CancelledDelete: { stretchId: Schema.String },
+  ConfirmedDelete: { stretchId: Schema.String, baseChangeSeq: Schema.Int },
+  DeletedStretch: { stretchId: Schema.String },
+  FailedDelete: { stretchId: Schema.String, reason: Schema.String },
 });
 
 type StretchesMessage = typeof StretchesMessage.Type;
+
+/** What the runner does with a saved stretch: one action on one stretch at a time. */
+const StretchAction = UiSchema.TaggedEnum({
+  None: {},
+  Renaming: { stretchId: Schema.String },
+  /** The question before a delete, with the reason when the last delete failed. */
+  Confirming: { stretchId: Schema.String, failure: Schema.NullOr(Schema.String) },
+  Deleting: { stretchId: Schema.String },
+});
+
+type StretchAction = typeof StretchAction.Type;
+
+/** The action after a delete that failed: the question again, with the reason. */
+const failedDelete = (action: StretchAction, reason: string): StretchAction =>
+  action._tag === "Deleting"
+    ? StretchAction.Confirming({ stretchId: action.stretchId, failure: reason })
+    : action;
+
+/** The stretch of an action, or `null` without one. */
+const actionStretch = (action: StretchAction): string | null =>
+  action._tag === "None" ? null : action.stretchId;
+
+/** The action after the one on `stretchId` ended. The runner can be in an action on another stretch. */
+const endedAction = (action: StretchAction, stretchId: string): StretchAction =>
+  actionStretch(action) === stretchId ? StretchAction.None() : action;
+
+/** The buttons that take the focus when an action opens or ends. */
+const NEW_STRETCH_BUTTON = Html.ref("StretchNew", "button");
+const RENAME_STRETCH_BUTTON = Html.ref("StretchRename", "button");
+const DELETE_STRETCH_BUTTON = Html.ref("StretchDelete", "button");
+const KEEP_STRETCH_BUTTON = Html.ref("StretchKeep", "button");
 
 /** A new stretch that the runner sent. */
 const StretchCreate = attemptOf(CreateStretchRequest);
@@ -98,6 +147,25 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStre
         send(writer, client.stretches.create({ payload: { ...content, id } }), {
           stored: ({ stretch }) => StretchesMessage.SavedStretch({ name: stretch.name }),
           refused: (reason) => StretchesMessage.FailedStretch({ reason }),
+        });
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** Deletes one Personal Stretch with `DELETE /stretches/:stretchId`. */
+class DeleteStretch extends Command.Service<DeleteStretch>()("leveret/DeleteStretch", {
+  args: { writer: Writer, stretchId: Schema.String, baseChangeSeq: Schema.Int },
+  success: StretchesMessage,
+  invalidates: () => [StretchesTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ writer, stretchId, baseChangeSeq }) =>
+        send(writer, client.stretches.remove({ params: { stretchId }, query: { baseChangeSeq } }), {
+          stored: () => StretchesMessage.DeletedStretch({ stretchId }),
+          missing: () => StretchesMessage.DeletedStretch({ stretchId }),
+          refused: (reason) => StretchesMessage.FailedDelete({ stretchId, reason }),
         });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -136,12 +204,17 @@ export const stretchRequest = (form: StretchForm): Checked<CreateStretchRequest>
   return { ok: true, request: { name, distanceM, elevationGainM, avgGradePct } };
 };
 
+/** The later attempt first. The start decides between two attempts of one run. */
+const laterFirst = Order.flip(
+  Order.combine(
+    Order.mapInput(Order.String, ({ date }: StretchAttempt) => date),
+    Order.mapInput(Order.Number, ({ startSec }: StretchAttempt) => startSec ?? 0),
+  ),
+);
+
 /** The attempts of a stretch, newest first. */
 const newestFirst = (attempts: ReadonlyArray<StretchAttempt>): ReadonlyArray<StretchAttempt> =>
-  Arr.sort(
-    attempts,
-    Order.flip(Order.mapInput(Order.String, (attempt: StretchAttempt) => attempt.date)),
-  );
+  Arr.sort(attempts, laterFirst);
 
 /** The fastest time of a stretch, in seconds, or `null` without attempts. */
 const bestSeconds = (attempts: ReadonlyArray<StretchAttempt>): number | null =>
@@ -185,6 +258,10 @@ const shortDate = (date: string): string => {
   const [, month, day] = Str.split(date, "-");
   return `${Number(day)} ${MONTH_NAMES[Number(month) - 1] ?? ""}`;
 };
+
+/** Tells if some attempts are from more than one year, so their dates need the year. */
+const spansYears = (attempts: ReadonlyArray<StretchAttempt>): boolean =>
+  Arr.dedupe(Arr.map(attempts, ({ date }) => Str.slice(0, 4)(date))).length > 1;
 
 /** The month of an ISO date, such as `2026-12`, as a key. */
 const monthKey = (date: string): string => Str.slice(0, 7)(date);
@@ -259,7 +336,7 @@ const gapTone = (gap: number, average: number): ResultTone =>
 
 /** The grade of a stretch in percent, with a minus sign for a descent. */
 const gradeText = (stretch: PersonalStretch): string =>
-  `${stretch.avgGradePct < 0 ? "\u2212" : ""}${numberText(Math.abs(stretch.avgGradePct), 1)}`;
+  Str.replace(/^\+/u, "")(signedTenths(stretch.avgGradePct));
 
 /** A value of a stretch row: the number in its column, with words for a screen reader around it. */
 const rowValue = <M>(h: Html.H<M>, before: string, value: string, after: string) =>
@@ -330,7 +407,12 @@ const stretchRow = (
           .children(
             rowValue(h, "", distanceNumber(stretch.distanceM, unit, 1), ` ${unit}`),
             rowValue(h, "grade ", gradeText(stretch), "%"),
-            rowValue(h, "", String(stretch.attempts.length), " attempts"),
+            rowValue(
+              h,
+              "",
+              String(stretch.attempts.length),
+              stretch.attempts.length === 1 ? " attempt" : " attempts",
+            ),
             rowValue(h, "last ", newest === undefined ? "-" : shortDate(newest.date), ""),
             h.b
               .attr("data-better", String(gap !== null && gap <= 0))
@@ -401,6 +483,7 @@ const listCard = (
         h.div(h.h2.class("rr-micro").children("Personal stretches"), h.p("Best vs 90-day average")),
         state._tag === "Closed"
           ? h.button
+              .ref(NEW_STRETCH_BUTTON)
               .attr("type", "button")
               .class("rr-button")
               .on("click", StretchesMessage.OpenedForm())
@@ -426,12 +509,78 @@ const listCard = (
 const headStat = <M>(h: Html.H<M>, label: string, value: string) =>
   h.div.key(label).children(h.dt(label), h.dd(value));
 
-/** The head of the detail card: the name, the shape of the stretch and the three times. */
-const detailHead = <M>(
-  h: Html.H<M>,
+/** The Rename and Delete buttons of a stretch, or the question before a delete. */
+const stretchActions = (
+  h: Html.H<StretchesMessage>,
+  { id: stretchId, name, changeSeq }: PersonalStretch,
+  action: StretchAction,
+  old: boolean,
+) => {
+  if (
+    (action._tag !== "Confirming" && action._tag !== "Deleting") ||
+    action.stretchId !== stretchId
+  ) {
+    return h.div.class("rr-prep-stretch-actions").children(
+      h.button
+        .ref(RENAME_STRETCH_BUTTON)
+        .attrs({ type: "button", "aria-label": `Rename ${name}` })
+        .class("rr-button", "rr-button-quiet")
+        .on("click", StretchesMessage.AskedRename({ stretchId }))
+        .children("Rename"),
+      h.button
+        .ref(DELETE_STRETCH_BUTTON)
+        .attrs({ type: "button", "aria-label": `Delete ${name}` })
+        .class("rr-button", "rr-button-quiet")
+        .on("click", StretchesMessage.AskedDelete({ stretchId }))
+        .children(icon(h, "trash", 14), "Delete"),
+    );
+  }
+  const deleting = action._tag === "Deleting";
+  return h.div
+    .class("rr-prep-stretch-actions")
+    .attrs({ role: "group", "aria-label": `Delete ${name}` })
+    .children(
+      h.b(`Delete ${name}?`),
+      h.button
+        .attr("type", "button")
+        .class("rr-button", "rr-button-danger")
+        .disabled(old || deleting)
+        .on("click", StretchesMessage.ConfirmedDelete({ stretchId, baseChangeSeq: changeSeq }))
+        .children(deleting ? "Deleting" : "Delete stretch"),
+      h.button
+        .ref(KEEP_STRETCH_BUTTON)
+        .attr("type", "button")
+        .class("rr-button", "rr-button-quiet")
+        .on("click", StretchesMessage.CancelledDelete({ stretchId }))
+        .children("Keep"),
+      deleting || action.failure === null
+        ? null
+        : h.p.attr("role", "alert").class("rr-alert").children(action.failure),
+    );
+};
+
+/** The rename form of a stretch. */
+const stretchRename = (
+  h: Html.H<StretchesMessage>,
+  { id, name, changeSeq }: PersonalStretch,
+  { userId, shown }: { readonly userId: string; readonly shown: boolean },
+) =>
+  RenameForm(h, {
+    key: `rename-${id}`,
+    props: { userId, kind: "stretch", id, name, changeSeq, shown },
+    onEmit: () => StretchesMessage.ClosedRename({ stretchId: id }),
+  });
+
+/** The actions of a stretch, or its rename form in their place. */
+type StretchControls = ReturnType<typeof stretchActions> | ReturnType<typeof stretchRename>;
+
+/** The head of the detail card: the name, the shape of the stretch, its actions and the three times. */
+const detailHead = (
+  h: Html.H<StretchesMessage>,
   stretch: PersonalStretch,
   summary: StretchSummary,
   unit: DistanceUnit,
+  controls: StretchControls,
 ) => {
   const gap = bestGap(summary);
   return h.div
@@ -440,10 +589,9 @@ const detailHead = <M>(
       h.div(
         h.h2(stretch.name),
         h.p(
-          `${distanceText(stretch.distanceM, unit)}, +${numberText(stretch.elevationGainM)} m, ${
-            stretch.avgGradePct >= 0 ? "+" : "\u2212"
-          }${numberText(Math.abs(stretch.avgGradePct), 1)}% avg`,
+          `${distanceText(stretch.distanceM, unit)}, ${signedWhole(stretch.elevationGainM)} m, ${signedTenths(stretch.avgGradePct)}% avg`,
         ),
+        controls,
       ),
       h.dl.children(
         headStat(h, "Best", clockText(summary.best)),
@@ -455,6 +603,9 @@ const detailHead = <M>(
 
 /** The size of the efficiency chart, in pixels. CSS scales it to the card. */
 const EFF = { height: 150, left: 34, right: 10, top: 10, bottom: 128 };
+
+/** The width of the drawing of the value axis. The rest is for the dot of the first attempt. */
+const AXIS_WIDTH = EFF.left - 6;
 
 /** The width of the efficiency chart: the full card, or the right half next to the route map. */
 const EFF_WIDTH = { full: 880, split: 426 };
@@ -583,7 +734,8 @@ const monthShades = <M>(
 
 /**
  * The efficiency chart: the W/bpm of each attempt over time, the grid,
- * the dashed 90-day mean, and the first and the last month shaded.
+ * the dashed 90-day mean, and the first and the last month shaded. The value
+ * axis is a drawing of its own, so it stays in view while the attempts scroll.
  */
 const efficiencyChart = <M>(
   h: Html.H<M>,
@@ -605,25 +757,12 @@ const efficiencyChart = <M>(
     " ",
   );
   const months = monthStarts(first, last);
-  return h.svg
-    .class("rr-prep-eff-chart")
-    .attrs({
-      viewBox: `0 0 ${width} ${EFF.height}`,
-      width: String(width),
-      height: String(EFF.height),
-      role: "img",
-      "aria-label": `Efficiency of the last ${points.length} attempts in W per bpm`,
-    })
+  const axis = h.svg
+    .class("rr-prep-eff-axis")
+    .attrs({ viewBox: `0 0 ${AXIS_WIDTH} ${EFF.height}`, "aria-hidden": "true" })
+    .style({ flexGrow: String(AXIS_WIDTH) })
     .children(
-      ...monthShades(h, points, first, last, width),
-      ...Arr.flatMap(scale.ticks, (tick) => [
-        h.line.key(`g${tick}`).attrs({
-          x1: String(EFF.left),
-          x2: String(width - EFF.right),
-          y1: scale.y(tick).toFixed(1),
-          y2: scale.y(tick).toFixed(1),
-          stroke: palette.border,
-        }),
+      Arr.map(scale.ticks, (tick) =>
         h.svgText
           .key(`l${tick}`)
           .attrs({
@@ -632,7 +771,25 @@ const efficiencyChart = <M>(
             "text-anchor": "end",
           })
           .children(numberText(tick, 2)),
-      ]),
+      ),
+    );
+  const plot = h.svg
+    .attrs({
+      viewBox: `${AXIS_WIDTH} 0 ${width - AXIS_WIDTH} ${EFF.height}`,
+      "aria-hidden": "true",
+    })
+    .style({ flexGrow: String(width - AXIS_WIDTH) })
+    .children(
+      ...monthShades(h, points, first, last, width),
+      ...Arr.map(scale.ticks, (tick) =>
+        h.line.key(`g${tick}`).attrs({
+          x1: String(EFF.left),
+          x2: String(width - EFF.right),
+          y1: scale.y(tick).toFixed(1),
+          y2: scale.y(tick).toFixed(1),
+          stroke: palette.border,
+        }),
+      ),
       average === null
         ? null
         : h.line.attrs({
@@ -669,6 +826,13 @@ const efficiencyChart = <M>(
           .children(MONTH_NAMES[Number(Str.slice(5, 7)(month)) - 1] ?? ""),
       ),
     );
+  return h.div
+    .class("rr-prep-eff-chart")
+    .attrs({
+      role: "img",
+      "aria-label": `Efficiency of the last ${points.length} attempts in W per bpm`,
+    })
+    .children(axis, plot);
 };
 
 /** The efficiency block of the detail card, or `null` with fewer than two efficiencies. */
@@ -695,9 +859,7 @@ const efficiencyBlock = <M>(h: Html.H<M>, summary: StretchSummary, width: number
           : h.span
               .class("rr-prep-eff-chip")
               .attr("data-up", String(change.pct >= 0))
-              .children(
-                `${change.pct >= 0 ? "+" : "\u2212"}${numberText(Math.abs(change.pct), 1)}% ${change.to} vs ${change.from}`,
-              ),
+              .children(`${signedTenths(change.pct)}% ${change.to} vs ${change.from}`),
       ),
     ),
     h.div
@@ -755,6 +917,7 @@ interface RowContext {
   readonly highestBpm: number | null;
   readonly spread: number;
   readonly unit: DistanceUnit;
+  readonly withYear: boolean;
 }
 
 /** One row of the attempts table. */
@@ -777,7 +940,9 @@ const attemptRow = <M>(
         h.span
           .class("rr-prep-date")
           .children(
-            shortDate(attempt.date),
+            context.withYear
+              ? `${shortDate(attempt.date)} ${Str.slice(0, 4)(attempt.date)}`
+              : shortDate(attempt.date),
             rowChip(h, index === 0, attempt.elapsedSeconds === summary.best),
           ),
       ),
@@ -835,6 +1000,23 @@ const attemptCount = (summary: StretchSummary): string =>
     ? `${summary.recent.length} in 90 days`
     : `${summary.all.length}, ${summary.recent.length} in 90 days`;
 
+/** The words for how far the search for attempts is. */
+const MATCHING_TEXTS: Readonly<Record<StretchMatching, string>> = {
+  none: "No GPS line",
+  pending: "Searching runs",
+  done: "",
+};
+
+/**
+ * How far the search for attempts is. The region stays in the page after the
+ * search, so a screen reader hears each change.
+ */
+const matchingStatus = <M>(h: Html.H<M>, matching: StretchMatching) =>
+  h.span
+    .class("rr-prep-matching")
+    .attrs({ role: "status", "data-matching": matching })
+    .children(MATCHING_TEXTS[matching]);
+
 /** The attempts block: the head and the table of every attempt, newest first. */
 const attemptsBlock = <M>(
   h: Html.H<M>,
@@ -848,12 +1030,14 @@ const attemptsBlock = <M>(
     highestBpm: highest(summary.all, (attempt) => attempt.averageHeartRateBpm),
     spread: efficiencySpread(summary.all, summary.averageEfficiency),
     unit,
+    withYear: spansYears(summary.all),
   };
   return h.div.class("rr-prep-attempts").children(
     h.div
       .class("rr-prep-attempts-head")
       .children(
         h.h3.class("rr-micro").children(`Attempts (${attemptCount(summary)})`),
+        stretch.matching === undefined ? null : matchingStatus(h, stretch.matching),
         summary.averageEfficiency === null
           ? null
           : h.p(
@@ -914,11 +1098,12 @@ const detailMiddle = <M>(
         .children(routePanel(h, route, unit), efficiencyBlock(h, summary, EFF_WIDTH.split));
 
 /** The detail card of the chosen stretch: the head, the route and efficiency split, and the attempts. */
-const detailCard = <M>(
-  h: Html.H<M>,
+const detailCard = (
+  h: Html.H<StretchesMessage>,
   stretch: PersonalStretch,
   route: SavedRoute | undefined,
   unit: DistanceUnit,
+  controls: StretchControls,
 ) => {
   const summary = summaryOf(stretch);
   return h.article
@@ -926,7 +1111,7 @@ const detailCard = <M>(
     .class("rr-card", "rr-prep-stretch-detail")
     .attr("aria-label", stretch.name)
     .children(
-      detailHead(h, stretch, summary, unit),
+      detailHead(h, stretch, summary, unit, controls),
       detailMiddle(h, summary, route, unit),
       attemptsBlock(h, stretch, summary, unit),
     );
@@ -951,12 +1136,25 @@ const chosenStretch = (
     () => stretches[0],
   );
 
+/** The stretch that takes the place of a deleted one: the next in the list, else the one before it. */
+const nextStretchId = (
+  stretches: ReadonlyArray<PersonalStretch>,
+  stretchId: string,
+): string | null =>
+  Option.match(
+    Arr.findFirstIndex(stretches, ({ id }) => id === stretchId),
+    {
+      onNone: () => stretches[0]?.id ?? null,
+      onSome: (index) => (stretches[index + 1] ?? stretches[index - 1])?.id ?? null,
+    },
+  );
+
 /**
  * The Personal Stretches: a list of the stretches with the gap of the best
  * time to the 90-day mean, and a detail card for the chosen stretch with
  * its times, the map of its route, the efficiency over its attempts, and
  * every attempt with pace, power, heart rate, efficiency and the gap to
- * the mean. A form in
+ * the mean. The runner can rename and delete the chosen stretch. A form in
  * the list card adds a new stretch.
  */
 export const StretchesLibrary = Html.component({
@@ -965,13 +1163,20 @@ export const StretchesLibrary = Html.component({
   model: Schema.Struct({
     form: StretchForm,
     state: FormState,
-    saved: Schema.NullOr(Schema.String),
+    /** The outcome of the last write. */
+    notice: Schema.NullOr(Schema.String),
+    action: StretchAction,
     chosen: Schema.NullOr(Schema.String),
     /** The last stretch that the form sent. */
     attempt: Schema.NullOr(StretchCreate),
   }),
   message: StretchesMessage,
-  restore: (model) => ({ ...model, state: keptForm(model.state) }),
+  // After Back or Forward, no command waits for the answer of a write.
+  restore: (model) => ({
+    ...model,
+    state: keptForm(model.state),
+    action: failedDelete(model.action, NO_ANSWER),
+  }),
   queries: {
     stretches: { query: ListStretches, args: userQueryArgs },
     routes: { query: ListRoutes, args: userQueryArgs },
@@ -982,7 +1187,8 @@ export const StretchesLibrary = Html.component({
     init: () => ({
       form: emptyForm("km"),
       state: FormState.Closed(),
-      saved: null,
+      notice: null,
+      action: StretchAction.None(),
       chosen: null,
       attempt: null,
     }),
@@ -991,7 +1197,7 @@ export const StretchesLibrary = Html.component({
         $.evolve({
           state: FormState.Open(),
           form: emptyForm(unitOf($.queries.settings)),
-          saved: null,
+          notice: null,
         }),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
@@ -1017,22 +1223,61 @@ export const StretchesLibrary = Html.component({
           CreateStretch.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
         ),
       SavedStretch: ($, { name }) =>
-        $.evolve({ state: FormState.Closed(), saved: name, attempt: () => null }),
+        $.evolve({ state: FormState.Closed(), notice: `Saved: ${name}`, attempt: () => null }),
       FailedStretch: ($, { reason }) =>
         $.evolve({
           state: FormState.Failed({ reason }),
           attempt: (attempt) => attemptAfter(attempt, reason),
         }),
       ChoseStretch: ($, { stretchId }) => $.evolve({ chosen: stretchId }),
+      AskedRename: ($, { stretchId }) =>
+        $.evolve({ action: () => StretchAction.Renaming({ stretchId }), notice: null }),
+      ClosedRename: ($, { stretchId }) =>
+        $.evolve({ action: (action) => endedAction(action, stretchId) }).run(
+          focusWhenLost(RENAME_STRETCH_BUTTON),
+        ),
+      AskedDelete: ($, { stretchId }) =>
+        $.evolve({
+          action: () => StretchAction.Confirming({ stretchId, failure: null }),
+          notice: null,
+        }).run(HtmlCommand.focus(KEEP_STRETCH_BUTTON, () => Component.noop)),
+      CancelledDelete: ($) =>
+        $.evolve({ action: () => StretchAction.None() }).run(
+          HtmlCommand.focus(DELETE_STRETCH_BUTTON, () => Component.noop),
+        ),
+      ConfirmedDelete: ($, { stretchId, baseChangeSeq }) =>
+        $.model.action._tag === "Deleting"
+          ? $.evolve({})
+          : $.evolve({ action: () => StretchAction.Deleting({ stretchId }) }).run(
+              DeleteStretch.make({ writer: writerOf($.props.userId), stretchId, baseChangeSeq }),
+            ),
+      DeletedStretch: ($, { stretchId }) => {
+        const stretches = shownValue($.queries.stretches)?.stretches ?? [];
+        const shown = chosenStretch(stretches, $.model.chosen)?.id ?? null;
+        const next = nextStretchId(stretches, stretchId);
+        return $.evolve({
+          action: (action) => endedAction(action, stretchId),
+          notice: "Stretch deleted.",
+          chosen: () => (shown === stretchId ? next : shown),
+        }).run(
+          next === null ? focusWhenLost(NEW_STRETCH_BUTTON) : focusWhenLost(DELETE_STRETCH_BUTTON),
+        );
+      },
+      FailedDelete: ($, { stretchId, reason }) =>
+        actionStretch($.model.action) === stretchId
+          ? $.evolve({ action: (action) => failedDelete(action, reason) }).run(
+              focusWhenLost(KEEP_STRETCH_BUTTON),
+            )
+          : $.evolve({ notice: `Stretch not deleted: ${reason}` }),
     },
     view: (h, model) =>
       h.section
         .class("rr-prep-stretches")
         .attr("aria-label", "Stretches")
         .children(
-          model.saved === null
+          model.notice === null
             ? null
-            : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
+            : h.p.attr("role", "status").class("rr-status").children(model.notice),
           oldBanner(h, [h.queries.stretches, h.queries.routes, h.queries.settings]),
           unreadableNotice(h, "stretch", shownValue(h.queries.stretches)?.unreadableIds),
           unreadableNotice(h, "attempt", shownValue(h.queries.stretches)?.incompleteIds),
@@ -1059,6 +1304,9 @@ export const StretchesLibrary = Html.component({
                         chosen,
                         stretchRoute(shownValue(h.queries.routes)?.routes ?? [], chosen),
                         unit,
+                        model.action._tag === "Renaming" && model.action.stretchId === chosen.id
+                          ? stretchRename(h, chosen, h.props)
+                          : stretchActions(h, chosen, model.action, isOld(h.queries.stretches)),
                       ),
                 );
             },
@@ -1067,6 +1315,12 @@ export const StretchesLibrary = Html.component({
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(ListStretches.layer, ListRoutes.layer, GetSettings.layer, CreateStretch.layer),
+      Layer.mergeAll(
+        ListStretches.layer,
+        ListRoutes.layer,
+        GetSettings.layer,
+        CreateStretch.layer,
+        DeleteStretch.layer,
+      ),
     ),
   );

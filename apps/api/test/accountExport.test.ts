@@ -486,8 +486,9 @@ const OPTIONAL_VALUES = [
   "UPDATE predictions SET riegel_seconds = 1000, daniels_seconds = 1001",
   "UPDATE shoes SET default_families = '[\"easy\"]', retired_at = 1",
   `UPDATE routes SET elevation_profile = '{"source":"file","distanceM":[0],"elevationM":[1]}'`,
-  "UPDATE stretches SET route_id = (SELECT id FROM routes)",
-  "UPDATE stretch_attempts SET efficiency_w_per_bpm = 1.8 WHERE run_id = 'run-1'",
+  `UPDATE stretches SET route_id = (SELECT id FROM routes), line = '_p~iF~ps|U_ulLnnqC',
+     source_run_id = 'run-1', source_start_sec = 5, source_end_sec = 95`,
+  "UPDATE stretch_attempts SET efficiency_w_per_bpm = 1.8, start_sec = 5 WHERE run_id = 'run-1'",
   "UPDATE workouts SET template_id = 'made', deleted_at = 2",
   `UPDATE scheduled_runs SET run_id = 'run-1', status = 'done', plan_slot = '2026-12-21/1',
      route_id = (SELECT id FROM routes)`,
@@ -991,6 +992,14 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     elevation_gain_m: "stretches.elevationGainM",
     avg_grade_pct: "stretches.avgGradePct",
     change_seq: "stretches.changeSeq",
+    line: "stretches.line",
+    start_lat: null,
+    start_lon: null,
+    end_lat: null,
+    end_lon: null,
+    source_run_id: "stretches.source.runId",
+    source_start_sec: "stretches.source.startSec",
+    source_end_sec: "stretches.source.endSec",
   },
   stretch_attempts: {
     id: "stretches.attempts.id",
@@ -1001,6 +1010,7 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     average_power_w: "stretches.attempts.averagePowerW",
     average_heart_rate_bpm: "stretches.attempts.averageHeartRateBpm",
     efficiency_w_per_bpm: "stretches.attempts.efficiencyWPerBpm",
+    start_sec: "stretches.attempts.startSec",
     change_seq: null,
   },
 };
@@ -1013,8 +1023,10 @@ const LEFT_OUT_TABLES = [
   "fitness_daily",
   "prediction_state",
   "race_predictions",
+  "run_boxes",
   "run_files",
   "store_meta",
+  "stretch_matches",
 ];
 
 /** The values at a path of the document. */

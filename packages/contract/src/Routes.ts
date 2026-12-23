@@ -45,6 +45,8 @@ export const SavedRoute = Schema.Struct({
   watchPolyline: Schema.String,
   /** The elevation profile, or `null` when the route has none. */
   elevation: Schema.NullOr(ElevationProfile),
+  /** The paths that the runner drew the route with. Absent for an imported route. */
+  preference: Schema.optionalKey(RoutePreference),
   changeSeq: Schema.Int,
 }).annotate({ identifier: "SavedRoute" });
 
@@ -84,7 +86,36 @@ export const CreateRouteRequest = Schema.Struct({
 
 export type CreateRouteRequest = typeof CreateRouteRequest.Type;
 
-/** Single saved route response returned by `POST /routes`. */
+/** The new drawing of a route with control points. It replaces the stored drawing as a whole. */
+export const RouteDrawing = Schema.Struct({
+  distanceM: NonNegative,
+  elevationGainM: NonNegative,
+  shape: RouteShape,
+  surfaceBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
+  waytypeBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
+  polyline: Schema.NonEmptyString,
+  controlPoints: Schema.Array(RouteCoordinate).check(Schema.isMinLength(2)),
+  /** The line simplified for the watch. The API simplifies `polyline` when it is absent. */
+  watchPolyline: Schema.optional(Schema.String),
+  elevation: Schema.optional(Schema.NullOr(ElevationProfile)),
+  /** Absent: the stored preference stays. */
+  preference: Schema.optional(RoutePreference),
+}).annotate({ identifier: "RouteDrawing" });
+
+export type RouteDrawing = typeof RouteDrawing.Type;
+
+/** Request payload for `PATCH /routes/:routeId`. An absent key keeps the stored value. */
+export const UpdateRouteRequest = Schema.Struct({
+  name: Schema.optionalKey(Schema.NonEmptyString),
+  /** Refused for an imported route, because it has no control points. */
+  drawing: Schema.optionalKey(RouteDrawing),
+  /** The `changeSeq` of the route that the client read. Another number conflicts. */
+  baseChangeSeq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+}).annotate({ identifier: "UpdateRouteRequest" });
+
+export type UpdateRouteRequest = typeof UpdateRouteRequest.Type;
+
+/** Single saved route response returned by `POST /routes` and `PATCH /routes/:routeId`. */
 export const RouteResponse = Schema.Struct({
   version: Version,
   route: SavedRoute,

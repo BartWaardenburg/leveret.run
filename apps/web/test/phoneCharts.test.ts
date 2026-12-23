@@ -52,6 +52,28 @@ describe("the training load chart", () => {
   });
 });
 
+describe("the efficiency chart of a stretch", () => {
+  const preparePage = Layer.mergeAll(
+    Router.memory({ routes: AppRoute, url: "/prepare" }),
+    AtomRegistry.layer,
+    apiRoutes(prepareRoutes).layer,
+    Layer.succeed(DeviceTimeZone, "UTC"),
+  ).pipe(Layer.provideMerge(TestHost.layer()));
+
+  layer(preparePage)("/prepare", (it) => {
+    it.effect("has a value axis that stays in view", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Stretches" }));
+        const scroll = HtmlLocator.role("region", { name: "Efficiency chart" });
+        const axis = Locator.inside(scroll, Locator.className("rr-prep-eff-axis"));
+        yield* play.expect(axis).toHaveText(/^\d\.\d\d/u);
+        expect(reedRhythmStyle).toMatch(/\.rr-prep-eff-axis \{ position: sticky; left: 0;/u);
+      }),
+    );
+  });
+});
+
 describe("the text of the load chart and of the streams", () => {
   it("is 11 px at each width, also when the chart is smaller or larger than its drawing", () => {
     const size = screenText(1296);

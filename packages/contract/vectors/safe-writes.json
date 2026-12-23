@@ -147,6 +147,7 @@
         "elevationGainM": 18,
         "avgGradePct": 2.8,
         "attempts": [],
+        "matching": "none",
         "changeSeq": 5
       }
     }
