@@ -574,9 +574,7 @@ const placeEasyRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<boolean>
   Effect.gen(function* () {
     const { bench, state } = work;
     const longest = maxEasyMinutes(work, draft);
-    if (longest < EASY_MINUTES.min) {
-      return false;
-    }
+    const min = Math.min(EASY_MINUTES.min, longest);
     const isAfterLong = (day: number): boolean => state.marks.long.has(day - 1);
     // Without room for each day, the day after a long run goes first and then the last day.
     let days: ReadonlyArray<number> = [
@@ -589,7 +587,7 @@ const placeEasyRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<boolean>
         { templateId: "easy", values: { minutes: longest } },
         draft.room / days.length,
       );
-      if (made !== null && (made.values["minutes"] ?? 0) >= EASY_MINUTES.min) {
+      if (made !== null && (made.values["minutes"] ?? 0) >= min) {
         for (const day of Arr.sort(days, Order.Number)) {
           place(work, draft, "e", day, made);
         }
