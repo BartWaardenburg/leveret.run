@@ -67,8 +67,10 @@ final class WatchModel {
         case uploading
         /// The server refused the recording. A retry does not help.
         case refused(String)
-        /// The network or the server failed. A retry can help.
-        case failed
+        /// The server answered with an error. A later pass tries again.
+        case serverError
+        /// No answer came. A later pass tries again.
+        case noConnection
         /// The recording moves through the iPhone. The entry stays until a receipt for the same bytes.
         case viaPhone
     }
@@ -89,6 +91,8 @@ final class WatchModel {
     private(set) var fetch: Fetch = .idle
     private(set) var uploads: [UploadQueueEntry] = []
     private(set) var uploadStates: [String: UploadState] = [:]
+    /// The start of each queued run that the watch can read.
+    private(set) var uploadStarts: [String: RecordingCodec.Start] = [:]
     /// The runs with a receipt of the server since the launch.
     private(set) var sentRunIds: Set<String> = []
     /// The upload queue of the paired account, or `nil` without a pairing or an application folder.
@@ -130,6 +134,9 @@ final class WatchModel {
     /// `true` when the paired account owns this watch: the screens can show its pairing state.
     var isPaired: Bool { pairing == .paired }
 
+    /// The number of finished runs that the disk refused and that the model tries to write again.
+    var heldCount: Int { held.count }
+
     /// `true` when the watch has an account for a new recording.
     var canRecord: Bool { queue != nil }
 
@@ -151,6 +158,8 @@ final class WatchModel {
     /// result of an older attempt is never applied.
     private var pairingAttempt = 0
     private var isUploading = false
+    /// The moment from which the watch may send recordings again after the server limited the account.
+    @ObservationIgnored private var uploadsResumeAt = Date.distantPast
     @ObservationIgnored private let library = WatchFiles.planLibrary()
     /// The number of times that the plan went away. A result for an older number is late, and the model drops it.
     @ObservationIgnored private var planEpoch = 0
@@ -317,9 +326,10 @@ final class WatchModel {
     /// Uploads each queued recording of the paired account in order, with the token of that account.
     /// The model removes a recording from the queue only after a receipt for the same run and SHA-256.
     ///
-    /// No upload starts while a run records. The end of that run starts the next pass.
+    /// No upload starts while a run records, or while the server allows no more requests of the account. The end of
+    /// that run or of that wait starts the next pass.
     func uploadPending() async {
-        guard activeRunId == nil else { return }
+        guard activeRunId == nil, Date() >= uploadsResumeAt else { return }
         guard !isUploading else {
             uploadsAgain = true
             return
@@ -330,6 +340,22 @@ final class WatchModel {
         } while uploadsAgain
     }
 
+    /// The wait after the server refused a request because the account sent too many.
+    private static let limitSeconds = 60.0
+
+    /// Sends no recording for ``limitSeconds``, and then starts a pass.
+    private func waitForLimit() {
+        uploadsResumeAt = Date().addingTimeInterval(Self.limitSeconds)
+        Task {
+            try? await Task.sleep(for: .seconds(Self.limitSeconds + 1))
+            await uploadPending()
+        }
+    }
+
+    /// Tries each waiting recording one time.
+    ///
+    /// An error of the server for one recording does not stop the others. The pass stops when each next recording
+    /// would fail too. See `WatchServiceError.stopsUploads`.
     private func uploadPass() async {
         guard let serverURL, let queue, let owner, let token = TokenStore.read(), pairing == .paired else { return }
         // The token is fixed for this pass, so a new pairing during an upload cannot send these recordings.
@@ -364,7 +390,15 @@ final class WatchModel {
                 if self.owner == owner { uploadStates[entry.runId] = nil }
                 break
             } catch {
-                if self.owner == owner { uploadStates[entry.runId] = relayedRunIds.contains(entry.runId) ? .viaPhone : .failed }
+                guard self.owner == owner else { return }
+                let failure: UploadState? = switch error {
+                case .server: .serverError
+                case .rateLimited: nil
+                default: .noConnection
+                }
+                uploadStates[entry.runId] = relayedRunIds.contains(entry.runId) ? .viaPhone : failure
+                if error == .rateLimited { waitForLimit() }
+                guard error.stopsUploads else { continue }
                 break
             }
             guard self.owner == owner else { return }
@@ -496,7 +530,7 @@ final class WatchModel {
     var directUploadStates: [String: DirectUploadState] {
         uploadStates.compactMapValues { state in
             switch state {
-            case .failed: .retryableFailure
+            case .serverError, .noConnection: .retryableFailure
             case .refused: .refused
             case .waiting, .uploading, .viaPhone: nil
             }
@@ -599,7 +633,7 @@ final class WatchModel {
         case let .rejected(message):
             uploadStates[receipt.runId] = .refused(message)
         case .hashMismatch, .accountMismatch:
-            if uploadStates[receipt.runId] == .viaPhone { uploadStates[receipt.runId] = .failed }
+            if uploadStates[receipt.runId] == .viaPhone { uploadStates[receipt.runId] = .serverError }
         }
         reloadUploads()
     }
@@ -778,6 +812,9 @@ final class WatchModel {
 
     private func reloadUploads() {
         uploads = (try? queue?.pending()) ?? []
+        uploadStarts = Dictionary(uploads.compactMap { entry in
+            (uploadStarts[entry.runId] ?? queue?.start(of: entry)).map { (entry.runId, $0) }
+        }, uniquingKeysWith: { first, _ in first })
         otherAccountRecordings = WatchFiles.uploadRoot().map {
             UploadQueue.otherAccountRecordingCount(root: $0, excludingOwner: owner)
         } ?? 0
@@ -788,6 +825,7 @@ final class WatchModel {
         switch error as? WatchServiceError {
         case .rateLimited: return "Too many codes. Wait a minute."
         case .unauthorized: return "Not allowed"
+        case .server: return "Server error"
         case .cancelled, .unavailable, nil: return "Cannot reach Leveret"
         }
     }

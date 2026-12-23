@@ -1451,7 +1451,7 @@ private struct RunSavedView: View {
         case .sent: return (.done, "Sent")
         case .queued(.uploading): return (.waiting, "Uploading")
         case .queued(.viaPhone): return (.waiting, "Waiting for iPhone")
-        case .queued(.waiting), .queued(.failed): return (.waiting, "Waiting for upload")
+        case .queued(.waiting), .queued(.serverError), .queued(.noConnection): return (.waiting, "Waiting for upload")
         case let .queued(.refused(message)): return (.failed, message)
         }
     }

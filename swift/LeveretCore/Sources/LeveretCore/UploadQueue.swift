@@ -300,6 +300,11 @@ public struct UploadQueue: Sendable {
         return size.intValue
     }
 
+    /// The start of the recorded run of `entry`, or `nil` for a recording that does not decode.
+    public func start(of entry: UploadQueueEntry) -> RecordingCodec.Start? {
+        Self.isSafe(runId: entry.runId) ? RecordingCodec.start(ofFileAt: dataURL(entry.runId)) : nil
+    }
+
     private func dataURL(_ runId: String) -> URL {
         directory.appendingPathComponent("\(runId).\(Self.dataExtension)", isDirectory: false)
     }

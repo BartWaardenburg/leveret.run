@@ -433,14 +433,11 @@ struct PairingView: View {
                     Button("Pair Watch") { model.startPairing() }
                         .buttonStyle(WatchButtonStyle(.primary))
                         .padding(.top, 4)
-                    Text("Or open Leveret on iPhone.")
-                        .watchFont(.text(.regular), size: 13)
-                        .foregroundStyle(Tokens.Watch.label)
-                        .multilineTextAlignment(.center)
                     if let waiting = model.uploadSummary.accountText {
                         Text(waiting)
                             .watchFont(.text(.semibold), size: 15)
                             .foregroundStyle(Tokens.Watch.label)
+                            .multilineTextAlignment(.center)
                     }
                 case .requesting:
                     ProgressView().tint(Tokens.Watch.inTarget)
@@ -546,6 +543,12 @@ struct HomeView: View {
     private func launcher(today: String) -> some View {
         let ordered = WatchPlanDay.order(dates: model.runs.map { $0.date ?? "" }, today: today).map { model.runs[$0] }
         return List {
+            if let waiting = UploadQueueSummary.spaceText(heldCount: model.heldCount) {
+                Text(waiting)
+                    .watchFont(.text(.semibold), size: 15)
+                    .foregroundStyle(Tokens.Watch.under)
+                    .listRowBackground(Color.clear)
+            }
             if model.pairing == .sessionEnded {
                 Section {
                     Text(model.uploadSummary.sessionEndedText)
