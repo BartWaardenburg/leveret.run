@@ -243,6 +243,24 @@ Measured error of the elapsed time with one stop of 60 s near an end, on the sam
 
 With drift, the positions do not always show on which side of the end the runner stood. For a stop on the end, about one time in three is then too short by more than 10 s. Most of the others hold the stop.
 
+### The ground of a stretch
+
+`packages/models/src/StretchProfile.ts` gives the elevation profile and the terrain of a stretch.
+
+- The profile comes from the altitude and the distance of the source run. It has a sample each 20 m, or 101 samples for a longer stretch, and each value is a mean over 40 m.
+- A range without altitude, or with a gap over 50 m and over 10% of the way, has no profile.
+- The web filters on the terrain:
+
+| Terrain | Mean grade | Gain, part of the distance |
+| --- | --- | --- |
+| Climb | 1% or more | Any |
+| Descent | -1% or less | Any |
+| Flat | Between -1% and 1% | Below 1% |
+| Rolling | Between -1% and 1% | 1% or more |
+
+- The limit of 1% is a choice, not a measured value. The filter has `All`, `Climbs` and `Flat`. A descent and a rolling stretch are only in `All`.
+- The terrain uses the grade and the gain that the stretch stores, so a stretch without a profile has a terrain too.
+
 ## Tests
 
 Each model has an oracle that does not come from our own code.
@@ -258,6 +276,7 @@ Each model has an oracle that does not come from our own code.
 | Structure           | Made signals, for example 6 times 800 m with noise: the change points within 10 seconds and the exact signature. The planned runs of the owner are the real test: the detection must find the planned structure without the plan.                                                                             |
 | Same kind           | Pairs that the owner marks as the same or as different.                                                                                                                                                                                                                                                       |
 | Decoupling          | 190 W at 140 beats, then 188 W at 148 beats, gives about 6.4% (inferred by arithmetic).                                                                                                                                                                                                                       |
+| Stretch profile | Made slopes with a known grade, with noise and gaps in the altitude. |
 | Stretch passes | Made tracks with a known crossing time, with noise, GPS gaps, a parallel road, an out-and-back, a loop and a figure of eight. |
 
 The package also has mutation tests, as the scanner of isagentready (`packages/scanner/mutation`).

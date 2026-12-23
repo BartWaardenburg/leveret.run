@@ -10,6 +10,7 @@ import {
 } from "@leveret/contract/Stretches";
 import { decodeSampleColumns, encodeSampleColumns } from "@leveret/ingest/ColumnCodec";
 import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
+import { decodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -114,6 +115,62 @@ const attemptRows = (sql: UserStoreSql): Effect.Effect<ReadonlyArray<SqlRow>> =>
        FROM stretch_attempts ORDER BY id`,
     ),
   );
+
+describe("the ground of a stretch", () => {
+  const hill = { path: LOOP, altitudeAt: (distanceM: number) => 10 + distanceM / 50 };
+
+  it.effect("has the line and the elevation of its run at once", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const one = yield* addRun(api.sql, api.objects, "one", "2026-12-01T07:00:00Z", hill);
+      const created = yield* create(api, request("one", one));
+      expect(decodePolyline(created.line ?? "").length).toBeGreaterThan(50);
+      const { distanceM = [], elevationM = [] } = created.elevation ?? {};
+      expect(distanceM[0]).toBe(0);
+      expect(distanceM.at(-1)).toBeGreaterThan(LAP_M - 10);
+      expect((elevationM.at(-1) ?? 0) - (elevationM[0] ?? 0)).toBeCloseTo(LAP_M / 50, 0);
+      yield* api.search;
+      expect((yield* api.only).elevation).toEqual(created.elevation);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has no elevation from a run without an altitude", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const one = yield* addRun(api.sql, api.objects, "one", "2026-12-01T07:00:00Z", {
+        path: LOOP,
+      });
+      const created = yield* create(api, request("one", one));
+      yield* api.search;
+      expect(created.line).toBeDefined();
+      expect(created.elevation).toBeUndefined();
+      expect((yield* api.only).elevation).toBeUndefined();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gets the elevation of an older store from its run, without a new change number", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const { sql } = api;
+      const one = yield* addRun(sql, api.objects, "one", "2026-12-01T07:00:00Z", hill);
+      const created = yield* create(api, request("one", one));
+      yield* api.search;
+      const before = yield* api.only;
+      yield* Effect.orDie(sql.exec("ALTER TABLE stretches DROP COLUMN elevation_profile"));
+      yield* Effect.orDie(sql.exec("ALTER TABLE stretches DROP COLUMN archived_at"));
+      yield* Effect.orDie(
+        sql.exec("UPDATE store_meta SET value = 19 WHERE key = 'schema_version'"),
+      );
+
+      const migrated = yield* api.only;
+      expect(migrated.elevation).toBeUndefined();
+      expect(migrated.matching).toBe("pending");
+      yield* api.search;
+      expect(yield* api.only).toEqual(before);
+      expect(before.elevation).toEqual(created.elevation);
+    }).pipe(Effect.scoped),
+  );
+});
 
 describe("a stretch from a run", () => {
   it.effect("shows each run over the same ground in the same direction, old and new", () =>

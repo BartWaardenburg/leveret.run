@@ -57,6 +57,27 @@ export const StretchMatching = Schema.Literals(["none", "pending", "done"]).anno
 
 export type StretchMatching = typeof StretchMatching.Type;
 
+/** The elevation profile of a stretch: two columns of the same length, in metres. */
+export const StretchElevation = Schema.Struct({
+  /** The distance from the start of the stretch of each sample. */
+  distanceM: Schema.Array(NonNegative),
+  /** The altitude of each sample, smoothed over 40 m. */
+  elevationM: Schema.Array(Schema.Finite),
+})
+  .check(
+    Schema.makeFilter((profile) =>
+      profile.elevationM.length === profile.distanceM.length
+        ? undefined
+        : {
+            path: ["elevationM"],
+            issue: "elevationM must hold one value for each value of distanceM",
+          },
+    ),
+  )
+  .annotate({ identifier: "StretchElevation" });
+
+export type StretchElevation = typeof StretchElevation.Type;
+
 /** One Personal Stretch and its matched attempt history. */
 export const PersonalStretch = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -68,6 +89,15 @@ export const PersonalStretch = Schema.Struct({
   attempts: Schema.Array(StretchAttempt),
   /** Absent in an answer from before the search for attempts. */
   matching: Schema.optionalKey(StretchMatching),
+  /**
+   * The ground that the server searches in each run, encoded with five decimals.
+   * Absent for a stretch without a run with GPS.
+   */
+  line: Schema.optionalKey(Schema.String),
+  /** Absent when no run gives the altitude of the whole stretch. */
+  elevation: Schema.optionalKey(StretchElevation),
+  /** The time of the archive in milliseconds since 1970. Absent for a stretch in use. */
+  archivedAt: Schema.optionalKey(Schema.Int),
   changeSeq: Schema.Int,
 }).annotate({ identifier: "PersonalStretch" });
 
@@ -113,9 +143,11 @@ export const CreateStretchRequest = Schema.Struct({
 
 export type CreateStretchRequest = typeof CreateStretchRequest.Type;
 
-/** Request payload for `PATCH /stretches/:stretchId`. */
+/** Request payload for `PATCH /stretches/:stretchId`. An absent key keeps the stored value. */
 export const UpdateStretchRequest = Schema.Struct({
-  name: Schema.NonEmptyString,
+  name: Schema.optionalKey(Schema.NonEmptyString),
+  /** `true` archives the stretch, and `false` takes it back. The search for attempts goes on. */
+  archived: Schema.optionalKey(Schema.Boolean),
   /** The `changeSeq` of the stretch that the client read. Another number conflicts. */
   baseChangeSeq: BaseChangeSeq,
 }).annotate({ identifier: "UpdateStretchRequest" });

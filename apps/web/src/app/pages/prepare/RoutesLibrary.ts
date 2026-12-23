@@ -4,6 +4,7 @@ import type {
   RouteShape,
   SavedRoute,
 } from "@leveret/contract/Routes";
+import type { PersonalStretch } from "@leveret/contract/Stretches";
 import { cumulativeDistancesM, decodePolyline } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
@@ -834,13 +835,13 @@ const nextRouteId = (
   );
 };
 
-/** The number of Personal Stretches on each route, by route id. */
+/** The number of Personal Stretches in use on each route, by route id. */
 const stretchCounts = (
-  stretches: ReadonlyArray<{ readonly routeId: string | null }>,
+  stretches: ReadonlyArray<Pick<PersonalStretch, "archivedAt" | "routeId">>,
 ): ReadonlyMap<string, number> => {
   const counts = new Map<string, number>();
   for (const stretch of stretches) {
-    if (stretch.routeId !== null) {
+    if (stretch.routeId !== null && stretch.archivedAt === undefined) {
       counts.set(stretch.routeId, (counts.get(stretch.routeId) ?? 0) + 1);
     }
   }

@@ -8590,13 +8590,21 @@
           "matching": {
             "$ref": "#/components/schemas/StretchMatching"
           },
-          "changeSeq": {
+          "line": {
+            "type": "string"
+          },
+          "elevation": {
+            "$ref": "#/components/schemas/StretchElevation"
+          },
+          "archivedAt": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "line": {
-            "type": "string"
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "source": {
             "$ref": "#/components/schemas/StretchSource"
@@ -8634,6 +8642,29 @@
           "runId",
           "startSec",
           "endSec"
+        ],
+        "additionalProperties": false
+      },
+      "StretchElevation": {
+        "type": "object",
+        "properties": {
+          "distanceM": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "elevationM": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "distanceM",
+          "elevationM"
         ],
         "additionalProperties": false
       },
@@ -9869,6 +9900,17 @@
           "matching": {
             "$ref": "#/components/schemas/StretchMatching"
           },
+          "line": {
+            "type": "string"
+          },
+          "elevation": {
+            "$ref": "#/components/schemas/StretchElevation"
+          },
+          "archivedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "changeSeq": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -9894,15 +9936,15 @@
             "type": "string",
             "minLength": 1
           },
+          "archived": {
+            "type": "boolean"
+          },
           "baseChangeSeq": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
           }
         },
-        "required": [
-          "name"
-        ],
         "additionalProperties": false
       },
       "CreateStretchRequest": {

@@ -28,6 +28,7 @@ import type { CreateShoeRequest, Shoe, UpdateShoeRequest } from "@leveret/contra
 import type {
   CreateStretchRequest,
   PersonalStretch,
+  StretchElevation,
   UpdateStretchRequest,
 } from "@leveret/contract/Stretches";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
@@ -337,6 +338,8 @@ export type StoredCreateStretchInput = CreateStretchRequest;
 export interface StretchMeasurement {
   /** The ground of the stretch, or `null` when the source has no GPS for it. */
   readonly line: string | null;
+  /** The profile of the source, or `null` when its samples do not give the whole altitude. */
+  readonly elevation: StretchElevation | null;
   readonly effort: StretchEffort;
 }
 
@@ -520,7 +523,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 19;
+export const LATEST_SCHEMA_VERSION = 20;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -559,6 +562,8 @@ export const LATEST_SCHEMA_VERSION = 19;
  * Version 18 makes the climb of `routes` nullable. A route of an older store with a synthetic profile,
  * or with neither a profile nor a climb, has an unknown climb.
  * Version 19 adds the trash to `deleted_runs`. A run that an older store deleted stays deleted.
+ * Version 20 adds the elevation profile and the archive time to `stretches`. Each stretch waits for its
+ * source run again, because the search takes the profile from the samples of that run.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -1025,6 +1030,18 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `ALTER TABLE deleted_runs ADD COLUMN duplicate_ids_json TEXT`,
       `CREATE INDEX idx_deleted_runs_purge_after ON deleted_runs (purge_after)
         WHERE purge_after IS NOT NULL`,
+    ],
+  },
+  {
+    version: 20,
+    statements: [
+      `ALTER TABLE stretches ADD COLUMN elevation_profile TEXT`,
+      `ALTER TABLE stretches ADD COLUMN archived_at INTEGER`,
+      `INSERT INTO stretch_matches (run_id, stretch_id, state, tries)
+        SELECT r.id, s.id, 'pending', 0
+        FROM stretches s JOIN runs r ON r.id = s.source_run_id
+        WHERE true
+        ON CONFLICT (run_id, stretch_id) DO UPDATE SET state = 'pending', tries = 0`,
     ],
   },
 ];

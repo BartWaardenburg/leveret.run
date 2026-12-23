@@ -1,6 +1,6 @@
 /**
- * The elevation strip of the route builder: the profile of the route as an
- * area over the distance, with the grade bands of the Paper
+ * The elevation strip of the route builder, and its plot for other profiles:
+ * the profile as an area over the distance, with the grade bands of the Paper
  * design under the line. A synthetic profile shows the line only and no
  * climb, because it is not terrain.
  */
@@ -39,11 +39,19 @@ interface Plot {
   readonly ys: ReadonlyArray<number>;
   readonly lowM: number;
   readonly highM: number;
+  /** The altitude at the top of the frame. */
+  readonly topM: number;
   readonly totalM: number;
 }
 
-/** The samples of a profile in the frame, or `null` with fewer than two samples. */
-const plotOf = (profile: ElevationProfile): Plot | null => {
+/** The two columns of a profile. */
+type ProfileLine = Pick<ElevationProfile, "distanceM" | "elevationM">;
+
+/**
+ * The samples of a profile in the frame, or `null` with fewer than two samples.
+ * The value axis covers at least `minAxisM` metres.
+ */
+const plotOf = (profile: ProfileLine, minAxisM: number): Plot | null => {
   const count = Math.min(profile.distanceM.length, profile.elevationM.length);
   if (count < 2) {
     return null;
@@ -52,16 +60,18 @@ const plotOf = (profile: ElevationProfile): Plot | null => {
   const elevations = profile.elevationM.slice(0, count);
   const totalM = Math.max(1, distances[count - 1] ?? 1);
   const lowM = Math.min(...elevations);
-  const highM = Math.max(lowM + 1, ...elevations);
+  const highM = Math.max(...elevations);
+  const topM = Math.max(lowM + minAxisM, highM);
   return {
     xs: Arr.map(distances, (distanceM) => (distanceM / totalM) * FRAME.width),
     ys: Arr.map(
       elevations,
       (elevationM) =>
-        FRAME.top + (1 - (elevationM - lowM) / (highM - lowM)) * (FRAME.height - FRAME.top),
+        FRAME.top + (1 - (elevationM - lowM) / (topM - lowM)) * (FRAME.height - FRAME.top),
     ),
     lowM,
     highM,
+    topM,
     totalM,
   };
 };
@@ -89,7 +99,7 @@ interface BandRun {
 }
 
 /** The runs of samples that share a grade band, in order. */
-const bandRuns = (profile: ElevationProfile, count: number): ReadonlyArray<BandRun> => {
+const bandRuns = (profile: ProfileLine, count: number): ReadonlyArray<BandRun> => {
   const runs: Array<BandRun> = [];
   for (let index = 1; index < count; index += 1) {
     const run = (profile.distanceM[index] ?? 0) - (profile.distanceM[index - 1] ?? 0);
@@ -105,16 +115,20 @@ const bandRuns = (profile: ElevationProfile, count: number): ReadonlyArray<BandR
   return runs;
 };
 
-/** The distance axis: a number at each step, at its share of the width. */
+/** The step of the distance axis. A way under 2 units has a part of a unit, so the axis shows a scale. */
+const axisStep = (total: number): number =>
+  total < 1 ? 0.2 : total < 2 ? 0.5 : distanceStep(total);
+
+/** The distance axis: a number at each step, at its share of the width. The first one has the unit. */
 const distanceAxis = <M>(h: Html.H<M>, plot: Plot, unit: DistanceUnit) => {
   const total = plot.totalM / METRES_PER_UNIT[unit];
-  const step = distanceStep(total);
+  const step = axisStep(total);
   return h.div.class("rr-builder-plot-x").children(
     Arr.map(Arr.range(0, Math.floor(total / step)), (index) =>
       h.span
         .key(String(index))
         .style({ left: `${((index * step * 100) / total).toFixed(2)}%` })
-        .children(String(index * step)),
+        .children(index === 0 ? `0 ${unit}` : String(Number((index * step).toFixed(1)))),
     ),
   );
 };
@@ -124,6 +138,82 @@ const summaryText = (profile: ElevationProfile, gainM: number, lossM: number): s
   profile.source === "synthetic"
     ? null
     : `+${numberText(gainM)} m climb, -${numberText(lossM)} m descent`;
+
+/** The legend of the grade bands. */
+export const bandLegend = <M>(
+  h: Html.H<M>,
+): Html.Element<M, never, Html.Events, HTMLUListElement, "ul"> =>
+  h.ul
+    .class("rr-builder-bands")
+    .attr("aria-label", "Grade")
+    .children(
+      Arr.map(["flat", "mid", "steep"] as const, (band) =>
+        h.li.key(band).children(h.i.style({ background: BANDS[band].fill }), BANDS[band].name),
+      ),
+    );
+
+/**
+ * The drawing of a profile with its two axes, or an empty frame without one. A
+ * synthetic profile has no grade bands. The value axis covers at least `minAxisM` metres.
+ */
+export const profilePlot = <M>(
+  h: Html.H<M>,
+  profile: ProfileLine | null,
+  synthetic: boolean,
+  unit: DistanceUnit,
+  minAxisM = 1,
+): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
+  const plot = profile === null ? null : plotOf(profile, minAxisM);
+  const count = plot === null ? 0 : plot.xs.length;
+  return h.div.class("rr-builder-plot").children(
+    plot === null
+      ? null
+      : h.div
+          .class("rr-builder-plot-y")
+          .children(
+            h.span.children(`${numberText(plot.topM)} m`),
+            h.span.children(`${numberText(plot.lowM)} m`),
+          ),
+    h.svg
+      .attrs({
+        viewBox: `0 0 ${FRAME.width} ${FRAME.height}`,
+        preserveAspectRatio: "none",
+        role: "img",
+        "aria-label":
+          plot === null
+            ? "No profile"
+            : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${distanceText(plot.totalM, unit)}`,
+      })
+      .children(
+        plot === null || profile === null
+          ? null
+          : h.g.children(
+              synthetic
+                ? h.polygon.attrs({
+                    points: areaPoints(plot, 0, count - 1),
+                    fill: palette.well,
+                  })
+                : h.g.children(
+                    Arr.map(bandRuns(profile, count), (run) =>
+                      h.polygon.key(`band${run.from}`).attrs({
+                        points: areaPoints(plot, run.from, run.to),
+                        fill: BANDS[run.band].fill,
+                      }),
+                    ),
+                  ),
+              h.polyline.attrs({
+                points: linePoints(plot, 0, count - 1),
+                fill: "none",
+                stroke: palette.ink,
+                "stroke-width": "1.2",
+                "stroke-linejoin": "round",
+                "vector-effect": "non-scaling-stroke",
+              }),
+            ),
+      ),
+    plot === null ? null : distanceAxis(h, plot, unit),
+  );
+};
 
 /**
  * The elevation strip: the micro label, the climb and the descent, the
@@ -138,78 +228,21 @@ export const elevationStrip = <M>(
   unit: DistanceUnit,
 ): Html.Element<M, never, Html.Events, HTMLElement, "section"> => {
   const synthetic = profile?.source === "synthetic";
-  const plot = profile === null ? null : plotOf(profile);
-  const count = plot === null ? 0 : plot.xs.length;
   const summary = profile === null ? null : summaryText(profile, gainM, lossM);
+  const hasBands = !synthetic && profile !== null && plotOf(profile, 1) !== null;
   return h.section
     .class("rr-card", "rr-builder-strip")
     .attr("aria-label", "Elevation profile")
     .children(
-      h.div.class("rr-builder-strip-head").children(
-        h.span
-          .class("rr-micro")
-          .children(synthetic ? "Elevation profile, synthetic" : "Elevation profile"),
-        summary === null ? null : h.b(summary),
-        synthetic || plot === null
-          ? null
-          : h.ul
-              .class("rr-builder-bands")
-              .attr("aria-label", "Grade")
-              .children(
-                Arr.map(["flat", "mid", "steep"] as const, (band) =>
-                  h.li
-                    .key(band)
-                    .children(h.i.style({ background: BANDS[band].fill }), BANDS[band].name),
-                ),
-              ),
-      ),
-      h.div.class("rr-builder-plot").children(
-        plot === null
-          ? null
-          : h.div
-              .class("rr-builder-plot-y")
-              .children(
-                h.span.children(`${numberText(plot.highM)} m`),
-                h.span.children(`${numberText(plot.lowM)} m`),
-              ),
-        h.svg
-          .attrs({
-            viewBox: `0 0 ${FRAME.width} ${FRAME.height}`,
-            preserveAspectRatio: "none",
-            role: "img",
-            "aria-label":
-              plot === null
-                ? "No profile"
-                : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${distanceText(plot.totalM, unit)}`,
-          })
-          .children(
-            plot === null || profile === null
-              ? null
-              : h.g.children(
-                  synthetic
-                    ? h.polygon.attrs({
-                        points: areaPoints(plot, 0, count - 1),
-                        fill: palette.well,
-                      })
-                    : h.g.children(
-                        Arr.map(bandRuns(profile, count), (run) =>
-                          h.polygon.key(`band${run.from}`).attrs({
-                            points: areaPoints(plot, run.from, run.to),
-                            fill: BANDS[run.band].fill,
-                          }),
-                        ),
-                      ),
-                  h.polyline.attrs({
-                    points: linePoints(plot, 0, count - 1),
-                    fill: "none",
-                    stroke: palette.ink,
-                    "stroke-width": "1.2",
-                    "stroke-linejoin": "round",
-                    "vector-effect": "non-scaling-stroke",
-                  }),
-                ),
-          ),
-        plot === null ? null : distanceAxis(h, plot, unit),
-      ),
+      h.div
+        .class("rr-builder-strip-head")
+        .children(
+          h.span
+            .class("rr-micro")
+            .children(synthetic ? "Elevation profile, synthetic" : "Elevation profile"),
+          summary === null ? null : h.b(summary),
+          hasBands ? bandLegend(h) : null,
+        ),
+      profilePlot(h, profile, synthetic, unit),
     );
 };

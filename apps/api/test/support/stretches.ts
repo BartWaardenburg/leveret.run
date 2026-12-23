@@ -30,10 +30,16 @@ export const FAR_LOOP = circle(RADIUS_M, 1.2, [50_000, 0]);
 /** The length of the made polygon, which is a little shorter than its circle. */
 export const LAP_M = pathLengthM(circle(RADIUS_M));
 
-const columnsOf = (track: MadeTrack): RunSampleColumns => {
+/** A made run with the altitude of each distance. Without it, the samples have no altitude. */
+interface StoredMadeRun extends MadeRun {
+  readonly altitudeAt?: (distanceM: number) => number;
+}
+
+const columnsOf = (track: MadeTrack, altitudeAt: StoredMadeRun["altitudeAt"]): RunSampleColumns => {
   const { elapsedSec, heartRateBpm, lat, lon, powerW } = track;
   const empty = Arr.map(elapsedSec, () => null);
   const points = Arr.zipWith(lat, lon, (y, x) => ({ lat: y ?? 0, lon: x ?? 0 }));
+  const distanceM = cumulativeDistancesM(points);
   return {
     elapsedSec,
     powerW,
@@ -42,8 +48,8 @@ const columnsOf = (track: MadeTrack): RunSampleColumns => {
     lon,
     speedMps: empty,
     cadenceSpm: empty,
-    altitudeM: empty,
-    distanceM: cumulativeDistancesM(points),
+    altitudeM: altitudeAt === undefined ? empty : Arr.map(distanceM, (along) => altitudeAt(along)),
+    distanceM,
   };
 };
 
@@ -57,12 +63,12 @@ export const prepareRun = (
   objects: Map<string, Uint8Array>,
   id: string,
   startedAt: string,
-  made: MadeRun,
+  made: StoredMadeRun,
   overrides: Partial<RecordRunInput> = {},
 ): Effect.Effect<StoredTrack> =>
   Effect.gen(function* () {
     const track = madeTrack(made);
-    const columns = columnsOf(track);
+    const columns = columnsOf(track, made.altitudeAt);
     const input = runInput(id, startedAt, {
       durationSec: Math.floor(track.elapsedSec.at(-1) ?? 0),
       box: trackBox(stretchTrack(columns)),
@@ -78,7 +84,7 @@ export const addRun = (
   objects: Map<string, Uint8Array>,
   id: string,
   startedAt: string,
-  made: MadeRun,
+  made: StoredMadeRun,
   overrides: Partial<RecordRunInput> = {},
 ): Effect.Effect<MadeTrack> =>
   Effect.gen(function* () {
@@ -127,7 +133,7 @@ export const trackUpload = (
           columns: ["elapsedSec", "powerW", "heartRateBpm", "distanceM", "lat", "lon"],
           stepEvents: [],
         },
-        samples: columnsOf(track),
+        samples: columnsOf(track, undefined),
       }),
     );
     return {

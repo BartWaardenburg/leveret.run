@@ -491,7 +491,8 @@ const OPTIONAL_VALUES = [
   "UPDATE shoes SET default_families = '[\"easy\"]', retired_at = 1",
   `UPDATE routes SET elevation_profile = '{"source":"file","distanceM":[0],"elevationM":[1]}'`,
   `UPDATE stretches SET route_id = (SELECT id FROM routes), line = '_p~iF~ps|U_ulLnnqC',
-     source_run_id = 'run-1', source_start_sec = 5, source_end_sec = 95`,
+     source_run_id = 'run-1', source_start_sec = 5, source_end_sec = 95,
+     elevation_profile = '{"distanceM":[0],"elevationM":[1]}', archived_at = 3`,
   "UPDATE stretch_attempts SET efficiency_w_per_bpm = 1.8, start_sec = 5 WHERE run_id = 'run-1'",
   "UPDATE workouts SET template_id = 'made', deleted_at = 2",
   `UPDATE scheduled_runs SET run_id = 'run-1', status = 'done', plan_slot = '2026-12-21/1',
@@ -1019,6 +1020,8 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     source_run_id: "stretches.source.runId",
     source_start_sec: "stretches.source.startSec",
     source_end_sec: "stretches.source.endSec",
+    elevation_profile: "stretches.elevation",
+    archived_at: "stretches.archivedAt",
   },
   stretch_attempts: {
     id: "stretches.attempts.id",

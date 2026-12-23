@@ -119,11 +119,9 @@ export const ExportedRun = Schema.Struct({
 
 export type ExportedRun = typeof ExportedRun.Type;
 
-/** A stretch of the export with its ground. A stretch without matching has none of the two keys. */
+/** A stretch of the export with the part of the run that it comes from. */
 export const ExportedStretch = Schema.Struct({
   ...PersonalStretch.fields,
-  /** The ground that the server searches in each run, encoded with five decimals. */
-  line: Schema.optionalKey(Schema.String),
   /** The part of a run that the stretch comes from. The runner can delete that run later. */
   source: Schema.optionalKey(StretchSource),
 }).annotate({ identifier: "ExportedStretch" });
