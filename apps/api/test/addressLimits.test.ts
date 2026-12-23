@@ -1,11 +1,16 @@
 /**
- * The limits for a caller without a session: the requests of one address, and
- * the rows that stay in the accounts database.
+ * The limits for a caller without a session: the requests of one address, the
+ * size of a body, and the rows that stay in the accounts database.
  */
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
+import { maxBodyBytes } from "@leveret/contract/BodyLimit";
+import { MAX_RECORDING_BASE64_LENGTH } from "@leveret/contract/Recording";
+import { MAX_FIT_BASE64_LENGTH } from "@leveret/contract/Runs";
+import { MAX_WORKOUT_BYTES } from "@leveret/contract/Workouts";
 import { AccountsStoreError, pruneExpiredRows } from "../src/auth/store.ts";
 import { openSessionApi, START_MS, type SessionApi } from "./support/sessions.ts";
 
@@ -114,4 +119,41 @@ describe("the claim of a watch code", () => {
       expect(yield* countOf(api, "devices")).toBe(1);
     }).pipe(Effect.scoped),
   );
+});
+
+describe("the size of a body", () => {
+  const large = (length: number): string => `{"deviceLabel":"${Str.repeat(length)("a")}"}`;
+
+  it.effect("has a low limit on the paths without a session", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi();
+      const path = "/auth/passkey/register/options";
+      expect(yield* statusOf(api, path, post("203.0.113.9", large(1000)))).toBe(200);
+      expect(yield* statusOf(api, path, post("203.0.113.9", large(70_000)))).toBe(413);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is checked while the body arrives, also without a length", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi();
+      const sent = { chunks: 0 };
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          sent.chunks += 1;
+          controller.enqueue(new Uint8Array(32 * 1024).fill(97));
+        },
+      });
+      const init = { ...post("203.0.113.9"), body, duplex: "half" };
+      expect(yield* statusOf(api, "/auth/watch/code", init)).toBe(413);
+      expect(sent.chunks).toBeLessThan(10);
+    }).pipe(Effect.scoped),
+  );
+
+  it("leaves room for the largest upload of each client", () => {
+    expect(maxBodyBytes("/runs/run-1/recording")).toBeGreaterThan(MAX_RECORDING_BASE64_LENGTH);
+    expect(maxBodyBytes("/imports/fit")).toBeGreaterThan(MAX_FIT_BASE64_LENGTH);
+    // The web sends at most 24 MiB of files in one import.
+    expect(maxBodyBytes("/imports/strava")).toBeGreaterThan((24 * 1024 * 1024 * 4) / 3);
+    expect(maxBodyBytes("/plan")).toBeGreaterThan(200 * MAX_WORKOUT_BYTES);
+  });
 });

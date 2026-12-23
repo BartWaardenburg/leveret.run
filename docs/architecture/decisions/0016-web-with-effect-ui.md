@@ -30,6 +30,8 @@ The web application uses Effect UI, not TanStack Start with React.
 - The chart geometry of 0013 stays a pure module. An Effect UI view draws its SVG.
 - MapLibre GL JS sits in a custom element. The component sends its state to the element and gets map events back as messages.
 - The phone and the watch stay SwiftUI (0015). Effect UI has no part there.
+- Each page answer has a content security policy, refuses frames and has `cache-control: private, no-store` (`apps/web/src/app/pageHeaders.ts`). A new source of a script, a style, a font or an image needs a change of that policy.
+- The API Worker and the web Worker refuse a request body above the limit of its path (`packages/contract/src/BodyLimit.ts`) with 413.
 
 ## No Storybook
 

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { MAX_AUTH_BODY_BYTES } from "@leveret/contract/BodyLimit";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -451,6 +452,21 @@ describe("the API proxy", () => {
       expect(request?.headers["accept"]).toBe("application/json");
       expect(request?.headers["if-none-match"]).toBe('"tile-1"');
       expect(request?.headers["x-forwarded-for"]).toBeUndefined();
+    }),
+  );
+
+  it.effect("refuses a body above the limit of its path and does not call the API", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/passkey/register/options": { status: 200, body: {} } });
+      const register = (length: number) =>
+        send("/api/auth/passkey/register/options", api.layer, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: Str.repeat(length)("a"),
+        });
+      expect((yield* register(MAX_AUTH_BODY_BYTES + 1)).status).toBe(413);
+      expect(api.requests).toHaveLength(0);
+      expect((yield* register(MAX_AUTH_BODY_BYTES)).status).toBe(200);
     }),
   );
 

@@ -1,16 +1,20 @@
 import * as Arr from "effect/Array";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerError from "effect/http/HttpServerError";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
+import { maxBodyBytes } from "@leveret/contract/BodyLimit";
 import { PAGE_USER_HEADER, PAGE_USER_PARAMETER } from "./pageUser.ts";
 
 /** The path prefix under which the browser reaches the API. */
@@ -109,7 +113,12 @@ const apiRequest = (
   if (method === "GET") {
     return Effect.succeed(HttpClientRequest.get(url, { headers }));
   }
-  return Effect.map(request.arrayBuffer, (body) =>
+  const bytes = Effect.provideService(
+    request.arrayBuffer,
+    HttpIncomingMessage.MaxBodySize,
+    ByteSize.fromInputUnsafe(maxBodyBytes(partsOf(url).pathname)),
+  );
+  return Effect.map(bytes, (body) =>
     body.byteLength === 0
       ? HttpClientRequest.make(method)(url, { headers })
       : HttpClientRequest.make(method)(url, { headers }).pipe(
@@ -198,6 +207,12 @@ const failureText = (error: unknown): string => {
     : reason._tag;
 };
 
+/** Tells if a request failed because its body is above `maxBodyBytes`. */
+const isBodyTooLarge = (error: unknown): boolean =>
+  HttpServerError.isHttpServerError(error) &&
+  error.reason._tag === "RequestParseError" &&
+  error.reason.reason === "BodyTooLarge";
+
 /** The 401 answer of the contract for a request from a page of another user. */
 const otherUserAnswer = HttpServerResponse.json(
   { _tag: "@leveret/contract/Unauthorized", message: "The session belongs to another user." },
@@ -214,7 +229,8 @@ const otherUserAnswer = HttpServerResponse.json(
  * `sessionToken` field. A write from a page on another origin answers 403
  * and does not reach the API. A request from a page of another user than the
  * user of the session answers 401 and does not reach the API either. A
- * transport failure answers 502, and the log holds its cause.
+ * body above `maxBodyBytes` answers 413. A transport failure answers 502, and
+ * the log holds its cause.
  */
 export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
   HttpRouter.use(
@@ -239,6 +255,11 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
                         ),
                       ),
                 ).pipe(
+                  Effect.catchIf(isBodyTooLarge, () =>
+                    Effect.succeed(
+                      HttpServerResponse.text("The request is too large.", { status: 413 }),
+                    ),
+                  ),
                   Effect.catch((error) =>
                     Effect.as(
                       Effect.logError("The API gives no answer", {

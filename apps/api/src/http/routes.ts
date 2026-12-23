@@ -163,6 +163,7 @@ import type {
 import type { StoredRunObjects } from "../userStore/runObjects.ts";
 import type { ZoneFill, ZoneFillPlan } from "../userStore/zoneFill.ts";
 import type { UploadFile } from "../userStore/runFiles.ts";
+import { bodyLimitLayer } from "./bodyLimit.ts";
 import { clientAddressKey } from "./clientAddress.ts";
 import { uploadRun } from "./runUpload.ts";
 import { measureSource } from "./stretchSource.ts";
@@ -1968,6 +1969,7 @@ export const makeApiRoutes = (
       accountHandlers,
     ]),
     Layer.provide([sessionAuthLayer, requestDecodingLayer]),
+    Layer.merge(bodyLimitLayer),
   );
 };
 
