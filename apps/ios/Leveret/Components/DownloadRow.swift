@@ -7,11 +7,19 @@ struct DownloadRow: View {
     let title: String
 
     @Environment(LeveretPhoneModel.self) private var model
+    @Environment(\.passkeyPage) private var page
+    @AccessibilityFocusState private var isStartFocused: Bool
 
     var body: some View {
+        content
+            // The start button is a new view after a cancel, so VoiceOver would lose it.
+            .onChange(of: model.downloadState(item) == nil) { _, isStart in isStartFocused = isStart }
+    }
+
+    @ViewBuilder private var content: some View {
         switch model.downloadState(item) {
         case nil:
-            Button { model.startDownload(item) } label: {
+            Button { model.startDownload(item, on: page) } label: {
                 AdaptiveRow {
                     Label(title, systemImage: "square.and.arrow.down").labelStyle(.iconWhenRoomy)
                     if let bytes = item.expectedBytes {
@@ -20,6 +28,7 @@ struct DownloadRow: View {
                     }
                 }
             }
+            .accessibilityFocused($isStartFocused)
             .accessibilityLabel(["Download \(title)", item.expectedBytes.map(OfflineMaps.size)].compactMap(\.self).joined(separator: ", "))
         case let .running(received, expected):
             VStack(alignment: .leading, spacing: 8) {
@@ -49,7 +58,8 @@ struct DownloadRow: View {
                 Text(reason)
                     .scaledFont(13)
                     .foregroundStyle(Tokens.Colour.deepHeather)
-                Button("Download again", systemImage: "arrow.clockwise") { model.startDownload(item) }
+                Button("Download again", systemImage: "arrow.clockwise") { model.startDownload(item, on: page) }
+                    .labelStyle(.iconWhenRoomy)
                     .buttonStyle(.borderless)
             }
         }

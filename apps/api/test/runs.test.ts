@@ -118,6 +118,7 @@ describe("ADR 0009 endpoint authentication coverage", () => {
 
       const sampleBodies: Readonly<Record<string, string>> = {
         "POST /auth/watch/claim": '{"code":"ABCDEF"}',
+        "POST /auth/passkey/check/verify": '{"challengeId":"challenge-1","response":{}}',
         "POST /imports/fit": '{"filename":"run.fit","fitBase64":"AA=="}',
         "POST /imports/strava": '{"activities":[{"path":"activities/1.fit","dataBase64":"AA=="}]}',
         "POST /account/mcp-tokens": '{"label":"Desk"}',

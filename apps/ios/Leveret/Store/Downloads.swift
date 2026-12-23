@@ -51,7 +51,12 @@ final class FileTransfer: Sendable {
     struct Answer: Sendable {
         var status: Int
         var filename: String?
+        /// The body of an answer that is not 2xx, up to ``errorLimit``. The file gets no part of it.
+        var errorBody = Data()
     }
+
+    /// The largest part of an error body that the phone reads.
+    private static let errorLimit = 64 * 1024
 
     private struct State {
         var task: URLSessionDownloadTask?
@@ -67,8 +72,9 @@ final class FileTransfer: Sendable {
     }
 
     /// Sends the request and moves the body of a 2xx answer to `destination`. A cancelled task stops the request.
+    /// After an error answer, the transfer can send the request again.
     func run(_ request: URLRequest, session: URLSession, to destination: URL) async throws -> Answer {
-        try await withTaskCancellationHandler {
+        let answer: Answer = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let task = session.downloadTask(with: request) { file, response, error in
                     // The system removes the file when this handler returns.
@@ -88,11 +94,18 @@ final class FileTransfer: Sendable {
             }
             task?.cancel()
         }
+        // The bytes of an error are no progress of the file.
+        if !(200..<300 ~= answer.status) { state.withLock { $0.task = nil } }
+        return answer
     }
 
     private static func keep(_ file: URL?, _ response: URLResponse?, _ error: (any Error)?, at destination: URL) throws -> Answer {
         guard let file, let http = response as? HTTPURLResponse else { throw error ?? URLError(.badServerResponse) }
-        if 200..<300 ~= http.statusCode { try FileManager.default.moveItem(at: file, to: destination) }
+        guard 200..<300 ~= http.statusCode else {
+            let body = try? FileHandle(forReadingFrom: file).read(upToCount: errorLimit)
+            return Answer(status: http.statusCode, errorBody: body ?? Data())
+        }
+        try FileManager.default.moveItem(at: file, to: destination)
         return Answer(status: http.statusCode, filename: http.suggestedFilename)
     }
 }

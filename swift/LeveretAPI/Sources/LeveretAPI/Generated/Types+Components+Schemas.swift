@@ -361,6 +361,48 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PasskeyCheckRequiredEncoded`.
+        public struct PasskeyCheckRequiredEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckRequiredEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractPasskeyCheckRequired = "@leveret/contract/PasskeyCheckRequired"
+            }
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckRequiredEncoded/_tag`.
+            public var _tag: Components.Schemas.PasskeyCheckRequiredEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckRequiredEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `PasskeyCheckRequiredEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.PasskeyCheckRequiredEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.PasskeyCheckRequiredEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded`.
         public struct BadRequestErrorEncoded: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
@@ -14515,6 +14557,134 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PasskeyCheckVerifyResponse`.
+        public struct PasskeyCheckVerifyResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckVerifyResponse/ok`.
+            public var ok: Swift.Bool
+            /// Creates a new `PasskeyCheckVerifyResponse`.
+            ///
+            /// - Parameters:
+            ///   - ok:
+            public init(ok: Swift.Bool) {
+                self.ok = ok
+            }
+            public enum CodingKeys: String, CodingKey {
+                case ok
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.ok = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .ok
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "ok"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PasskeyCheckVerifyRequest`.
+        public struct PasskeyCheckVerifyRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckVerifyRequest/challengeId`.
+            public var challengeId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckVerifyRequest/response`.
+            public var response: Components.Schemas.WebAuthnJsonObject
+            /// Creates a new `PasskeyCheckVerifyRequest`.
+            ///
+            /// - Parameters:
+            ///   - challengeId:
+            ///   - response:
+            public init(
+                challengeId: Swift.String,
+                response: Components.Schemas.WebAuthnJsonObject
+            ) {
+                self.challengeId = challengeId
+                self.response = response
+            }
+            public enum CodingKeys: String, CodingKey {
+                case challengeId
+                case response
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.challengeId = try container.decode(
+                    Swift.String.self,
+                    forKey: .challengeId
+                )
+                self.response = try container.decode(
+                    Components.Schemas.WebAuthnJsonObject.self,
+                    forKey: .response
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "challengeId",
+                    "response"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WebAuthnJsonObject`.
+        public typealias WebAuthnJsonObject = OpenAPIRuntime.OpenAPIObjectContainer
+        /// - Remark: Generated from `#/components/schemas/PasskeyCheckOptionsResponse`.
+        public struct PasskeyCheckOptionsResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckOptionsResponse/challengeId`.
+            public var challengeId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckOptionsResponse/options`.
+            public var options: Components.Schemas.WebAuthnJsonObject
+            /// Creates a new `PasskeyCheckOptionsResponse`.
+            ///
+            /// - Parameters:
+            ///   - challengeId:
+            ///   - options:
+            public init(
+                challengeId: Swift.String,
+                options: Components.Schemas.WebAuthnJsonObject
+            ) {
+                self.challengeId = challengeId
+                self.options = options
+            }
+            public enum CodingKeys: String, CodingKey {
+                case challengeId
+                case options
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.challengeId = try container.decode(
+                    Swift.String.self,
+                    forKey: .challengeId
+                )
+                self.options = try container.decode(
+                    Components.Schemas.WebAuthnJsonObject.self,
+                    forKey: .options
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "challengeId",
+                    "options"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PasskeyCheckStatus`.
+        public struct PasskeyCheckStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PasskeyCheckStatus/needed`.
+            public var needed: Swift.Bool
+            /// Creates a new `PasskeyCheckStatus`.
+            ///
+            /// - Parameters:
+            ///   - needed:
+            public init(needed: Swift.Bool) {
+                self.needed = needed
+            }
+            public enum CodingKeys: String, CodingKey {
+                case needed
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.needed = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .needed
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "needed"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/SessionInfoResponse`.
         public struct SessionInfoResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/SessionInfoResponse/userId`.
@@ -14673,8 +14843,6 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/WebAuthnJsonObject`.
-        public typealias WebAuthnJsonObject = OpenAPIRuntime.OpenAPIObjectContainer
         /// - Remark: Generated from `#/components/schemas/PasskeyLoginOptionsResponse`.
         public struct PasskeyLoginOptionsResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/PasskeyLoginOptionsResponse/challengeId`.

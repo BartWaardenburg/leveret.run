@@ -16,6 +16,7 @@ import {
   BadRequestError,
   ConflictError,
   NotFoundError,
+  TooManyRequestsError,
   Unauthorized,
 } from "@leveret/contract/Errors";
 import { TodaySuggestionDocument } from "@leveret/contract/Generation";
@@ -56,6 +57,7 @@ import {
   pageClient,
   SessionReplies,
 } from "./pageUser.ts";
+import { PasskeyFailed } from "./passkeys.ts";
 import { readMarker } from "./sessionMarker.ts";
 
 /** The typed client of `LeveretApi`. */
@@ -736,13 +738,16 @@ export const isConflict: (error: unknown) => boolean = Schema.is(ConflictError);
 export const isMissing: (error: unknown) => boolean = Schema.is(NotFoundError);
 
 /**
- * The text of a failed write: the message of a 400 answer, a signed-out
- * note, a missing record, a file that the browser could not read, or the
+ * The text of a failed write: the message of a 400 answer or of a failed
+ * passkey, a note for a rate limit or an ended session, a missing record, a file that the browser could not read, or the
  * API alert.
  */
 export const writeFailureText = (error: unknown): string => {
-  if (Schema.is(BadRequestError)(error)) {
+  if (Schema.is(BadRequestError)(error) || Schema.is(PasskeyFailed)(error)) {
     return error.message;
+  }
+  if (Schema.is(TooManyRequestsError)(error)) {
+    return "Too many requests. Try again later.";
   }
   if (Schema.is(Unauthorized)(error)) {
     return "Signed out.";

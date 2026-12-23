@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { focusWhenLost } from "../../focus.ts";
 import { fileSizeText, shortDayText } from "../../format.ts";
 import {
   accountExportHref,
@@ -35,10 +36,11 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
+import { PasskeyCheck } from "../../passkeyCheck.ts";
 import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import { changesSession } from "../../sessionMarker.ts";
 import { loading, oldBanner, readFailure } from "../../view.ts";
-import { settingsTitle } from "./settingsView.ts";
+import { passkeyNotice, settingsTitle } from "./settingsView.ts";
 
 /** The file name of the data export. */
 const EXPORT_FILENAME = "leveret-export.json";
@@ -48,6 +50,22 @@ const DeletionStep = Schema.Literals(["idle", "confirming", "scheduling", "cance
 
 type DeletionStep = typeof DeletionStep.Type;
 
+/** The step after a request that changed nothing. An open question stays open. */
+const STEP_AFTER_REFUSAL: Readonly<Record<DeletionStep, DeletionStep>> = {
+  idle: "idle",
+  confirming: "confirming",
+  scheduling: "confirming",
+  cancelling: "idle",
+};
+
+/** The cards with an action that can need a passkey check. */
+const CheckedCard = Schema.Literals(["privacy", "deletion"]);
+
+type CheckedCard = typeof CheckedCard.Type;
+
+/** The button that schedules the deletion. It is off during the request, so it loses the focus. */
+const SCHEDULE_BUTTON = Html.ref("ScheduleDeletionButton", "button");
+
 const AccountMessage = UiSchema.TaggedEnum({
   ClickedRevoke: { sessionId: Schema.String },
   RevokedSession: {},
@@ -56,6 +74,9 @@ const AccountMessage = UiSchema.TaggedEnum({
   ConfirmedDeletion: {},
   ClickedCancelDeletion: {},
   ChangedDeletion: { status: AccountDeletionStatus },
+  ClickedDownload: { card: CheckedCard, href: Schema.String, filename: Schema.String },
+  StartedDownload: {},
+  DismissedPasskey: {},
   Failed: { reason: Schema.String },
 });
 
@@ -96,18 +117,65 @@ class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
+      const { sendChecked } = yield* PasskeyCheck;
+      const ends = {
+        stored: (status: AccountDeletionStatus) => AccountMessage.ChangedDeletion({ status }),
+        refused: (reason: string) => AccountMessage.Failed({ reason }),
+      };
       return ({ writer, schedule }) =>
-        send(
-          writer,
-          schedule ? client.account.scheduleDeletion() : client.account.cancelDeletion(),
-          {
-            stored: (status) => AccountMessage.ChangedDeletion({ status }),
-            refused: (reason) => AccountMessage.Failed({ reason }),
-          },
+        (schedule
+          ? sendChecked(writer, client.account.scheduleDeletion(), {
+              ...ends,
+              dismissed: () => AccountMessage.DismissedPasskey(),
+            })
+          : send(writer, client.account.cancelDeletion(), ends)
         ).pipe(changesSession);
     }),
-  ).pipe(Layer.provide(LeveretClient.layer));
+  ).pipe(Layer.provide([LeveretClient.layer, PasskeyCheck.layer]));
 }
+
+/** Starts a download of the account, after the passkey check that it can need. */
+class StartDownload extends Command.Service<StartDownload>()("leveret/StartDownload", {
+  args: { writer: Writer, href: Schema.String, filename: Schema.String },
+  success: AccountMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const { linkIsOpen, sendChecked } = yield* PasskeyCheck;
+      return ({ writer, href, filename }) =>
+        sendChecked(writer, Effect.andThen(linkIsOpen, followDownload(href, filename)), {
+          stored: () => AccountMessage.StartedDownload(),
+          refused: (reason) => AccountMessage.Failed({ reason }),
+          dismissed: () => AccountMessage.DismissedPasskey(),
+        });
+    }),
+  ).pipe(Layer.provide(PasskeyCheck.layer));
+}
+
+/** Lets the browser download a path of this origin, as a click on a link does. */
+const followDownload = (href: string, filename: string): Effect.Effect<void> =>
+  Effect.sync(() => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    link.click();
+  });
+
+/**
+ * A link that starts a download. The link keeps its address, and a click goes
+ * through the passkey check. Without a filename the server names the file.
+ */
+const downloadLink = (
+  h: Html.H<AccountMessage>,
+  card: CheckedCard,
+  href: string,
+  filename: string,
+) =>
+  h.a
+    .attrs({ href, download: filename })
+    .on("click", AccountMessage.ClickedDownload({ card, href, filename }), {
+      preventDefault: true,
+    });
 
 /** The access of each session scope. */
 const SCOPE_NAMES: Readonly<Record<AccountSession["scope"], string>> = {
@@ -279,7 +347,11 @@ const archiveName = (archive: ExportArchive, count: number): string =>
   count === 1 ? "Recordings" : `Recordings ${archive.index + 1} of ${count}`;
 
 /** One download link for each archive of the recordings, with its size. */
-const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>, userId: string) =>
+const archiveLinks = (
+  h: Html.H<AccountMessage>,
+  archives: ReadonlyArray<ExportArchive>,
+  userId: string,
+) =>
   Arr.isReadonlyArrayEmpty(archives)
     ? null
     : h.ul
@@ -289,13 +361,11 @@ const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>, u
             h.li
               .key(String(archive.index))
               .children(
-                h.a
-                  .attrs({ href: exportArchiveHref(archive, userId), download: "" })
-                  .children(
-                    glyph(h, DOWNLOAD_PATHS),
-                    h.b(archiveName(archive, archives.length)),
-                    h.span(fileSizeText(archive.bytes)),
-                  ),
+                downloadLink(h, "privacy", exportArchiveHref(archive, userId), "").children(
+                  glyph(h, DOWNLOAD_PATHS),
+                  h.b(archiveName(archive, archives.length)),
+                  h.span(fileSizeText(archive.bytes)),
+                ),
               ),
           ),
         );
@@ -316,12 +386,13 @@ const oversizedFact = <M>(h: Html.H<M>, runs: ReadonlyArray<OversizedRun>) =>
         );
 
 /** The privacy card: the stored data and the export of all data. */
-const privacyCard = <M>(
-  h: Html.H<M>,
+const privacyCard = (
+  h: Html.H<AccountMessage>,
   userId: string,
   counts: AccountDeletionCounts | null,
-  archives: View.Content<M> | null,
+  archives: View.Content<AccountMessage> | null,
   oversizedRuns: ReadonlyArray<OversizedRun>,
+  noPasskey: boolean,
 ) =>
   h.section
     .class("rr-set-card")
@@ -331,12 +402,8 @@ const privacyCard = <M>(
       counts === null
         ? null
         : h.dl.class("rr-set-facts").children(h.div(h.dt("Stored"), h.dd(storedText(counts)))),
-      h.a
-        .attrs({
-          href: accountExportHref(userId),
-          download: EXPORT_FILENAME,
-          "aria-label": "Export data",
-        })
+      downloadLink(h, "privacy", accountExportHref(userId), EXPORT_FILENAME)
+        .attr("aria-label", "Export data")
         .class("rr-set-export")
         .children(
           h.span.class("rr-set-export-glyph").children(glyph(h, DOWNLOAD_PATHS)),
@@ -348,6 +415,7 @@ const privacyCard = <M>(
             ),
         ),
       archives,
+      passkeyNotice(h, noPasskey),
       oversizedFact(h, oversizedRuns),
     );
 
@@ -388,6 +456,7 @@ const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep, old
         "Watch and other device sessions are signed out immediately and are not restored if deletion is cancelled.",
       ),
       h.button
+        .ref(SCHEDULE_BUTTON)
         .attr("type", "button")
         .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
         .disabled(old || step === "scheduling")
@@ -411,6 +480,7 @@ const deletionCard = (
   status: AccountDeletionStatus,
   step: DeletionStep,
   old: boolean,
+  noPasskey: boolean,
 ) =>
   h.section
     .class("rr-set-card", "rr-set-danger-card")
@@ -425,21 +495,22 @@ const deletionCard = (
             .attr("data-counts", "")
             .children(deletionCountsText(status.counts)),
         ),
-      h.ol.class("rr-set-steps").children(
-        deletionStep(
-          h,
-          1,
-          "Export data",
-          "JSON file, recordings above",
-          h.a
-            .attrs({ href: accountExportHref(userId), download: EXPORT_FILENAME })
-            .class("rr-set-btn", "rr-set-btn-sm")
-            .children("Download"),
+      h.ol
+        .class("rr-set-steps")
+        .children(
+          deletionStep(
+            h,
+            1,
+            "Export data",
+            "JSON file, recordings above",
+            downloadLink(h, "deletion", accountExportHref(userId), EXPORT_FILENAME)
+              .class("rr-set-btn", "rr-set-btn-sm")
+              .children("Download"),
+          ),
+          status.scheduledFor === null
+            ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
+            : null,
         ),
-        status.scheduledFor === null
-          ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
-          : null,
-      ),
       status.scheduledFor === null
         ? step === "confirming" || step === "scheduling"
           ? deletionConfirmation(h, step, old)
@@ -462,6 +533,7 @@ const deletionCard = (
                 .on("click", AccountMessage.ClickedCancelDeletion())
                 .children(step === "cancelling" ? "Cancelling" : "Cancel deletion"),
             ),
+      passkeyNotice(h, noPasskey),
       status.scheduledFor === null
         ? h.p.class("rr-set-card-note").children("Sessions and the Watch end at once")
         : null,
@@ -480,6 +552,10 @@ export const AccountCard = Html.component({
   model: Schema.Struct({
     revoking: Schema.NullOr(Schema.String),
     step: DeletionStep,
+    /** The card of the download that waits for its passkey check. */
+    downloading: Schema.NullOr(CheckedCard),
+    /** The card of the last action, when its passkey check gave no passkey. */
+    noPasskey: Schema.NullOr(CheckedCard),
     failure: Schema.NullOr(Schema.String),
   }),
   message: AccountMessage,
@@ -489,6 +565,8 @@ export const AccountCard = Html.component({
     return {
       revoking: null,
       step: isWaiting ? "idle" : step,
+      downloading: null,
+      noPasskey: null,
       failure: isWaiting ? NO_ANSWER : failure,
     };
   },
@@ -499,7 +577,13 @@ export const AccountCard = Html.component({
   },
 })
   .make({
-    init: () => ({ revoking: null, step: "idle" as const, failure: null }),
+    init: () => ({
+      revoking: null,
+      step: "idle" as const,
+      downloading: null,
+      noPasskey: null,
+      failure: null,
+    }),
     update: {
       ClickedRevoke: ($, { sessionId }) =>
         $.model.revoking === null
@@ -508,11 +592,11 @@ export const AccountCard = Html.component({
             )
           : $.evolve({}),
       RevokedSession: ($) => $.evolve({ revoking: null }),
-      AskedDeletion: ($) => $.evolve({ step: "confirming", failure: null }),
-      KeptAccount: ($) => $.evolve({ step: "idle" }),
+      AskedDeletion: ($) => $.evolve({ step: "confirming", failure: null, noPasskey: null }),
+      KeptAccount: ($) => $.evolve({ step: "idle", noPasskey: null }),
       ConfirmedDeletion: ($) =>
         $.model.step === "confirming"
-          ? $.evolve({ step: "scheduling", failure: null }).run(
+          ? $.evolve({ step: "scheduling", failure: null, noPasskey: null }).run(
               ChangeDeletion.make({ writer: writerOf($.props.userId), schedule: true }),
             )
           : $.evolve({}),
@@ -523,12 +607,30 @@ export const AccountCard = Html.component({
             )
           : $.evolve({}),
       ChangedDeletion: ($) => $.evolve({ step: "idle" }),
-      Failed: ($, { reason }) =>
-        $.evolve({
+      ClickedDownload: ($, { card, href, filename }) =>
+        $.model.downloading !== null
+          ? $.evolve({})
+          : $.evolve({ downloading: card, failure: null, noPasskey: null }).run(
+              StartDownload.make({ writer: writerOf($.props.userId), href, filename }),
+            ),
+      StartedDownload: ($) => $.evolve({ downloading: null }),
+      DismissedPasskey: ($) => {
+        const next = $.evolve({
+          downloading: null,
+          noPasskey: $.model.downloading ?? "deletion",
+          step: STEP_AFTER_REFUSAL[$.model.step],
+        });
+        return $.model.step === "scheduling" ? next.run(focusWhenLost(SCHEDULE_BUTTON)) : next;
+      },
+      Failed: ($, { reason }) => {
+        const next = $.evolve({
           revoking: null,
+          downloading: null,
           failure: reason,
-          step: $.model.step === "scheduling" ? "confirming" : "idle",
-        }),
+          step: STEP_AFTER_REFUSAL[$.model.step],
+        });
+        return $.model.step === "scheduling" ? next.run(focusWhenLost(SCHEDULE_BUTTON)) : next;
+      },
     },
     view: (h, model) => {
       const counts = shownValue(h.queries.deletion)?.counts ?? null;
@@ -564,13 +666,21 @@ export const AccountCard = Html.component({
               onSuccess: ({ value }) => archiveLinks(h, value.archives, h.props.userId),
             }),
             shownValue(h.queries.archives)?.oversizedRuns ?? [],
+            model.noPasskey === "privacy",
           ),
           oldBanner(h, [h.queries.deletion, h.queries.archives], "data-old"),
           AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "deletion"),
             onSuccess: ({ value }) =>
-              deletionCard(h, h.props.userId, value, model.step, isOld(h.queries.deletion)),
+              deletionCard(
+                h,
+                h.props.userId,
+                value,
+                model.step,
+                isOld(h.queries.deletion),
+                model.noPasskey === "deletion",
+              ),
           }),
           model.failure === null
             ? null
@@ -587,6 +697,7 @@ export const AccountCard = Html.component({
         ListExportArchives.layer,
         RevokeSession.layer,
         ChangeDeletion.layer,
+        StartDownload.layer,
       ),
     ),
   );

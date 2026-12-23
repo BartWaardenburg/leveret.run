@@ -316,6 +316,223 @@
         }
       }
     },
+    "/auth/passkey/check": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth.checkStatus",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PasskeyCheckStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCheckStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/passkey/check/options": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth.checkOptions",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PasskeyCheckOptionsResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCheckOptionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/passkey/check/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth.checkVerify",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PasskeyCheckVerifyResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCheckVerifyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyCheckVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/auth/logout": {
       "post": {
         "tags": [
@@ -4269,11 +4486,18 @@
             }
           },
           "403": {
-            "description": "ForbiddenError",
+            "description": "ForbiddenError | PasskeyCheckRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PasskeyCheckRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4410,11 +4634,18 @@
             }
           },
           "403": {
-            "description": "ForbiddenError",
+            "description": "ForbiddenError | PasskeyCheckRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PasskeyCheckRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4536,11 +4767,18 @@
             }
           },
           "403": {
-            "description": "ForbiddenError",
+            "description": "ForbiddenError | PasskeyCheckRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PasskeyCheckRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4739,11 +4977,18 @@
             }
           },
           "403": {
-            "description": "ForbiddenError",
+            "description": "ForbiddenError | PasskeyCheckRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PasskeyCheckRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5032,6 +5277,25 @@
             "type": "string",
             "enum": [
               "@leveret/contract/ConflictError"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "PasskeyCheckRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "@leveret/contract/PasskeyCheckRequired"
             ]
           },
           "message": {
@@ -12017,6 +12281,70 @@
         ],
         "additionalProperties": false
       },
+      "PasskeyCheckVerifyResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "PasskeyCheckVerifyRequest": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "response": {
+            "$ref": "#/components/schemas/WebAuthnJsonObject"
+          }
+        },
+        "required": [
+          "challengeId",
+          "response"
+        ],
+        "additionalProperties": false
+      },
+      "WebAuthnJsonObject": {
+        "type": "object"
+      },
+      "PasskeyCheckOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "options": {
+            "$ref": "#/components/schemas/WebAuthnJsonObject"
+          }
+        },
+        "required": [
+          "challengeId",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "PasskeyCheckStatus": {
+        "type": "object",
+        "properties": {
+          "needed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "needed"
+        ],
+        "additionalProperties": false
+      },
       "SessionInfoResponse": {
         "type": "object",
         "properties": {
@@ -12095,9 +12423,6 @@
           "response"
         ],
         "additionalProperties": false
-      },
-      "WebAuthnJsonObject": {
-        "type": "object"
       },
       "PasskeyLoginOptionsResponse": {
         "type": "object",

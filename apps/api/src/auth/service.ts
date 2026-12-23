@@ -36,6 +36,7 @@ import { EXTENSION_STEP_MS, sessionEnd } from "./sessionLife.ts";
 import {
   type AccountsSql,
   claimWatchLinkCode,
+  completeCheckBatch,
   completeLoginBatch,
   completeRegistrationBatch,
   consumeChallenge,
@@ -46,14 +47,20 @@ import {
   insertChallenge,
   insertWatchLinkCode,
   listActiveSessionsForUser,
+  listPasskeyDescriptors,
+  passkeyCheckBucket,
   pollWatchLinkCode,
   pruneExpiredWatchLinkCodes,
   revokeNonCurrentAndWatchSessions,
   revokeSessionBatch,
   revokeUserSessionByDeviceId,
+  type StoredPasskey,
 } from "./store.ts";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const CHECK_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+/** Each check sends two requests, so this allows 10 checks. */
+const CHECK_MAX_REQUESTS_PER_WINDOW = 20;
 const WATCH_CODE_TTL_MS = 10 * 60 * 1000;
 const WATCH_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const WATCH_CODE_MAX_PER_WINDOW = 10;
@@ -192,9 +199,29 @@ export interface PasskeyAuthService {
       readonly tokenHash: string;
       readonly scope: SessionScope;
       readonly expiresAt: number;
+      readonly passkeyCheckedAt: number | null;
     },
     Unauthorized | InternalError
   >;
+  /** Starts a passkey check in an open session. The options name only the passkeys of its user. */
+  readonly beginCheck: (session: {
+    readonly userId: string;
+    readonly tokenHash: string;
+  }) => Effect.Effect<
+    { readonly challengeId: string; readonly options: Readonly<Record<string, unknown>> },
+    TooManyRequestsError | InternalError
+  >;
+  /**
+   * Checks the passkey response and stores the time of the check in the
+   * session. `Unauthorized` means that the session ended. A response that does
+   * not pass is a `BadRequestError`, because the session goes on.
+   */
+  readonly completeCheck: (input: {
+    readonly userId: string;
+    readonly tokenHash: string;
+    readonly challengeId: string;
+    readonly response: Readonly<Record<string, unknown>>;
+  }) => Effect.Effect<void, BadRequestError | Unauthorized | TooManyRequestsError | InternalError>;
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
   readonly createWatchCode: (
     deviceLabel: string | undefined,
@@ -254,6 +281,9 @@ const filterValidTransports = (raw: ReadonlyArray<string>): Array<typeof Transpo
   return out;
 };
 
+const refusedPasskey = (): BadRequestError =>
+  new BadRequestError({ message: "The passkey was not accepted." });
+
 /** Runs work that the answer of the request does not wait for. */
 type RunInBackground = (work: Effect.Effect<void>) => Effect.Effect<void>;
 
@@ -277,6 +307,112 @@ export const makePasskeyAuthService = (
   runInBackground: RunInBackground,
 ): PasskeyAuthService => {
   const expectedOrigins = Arr.fromIterable(config.origins);
+
+  /** Checks a passkey response against its challenge, and gives the stored passkey with this use of it. */
+  const verifyAssertion = (
+    expectedChallenge: string,
+    response: Readonly<Record<string, unknown>>,
+  ): Effect.Effect<
+    {
+      readonly passkey: StoredPasskey;
+      readonly newCounter: number;
+      /** The passkey checked a finger, a face or a PIN, and not only a touch. */
+      readonly userVerified: boolean;
+    },
+    BadRequestError | Unauthorized | InternalError
+  > =>
+    Effect.gen(function* () {
+      const parsedResponse = yield* Schema.decodeUnknownEffect(AuthenticationCredentialSchema)(
+        response,
+      ).pipe(
+        Effect.mapError(
+          (error) =>
+            new BadRequestError({
+              message: `Invalid WebAuthn authentication response: ${String(error)}`,
+            }),
+        ),
+      );
+
+      const passkey = yield* findPasskeyById(sql, parsedResponse.id).pipe(
+        Effect.mapError(mapStoreError),
+      );
+      if (passkey === null) {
+        return yield* new Unauthorized({ message: "Passkey authentication failed." });
+      }
+
+      const publicKeyBytes = yield* decodeBase64Bytes(passkey.publicKey).pipe(
+        Effect.mapError(mapStoreError),
+      );
+
+      const verification = yield* Effect.tryPromise({
+        try: () =>
+          verifyAuthenticationResponse({
+            response: {
+              id: parsedResponse.id,
+              rawId: parsedResponse.rawId,
+              type: parsedResponse.type,
+              response: {
+                clientDataJSON: parsedResponse.response.clientDataJSON,
+                authenticatorData: parsedResponse.response.authenticatorData,
+                signature: parsedResponse.response.signature,
+                ...(parsedResponse.response.userHandle !== undefined
+                  ? { userHandle: parsedResponse.response.userHandle }
+                  : {}),
+              },
+              ...(parsedResponse.authenticatorAttachment !== undefined
+                ? { authenticatorAttachment: parsedResponse.authenticatorAttachment }
+                : {}),
+              clientExtensionResults: {},
+            },
+            expectedChallenge,
+            expectedOrigin: expectedOrigins,
+            expectedRPID: config.rpId,
+            requireUserVerification: false,
+            credential: {
+              id: passkey.id,
+              publicKey: publicKeyBytes,
+              counter: passkey.counter,
+              transports: filterValidTransports(passkey.transports),
+            },
+          }),
+        catch: () => new Unauthorized({ message: "Passkey authentication failed." }),
+      });
+
+      if (!verification.verified) {
+        return yield* new Unauthorized({ message: "Passkey authentication failed." });
+      }
+
+      const { newCounter, userVerified } = verification.authenticationInfo;
+      return { passkey, newCounter, userVerified };
+    });
+
+  /**
+   * Tells if a use of a passkey is as strong as a check: a passkey that verified
+   * its user before must do so each time.
+   */
+  const countsAsCheck = (passkey: StoredPasskey, userVerified: boolean): boolean =>
+    userVerified || !passkey.hasVerifiedUser;
+
+  /** Counts a request of a passkey check against the limit of the user. */
+  const limitChecks = (
+    userId: string,
+    nowMs: number,
+  ): Effect.Effect<void, TooManyRequestsError | InternalError> =>
+    consumeRateLimitBucket(sql, {
+      key: passkeyCheckBucket(userId),
+      nowMs,
+      windowMs: CHECK_RATE_LIMIT_WINDOW_MS,
+      maxRequests: CHECK_MAX_REQUESTS_PER_WINDOW,
+    }).pipe(
+      Effect.mapError(mapStoreError),
+      Effect.flatMap((allowed) =>
+        allowed
+          ? Effect.void
+          : Effect.fail(
+              new TooManyRequestsError({ message: "Too many passkey checks. Try again later." }),
+            ),
+      ),
+    );
 
   return {
     secureCookie: config.secureCookie,
@@ -382,7 +518,7 @@ export const makePasskeyAuthService = (
           return yield* new Unauthorized({ message: "Passkey registration verification failed." });
         }
 
-        const { credential } = verification.registrationInfo;
+        const { credential, userVerified } = verification.registrationInfo;
         const userId = challenge.user_id;
         const deviceId = randomId();
         const deviceLabel = input.deviceLabel ?? "Web Passkey";
@@ -400,6 +536,7 @@ export const makePasskeyAuthService = (
           publicKey: publicKeyB64u,
           counter: credential.counter,
           transports,
+          userVerified,
           tokenHash,
           expiresAt,
           securityEventId: randomId(),
@@ -443,65 +580,10 @@ export const makePasskeyAuthService = (
           return yield* new Unauthorized({ message: "Login challenge is invalid or expired." });
         }
 
-        const parsedResponse = yield* Schema.decodeUnknownEffect(AuthenticationCredentialSchema)(
+        const { passkey, newCounter, userVerified } = yield* verifyAssertion(
+          challenge.challenge,
           input.response,
-        ).pipe(
-          Effect.mapError(
-            (error) =>
-              new BadRequestError({
-                message: `Invalid WebAuthn authentication response: ${String(error)}`,
-              }),
-          ),
         );
-
-        const passkey = yield* findPasskeyById(sql, parsedResponse.id).pipe(
-          Effect.mapError(mapStoreError),
-        );
-        if (passkey === null) {
-          return yield* new Unauthorized({ message: "Passkey authentication failed." });
-        }
-
-        const publicKeyBytes = yield* decodeBase64Bytes(passkey.publicKey).pipe(
-          Effect.mapError(mapStoreError),
-        );
-
-        const verification = yield* Effect.tryPromise({
-          try: () =>
-            verifyAuthenticationResponse({
-              response: {
-                id: parsedResponse.id,
-                rawId: parsedResponse.rawId,
-                type: parsedResponse.type,
-                response: {
-                  clientDataJSON: parsedResponse.response.clientDataJSON,
-                  authenticatorData: parsedResponse.response.authenticatorData,
-                  signature: parsedResponse.response.signature,
-                  ...(parsedResponse.response.userHandle !== undefined
-                    ? { userHandle: parsedResponse.response.userHandle }
-                    : {}),
-                },
-                ...(parsedResponse.authenticatorAttachment !== undefined
-                  ? { authenticatorAttachment: parsedResponse.authenticatorAttachment }
-                  : {}),
-                clientExtensionResults: {},
-              },
-              expectedChallenge: challenge.challenge,
-              expectedOrigin: expectedOrigins,
-              expectedRPID: config.rpId,
-              requireUserVerification: false,
-              credential: {
-                id: passkey.id,
-                publicKey: publicKeyBytes,
-                counter: passkey.counter,
-                transports: filterValidTransports(passkey.transports),
-              },
-            }),
-          catch: () => new Unauthorized({ message: "Passkey authentication failed." }),
-        });
-
-        if (!verification.verified) {
-          return yield* new Unauthorized({ message: "Passkey authentication failed." });
-        }
 
         const deviceId = randomId();
         const deviceLabel = input.deviceLabel ?? passkey.deviceLabel;
@@ -511,12 +593,14 @@ export const makePasskeyAuthService = (
 
         yield* completeLoginBatch(sql, {
           passkeyId: passkey.id,
-          newCounter: verification.authenticationInfo.newCounter,
+          newCounter,
+          userVerified,
           userId: passkey.userId,
           deviceId,
           deviceLabel,
           tokenHash,
           expiresAt,
+          passkeyCheckedAt: countsAsCheck(passkey, userVerified) ? nowMs : null,
           securityEventId: randomId(),
           nowMs,
         }).pipe(Effect.mapError(mapStoreError));
@@ -550,7 +634,85 @@ export const makePasskeyAuthService = (
           tokenHash: session.tokenHash,
           scope: session.scope,
           expiresAt: isDue ? end : session.expiresAt,
+          passkeyCheckedAt: session.passkeyCheckedAt,
         };
+      }),
+
+    beginCheck: ({ userId, tokenHash }) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* limitChecks(userId, nowMs);
+        const passkeys = yield* listPasskeyDescriptors(sql, userId).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        const options = yield* Effect.tryPromise({
+          try: () =>
+            generateAuthenticationOptions({
+              rpID: config.rpId,
+              // One key without a PIN among the passkeys must still be able to answer.
+              userVerification: Arr.every(passkeys, ({ hasVerifiedUser }) => hasVerifiedUser)
+                ? "required"
+                : "preferred",
+              allowCredentials: Arr.map(passkeys, ({ id, transports }) => ({
+                id,
+                transports: filterValidTransports(transports),
+              })),
+            }),
+          catch: mapStoreError,
+        });
+        const challengeId = randomId();
+        yield* insertChallenge(sql, {
+          id: challengeId,
+          challenge: options.challenge,
+          kind: "check",
+          userId,
+          tokenHash,
+          expiresAt: nowMs + CHALLENGE_TTL_MS,
+        }).pipe(Effect.mapError(mapStoreError));
+        return { challengeId, options: yield* toWebAuthnRecord(options) };
+      }),
+
+    completeCheck: ({ userId, tokenHash, challengeId, response }) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* limitChecks(userId, nowMs);
+        const challenge = yield* consumeChallenge(sql, challengeId, "check", nowMs, tokenHash).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        if (challenge === null) {
+          return yield* new BadRequestError({
+            message: "The passkey check is expired or used. Start it again.",
+          });
+        }
+        const { passkey, newCounter, userVerified } = yield* verifyAssertion(
+          challenge.challenge,
+          response,
+        ).pipe(
+          Effect.catchTag("@leveret/contract/Unauthorized", () => Effect.fail(refusedPasskey())),
+        );
+        if (passkey.userId !== userId) {
+          return yield* refusedPasskey();
+        }
+        // The options are only a request to the browser, so the answer decides.
+        if (!countsAsCheck(passkey, userVerified)) {
+          return yield* refusedPasskey();
+        }
+        yield* completeCheckBatch(sql, {
+          passkeyId: passkey.id,
+          newCounter,
+          userVerified,
+          deviceLabel: passkey.deviceLabel,
+          tokenHash,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(Effect.mapError(mapStoreError));
+        // The session can end between the start of the request and the write.
+        const session = yield* findActiveSession(sql, tokenHash, nowMs).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        if (session === null) {
+          return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
+        }
       }),
 
     logoutSession: (tokenHash, userId) =>

@@ -16,6 +16,7 @@ struct LeveretApp: App {
     var body: some Scene {
         WindowGroup {
             PhoneRootView()
+                .offersOtherDevice()
                 .environment(model)
                 .task { await launch() }
                 .onReceive(Self.newDay) { _ in model.dayMayHaveChanged() }
@@ -109,7 +110,7 @@ struct PhoneRootView: View {
         }
         .tint(Tokens.Colour.deepOlive)
         .alert(
-            "Not saved",
+            model.errorMessage == LeveretPhoneModel.deletionNotConfirmed ? "Not confirmed" : "Not saved",
             isPresented: Binding(get: { model.errorMessage != nil && model.openForms.isEmpty }, set: { if !$0 { model.errorMessage = nil } })
         ) {
             Button("Close", role: .cancel) { model.errorMessage = nil }

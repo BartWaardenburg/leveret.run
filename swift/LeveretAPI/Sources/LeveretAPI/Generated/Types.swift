@@ -27,6 +27,15 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /auth/session`.
     /// - Remark: Generated from `#/paths//auth/session/get(auth.session)`.
     func auth_session(_ input: Operations.Auth_session.Input) async throws -> Operations.Auth_session.Output
+    /// - Remark: HTTP `GET /auth/passkey/check`.
+    /// - Remark: Generated from `#/paths//auth/passkey/check/get(auth.checkStatus)`.
+    func auth_checkStatus(_ input: Operations.Auth_checkStatus.Input) async throws -> Operations.Auth_checkStatus.Output
+    /// - Remark: HTTP `POST /auth/passkey/check/options`.
+    /// - Remark: Generated from `#/paths//auth/passkey/check/options/post(auth.checkOptions)`.
+    func auth_checkOptions(_ input: Operations.Auth_checkOptions.Input) async throws -> Operations.Auth_checkOptions.Output
+    /// - Remark: HTTP `POST /auth/passkey/check/verify`.
+    /// - Remark: Generated from `#/paths//auth/passkey/check/verify/post(auth.checkVerify)`.
+    func auth_checkVerify(_ input: Operations.Auth_checkVerify.Input) async throws -> Operations.Auth_checkVerify.Output
     /// - Remark: HTTP `POST /auth/logout`.
     /// - Remark: Generated from `#/paths//auth/logout/post(auth.logout)`.
     func auth_logout(_ input: Operations.Auth_logout.Input) async throws -> Operations.Auth_logout.Output
@@ -255,6 +264,27 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//auth/session/get(auth.session)`.
     public func auth_session(headers: Operations.Auth_session.Input.Headers = .init()) async throws -> Operations.Auth_session.Output {
         try await auth_session(Operations.Auth_session.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /auth/passkey/check`.
+    /// - Remark: Generated from `#/paths//auth/passkey/check/get(auth.checkStatus)`.
+    public func auth_checkStatus(headers: Operations.Auth_checkStatus.Input.Headers = .init()) async throws -> Operations.Auth_checkStatus.Output {
+        try await auth_checkStatus(Operations.Auth_checkStatus.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /auth/passkey/check/options`.
+    /// - Remark: Generated from `#/paths//auth/passkey/check/options/post(auth.checkOptions)`.
+    public func auth_checkOptions(headers: Operations.Auth_checkOptions.Input.Headers = .init()) async throws -> Operations.Auth_checkOptions.Output {
+        try await auth_checkOptions(Operations.Auth_checkOptions.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /auth/passkey/check/verify`.
+    /// - Remark: Generated from `#/paths//auth/passkey/check/verify/post(auth.checkVerify)`.
+    public func auth_checkVerify(
+        headers: Operations.Auth_checkVerify.Input.Headers = .init(),
+        body: Operations.Auth_checkVerify.Input.Body
+    ) async throws -> Operations.Auth_checkVerify.Output {
+        try await auth_checkVerify(Operations.Auth_checkVerify.Input(
+            headers: headers,
+            body: body
+        ))
     }
     /// - Remark: HTTP `POST /auth/logout`.
     /// - Remark: Generated from `#/paths//auth/logout/post(auth.logout)`.

@@ -14,10 +14,13 @@ public final class ASPasskeyAuthorizer: PasskeyAuthorizer {
 
     public init() {}
 
-    public func assert(challenge: Data, relyingParty: String, immediateOnly: Bool) async throws(PasskeyError) -> PasskeyAssertion {
+    public func assert(
+        challenge: Data, relyingParty: String, allowedCredentials: [Data], userVerification: String?, immediateOnly: Bool
+    ) async throws(PasskeyError) -> PasskeyAssertion {
         let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: relyingParty)
         let request = provider.createCredentialAssertionRequest(challenge: challenge)
-        request.userVerificationPreference = .preferred
+        request.allowedCredentials = allowedCredentials.map { ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0) }
+        request.userVerificationPreference = userVerification.map { .init(rawValue: $0) } ?? .preferred
         guard case let .assertion(assertion) = try await perform(request, immediateOnly: immediateOnly) else {
             throw .failed("The system gave no passkey assertion.")
         }
@@ -35,21 +38,18 @@ public final class ASPasskeyAuthorizer: PasskeyAuthorizer {
     }
 
     private func perform(_ request: ASAuthorizationRequest, immediateOnly: Bool) async throws(PasskeyError) -> PasskeyCredential {
-        guard running == nil else { throw .failed("Another passkey request is open.") }
+        await running?.request.closed()
+        guard running?.request.hasEnded != false else { throw .failed("Another passkey request is open.") }
         guard let anchor = Self.anchor() else { throw .notAvailable("No window for the passkey sheet.") }
-        let result: Result<PasskeyCredential, PasskeyError> = await withCheckedContinuation { continuation in
-            let delegate = RequestDelegate(anchor: anchor) { result in continuation.resume(returning: result) }
-            running = delegate
-            let controller = ASAuthorizationController(authorizationRequests: [request])
-            controller.delegate = delegate
-            controller.presentationContextProvider = delegate
-            if immediateOnly {
-                controller.performRequests(options: .preferImmediatelyAvailableCredentials)
-            } else {
-                controller.performRequests()
-            }
+        guard !Task.isCancelled else { throw .cancelled }
+        let delegate = RequestDelegate(anchor: anchor, immediateOnly: immediateOnly)
+        running = delegate
+        let result = await withTaskCancellationHandler {
+            await delegate.perform(request)
+        } onCancel: {
+            Task { @MainActor in delegate.cancel() }
         }
-        running = nil
+        if running === delegate { running = nil }
         return try result.get()
     }
 
@@ -58,16 +58,6 @@ public final class ASPasskeyAuthorizer: PasskeyAuthorizer {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         return active?.windows.first(where: \.isKeyWindow) ?? active?.windows.first
-    }
-
-    /// Maps an error of the controller: cancel, no provider, or another failure.
-    nonisolated static func map(_ error: any Error) -> PasskeyError {
-        guard let authorization = error as? ASAuthorizationError else { return .failed(error.localizedDescription) }
-        switch authorization.code {
-        case .canceled: return .cancelled
-        case .failed, .notHandled: return .notAvailable(authorization.localizedDescription)
-        default: return .failed(authorization.localizedDescription)
-        }
     }
 }
 
@@ -98,37 +88,49 @@ enum PasskeyCredential: Sendable {
     }
 }
 
-/// The delegate of one controller request. It calls `finish` one time.
+/// The delegate of one controller request.
 @MainActor
 private final class RequestDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    let request = PasskeyRequest<PasskeyCredential>()
     private let anchor: ASPresentationAnchor
-    private var finish: ((Result<PasskeyCredential, PasskeyError>) -> Void)?
+    private let immediateOnly: Bool
+    private var controller: ASAuthorizationController?
 
-    init(anchor: ASPresentationAnchor, finish: @escaping (Result<PasskeyCredential, PasskeyError>) -> Void) {
-        self.anchor = anchor
-        self.finish = finish
+    init(anchor: ASPresentationAnchor, immediateOnly: Bool) { (self.anchor, self.immediateOnly) = (anchor, immediateOnly) }
+
+    func perform(_ authorization: ASAuthorizationRequest) async -> Result<PasskeyCredential, PasskeyError> {
+        let controller = ASAuthorizationController(authorizationRequests: [authorization])
+        self.controller = controller
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        defer { self.controller = nil }
+        return await request.outcome {
+            if immediateOnly {
+                controller.performRequests(options: .preferImmediatelyAvailableCredentials)
+            } else {
+                controller.performRequests()
+            }
+        }
+    }
+
+    /// Closes the sheet. A request that ended stays as it is.
+    func cancel() {
+        request.cancel { controller?.cancel() }
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
         guard let credential = PasskeyCredential(authorization.credential) else {
-            complete(.failure(.failed("The system gave an unknown credential.")))
-            return
+            return request.end(.failure(.failed("The system gave an unknown credential.")))
         }
-        complete(.success(credential))
+        request.end(.success(credential))
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
-        complete(.failure(ASPasskeyAuthorizer.map(error)))
+        request.end(.failure(PasskeyError(error, immediateOnly: immediateOnly)))
     }
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
         anchor
-    }
-
-    private func complete(_ result: Result<PasskeyCredential, PasskeyError>) {
-        let finish = finish
-        self.finish = nil
-        finish?(result)
     }
 }
 #endif

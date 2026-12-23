@@ -5,7 +5,7 @@ import SwiftUI
 struct AccountSecurityView: View {
     @Environment(LeveretPhoneModel.self) private var model
     @State private var exportURL: URL?
-    @State private var isExporting = false
+    @State private var page = UUID()
     @State private var showsDeletion = false
     @State private var confirmsCancel = false
     /// `true` after the runner cancelled the deletion on this screen.
@@ -27,11 +27,11 @@ struct AccountSecurityView: View {
             }
 
             Section("Your data") {
-                Button(isExporting ? "Preparing export" : "Export data", systemImage: "square.and.arrow.down") {
-                    Task { await export() }
+                Button(model.isExporting ? "Preparing export" : "Export data", systemImage: "square.and.arrow.down") {
+                    Task { await export(on: page) }
                 }
                 .labelStyle(.iconWhenRoomy)
-                .disabled(isExporting)
+                .disabled(model.isExporting)
                 if let exportURL, model.exports.isPresent(exportURL) {
                     ShareLink(item: exportURL) {
                         Label("Share export file", systemImage: "square.and.arrow.up")
@@ -58,12 +58,13 @@ struct AccountSecurityView: View {
                             Button("Keep deletion", role: .cancel) {}
                         }
                 } else {
-                    if isCancelled { Label("Deletion cancelled", systemImage: "checkmark").foregroundStyle(Tokens.Colour.olive) }
+                    if isCancelled, !model.isSchedulingDeletion { Label("Deletion cancelled", systemImage: "checkmark").foregroundStyle(Tokens.Colour.olive) }
                     if isCancelled, model.watch == nil, model.watchLink.autoPairDeclined {
                         NavigationLink { WatchPairingView() } label: { Label("Pair the watch again", systemImage: "applewatch") }
                     }
-                    Button("Delete account", role: .destructive) { showsDeletion = true }
-                        .disabled(model.deletion == nil)
+                    // The request can still be on its way after the runner closed the sheet.
+                    Button(model.isSchedulingDeletion ? "Scheduling deletion" : "Delete account", role: .destructive) { showsDeletion = true }
+                        .disabled(model.deletion == nil || model.isSchedulingDeletion)
                 }
             } header: {
                 Text("Delete account")
@@ -72,6 +73,7 @@ struct AccountSecurityView: View {
         .scrollContentBackground(.hidden)
         .background(Tokens.Colour.canvas.ignoresSafeArea())
         .navigationTitle("Account & security")
+        .passkeyPage(page)
         .task { await model.loadAccount() }
         .refreshable { await model.loadAccount() }
         .sheet(isPresented: $showsDeletion) {
@@ -90,10 +92,11 @@ struct AccountSecurityView: View {
         return "\(runs.count) \(runs.count == 1 ? "run" : "runs"), \(OfflineMaps.size(bytes))"
     }
 
-    private func export() async {
-        isExporting = true
-        exportURL = await model.exportAccount()
-        isExporting = false
+    /// Exports the account data for a button on `page`. Without a new file, the last one stays.
+    private func export(on page: UUID) async -> Bool {
+        guard let url = await model.exportAccount(on: page) else { return false }
+        exportURL = url
+        return true
     }
 }
 
@@ -185,12 +188,13 @@ private struct SessionRow: View {
 }
 
 /// The consequences of a deletion: the exact counts, an export first, and the 14-day schedule.
-private struct DeleteAccountSheet: View {
-    let onExport: () async -> Void
+struct DeleteAccountSheet: View {
+    /// Exports the account data for a button on the given page. Returns `true` after a new file.
+    let onExport: (UUID) async -> Bool
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var isSending = false
+    @State private var page = UUID()
 
     var body: some View {
         NavigationStack {
@@ -218,40 +222,44 @@ private struct DeleteAccountSheet: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(counts.summary)
                     }
-                    GlassPill("Export data", systemImage: "square.and.arrow.down") {
-                        Task {
-                            await onExport()
-                            dismiss()
-                        }
+                    GlassPill(model.isExporting ? "Preparing export" : "Export data", systemImage: "square.and.arrow.down") {
+                        model.errorMessage = nil
+                        Task { if await onExport(page) { close() } }
                     }
+                    .disabled(model.isExporting)
                 }
                 .padding(PhoneLayout.gutter)
             }
             .leveretScreen()
-            .showsFormErrors()
+            .showsFormErrors(nil)
             .safeAreaInset(edge: .bottom) {
                 Button(role: .destructive) {
-                    isSending = true
                     model.errorMessage = nil
-                    Task {
-                        if await model.scheduleDeletion() { dismiss() }
-                        isSending = false
-                    }
+                    Task { if await model.scheduleDeletion(on: page) { close() } }
                 } label: {
-                    Text(isSending ? "Scheduling" : "Delete in \(AccountDeletionStatus.graceDays) days")
+                    Text(model.isSchedulingDeletion ? "Scheduling" : "Delete in \(AccountDeletionStatus.graceDays) days")
                         .scaledFont(17, weight: .semibold)
                         .foregroundStyle(Tokens.Colour.canvas)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Tokens.Colour.deepHeather)
-                .disabled(isSending)
+                .disabled(model.isSchedulingDeletion)
                 .padding(PhoneLayout.gutter)
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close() } } }
         }
+        .passkeyPage(page)
         .presentationDetents([.large])
+    }
+
+    /// Closes the sheet and first ends its actions, because the closing animation takes time. The end of an action does not
+    /// close a sheet that the runner opened later.
+    private func close() {
+        guard model.passkeyCheck.isOpen(page) else { return }
+        model.passkeyCheck.pageClosed(page)
+        dismiss()
     }
 
     /// The sessions that end at the start of the deletion, and that a cancel does not bring back.

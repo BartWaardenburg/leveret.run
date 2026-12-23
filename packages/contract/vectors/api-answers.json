@@ -39,6 +39,22 @@
       "expiresAt": 1797843600000
     }
   ],
+  "auth.checkStatus": [
+    {
+      "needed": true
+    }
+  ],
+  "auth.checkOptions": [
+    {
+      "challengeId": "challenge-id",
+      "options": {}
+    }
+  ],
+  "auth.checkVerify": [
+    {
+      "ok": true
+    }
+  ],
   "auth.logout": [
     {
       "ok": true

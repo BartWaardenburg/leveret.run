@@ -117,6 +117,10 @@ const seedUser = (
         sql: "INSERT INTO rate_limits (bucket_key, window_start, count) VALUES (?, 1, 1)",
         params: [`watch-claim:user:${userId}`],
       },
+      {
+        sql: "INSERT INTO rate_limits (bucket_key, window_start, count) VALUES (?, 1, 1)",
+        params: [`passkey-check:user:${userId}`],
+      },
     ]);
     const tokens = makeMcpTokenService(sql);
     const created = yield* tokens.create(userId, "Desk", ["read_runs"]);
@@ -151,8 +155,8 @@ const rowCounts = (
       counts[table] = row?.["n"];
     }
     const [limits] = yield* sql.query(
-      "SELECT COUNT(*) AS n FROM rate_limits WHERE bucket_key = ?",
-      [`watch-claim:user:${userId}`],
+      "SELECT COUNT(*) AS n FROM rate_limits WHERE bucket_key LIKE ?",
+      [`%:user:${userId}`],
     );
     counts["rate_limits"] = limits?.["n"];
     return counts;

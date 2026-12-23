@@ -232,6 +232,10 @@ final class LeveretPhoneModel {
     private(set) var exportArchives: ExportArchives?
     private var downloads: [DownloadItem: DownloadState] = [:]
     @ObservationIgnored private var downloadTasks: [DownloadItem: Task<Void, Never>] = [:]
+    /// `true` while the export of the account data runs, also during its passkey check.
+    private(set) var isExporting = false
+    /// `true` while the schedule of a deletion runs, also during its passkey check.
+    private(set) var isSchedulingDeletion = false
     /// The deletion state of the account, after `loadAccount()`.
     private(set) var deletion: AccountDeletionStatus?
     /// The fitted critical power that the runner declined with Keep, or `nil`.
@@ -329,6 +333,8 @@ final class LeveretPhoneModel {
     /// Increments when the day of ``today`` can be another one, so the screens read it again.
     private var dayMark = 0
     private let passkeys: any PasskeyAuthorizer
+    /// The passkey check before a sensitive action of the account.
+    let passkeyCheck: PasskeyCheck
     private let transport: PhoneTransport
     @ObservationIgnored private let credentials: PhoneCredentials
     @ObservationIgnored private let defaults: UserDefaults
@@ -367,7 +373,9 @@ final class LeveretPhoneModel {
         self.defaults = defaults
         mapNetwork = network ?? MapNetwork()
         self.exports = exports ?? ExportFiles()
-        self.passkeys = passkeys ?? Self.systemPasskeys()
+        let authorizer = passkeys ?? Self.systemPasskeys()
+        self.passkeys = authorizer
+        passkeyCheck = PasskeyCheck(passkeys: authorizer)
         mapNetwork.onChange = { [weak self] in self?.networkChanged() }
     }
 
@@ -547,8 +555,7 @@ final class LeveretPhoneModel {
 
     /// Signs in with a passkey of the relying party.
     ///
-    /// With `immediateOnly`, the system shows no sheet when this iPhone has no passkey. A failure in under
-    /// half a second then means that no sheet showed, and the outcome is `noLocalPasskey`.
+    /// With `immediateOnly`, the system shows no sheet when this iPhone has no passkey, and the outcome is `noLocalPasskey`.
     func signInWithPasskey(immediateOnly: Bool) async -> PasskeySignInOutcome {
         guard let server = credentials.defaultServerURL else { return .unavailable("This build has no server address.") }
         let attempt = authAttempts.begin(sessionEpoch: sessionEpoch)
@@ -563,19 +570,20 @@ final class LeveretPhoneModel {
             return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
         }
         guard isCurrent(attempt) else { return .cancelled }
-        let clock = ContinuousClock()
-        let started = clock.now
         let assertion: PasskeyAssertion
         do {
             assertion = try await passkeys.assert(
-                challenge: options.challenge, relyingParty: options.relyingParty, immediateOnly: immediateOnly
+                challenge: options.challenge, relyingParty: options.relyingParty, allowedCredentials: options.allowedCredentials,
+                userVerification: options.userVerification, immediateOnly: immediateOnly
             )
         } catch {
             guard isCurrent(attempt) else { return .cancelled }
-            if case .notAvailable = error { return .unavailable("Passkeys are not available in this build.") }
-            if immediateOnly, clock.now - started < .milliseconds(500) { return .noLocalPasskey }
-            if case let .failed(text) = error { return .failed(text) }
-            return .cancelled
+            switch error {
+            case .notAvailable: return .unavailable(PasskeyCheckProblem.notInThisBuild)
+            case .notOnThisDevice: return .noLocalPasskey
+            case .cancelled: return .cancelled
+            case let .failed(text): return .failed(text)
+            }
         }
         guard isCurrent(attempt) else { return .cancelled }
         let body = PasskeyWire.loginBody(
@@ -615,8 +623,8 @@ final class LeveretPhoneModel {
         } catch {
             guard isCurrent(attempt) else { return .cancelled }
             switch error {
-            case .notAvailable: return .unavailable("Passkeys are not available in this build.")
-            case .cancelled: return .cancelled
+            case .notAvailable: return .unavailable(PasskeyCheckProblem.notInThisBuild)
+            case .cancelled, .notOnThisDevice: return .cancelled
             case let .failed(text): return .failed(text)
             }
         }
@@ -1444,12 +1452,34 @@ final class LeveretPhoneModel {
         return true
     }
 
-    /// Writes the export archive to a temporary file and returns its URL, or `nil` after a failure.
-    func exportAccount() async -> URL? {
+    /// Runs a sensitive action of the account in the present session, with the passkey check that the server can ask for.
+    ///
+    /// `page` is the page of the button. The action ends when the runner leaves that page during the check.
+    private func confirmed<Value: Sendable>(
+        on page: UUID?, _ api: PhoneAPI, _ action: () async throws(PhoneAPIError) -> Value
+    ) async throws(PhoneAPIError) -> Value {
+        guard let token = session?.token else { throw .unauthorized }
         let epoch = sessionEpoch
+        do {
+            return try await passkeyCheck.run(on: page, in: .init(service: authService(api.baseURL), token: token), action)
+        } catch {
+            if error == .unauthorized, epoch == sessionEpoch { signInRequired = true }
+            throw error
+        }
+    }
+
+    /// Writes the export archive to a temporary file and returns its URL, or `nil` after a failure. A second tap on a
+    /// running export does nothing.
+    func exportAccount(on page: UUID? = nil) async -> URL? {
+        guard !isExporting else { return nil }
+        let epoch = sessionEpoch
+        isExporting = true
+        defer { if epoch == sessionEpoch { isExporting = false } }
         let data: Data
         if let api {
-            do { data = try await api.exportAccount() } catch {
+            do {
+                data = try await confirmed(on: page, api) { () async throws(PhoneAPIError) in try await api.exportAccount() }
+            } catch {
                 fail(error, epoch: epoch)
                 return nil
             }
@@ -1483,12 +1513,18 @@ final class LeveretPhoneModel {
     }
 
     /// Downloads a file for the share sheet. A second tap on a running download does nothing.
-    func startDownload(_ item: DownloadItem) {
+    ///
+    /// `page` is the page of the button, for the passkey check that an archive can need.
+    func startDownload(_ item: DownloadItem, on page: UUID? = nil) {
         guard let api, downloadTasks[item] == nil else { return }
         let transfer = FileTransfer()
         downloads[item] = .running(received: 0, expected: item.expectedBytes)
         downloadTasks[item] = Task { [exports] in
-            let result = await Self.download(item, with: transfer, api: api, exports: exports) { [weak self] in
+            let result = await Self.download(exports: exports) { part async throws(PhoneAPIError) in
+                try await self.confirmed(on: page, api) { () async throws(PhoneAPIError) in
+                    try await api.download(item, with: transfer, to: part)
+                }
+            } onProgress: { [weak self] in
                 self?.downloads[item] = .running(
                     received: transfer.receivedBytes, expected: item.expectedBytes ?? transfer.expectedBytes
                 )
@@ -1500,6 +1536,8 @@ final class LeveretPhoneModel {
             case let .success(url):
                 downloads[item] = .ready(url)
                 log(.edited, "Downloaded \(url.lastPathComponent)")
+            case .failure(.passkeyCheck(.dismissed)):
+                downloads[item] = nil
             case let .failure(error):
                 downloads[item] = .failed(error.message)
                 log(.failed, error.message)
@@ -1523,14 +1561,16 @@ final class LeveretPhoneModel {
     /// The time between two progress values.
     private static let progressInterval: Duration = .milliseconds(200)
 
-    /// Downloads one file. Returns `nil` after a cancel, and then leaves no file.
+    /// Downloads one file with `request`, which fills the file and gives its name. Returns `nil` after a cancel, and then
+    /// leaves no file.
     private static func download(
-        _ item: DownloadItem, with transfer: FileTransfer, api: PhoneAPI, exports: ExportFiles, onProgress: @escaping @MainActor () -> Void
+        exports: ExportFiles, request: @escaping @MainActor (URL) async throws(PhoneAPIError) -> String,
+        onProgress: @escaping @MainActor () -> Void
     ) async -> Result<URL, PhoneAPIError>? {
         guard let part = try? exports.reserve() else { return .failure(.rejected("File not written")) }
         // The end of this function and a cancel both stop the progress, so it also ends when no request starts.
         async let _: Void = showProgress(onProgress)
-        let result = await attempt { () async throws(PhoneAPIError) in try await api.download(item, with: transfer, to: part) }
+        let result = await attempt { () async throws(PhoneAPIError) in try await request(part) }
         guard !Task.isCancelled else {
             exports.discard(part)
             return nil
@@ -1554,13 +1594,20 @@ final class LeveretPhoneModel {
         }
     }
 
-    /// Schedules the deletion of the account in 14 days.
+    /// Schedules the deletion of the account in 14 days. A second tap on a running request does nothing.
     @discardableResult
-    func scheduleDeletion() async -> Bool {
+    func scheduleDeletion(on page: UUID? = nil) async -> Bool {
+        guard !isSchedulingDeletion else { return false }
         let epoch = sessionEpoch
+        isSchedulingDeletion = true
+        defer { if epoch == sessionEpoch { isSchedulingDeletion = false } }
         if let api {
             let status: AccountDeletionStatus
-            do { status = try await api.scheduleDeletion() } catch { return fail(error, epoch: epoch) }
+            do {
+                status = try await confirmed(on: page, api) { () async throws(PhoneAPIError) in try await Self.requestDeletion(api) }
+            } catch {
+                return fail(error, epoch: epoch)
+            }
             guard epoch == sessionEpoch else { return false }
             deletion = status
         } else {
@@ -1573,6 +1620,20 @@ final class LeveretPhoneModel {
         bridges?.withdrawWatchHandoff()
         log(.edited, "Account deletion scheduled")
         return true
+    }
+
+    static let deletionNotConfirmed = "No answer from the server. Refresh to see if the deletion is scheduled."
+
+    /// Sends the schedule of the deletion. Without an answer, the state on the server tells if the deletion is scheduled.
+    private static func requestDeletion(_ api: PhoneAPI) async throws(PhoneAPIError) -> AccountDeletionStatus {
+        do {
+            return try await api.scheduleDeletion()
+        } catch {
+            guard error.isUncertain else { throw error }
+            guard let status = try? await api.deletionStatus() else { throw .unavailable(deletionNotConfirmed) }
+            guard status.scheduledFor != nil else { throw error }
+            return status
+        }
     }
 
     /// Cancels a scheduled deletion.
@@ -2364,7 +2425,7 @@ final class LeveretPhoneModel {
                 switch error {
                 case .conflict: return .conflict
                 case .notFound, .rejected, .refused: return .refused(error.message)
-                case .unauthorized, .rateLimited, .unavailable, .cancelled: return .unavailable
+                case .unauthorized, .rateLimited, .unavailable, .cancelled, .passkeyCheck: return .unavailable
                 }
             }
         }
@@ -3417,10 +3478,11 @@ final class LeveretPhoneModel {
         if api != nil, case .synced = sync { sync = .synced(now()) }
     }
 
-    /// Shows the error of a request. A request of an earlier session and a request that the phone stopped show nothing.
+    /// Shows the error of a request. A request of an earlier session, a request that the phone stopped and a passkey check
+    /// that the runner closed show nothing.
     @discardableResult
     private func fail(_ error: PhoneAPIError, epoch: Int) -> Bool {
-        guard epoch == sessionEpoch, error != .cancelled else { return false }
+        guard epoch == sessionEpoch, error != .cancelled, error != .passkeyCheck(.dismissed) else { return false }
         errorMessage = error.message
         log(.failed, error.message)
         return false
@@ -3430,6 +3492,9 @@ final class LeveretPhoneModel {
     /// cache of the account, so the record of one account never acts on another.
     private func beginSession(api: PhoneAPI?, session: StoredSession?, mode: Mode) {
         sessionEpoch += 1
+        passkeyCheck.sessionChanged()
+        isExporting = false
+        isSchedulingDeletion = false
         refreshedAt = nil
         resetOfflinePacks()
         watchState = .empty

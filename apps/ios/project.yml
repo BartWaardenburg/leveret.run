@@ -19,7 +19,8 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: complete
-    # The API address, for example the web origin with the `/api` path. Set it per build.
+    # The address of the API itself, for example `http://localhost:1337`. Set it per build. The `/api` path of the web
+    # does not work: it removes the session token from the sign-in answer, and the phone needs that token.
     LEVERET_API_BASE_URL: ""
 
 packages:

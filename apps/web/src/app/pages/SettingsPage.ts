@@ -28,6 +28,7 @@ import {
   userQueryArgs,
 } from "../leveret.ts";
 import { Writer } from "../pageUser.ts";
+import { closedPasskeyCheck, PasskeyCheck } from "../passkeyCheck.ts";
 import { NO_ANSWER, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
 import { saveSettings, SettingsChange } from "../settingsWrite.ts";
@@ -426,6 +427,8 @@ export const SettingsPage = Html.component({
         return $.evolve({ failure: reason, saving, pending: saving === 0 ? {} : $.model.pending });
       },
     },
+    subscriptions: ({ model, props }) =>
+      props.shown && model.tab === "account" ? [] : [closedPasskeyCheck],
     head: () => [Head.title("Settings")],
     view: (h, model) => {
       const report = shownValue(h.queries.fitness);
@@ -503,5 +506,7 @@ export const SettingsPage = Html.component({
     },
   })
   .pipe(
-    Component.provide(Layer.mergeAll(GetSettings.layer, GetFitness.layer, UpdateSettings.layer)),
+    Component.provide(
+      Layer.mergeAll(GetSettings.layer, GetFitness.layer, UpdateSettings.layer, PasskeyCheck.layer),
+    ),
   );

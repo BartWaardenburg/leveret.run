@@ -1,6 +1,6 @@
 # Account export
 
-A runner can take all data out of Leveret. Three endpoints do this. Each one needs a full session: a watch session gets 403, and an MCP token gets 401.
+A runner can take all data out of Leveret. Three endpoints do this. Each one needs a full session: a watch session gets 403, and an MCP token gets 401. The JSON document and each archive also need a passkey check of the last 10 minutes ([0009](decisions/0009-auth.md)). The API answers `PasskeyCheckRequired` (403) without one. The list of the archives needs no check.
 
 | Endpoint | Answer |
 |---|---|

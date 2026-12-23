@@ -274,6 +274,8 @@ const testSession = (userId: string, scope: "full" | "watch"): TestSession => ({
   tokenHash: "hash-1",
   scope,
   expiresAt: 1_900_000_000_000,
+  // The passkey check is never too old, on each clock that a test uses.
+  passkeyCheckedAt: Number.MAX_SAFE_INTEGER,
 });
 
 /** The sessions of the bearer tokens in route tests. */
@@ -314,6 +316,8 @@ export const makeSqliteBackend = (
           Effect.fromOption(Rec.get(TOKENS, token)),
           () => new Unauthorized({ message: "Invalid session." }),
         ),
+      beginCheck: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      completeCheck: () => Effect.fail(new InternalError({ message: "not implemented" })),
       logoutSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
       createWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
       claimWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),

@@ -11,6 +11,7 @@ import {
   ForbiddenError,
   InternalError,
   NotFoundError,
+  PasskeyCheckRequired,
   Unauthorized,
 } from "@leveret/contract/Errors";
 import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
@@ -73,6 +74,7 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { decodeBase64Bytes, randomToken, sha256HexString } from "../auth/crypto.ts";
 import type { PasskeyAuthService } from "../auth/service.ts";
+import { isPasskeyCheckValid } from "../auth/sessionLife.ts";
 import { toExportDocument } from "../account/exportDocument.ts";
 import {
   listArchives,
@@ -412,6 +414,20 @@ const requireFullSession = Effect.filterOrFail(
       message: "Watch-scoped credentials cannot access this endpoint.",
     }),
 );
+
+/** The full session, when its last passkey check is recent enough for a sensitive action. */
+const requirePasskeyCheck = Effect.gen(function* () {
+  const session = yield* requireFullSession;
+  if (!isPasskeyCheckValid(session.passkeyCheckedAt, yield* Clock.currentTimeMillis)) {
+    return yield* new PasskeyCheckRequired({
+      message: "This action needs a new passkey check.",
+    });
+  }
+  return session;
+});
+
+/** The time that a client keeps to start an action after it read the state of the passkey check. */
+const CHECK_MARGIN_MS = 60 * 1000;
 
 /** The keys of a run detail that a run without a plan or without an earlier prediction leaves out. */
 const contextKeys = ({
@@ -883,6 +899,21 @@ export const makeApiRoutes = (
           deviceId: session.deviceId,
           expiresAt: session.expiresAt,
         })),
+      )
+      .handle("checkStatus", () =>
+        Effect.gen(function* () {
+          const { passkeyCheckedAt } = yield* requireFullSession;
+          const nowMs = yield* Clock.currentTimeMillis;
+          return { needed: !isPasskeyCheckValid(passkeyCheckedAt, nowMs + CHECK_MARGIN_MS) };
+        }),
+      )
+      .handle("checkOptions", () => Effect.flatMap(requireFullSession, backend.auth.beginCheck))
+      .handle("checkVerify", ({ payload }) =>
+        Effect.gen(function* () {
+          const { userId, tokenHash } = yield* requireFullSession;
+          yield* backend.auth.completeCheck({ userId, tokenHash, ...payload });
+          return { ok: true as const };
+        }),
       )
       .handle("logout", () =>
         Effect.gen(function* () {
@@ -1794,7 +1825,7 @@ export const makeApiRoutes = (
       )
       .handle("exportData", () =>
         Effect.gen(function* () {
-          const session = yield* requireFullSession;
+          const session = yield* requirePasskeyCheck;
           const source = yield* backend.getExportSource(session.userId);
           const files = yield* resolveRunFiles(backend, session.userId, source.objects);
           return toExportDocument(
@@ -1814,7 +1845,7 @@ export const makeApiRoutes = (
       )
       .handle("exportFiles", ({ query }) =>
         Effect.gen(function* () {
-          const session = yield* requireFullSession;
+          const session = yield* requirePasskeyCheck;
           const archive = yield* openArchive(backend, session.userId, query.archive);
           return HttpServerResponse.stream(
             Stream.tapError(archive.stream, (error) =>
@@ -1851,7 +1882,7 @@ export const makeApiRoutes = (
       )
       .handle("scheduleDeletion", () =>
         Effect.gen(function* () {
-          const session = yield* requireFullSession;
+          const session = yield* requirePasskeyCheck;
           const nowMs = yield* Clock.currentTimeMillis;
           const scheduledForMs = nowMs + DELETION_GRACE_PERIOD_MS;
           yield* enqueueAccountDeletion(backend.accountsSql, session.userId, scheduledForMs, nowMs);
@@ -1904,6 +1935,7 @@ export const makeApiRoutes = (
           if (label === "") {
             return yield* new BadRequestError({ message: "The token label cannot be empty." });
           }
+          yield* requirePasskeyCheck;
           const created = yield* backend.mcpTokens.create(
             session.userId,
             label,
@@ -1980,6 +2012,9 @@ const unauthenticatedBackend: ApiBackend = {
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),
     verifySessionToken: () =>
       Effect.fail(new Unauthorized({ message: "Missing or invalid session." })),
+    beginCheck: () => Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    completeCheck: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
     logoutSession: () =>
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),
     createWatchCode: () =>

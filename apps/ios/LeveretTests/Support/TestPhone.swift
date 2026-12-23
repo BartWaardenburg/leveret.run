@@ -35,6 +35,59 @@ final class MemoryKeychain: SessionKeychain {
     }
 }
 
+/// The passkeys of a test phone. A sheet closes when its task ends.
+@MainActor
+final class TestPasskeys: PasskeyAuthorizer {
+    struct Request: Equatable {
+        let challenge: Data
+        let relyingParty: String
+        let allowedCredentials: [Data]
+        let userVerification: String?
+        let immediateOnly: Bool
+    }
+
+    static let assertion = PasskeyAssertion(
+        credentialId: Data([1]), clientDataJSON: Data(), authenticatorData: Data(), signature: Data(), userId: nil
+    )
+
+    /// The answers of the next sheets. After the last one, each sheet gives the passkey.
+    var answers: [Result<PasskeyAssertion, PasskeyError>] = []
+    /// `true` while each sheet stays open until ``close()``.
+    var staysOpen = false
+    /// `true` while a cancelled sheet stays on the screen, as the system does during its animation.
+    var closesSlowly = false
+    private(set) var requests: [Request] = []
+    /// The number of open sheets. The system shows one.
+    private(set) var openSheets = 0
+
+    func assert(
+        challenge: Data, relyingParty: String, allowedCredentials: [Data], userVerification: String?, immediateOnly: Bool
+    ) async throws(PasskeyError) -> PasskeyAssertion {
+        requests.append(Request(
+            challenge: challenge, relyingParty: relyingParty, allowedCredentials: allowedCredentials, userVerification: userVerification,
+            immediateOnly: immediateOnly
+        ))
+        #expect(openSheets == 0)
+        openSheets += 1
+        defer { openSheets -= 1 }
+        while staysOpen, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
+        // A cancelled task does not sleep, so another task waits for the end of the animation.
+        while closesSlowly, Task.isCancelled { await Task { try? await Task.sleep(for: .milliseconds(2)) }.value }
+        if Task.isCancelled { throw .cancelled }
+        return try answers.isEmpty ? Self.assertion : answers.removeFirst().get()
+    }
+
+    func register(challenge: Data, relyingParty: String, userName: String, userId: Data) async throws(PasskeyError) -> PasskeyRegistration {
+        throw .notAvailable("No registration in the tests")
+    }
+
+    /// The requests of passkey checks. Only their options name the passkeys of the account.
+    var checks: [Request] { requests.filter { !$0.allowedCredentials.isEmpty } }
+
+    /// Ends the open sheet with its answer.
+    func close() { staysOpen = false }
+}
+
 /// The time of a test phone: the clock that the runner can set, and the seconds since the start of the device.
 final class TestClock: Sendable {
     private let state = Mutex((now: Sample.now, uptime: 90_000.0))
@@ -65,6 +118,7 @@ final class TestPhone {
     let network = MapNetwork(followsPath: false)
     let snapshots: SharedSnapshotStore
     let clock = TestClock()
+    let passkeys = TestPasskeys()
     private let keychain: MemoryKeychain
     private let defaults: UserDefaults
     private let defaultsName: String
@@ -86,13 +140,13 @@ final class TestPhone {
         if session != nil { defaults.set(server.baseURL.absoluteString, forKey: "leveret.serverURL") }
         snapshots = SharedSnapshotStore(directory: folder.appendingPathComponent("group", isDirectory: true))
         surfaces = PhoneSystemSurfaces(publisher: SharedSnapshotPublisher(store: snapshots))
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock, passkeys: passkeys)
         connectSurfaces()
     }
 
     /// Ends the process of the app and starts it again. The disk, the Keychain and the defaults stay.
     func relaunch() async {
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock, passkeys: passkeys)
         connectSurfaces()
         await model.start()
     }
@@ -125,13 +179,12 @@ final class TestPhone {
 
     private static func model(
         _ server: FakeServer, folder: URL, keychain: MemoryKeychain, defaults: UserDefaults, network: MapNetwork,
-        clock: TestClock
+        clock: TestClock, passkeys: TestPasskeys
     ) -> LeveretPhoneModel {
-        let passkey = PasskeyAssertion(credentialId: Data([1]), clientDataJSON: Data(), authenticatorData: Data(), signature: Data(), userId: nil)
         return LeveretPhoneModel(
             cacheDirectory: folder.appendingPathComponent("cache", isDirectory: true),
             now: { clock.now },
-            passkeys: FakePasskeyAuthorizer(assertion: .success(passkey)),
+            passkeys: passkeys,
             transport: PhoneTransport(session: FakeServer.session(), authSender: server),
             credentials: PhoneCredentials(defaults: defaults, keychain: keychain, defaultServerURL: server.baseURL),
             defaults: defaults,

@@ -52,6 +52,8 @@ export const SignInPage = Html.component({
   props: Schema.Struct({ checking: Schema.Boolean }),
   model: SignInModel,
   message: SignInMessage,
+  // After Back or Forward, no command waits for the passkey any more.
+  restore: (model) => (model._tag === "Working" ? SignInModel.Idle() : model),
   queries: { session: { query: GetSession, args: () => ({}) } },
 })
   .make({

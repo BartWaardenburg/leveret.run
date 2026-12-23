@@ -91,6 +91,18 @@ public struct PasskeyService: Sendable {
         try decode(await send("POST", "/auth/passkey/login/verify", body: body))
     }
 
+    /// `POST /auth/passkey/check/options` in the session of `token`. Returns `{ challengeId, options }` as sent.
+    public func checkOptions(token: String) async throws(PasskeyServiceError) -> Data {
+        try await send("POST", "/auth/passkey/check/options", body: Data("{}".utf8), token: token)
+    }
+
+    /// `POST /auth/passkey/check/verify` in the session of `token`, with the body of `PasskeyWire.loginBody`.
+    ///
+    /// A refused passkey is `rejected`. `unauthorized` tells that the session ended.
+    public func checkVerify(body: Data, token: String) async throws(PasskeyServiceError) {
+        _ = try await send("POST", "/auth/passkey/check/verify", body: body, token: token)
+    }
+
     /// `POST /auth/passkey/register/options`. Returns `{ challengeId, options }` as sent.
     public func registerOptions(deviceLabel: String?) async throws(PasskeyServiceError) -> Data {
         try await send("POST", "/auth/passkey/register/options", body: Self.labelBody(deviceLabel))

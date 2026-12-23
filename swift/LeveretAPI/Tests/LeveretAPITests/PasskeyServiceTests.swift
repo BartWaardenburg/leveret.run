@@ -87,3 +87,22 @@ private let base = URL(string: "https://leveret.run/api/")
     let body = try #require(sender.requests.first?.httpBody)
     #expect(String(decoding: body, as: UTF8.self) == "{}")
 }
+
+@Test func thePasskeyCheckSendsTheBearerToken() async throws {
+    let options = "{\"challengeId\":\"c1\",\"options\":{\"challenge\":\"AQID\",\"rpId\":\"leveret.run\"}}"
+    let sender = FakeSender(routes: ["/api/auth/passkey/check/options": (200, options), "/api/auth/passkey/check/verify": (200, "{\"ok\":true}")])
+    let service = PasskeyService(baseURL: try #require(base), sender: sender)
+    let data = try await service.checkOptions(token: "tok")
+    #expect(String(decoding: data, as: UTF8.self) == options)
+    try await service.checkVerify(body: Data("{\"challengeId\":\"c1\"}".utf8), token: "tok")
+    #expect(sender.requests.map(\.httpMethod) == ["POST", "POST"])
+    #expect(sender.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer tok" })
+    #expect(sender.requests.last?.httpBody == Data("{\"challengeId\":\"c1\"}".utf8))
+}
+
+@Test(arguments: [(400, PasskeyServiceError.rejected("The passkey was not accepted.")), (401, .unauthorized), (429, .rateLimited)])
+func aPasskeyCheckTellsWhyItFailed(status: Int, expected: PasskeyServiceError) async throws {
+    let sender = FakeSender(routes: ["/api/auth/passkey/check/verify": (status, "{\"message\":\"The passkey was not accepted.\"}")])
+    let service = PasskeyService(baseURL: try #require(base), sender: sender)
+    await #expect(throws: expected) { try await service.checkVerify(body: Data("{}".utf8), token: "tok") }
+}

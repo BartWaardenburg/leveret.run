@@ -55,9 +55,10 @@ const PasskeyRow = Schema.Struct({
   transports: Schema.String,
   device_label: Schema.String,
   created_at: Schema.Finite,
+  user_verified: Schema.Literals([0, 1]),
 });
 
-interface StoredPasskey {
+export interface StoredPasskey {
   readonly id: string;
   readonly userId: string;
   readonly publicKey: string;
@@ -65,6 +66,8 @@ interface StoredPasskey {
   readonly transports: ReadonlyArray<string>;
   readonly deviceLabel: string;
   readonly createdAt: number;
+  /** The passkey verified its user at least one time. */
+  readonly hasVerifiedUser: boolean;
 }
 
 const SessionRow = Schema.Struct({
@@ -74,6 +77,7 @@ const SessionRow = Schema.Struct({
   scope: SessionScope,
   created_at: Schema.Finite,
   expires_at: Schema.Finite,
+  passkey_checked_at: Schema.NullOr(Schema.Finite),
   deletion_queued: Schema.Literals([0, 1]),
 });
 
@@ -84,6 +88,8 @@ interface StoredSession {
   readonly scope: SessionScope;
   readonly createdAt: number;
   readonly expiresAt: number;
+  /** The time of the last passkey check, or `null` without one. */
+  readonly passkeyCheckedAt: number | null;
   /** The account waits for its deletion, so the end of the session stays. */
   readonly deletionQueued: boolean;
 }
@@ -120,37 +126,45 @@ const decodeOne = <S extends Schema.Top>(
     ),
   );
 
+/** The ceremony of a challenge. A challenge of one kind never passes as another. */
+type ChallengeKind = "register" | "login" | "check";
+
 export const insertChallenge = (
   sql: AccountsSql,
   input: {
     readonly id: string;
     readonly challenge: string;
-    readonly kind: "register" | "login";
+    readonly kind: ChallengeKind;
     readonly userId: string | null;
+    /** The session that asked for the challenge of a `check`. Another kind has none. */
+    readonly tokenHash?: string;
     readonly expiresAt: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
   sql.execute(
-    "INSERT INTO webauthn_challenges (id, challenge, kind, user_id, expires_at) VALUES (?, ?, ?, ?, ?)",
-    [input.id, input.challenge, input.kind, input.userId, input.expiresAt],
+    `INSERT INTO webauthn_challenges (id, challenge, kind, user_id, token_hash, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [input.id, input.challenge, input.kind, input.userId, input.tokenHash ?? null, input.expiresAt],
   );
 
 /**
  * Atomically deletes and returns a valid challenge once using `DELETE ... RETURNING`.
- * Returns `null` if the challenge is missing, has the wrong kind, or is expired.
+ * Returns `null` if the challenge is missing, has the wrong kind, belongs to
+ * another session, or is expired.
  */
 export const consumeChallenge = (
   sql: AccountsSql,
   id: string,
-  kind: "register" | "login",
+  kind: ChallengeKind,
   nowMs: number,
+  tokenHash: string | null = null,
 ): Effect.Effect<ConsumedChallenge | null, AccountsStoreError> =>
   Effect.gen(function* () {
     const rows = yield* sql.query(
       `DELETE FROM webauthn_challenges
-       WHERE id = ? AND kind = ? AND expires_at > ?
+       WHERE id = ? AND kind = ? AND expires_at > ? AND token_hash IS ?
        RETURNING challenge, user_id`,
-      [id, kind, nowMs],
+      [id, kind, nowMs, tokenHash],
     );
     const first = Arr.head(rows);
     if (Option.isNone(first)) {
@@ -173,6 +187,7 @@ export const completeRegistrationBatch = (
     readonly publicKey: string;
     readonly counter: number;
     readonly transports: ReadonlyArray<string>;
+    readonly userVerified: boolean;
     readonly tokenHash: string;
     readonly expiresAt: number;
     readonly securityEventId: string;
@@ -201,8 +216,8 @@ export const completeRegistrationBatch = (
         params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
       },
       {
-        sql: `INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        sql: `INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at, user_verified)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
           input.passkeyId,
           input.userId,
@@ -211,12 +226,20 @@ export const completeRegistrationBatch = (
           transportsJson,
           input.deviceLabel,
           input.nowMs,
+          input.userVerified ? 1 : 0,
         ],
       },
       {
-        sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at)
-              VALUES (?, ?, ?, 'full', ?, ?, NULL)`,
-        params: [input.tokenHash, input.userId, input.deviceId, input.nowMs, input.expiresAt],
+        sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at, passkey_checked_at)
+              VALUES (?, ?, ?, 'full', ?, ?, NULL, ?)`,
+        params: [
+          input.tokenHash,
+          input.userId,
+          input.deviceId,
+          input.nowMs,
+          input.expiresAt,
+          input.nowMs,
+        ],
       },
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
@@ -232,37 +255,54 @@ export const completeRegistrationBatch = (
     ]);
   });
 
+/** One accepted use of a passkey. */
+interface PasskeyUse {
+  readonly passkeyId: string;
+  readonly newCounter: number;
+  readonly userVerified: boolean;
+}
+
+/** Stores a use of a passkey. The counter never goes down, and a verified user never goes back to 0. */
+const storePasskeyUse = (use: PasskeyUse): AccountsStatement => ({
+  sql: "UPDATE passkeys SET counter = max(counter, ?), user_verified = max(user_verified, ?) WHERE id = ?",
+  params: [use.newCounter, use.userVerified ? 1 : 0, use.passkeyId],
+});
+
 /**
- * Atomically advances the passkey counter (monotonically), records the device,
+ * Atomically stores the use of the passkey, records the device,
  * creates the session, and logs the login security event in one D1 `batch()`.
  */
 export const completeLoginBatch = (
   sql: AccountsSql,
-  input: {
-    readonly passkeyId: string;
-    readonly newCounter: number;
+  input: PasskeyUse & {
     readonly userId: string;
     readonly deviceId: string;
     readonly deviceLabel: string;
     readonly tokenHash: string;
     readonly expiresAt: number;
+    /** The time of the sign-in when it counts as a passkey check, or `null`. */
+    readonly passkeyCheckedAt: number | null;
     readonly securityEventId: string;
     readonly nowMs: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
   sql.batch([
-    {
-      sql: "UPDATE passkeys SET counter = ? WHERE id = ? AND counter < ?",
-      params: [input.newCounter, input.passkeyId, input.newCounter],
-    },
+    storePasskeyUse(input),
     {
       sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
       params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
     },
     {
-      sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at)
-            VALUES (?, ?, ?, 'full', ?, ?, NULL)`,
-      params: [input.tokenHash, input.userId, input.deviceId, input.nowMs, input.expiresAt],
+      sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at, passkey_checked_at)
+            VALUES (?, ?, ?, 'full', ?, ?, NULL, ?)`,
+      params: [
+        input.tokenHash,
+        input.userId,
+        input.deviceId,
+        input.nowMs,
+        input.expiresAt,
+        input.passkeyCheckedAt,
+      ],
     },
     {
       sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
@@ -277,13 +317,76 @@ export const completeLoginBatch = (
     },
   ]);
 
+/** The condition of a session that a passkey check can still renew. It takes the token hash and the time. */
+const CHECKABLE_SESSION = `token_hash = ? AND scope = 'full' AND revoked_at IS NULL AND expires_at > ?`;
+
+/**
+ * Atomically stores the use of the passkey, logs the check, and stores its time
+ * in the session. A session that ended before the write gets no check and no
+ * event. A late write never moves the time back.
+ */
+export const completeCheckBatch = (
+  sql: AccountsSql,
+  input: PasskeyUse & {
+    readonly deviceLabel: string;
+    readonly tokenHash: string;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<void, AccountsStoreError> =>
+  sql.batch([
+    storePasskeyUse(input),
+    {
+      sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+            SELECT ?, user_id, 'passkey_check', ?, ? FROM sessions WHERE ${CHECKABLE_SESSION}`,
+      params: [input.securityEventId, input.nowMs, input.deviceLabel, input.tokenHash, input.nowMs],
+    },
+    {
+      sql: `UPDATE sessions SET passkey_checked_at = max(coalesce(passkey_checked_at, 0), ?)
+            WHERE ${CHECKABLE_SESSION}`,
+      params: [input.nowMs, input.tokenHash, input.nowMs],
+    },
+  ]);
+
+const PasskeyDescriptorRow = Schema.Struct({
+  id: Schema.String,
+  transports: Schema.String,
+  user_verified: Schema.Literals([0, 1]),
+});
+
+/** The passkeys of a user, as the options of a passkey check need them. */
+export const listPasskeyDescriptors = (
+  sql: AccountsSql,
+  userId: string,
+): Effect.Effect<
+  ReadonlyArray<Pick<StoredPasskey, "id" | "transports" | "hasVerifiedUser">>,
+  AccountsStoreError
+> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.query(
+      "SELECT id, transports, user_verified FROM passkeys WHERE user_id = ? ORDER BY created_at",
+      [userId],
+    );
+    return yield* Effect.forEach(rows, (raw) =>
+      Effect.gen(function* () {
+        const row = yield* decodeOne(PasskeyDescriptorRow, "listPasskeyDescriptors", raw);
+        const transports = yield* decodeOne(
+          StringArrayJson,
+          "listPasskeyDescriptors.transports",
+          row.transports,
+        );
+        return { id: row.id, transports, hasVerifiedUser: row.user_verified === 1 };
+      }),
+    );
+  });
+
 export const findPasskeyById = (
   sql: AccountsSql,
   passkeyId: string,
 ): Effect.Effect<StoredPasskey | null, AccountsStoreError> =>
   Effect.gen(function* () {
     const rows = yield* sql.query(
-      "SELECT id, user_id, public_key, counter, transports, device_label, created_at FROM passkeys WHERE id = ?",
+      "SELECT id, user_id, public_key, counter, transports, device_label, created_at, user_verified FROM passkeys WHERE id = ?",
       [passkeyId],
     );
     const first = Arr.head(rows);
@@ -304,6 +407,7 @@ export const findPasskeyById = (
       transports,
       deviceLabel: decoded.device_label,
       createdAt: decoded.created_at,
+      hasVerifiedUser: decoded.user_verified === 1,
     };
   });
 
@@ -319,7 +423,7 @@ export const findActiveSession = (
 ): Effect.Effect<StoredSession | null, AccountsStoreError> =>
   Effect.gen(function* () {
     const rows = yield* sql.query(
-      `SELECT token_hash, user_id, device_id, scope, created_at, expires_at,
+      `SELECT token_hash, user_id, device_id, scope, created_at, expires_at, passkey_checked_at,
          EXISTS (
            SELECT 1 FROM account_deletion_queue q WHERE q.user_id = sessions.user_id
          ) AS deletion_queued
@@ -343,6 +447,7 @@ export const findActiveSession = (
       scope: decoded.scope,
       createdAt: decoded.created_at,
       expiresAt: decoded.expires_at,
+      passkeyCheckedAt: decoded.passkey_checked_at,
       deletionQueued: decoded.deletion_queued === 1,
     };
   });
@@ -399,6 +504,9 @@ export const pruneExpiredWatchLinkCodes = (
   nowMs: number,
 ): Effect.Effect<void, AccountsStoreError> =>
   sql.execute("DELETE FROM watch_link_codes WHERE expires_at <= ?", [nowMs]);
+
+/** The rate limit bucket of the passkey checks of a user. The purge of the account deletes it. */
+export const passkeyCheckBucket = (userId: string): string => `passkey-check:user:${userId}`;
 
 const RateLimitCountRow = Schema.Struct({
   count: Schema.Int,

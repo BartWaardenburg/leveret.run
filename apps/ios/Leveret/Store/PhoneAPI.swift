@@ -18,6 +18,8 @@ enum PhoneAPIError: Error, Equatable, Sendable {
     case rateLimited
     /// The server or the network failed. A retry can help.
     case unavailable(String)
+    /// The action needs a passkey check of the session, or that check did not pass. The server did not do the action.
+    case passkeyCheck(PasskeyCheckProblem)
     /// The phone stopped the request, so it says nothing about the server or the network.
     case cancelled
 
@@ -25,7 +27,7 @@ enum PhoneAPIError: Error, Equatable, Sendable {
     var isUncertain: Bool {
         switch self {
         case .unavailable, .cancelled: true
-        case .unauthorized, .notFound, .rejected, .refused, .conflict, .rateLimited: false
+        case .unauthorized, .notFound, .rejected, .refused, .conflict, .rateLimited, .passkeyCheck: false
         }
     }
 
@@ -44,6 +46,7 @@ enum PhoneAPIError: Error, Equatable, Sendable {
         case .conflict: "Changed on another device"
         case .rateLimited: "Too many requests"
         case let .unavailable(text): text
+        case let .passkeyCheck(problem): problem.message
         case .cancelled: "Stopped"
         }
     }
@@ -391,7 +394,7 @@ struct PhoneAPI: Sendable {
         urlRequest.setValue("*/*", forHTTPHeaderField: "Accept")
         let answer: FileTransfer.Answer
         do { answer = try await transfer.run(urlRequest, session: session, to: part) } catch { throw PhoneAPIError(withoutAnswer: error) }
-        try Self.check(answer.status, body: Data())
+        try Self.check(answer.status, body: answer.errorBody)
         switch item {
         case .recording:
             return Self.filename(answer.filename) ?? "recording"
@@ -474,6 +477,12 @@ struct PhoneAPI: Sendable {
     private struct StretchesBody: Decodable { var stretches: [StretchRecord]; var unreadableIds, incompleteIds: [String]? }
     private struct SettingsBody: Decodable { var settings: SettingsRecord }
     private struct ErrorBody: Decodable { var message: String?; var reason: String? }
+    private struct ErrorTag: Decodable {
+        /// The `_tag` of `PasskeyCheckRequired` in `packages/contract/src/Errors.ts`.
+        static let passkeyCheckRequired = "@leveret/contract/PasskeyCheckRequired"
+
+        var _tag: String
+    }
     private struct NoBody: Encodable {}
 
     private func request<Response: Decodable>(_ method: String, _ path: String) async throws(PhoneAPIError) -> Response {
@@ -528,6 +537,8 @@ struct PhoneAPI: Sendable {
             let body = try? JSONDecoder().decode(ErrorBody.self, from: body)
             if let refusal = body?.reason.flatMap(PlanRefusal.init(rawValue:)) { throw .refused(refusal) }
             throw .rejected(body?.message ?? "Request refused")
+        case 403 where (try? JSONDecoder().decode(ErrorTag.self, from: body))?._tag == ErrorTag.passkeyCheckRequired:
+            throw .passkeyCheck(.required)
         case 401, 403: throw .unauthorized
         case 404: throw .notFound
         case 409: throw .conflict

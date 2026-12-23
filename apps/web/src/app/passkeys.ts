@@ -17,6 +17,12 @@ export class PasskeyFailed extends Schema.TaggedError<PasskeyFailed>()(
   { message: Schema.String },
 ) {}
 
+/** The runner closed the passkey dialog, or it timed out. The browser does not tell the two apart. */
+export class PasskeyDismissed extends Schema.TaggedError<PasskeyDismissed>()(
+  "@leveret/web/PasskeyDismissed",
+  { message: Schema.String },
+) {}
+
 const UserVerification = Schema.Literals(["discouraged", "preferred", "required"]);
 
 const Descriptor = Schema.Struct({ id: Schema.String, type: Schema.Literal("public-key") });
@@ -211,24 +217,31 @@ const browserCredentials: Effect.Effect<CredentialsContainer, PasskeyFailed> = E
     : Effect.succeed(navigator.credentials),
 );
 
-const ceremonyFailed = (cause: unknown): PasskeyFailed =>
-  new PasskeyFailed({
-    message:
-      cause instanceof DOMException && cause.name === "NotAllowedError"
-        ? "The passkey request was cancelled or timed out."
-        : "The passkey request failed.",
-  });
+/**
+ * The text of a request without an answer. The browser gives the same error
+ * after a cancel, after a timeout and on a device without the passkey.
+ */
+export const NO_PASSKEY = "No passkey was confirmed.";
 
-/** The passkey ceremonies: each takes the API options and gives the credential JSON. */
+const ceremonyFailed = (cause: unknown): PasskeyFailed | PasskeyDismissed =>
+  cause instanceof DOMException && cause.name === "NotAllowedError"
+    ? new PasskeyDismissed({ message: NO_PASSKEY })
+    : new PasskeyFailed({ message: "The passkey request failed." });
+
+/**
+ * The passkey ceremonies: each takes the API options and gives the credential
+ * JSON. An interruption closes the dialog. The browser allows one request at a
+ * time, so an open one makes the next one fail.
+ */
 export class Passkeys extends Context.Service<
   Passkeys,
   {
     readonly register: (
       options: Readonly<Record<string, unknown>>,
-    ) => Effect.Effect<Record<string, unknown>, PasskeyFailed>;
+    ) => Effect.Effect<Record<string, unknown>, PasskeyFailed | PasskeyDismissed>;
     readonly authenticate: (
       options: Readonly<Record<string, unknown>>,
-    ) => Effect.Effect<Record<string, unknown>, PasskeyFailed>;
+    ) => Effect.Effect<Record<string, unknown>, PasskeyFailed | PasskeyDismissed>;
   }
 >()("@leveret/web/Passkeys") {
   /** The ceremonies of the browser, through `navigator.credentials`. */
@@ -238,7 +251,7 @@ export class Passkeys extends Context.Service<
         const credentials = yield* browserCredentials;
         const publicKey = yield* creationOptions(json);
         const credential = yield* Effect.tryPromise({
-          try: () => credentials.create({ publicKey }),
+          try: (signal) => credentials.create({ publicKey, signal }),
           catch: ceremonyFailed,
         });
         if (
@@ -254,7 +267,7 @@ export class Passkeys extends Context.Service<
         const credentials = yield* browserCredentials;
         const publicKey = yield* requestOptions(json);
         const credential = yield* Effect.tryPromise({
-          try: () => credentials.get({ publicKey }),
+          try: (signal) => credentials.get({ publicKey, signal }),
           catch: ceremonyFailed,
         });
         if (

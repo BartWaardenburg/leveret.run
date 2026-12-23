@@ -42,6 +42,8 @@ struct FakeAccount {
     var candidates: [WorkoutCandidate] = []
     /// The active sessions of the account.
     var sessions: [AccountSession] = []
+    /// The time of the scheduled deletion.
+    var deletionDate: String?
 
     /// The difference between the scheduled runs and the runs of the rules. A generation touches only its own runs without a lock.
     var planChange: (added: [ScheduledRun], changed: [(before: ScheduledRun, after: ScheduledRun)], removed: [ScheduledRun]) {
@@ -116,6 +118,8 @@ final class FakeServer: HTTPSending {
     /// A failure that the server gives in place of its answer.
     enum Failure {
         case status(Int)
+        /// An error with a body.
+        case answer(Int, String)
         /// The server stores the write, and the phone gets no answer.
         case answerLost
     }
@@ -134,6 +138,14 @@ final class FakeServer: HTTPSending {
     var headers: [String: [String: String]] = [:]
     /// The keys whose answer waits after its first half, until ``release(_:)``.
     var splits: Set<String> = []
+    /// The keys of ``splits`` whose connection breaks after the first half.
+    var breaks: Set<String> = []
+    /// `true` when the sensitive actions need a passkey check of the session. An older server needs none.
+    var needsPasskeyChecks = false
+    /// The session tokens with a passkey check.
+    private(set) var checkedTokens: Set<String> = []
+    /// The options of a passkey check, without the challenge identifier.
+    var checkOptions = #"{"challenge":"AAAA","rpId":"leveret.run","userVerification":"required","allowCredentials":[{"id":"AQ","type":"public-key"}]}"#
     /// The changes of another client after the next answer for a key.
     var changesAfter: [String: @MainActor () -> Void] = [:]
     private(set) var requests: [FakeRequest] = []
@@ -198,16 +210,32 @@ final class FakeServer: HTTPSending {
         if isOffline { throw URLError(.notConnectedToInternet) }
         let failure = failures.first { Self.matches($0.key, request.key) }?.value
         if case let .status(status) = failure { return (Data("{}".utf8), status) }
+        if case let .answer(status, body) = failure { return (Data(body.utf8), status) }
+        if needsPasskeyChecks, Self.sensitiveKeys.contains(request.key), let token = request.token, tokens[token] != nil, !checkedTokens.contains(token) {
+            return try await delivered((Data(Self.checkRequired.utf8), 403), request)
+        }
         let stored = storedAnswers.first { Self.matches($0.key, request.key) }?.value
         let answer = try stored.map { ($0, 200) } ?? respond(to: request)
         changesAfter.removeValue(forKey: request.key)?()
+        let delivered = try await delivered(answer, request)
+        if case .answerLost = failure { throw URLError(.networkConnectionLost) }
+        return delivered
+    }
+
+    /// The answer after the hold of its key.
+    private func delivered(_ answer: (Data, Int), _ request: FakeRequest) async throws -> (Data, Int) {
         if let key = holds.first(where: { Self.matches($0, request.key) }) {
             holds.remove(key)
             await withCheckedContinuation { waiting[key] = $0 }
         }
-        if case .answerLost = failure { throw URLError(.networkConnectionLost) }
         return answer
     }
+
+    private static let noCounts = AccountDeletionCounts(runs: 0, routes: 0, stretches: 0, shoes: 0, sessions: 1)
+
+    /// The error body of an action that needs a passkey check.
+    static let checkRequired = #"{"_tag":"@leveret/contract/PasskeyCheckRequired","message":"This action needs a new passkey check."}"#
+    private static let sensitiveKeys: Set<String> = ["GET /account/export", "GET /account/export/files", "POST /account/deletion"]
 
     private func respond(to request: FakeRequest) throws -> (Data, Int) {
         switch request.key {
@@ -232,6 +260,10 @@ final class FakeServer: HTTPSending {
     private func respond(to request: FakeRequest, user: String, account: inout FakeAccount) throws -> (Data, Int) {
         let id = String(request.path.split(separator: "/").dropFirst().first ?? "")
         switch request.key {
+        case "POST /auth/passkey/check/options": return (Data(#"{"challengeId":"check-1","options":\#(checkOptions)}"#.utf8), 200)
+        case "POST /auth/passkey/check/verify":
+            if let token = request.token { checkedTokens.insert(token) }
+            return (Data(#"{"ok":true}"#.utf8), 200)
         case "GET /auth/session": return try json(SessionInfo(userId: user, deviceId: "phone", expiresAt: 1_900_000_000_000))
         case "GET /runs": return try list("runs", account.runs.map(account.served), account, incompleteIds: account.incompleteIds)
         case "GET /runs/next":
@@ -344,6 +376,10 @@ final class FakeServer: HTTPSending {
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
         case "GET /account/sessions": return try json(AccountSessionsDocument(sessions: account.sessions))
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
+        case "GET /account/deletion": return try json(AccountDeletionStatus(scheduledFor: account.deletionDate, counts: Self.noCounts))
+        case "POST /account/deletion":
+            account.deletionDate = "2027-01-05T09:00:00.000Z"
+            return try json(AccountDeletionStatus(scheduledFor: account.deletionDate, counts: Self.noCounts))
         case "GET /account/export/archives": return try json(ExportArchives(archives: account.archives))
         case "GET /map/manifest":
             return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: "tiles-1"))
@@ -690,6 +726,7 @@ private final class FakeServerProtocol: URLProtocol {
                 if await server.splits.contains(received.key) {
                     loader.load(data.prefix(data.count / 2))
                     await server.pause(received.key)
+                    if await server.breaks.contains(received.key) { throw URLError(.networkConnectionLost) }
                     loader.load(data.suffix(from: data.count / 2))
                 } else {
                     loader.load(data)
