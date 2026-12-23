@@ -103,8 +103,8 @@ const settingsRules = `
 
 .rr-set-zones { display: flex; flex-direction: column; gap: 14px; margin: 18px 0 0; }
 .rr-set-zone-table { width: 100%; border-collapse: collapse; font-variant-numeric: var(--font-numeric); }
-.rr-set-zone-table thead th { padding: 0 10px 8px 0; color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; }
-.rr-set-zone-table :is(td, tbody th) { padding: 8px 10px 8px 0; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; vertical-align: middle; }
+.rr-set-zone-table :where(thead) th { padding: 0 10px 8px 0; color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; }
+.rr-set-zone-table td, .rr-set-zone-table :where(tbody) th { padding: 8px 10px 8px 0; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; vertical-align: middle; }
 .rr-set-zone-table th:first-child, .rr-set-zone-table td:first-child { width: 50px; }
 .rr-set-zone-table th:nth-child(3), .rr-set-zone-table td:nth-child(3) { width: 132px; }
 .rr-set-zone-table .rr-set-num { width: 56px; }

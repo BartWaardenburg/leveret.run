@@ -1,6 +1,7 @@
 import { describe, expect, it, layer } from "@effect/vitest";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -164,6 +165,47 @@ layer(appTest("/fitness", api.layer), { buildPerTest: true })("the fitness page"
           bar.attrs?.["data-test"] === "true" ? palette.ink : "#8E8578",
           bar.attrs?.["data-test"] === "true" ? palette.ink : palette.line,
         ]);
+      }
+    }),
+  );
+});
+
+const yearApi = apiRoutes({
+  ...signedInRoutes,
+  "/fitness": {
+    status: 200,
+    body: {
+      version: 1,
+      latestCpWatts: 288,
+      series: Arr.makeBy(365, (index) => ({
+        date: DateTime.formatIsoDateUtc(
+          DateTime.makeUnsafe(1_760_000_000_000 + index * 86_400_000),
+        ),
+        load: 40 + (index % 60),
+        fitness: 40,
+        fatigue: 50,
+        form: -10,
+      })),
+      cpHistory: [],
+    },
+  },
+});
+
+layer(appTest("/fitness", yearApi.layer), { buildPerTest: true })("a year of load", (it) => {
+  it.effect("keeps an edge of one screen pixel on each bar at each width", () =>
+    Effect.gen(function* () {
+      const play = yield* open;
+      yield* play.click(button("1 year"));
+      const bars = play.root.all(
+        Locator.inside(Locator.attr("data-series", "load"), Locator.tag("rect")),
+      );
+      expect(bars).toHaveLength(365);
+      for (const { attrs } of bars) {
+        expect([attrs?.["stroke-width"], attrs?.["vector-effect"]]).toStrictEqual([
+          "1",
+          "non-scaling-stroke",
+        ]);
+        expect(Number(attrs?.["width"])).toBeGreaterThan(0);
       }
     }),
   );

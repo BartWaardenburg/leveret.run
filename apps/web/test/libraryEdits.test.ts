@@ -393,9 +393,12 @@ describe("the edit of a drawn route", () => {
         yield* play.click(button("Remove waypoint 3"));
         yield* passWait;
         yield* play.type(routeName, "Mine");
+        expect(play.root.head().title).toBe("Leveret: Edit route");
         server.routes = [sampleRoute];
         yield* play.click(button("Save route"));
         yield* play.expect(alert).toHaveText("Deleted elsewhere");
+        yield* play.expect(HtmlLocator.role("heading", { name: "New route", level: 1 })).toExist();
+        expect(play.root.head().title).toBe("Leveret: New route");
         yield* play.expect(button("Save as new route")).toBeFocused();
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;

@@ -71,6 +71,31 @@ describe("the focus (WCAG 2.2 AA, 2.4.7 and 2.4.11)", () => {
   });
 });
 
+describe("the focus of the run chart, which sits in a scroll box (WCAG 2.2 AA, 2.4.7)", () => {
+  const selector = ".rr-chart-scroll:focus-visible, .rr-chart-select:focus-visible";
+
+  it("is an outline inside the edge, because the scroll box cuts off the outside", () => {
+    expect(rulesOf(selector)).toContain("outline-offset: -2px;");
+  });
+
+  it("stays inside the edge in forced colours", () => {
+    const forced = /@media \(forced-colors: active\) \{([\s\S]*?)\n\}/u.exec(reedRhythmStyle)?.[1];
+    expect(forced).toContain(`${selector} { outline-offset: -2px !important; }`);
+  });
+});
+
+describe("the row heads of a table", () => {
+  it("take their weight from the row, and leave the weight and the height of a cell alone", () => {
+    for (const table of [".rr-table", ".rr-prep-step-table", ".rr-prep-attempt-table"]) {
+      // `:is(td, tbody th)` gives a cell the weight of two elements, which beats the rule of a class or of a later row.
+      expect(reedRhythmStyle).not.toContain(`${table} :is(td, tbody th)`);
+      expect(rulesOf(`${table} td, ${table} :where(tbody) th`), table).toContain("height: ");
+      expect(rulesOf(`${table} td, ${table} :where(tbody) th`), table).not.toContain("font-weight");
+      expect(rulesOf(`${table} :where(tbody th)`), table).toContain("font-weight: inherit");
+    }
+  });
+});
+
 const STRETCH_LIST_PADDING = 12;
 
 it("fits the values of a stretch in a page of 320 px (WCAG 2.2 AA, 1.4.10)", () => {
@@ -129,6 +154,55 @@ layer(TestHost.layer(), { buildPerTest: true })("the charts", (it) => {
           "aria-valuetext",
           "0:02, Rep 1, Power no data, Heart rate 122 bpm, Pace 4:58 /km",
         );
+    }),
+  );
+
+  it.effect("move over one range with the keys of a slider", () =>
+    Effect.gen(function* () {
+      // The samples stop at 599 s, and the workout ends at 600 s.
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Workout",
+        lanes: [{ kind: "power", values: Arr.makeBy(600, () => 200) }],
+        durationSeconds: 600,
+      });
+      const slider = HtmlLocator.role("slider");
+      const now = () => Number(play.root.get(slider).attrs?.["aria-valuenow"]);
+      const press = (name: string) =>
+        Effect.map(play.fire(slider, "keydown", key(name)), () => now());
+      yield* play.expect(slider).toHaveAttribute("aria-valuemax", "600");
+      for (const name of ["ArrowLeft", "ArrowDown", "PageDown"]) {
+        yield* press("Escape");
+        expect(yield* press(name), `${name} at the start`).toBe(0);
+      }
+      yield* press("Escape");
+      const step = yield* press("ArrowRight");
+      expect(step).toBeGreaterThan(0);
+      expect(yield* press("ArrowUp")).toBeGreaterThan(step);
+      expect(yield* press("ArrowDown")).toBe(step);
+      expect(yield* press("ArrowLeft")).toBe(0);
+      const page = yield* press("PageUp");
+      expect(page).toBeGreaterThan(2 * step);
+      expect(yield* press("PageDown")).toBe(0);
+      expect(yield* press("End")).toBe(600);
+      yield* play.expect(slider).toHaveAttribute("aria-valuetext", "10:00, Power 200 W");
+      for (const name of ["ArrowRight", "ArrowUp", "PageUp"]) {
+        expect(yield* press(name), `${name} at the end`).toBe(600);
+      }
+      expect(yield* press("Home")).toBe(0);
+    }),
+  );
+
+  it.effect("tell no value for a time after the last sample", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Workout",
+        lanes: [{ kind: "power", values: Arr.makeBy(300, () => 200) }],
+        durationSeconds: 600,
+      });
+      const slider = HtmlLocator.role("slider");
+      yield* play.fire(slider, "keydown", key("End"));
+      yield* play.expect(slider).toHaveAttribute("aria-valuenow", "600");
+      yield* play.expect(slider).toHaveAttribute("aria-valuetext", "10:00, Power no data");
     }),
   );
 

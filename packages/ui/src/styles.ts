@@ -171,8 +171,10 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-alert { color: var(--color-deep-heather); font-weight: 500; }
 .rr-status { color: var(--color-deep-olive); font-weight: 500; }
 
-.rr-table thead th { padding: 0 10px 8px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
-.rr-table :is(td, tbody th) { height: 44px; text-align: left; font-weight: inherit; padding: 6px 10px; border-bottom: 1px solid var(--color-hairline); vertical-align: middle; font-size: 13px; line-height: 16px; white-space: nowrap; }
+.rr-table :where(thead) th { padding: 0 10px 8px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
+/* The :where() selector adds no specificity, so a class or a later row rule still sets the weight and the height of a cell. */
+.rr-table :where(tbody th) { text-align: left; font-weight: inherit; }
+.rr-table td, .rr-table :where(tbody) th { height: 44px; padding: 6px 10px; border-bottom: 1px solid var(--color-hairline); vertical-align: middle; font-size: 13px; line-height: 16px; white-space: nowrap; }
 .rr-table th:first-child, .rr-table td:first-child { padding-left: 0; }
 .rr-table th:last-child, .rr-table td:last-child { padding-right: 0; }
 .rr-table tbody tr:last-child > * { border-bottom: 0; }
@@ -319,6 +321,8 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .rr-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .rr-chart-scroll { overflow-x: auto; padding-bottom: 2px; }
+/* The scroll box and its fade cut off each outline outside their edge. */
+.rr-chart-scroll:focus-visible, .rr-chart-select:focus-visible { outline-offset: -2px; }
 /* A right-to-left scroll box starts at its right end, so a chart of past days opens at its newest day. */
 [data-open="newest"] { direction: rtl; }
 [data-open="newest"] > * { direction: ltr; }
@@ -729,6 +733,7 @@ textarea.rr-input { padding: 8px 12px; }
 /* Forced colours remove each shadow and each background, so a field and a switch need another edge and focus. */
 @media (forced-colors: active) {
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px !important; }
+  .rr-chart-scroll:focus-visible, .rr-chart-select:focus-visible { outline-offset: -2px !important; }
   .rr-input, .rr-select, .rr-search, .rr-code-input, .rr-prep-field, .rr-set-well, .rr-set-zone-input, .rr-onb-code-panel { border: 1px solid; }
   .rr-toggle input, .rr-set-switch { forced-color-adjust: none; }
 }

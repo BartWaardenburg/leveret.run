@@ -173,9 +173,10 @@ export const reviewStyle = `
 
 .rr-rv-steps { overflow: clip; }
 .rr-rv-table { width: 100%; border-collapse: collapse; }
-.rr-rv-table thead th { height: 34px; padding: 0 10px; border-bottom: 0; color: var(--color-label); ${MICRO} }
+.rr-rv-table :where(thead) th { height: 34px; padding: 0 10px; border-bottom: 0; color: var(--color-label); ${MICRO} }
 .rr-rv-table th[data-align="center"] { text-align: center; }
-.rr-rv-table :is(td, tbody th, tfoot th) { height: 30px; text-align: left; padding: 0 10px; border-top: 1px solid var(--color-hairline); border-bottom: 0; font-size: 12px; font-variant-numeric: var(--font-numeric); }
+.rr-rv-table :where(tbody, tfoot) th { text-align: left; }
+.rr-rv-table td, .rr-rv-table :where(tbody, tfoot) th { height: 30px; padding: 0 10px; border-top: 1px solid var(--color-hairline); border-bottom: 0; font-size: 12px; font-variant-numeric: var(--font-numeric); }
 .rr-rv-table th:first-child, .rr-rv-table td:first-child { padding-left: 30px; }
 .rr-rv-table th:last-child, .rr-rv-table td:last-child { padding-right: 18px; }
 .rr-rv-table tbody tr:hover { background: #F7F5F0; }

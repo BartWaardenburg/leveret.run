@@ -32,7 +32,7 @@ const FORM_UNIT = 1.6;
 /** The share of a day slot that a bar fills. */
 const BAR_SHARE = 0.69;
 
-/** The widest edge of a load bar. The pale fill alone has too little contrast. */
+/** The edge of a load bar, in screen pixels at each width. The pale fill alone has too little contrast. */
 const BAR_EDGE = 1;
 
 /** The faint ink of the grid lines and of the week lines. */
@@ -102,7 +102,6 @@ export const loadChart = <M>(
   const slot = plot / Math.max(1, days.length);
   const x = (index: number): number => round(CHART.left + slot * (index + 0.5));
   const barWidth = round(slot * BAR_SHARE);
-  const barEdge = round(Math.min(BAR_EDGE, barWidth / 4));
   const top = Math.max(
     1,
     ...Arr.flatMap(days, (day) =>
@@ -249,14 +248,15 @@ export const loadChart = <M>(
           day.load > 0
             ? [
                 h.rect.key(day.date).attrs({
-                  x: String(round(x(index) - barWidth / 2 + barEdge / 2)),
-                  y: String(round(y(day.load) + barEdge / 2)),
-                  width: String(round(barWidth - barEdge)),
-                  height: String(round(Math.max(0, CHART.loadBase - y(day.load) - barEdge / 2))),
+                  x: String(round(x(index) - barWidth / 2 + BAR_EDGE / 2)),
+                  y: String(round(y(day.load) + BAR_EDGE / 2)),
+                  width: String(round(barWidth - BAR_EDGE)),
+                  height: String(round(Math.max(0, CHART.loadBase - y(day.load) - BAR_EDGE / 2))),
                   rx: String(Math.min(2, barWidth / 2)),
                   fill: tests.has(day.date) ? palette.ink : palette.line,
                   stroke: tests.has(day.date) ? palette.ink : CONTROL_EDGE,
-                  "stroke-width": String(barEdge),
+                  "stroke-width": String(BAR_EDGE),
+                  "vector-effect": "non-scaling-stroke",
                   "data-test": tests.has(day.date) ? "true" : undefined,
                 }),
               ]

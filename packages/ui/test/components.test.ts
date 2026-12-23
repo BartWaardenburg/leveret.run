@@ -577,7 +577,6 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       const chart = HtmlLocator.role("slider");
       // Without Shift the keys only move the crosshair.
       yield* play.fire(chart, "keydown", key("ArrowRight", false));
-      yield* play.fire(chart, "keydown", key("ArrowRight", false));
       expect(play.root.emitted).toStrictEqual([]);
       // Shift with a move key holds the crosshair slot as one end and moves the other end.
       yield* play.fire(chart, "keydown", key("ArrowRight", true));
@@ -706,7 +705,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
     }),
   );
 
-  it.effect("TimeSeriesChartView prevents default scrolling on Home, End, and Arrow keys", () =>
+  it.effect("TimeSeriesChartView prevents default scrolling on each key that moves it", () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(TimeSeriesChartView, {
         title: "Power",
@@ -723,7 +722,16 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         repeat: false,
         editable: false,
       });
-      for (const name of ["Home", "End", "ArrowLeft", "ArrowRight"]) {
+      for (const name of [
+        "Home",
+        "End",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "PageUp",
+        "PageDown",
+      ]) {
         scene.fire(HtmlLocator.role("slider"), "keydown", key(name));
         expect(scene.defaultPrevented).toBe(true);
       }
@@ -850,9 +858,14 @@ describe("the time range of a chart drag", () => {
 });
 
 describe("the slot after a key on the chart", () => {
-  it("moves one slot with the arrows, jumps with Home and End, and clears with Escape", () => {
-    expect(slotAfterKey(null, "ArrowRight", 5)).toBe(0);
-    expect(slotAfterKey(null, "ArrowLeft", 5)).toBe(4);
+  it("moves as a slider that starts at the first slot, and clears with Escape", () => {
+    expect(slotAfterKey(null, "ArrowRight", 5)).toBe(1);
+    expect(slotAfterKey(null, "ArrowLeft", 5)).toBe(0);
+    expect(slotAfterKey(2, "ArrowUp", 5)).toBe(3);
+    expect(slotAfterKey(2, "ArrowDown", 5)).toBe(1);
+    expect(slotAfterKey(50, "PageUp", 100)).toBe(60);
+    expect(slotAfterKey(50, "PageDown", 100)).toBe(40);
+    expect(slotAfterKey(95, "PageUp", 100)).toBe(99);
     expect(slotAfterKey(4, "ArrowRight", 5)).toBe(4);
     expect(slotAfterKey(0, "ArrowLeft", 5)).toBe(0);
     expect(slotAfterKey(2, "Home", 5)).toBe(0);

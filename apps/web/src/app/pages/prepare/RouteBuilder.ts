@@ -32,7 +32,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router } from "effect/ui";
+import { Command, Component, Head, Router } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { DownloadGpx } from "../../gpx.ts";
@@ -190,7 +190,7 @@ const isUnsaved = ({ base, builder: { draft }, name, save }: BuilderModel): bool
     : !Equal.equals(draft, base.draft) || name !== base.name;
 };
 
-/** The name of the page: a new route, or an edit of a saved route. */
+/** The heading and the title of the page: a new route, or an edit of a saved route. */
 const builderTitle = (base: BuilderModel["base"]): string =>
   base === null ? "New route" : "Edit route";
 
@@ -957,6 +957,7 @@ export const RouteBuilder = Html.component({
 })
   .make({
     init: ($) => $.set(openedModel($.props.saved)),
+    head: ({ model }) => [Head.title(builderTitle(model.base))],
     update: {
       LostMap: ($) => $.evolve({ mapFailed: true, camera: null }),
       ClickedMap: ($, { lat, lon, view }) => {

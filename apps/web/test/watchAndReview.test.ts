@@ -223,11 +223,12 @@ describe("the review of a workout run", () => {
         }),
       );
 
-      it.effect("selects a range on the chart, with no sliders and no list of earlier runs", () =>
+      it.effect("selects a range on the chart, the only slider, with no list of earlier runs", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           // The Paper review has no start and end sliders under the chart and no earlier runs card.
           yield* play.expect(Locator.attr("type", "range")).toBeAbsent();
+          expect(play.root.all(HtmlLocator.role("slider"))).toStrictEqual([play.root.get(chart)]);
           yield* play
             .expect(HtmlLocator.role("heading", { name: "Earlier runs of this kind" }))
             .toBeAbsent();

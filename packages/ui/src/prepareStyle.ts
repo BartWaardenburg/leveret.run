@@ -102,12 +102,13 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-steps .rr-prep-time { position: absolute; right: 0; bottom: 0; left: 0; }
 .rr-prep-step-table-wrap { position: relative; overflow-x: auto; }
 .rr-prep-step-table { min-width: 620px; font-size: 13px; }
-.rr-prep-step-table thead th { height: 28px; padding: 0 8px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
-.rr-prep-step-table thead th:nth-child(1) { width: 190px; padding-left: 36px; }
-.rr-prep-step-table thead th:nth-child(2) { width: 110px; }
-.rr-prep-step-table thead th:nth-child(3) { width: 186px; }
+.rr-prep-step-table :where(thead) th { height: 28px; padding: 0 8px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.rr-prep-step-table :where(thead) th:nth-child(1) { width: 190px; padding-left: 36px; }
+.rr-prep-step-table :where(thead) th:nth-child(2) { width: 110px; }
+.rr-prep-step-table :where(thead) th:nth-child(3) { width: 186px; }
 .rr-prep-step-table .rr-prep-watts { width: 72px; text-align: right; }
-.rr-prep-step-table :is(td, tbody th) { height: 40px; text-align: left; font-weight: inherit; padding: 4px 8px; vertical-align: middle; white-space: nowrap; }
+.rr-prep-step-table :where(tbody th) { text-align: left; font-weight: inherit; }
+.rr-prep-step-table td, .rr-prep-step-table :where(tbody) th { height: 40px; padding: 4px 8px; vertical-align: middle; white-space: nowrap; }
 .rr-prep-step-table tbody > tr:not(.rr-prep-repeat-head) > * { border-bottom: 1px solid var(--color-hairline); }
 .rr-prep-step-table tr[data-edited] > * { background: ${WORK_ROW_TINT}; }
 .rr-prep-repeat tr > :first-child { box-shadow: inset 2px 0 0 var(--color-deep-olive); }
@@ -222,9 +223,10 @@ tr[data-edited] .rr-prep-target > span { color: var(--color-muted); }
 .rr-prep-attempts-head h3 { margin: 0; }
 .rr-prep-attempts-head p { display: flex; gap: 16px; margin: 0; color: var(--color-muted); font-size: 11.5px; line-height: 14px; }
 .rr-prep-attempt-table { min-width: 720px; font-size: 13px; }
-.rr-prep-attempt-table thead th { height: 32px; padding: 0 10px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
-.rr-prep-attempt-table thead th.rr-num { text-align: right; }
-.rr-prep-attempt-table :is(td, tbody th) { height: 40px; text-align: left; font-weight: inherit; padding: 0 10px; border-bottom: 1px solid var(--color-hairline); white-space: nowrap; }
+.rr-prep-attempt-table :where(thead) th { height: 32px; padding: 0 10px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.rr-prep-attempt-table :where(thead) th.rr-num { text-align: right; }
+.rr-prep-attempt-table :where(tbody th) { text-align: left; font-weight: inherit; }
+.rr-prep-attempt-table td, .rr-prep-attempt-table :where(tbody) th { height: 40px; padding: 0 10px; border-bottom: 1px solid var(--color-hairline); white-space: nowrap; }
 .rr-prep-attempt-table .rr-num { text-align: right; font-variant-numeric: var(--font-numeric); }
 .rr-prep-attempt-table tr[data-latest] > * { background: ${LATEST_ATTEMPT}; }
 .rr-prep-attempt-table tr[data-latest] > :first-child { box-shadow: inset 2px 0 0 var(--color-deep-olive); }
