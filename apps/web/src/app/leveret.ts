@@ -31,8 +31,10 @@ import { RouterStatus } from "@leveret/contract/Routing";
 import {
   FitnessReportDocument,
   RunComparisonDocument,
+  RunDeleteEffect,
   RunDetailDocument,
   RunListDocument,
+  RunTrashDocument,
 } from "@leveret/contract/Runs";
 import { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { SettingsDocument } from "@leveret/contract/Settings";
@@ -333,6 +335,44 @@ export class GetRun extends Query.Service<GetRun>()("leveret/GetRun", {
           ),
           asUser(userId),
         );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** What a delete of a run changes in the values of the user. */
+export class GetDeleteEffect extends Query.Service<GetDeleteEffect>()("leveret/GetDeleteEffect", {
+  args: { ...UserArgs, runId: Schema.String },
+  success: RunDeleteEffect,
+  error: Schema.Union([SignedOut, ApiUnavailable, RunMissing]),
+  staleTime: "30 seconds",
+  tags: [RunsTag, StretchesTag, ScheduleTag, SettingsTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId, runId }) =>
+        client.runs.deleteEffect({ params: { runId } }).pipe(
+          Effect.mapError((error) =>
+            Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
+          ),
+          asUser(userId),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The deleted runs that a restore can bring back, the last deleted run first. */
+export class ListRunTrash extends Query.Service<ListRunTrash>()("leveret/ListRunTrash", {
+  args: UserArgs,
+  success: RunTrashDocument,
+  error: ReadError,
+  staleTime: "30 seconds",
+  tags: [RunsTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId }) => client.runs.trash().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

@@ -73,7 +73,6 @@ import {
   type UserStoreSql,
 } from "../../src/userStore/schema.ts";
 import {
-  deleteRun,
   getFitnessReport,
   getImportRunId,
   getRecordingHash,
@@ -82,6 +81,13 @@ import {
   setRunWeather,
   updateRun,
 } from "../../src/userStore/store.ts";
+import {
+  dropExpiredRuns,
+  getDeleteEffect,
+  getRunTrash,
+  restoreDeletedRun,
+  trashRun,
+} from "../../src/userStore/trash.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "../../src/userStore/workouts.ts";
 import { listZoneFillRuns } from "../../src/userStore/zoneFill.ts";
 import { unusedAccountBackendParts } from "./accounts.ts";
@@ -355,7 +361,14 @@ export const makeSqliteBackend = (
     getRun: (userId, runId) => mapStoreError(getRun(storeOf(userId), runId)),
     updateRun: (userId, runId, patch) =>
       updateRun(storeOf(userId), runId, patch).pipe(orPlanFailure),
-    deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
+    trashRun: (userId, runId, baseChangeSeq) =>
+      trashRun(storeOf(userId), runId, baseChangeSeq).pipe(orPlanFailure),
+    getDeleteEffect: (userId, runId, nowMs) =>
+      mapStoreError(getDeleteEffect(storeOf(userId), runId, nowMs)),
+    getRunTrash: (userId) => mapStoreError(getRunTrash(storeOf(userId))),
+    restoreDeletedRun: (userId, runId, baseChangeSeq) =>
+      restoreDeletedRun(storeOf(userId), runId, baseChangeSeq).pipe(orPlanFailure),
+    dropExpiredRuns: (userId, nowMs) => mapStoreError(dropExpiredRuns(storeOf(userId), nowMs)),
     getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
     getPrediction: (userId, nowMs) => mapStoreError(getPrediction(storeOf(userId), nowMs, model)),
     getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),

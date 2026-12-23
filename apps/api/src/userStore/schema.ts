@@ -19,6 +19,7 @@ import type {
   RunStepResult,
   RunSurface,
   RunWeather,
+  TrashedRun,
   UpdateRunRequest,
 } from "@leveret/contract/Runs";
 import type { ScheduledRun, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
@@ -308,8 +309,9 @@ export interface DeleteEntityResult {
   readonly changeSeq: number;
 }
 
-/** A deleted run, and the R2 objects that no run uses after the delete. */
-export interface DeletedRun extends DeleteEntityResult {
+/** The runs that a purge of the trash removed, and the files that no run uses any more. */
+export interface PurgedRuns {
+  readonly runIds: ReadonlyArray<string>;
   readonly objectKeys: ReadonlyArray<string>;
 }
 
@@ -494,6 +496,7 @@ export interface ExportSource {
   readonly runs: StoredList<StoredRun>;
   readonly workouts: StoredList<SavedWorkout>;
   readonly scheduledRuns: StoredList<StoredScheduledRun>;
+  readonly trashedRuns: StoredList<TrashedRun>;
   readonly rows: ExportRows;
   readonly objects: ReadonlyArray<StoredRunObjects>;
 }
@@ -517,7 +520,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 18;
+export const LATEST_SCHEMA_VERSION = 19;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -555,6 +558,7 @@ export const LATEST_SCHEMA_VERSION = 18;
  * Version 17 adds the lap mark to `run_step_results`. A step of an older store is a step of a plan.
  * Version 18 makes the climb of `routes` nullable. A route of an older store with a synthetic profile,
  * or with neither a profile nor a climb, has an unknown climb.
+ * Version 19 adds the trash to `deleted_runs`. A run that an older store deleted stays deleted.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -1008,6 +1012,19 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         END`,
       `ALTER TABLE routes DROP COLUMN elevation_gain_m`,
       `ALTER TABLE routes RENAME COLUMN climb_m TO elevation_gain_m`,
+    ],
+  },
+  {
+    version: 19,
+    statements: [
+      // A run in the trash has each value, except a revision without a scheduled run. A run that is gone for good has none.
+      `ALTER TABLE deleted_runs ADD COLUMN purge_after INTEGER`,
+      `ALTER TABLE deleted_runs ADD COLUMN rows_json TEXT`,
+      // The scheduled run and the duplicates as the delete left them, so a restore sees a later change.
+      `ALTER TABLE deleted_runs ADD COLUMN scheduled_revision INTEGER`,
+      `ALTER TABLE deleted_runs ADD COLUMN duplicate_ids_json TEXT`,
+      `CREATE INDEX idx_deleted_runs_purge_after ON deleted_runs (purge_after)
+        WHERE purge_after IS NOT NULL`,
     ],
   },
 ];

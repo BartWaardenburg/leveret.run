@@ -507,6 +507,14 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-run-controls { display: grid; gap: 14px; }
 .rr-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-radius: var(--radius-lg); background: rgba(201, 169, 192, 0.18); font-size: 13px; }
 .rr-confirm b { font-weight: 600; color: var(--color-deep-heather); }
+.rr-delete { display: grid; gap: 12px; justify-self: end; width: min(440px, 100%); padding: 16px 18px; }
+.rr-delete p { margin: 0; font-size: 13px; font-weight: 500; }
+.rr-delete-effect:empty { display: none; }
+.rr-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rr-undo p { margin: 0; }
+.rr-trash { width: 100%; }
+.rr-table.rr-trash tbody th { font-weight: 600; white-space: normal; overflow-wrap: break-word; }
+.rr-trash [data-narrow] { display: none; }
 .rr-textarea { min-height: 76px; resize: vertical; }
 
 .rr-range-field { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; color: var(--color-muted); }
@@ -704,6 +712,8 @@ textarea.rr-input { padding: 8px 12px; }
 @container (max-width: 57em) {${RUN_CARDS}}
 
 @media (max-width: 640px) {
+  .rr-trash [data-wide] { display: none; }
+  .rr-trash [data-narrow] { display: block; color: var(--color-muted); font-size: 12px; font-weight: 500; }
   .rr-inspector-slot { position: static; }
   .rr-selection { grid-template-columns: minmax(0, 1fr); }
   .rr-selection-cells { grid-row: auto; }

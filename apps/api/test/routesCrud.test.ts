@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
 import { makeApiRoutes } from "../src/http/routes.ts";
 import { makeMemorySql, makeSqliteBackend } from "./support/userStore.ts";
+import { endTrashTime } from "./support/trash.ts";
 import { listRoutes } from "../src/userStore/entities.ts";
 import { listStretches } from "../src/userStore/stretches.ts";
 import { getFitnessReport, migrateStore, recordRun } from "../src/userStore/store.ts";
@@ -515,10 +516,19 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
           ),
         );
         expect(delRunRes.status).toBe(200);
-        expect(deletedKeys).toEqual([
-          "u1/runs/run-high-cp/samples.bin",
-          "u1/runs/run-high-cp/original.fit",
-        ]);
+        expect(deletedKeys).toEqual([]);
+        yield* endTrashTime(sql);
+        yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/trash/runs/purge", {
+              method: "POST",
+              headers: authHeaders,
+            }),
+          ),
+        );
+        expect(new Set(deletedKeys)).toEqual(
+          new Set(["u1/runs/run-high-cp/samples.bin", "u1/runs/run-high-cp/original.fit"]),
+        );
 
         const stretchesAfter = (yield* listStretches(sql)).items;
         expect(stretchesAfter[0]?.routeId).toBeNull();

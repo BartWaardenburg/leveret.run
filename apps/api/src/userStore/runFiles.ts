@@ -2,14 +2,15 @@
  * The files of the runs in the object store, and who owns them.
  *
  * Each upload writes its own keys and records them here first as `pending`.
- * The commit of the run makes them `kept`, in the same transaction. A delete
- * of the run and a stopped upload make them `dropped`. A later upload removes
- * the files that are not `kept` and whose `delete_after` is over.
+ * The commit of the run makes them `kept`, in the same transaction. The purge
+ * of the run from the trash and a stopped upload make them `dropped`. The
+ * alarm of the store and a later upload remove the files that are not `kept`
+ * and whose `delete_after` is over.
  *
  * `delete_after` of an upload lies far after the time that an upload can
  * write, so a cleanup never meets a write. A commit after it is refused.
  *
- * Runs from before version 13 have no row here until their delete. Their
+ * Runs from before version 13 have no row here until their purge. Their
  * keys are never used again.
  */
 import * as Arr from "effect/Array";
@@ -41,7 +42,10 @@ export interface UploadFile {
 /** The time until a cleanup removes the files of an upload without a run: 1 hour. */
 const UPLOAD_KEEP_MS = 60 * 60 * 1000;
 
-/** The most files that one upload removes for earlier ones. */
+/** The wait after the object store did not remove a file: 1 hour. */
+const REMOVE_RETRY_MS = 60 * 60 * 1000;
+
+/** The most files that one cleanup removes. */
 const CLEANUP_BATCH = 20;
 
 const KeyRow = Schema.Struct({ key: Schema.String });
@@ -50,6 +54,62 @@ const placeholders = (values: ReadonlyArray<unknown>): string =>
   Arr.join(
     Arr.map(values, () => "?"),
     ", ",
+  );
+
+/** Marks the next files that nothing uses, for the caller to remove. */
+export const takeDueFiles = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<ReadonlyArray<string>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.exec(
+      `UPDATE run_files SET state = 'dropped' WHERE key IN (
+         SELECT key FROM run_files WHERE state <> 'kept' AND delete_after <= ?
+         ORDER BY delete_after ASC LIMIT ?
+       ) RETURNING key`,
+      [nowMs, CLEANUP_BATCH],
+    );
+    return yield* Effect.forEach(rows, (row) =>
+      Effect.map(decodeRow(KeyRow, "takeDueFiles", row), ({ key }) => key),
+    );
+  });
+
+/** The files that the object store removed, and the files that it kept. */
+interface RemovedFiles {
+  readonly removed: ReadonlyArray<string>;
+  readonly kept: ReadonlyArray<string>;
+}
+
+/** Removes each file from the object store. A file that fails does not stop the others. */
+export const removeFiles = <E, R>(
+  keys: ReadonlyArray<string>,
+  removeObject: (key: string) => Effect.Effect<unknown, E, R>,
+): Effect.Effect<RemovedFiles, never, R> =>
+  Effect.gen(function* () {
+    const [removed, kept] = yield* Effect.partition(keys, (key) =>
+      removeObject(key).pipe(
+        Effect.as(key),
+        Effect.mapError(() => key),
+      ),
+    );
+    if (kept.length > 0) {
+      yield* Effect.logWarning("Unused run files stay for now", { paths: kept });
+    }
+    return { removed, kept };
+  });
+
+/** Lets files that the object store did not remove wait for a later cleanup. */
+export const postponeFiles = <R>(
+  sql: UserStoreSql<R>,
+  keys: ReadonlyArray<string>,
+  nowMs: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec(
+      `UPDATE run_files SET delete_after = ?
+       WHERE state = 'dropped' AND key IN (${placeholders(keys)})`,
+      [nowMs + REMOVE_RETRY_MS, ...keys],
+    ),
   );
 
 /**
@@ -67,13 +127,7 @@ export const openUpload = <R>(
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
       const nowMs = yield* Clock.currentTimeMillis;
       yield* forgetRemovedRuns(sql, nowMs);
-      const rows = yield* sql.exec(
-        `UPDATE run_files SET state = 'dropped' WHERE key IN (
-           SELECT key FROM run_files WHERE state <> 'kept' AND delete_after <= ?
-           ORDER BY delete_after ASC LIMIT ?
-         ) RETURNING key`,
-        [nowMs, CLEANUP_BATCH],
-      );
+      const due = yield* takeDueFiles(sql, nowMs);
       for (const { bytes, key, sha256 } of files) {
         yield* sql.exec(
           `INSERT INTO run_files (key, bytes, sha256, state, delete_after)
@@ -81,9 +135,7 @@ export const openUpload = <R>(
           [key, bytes, sha256, nowMs + UPLOAD_KEEP_MS],
         );
       }
-      return yield* Effect.forEach(rows, (row) =>
-        Effect.map(decodeRow(KeyRow, "openUpload.cleanup", row), ({ key }) => key),
-      );
+      return due;
     }),
   );
 

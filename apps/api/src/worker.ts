@@ -394,11 +394,37 @@ export default class Api extends Cloudflare.Worker<Api>()(
             orInternalExcept(isPlanWriteError, "userStore.updateRun"),
             Effect.provideContext(context),
           ),
-      deleteRun: (userId, runId) =>
+      trashRun: (userId, runId, baseChangeSeq) =>
         userStores
           .getByName(userId)
-          .deleteRun(runId)
-          .pipe(orInternal("userStore.deleteRun"), Effect.provideContext(context)),
+          .trashRun(runId, baseChangeSeq)
+          .pipe(
+            orInternalExcept(isPlanWriteError, "userStore.trashRun"),
+            Effect.provideContext(context),
+          ),
+      getDeleteEffect: (userId, runId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .getDeleteEffect(runId, nowMs)
+          .pipe(orInternal("userStore.getDeleteEffect"), Effect.provideContext(context)),
+      getRunTrash: (userId) =>
+        userStores
+          .getByName(userId)
+          .getRunTrash()
+          .pipe(orInternal("userStore.getRunTrash"), Effect.provideContext(context)),
+      restoreDeletedRun: (userId, runId, baseChangeSeq) =>
+        userStores
+          .getByName(userId)
+          .restoreDeletedRun(runId, baseChangeSeq)
+          .pipe(
+            orInternalExcept(isPlanWriteError, "userStore.restoreDeletedRun"),
+            Effect.provideContext(context),
+          ),
+      dropExpiredRuns: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .dropExpiredRuns(nowMs)
+          .pipe(orInternal("userStore.dropExpiredRuns"), Effect.provideContext(context)),
       getFitnessReport: (userId) =>
         userStores
           .getByName(userId)

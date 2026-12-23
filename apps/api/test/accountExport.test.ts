@@ -578,6 +578,8 @@ const openFullAccount = Effect.gen(function* () {
     ),
   );
   yield* send("POST", "/runs/run-1/trim", { startSec: 5, endSec: 55 });
+  yield* Effect.orDie(recordRun(sql, runInput("trashed", "2026-10-01T07:00:00Z")));
+  yield* send("DELETE", "/runs/trashed", undefined);
   yield* Effect.orDie(Effect.forEach(OPTIONAL_VALUES, (statement) => sql.exec(statement)));
   return api;
 });
@@ -963,6 +965,18 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     removed_at: "removedScheduledRuns.removedAt",
     day_run_ids: null,
   },
+  deleted_runs: {
+    id: "trashedRuns.id",
+    original_sha256: null,
+    original_object_key: null,
+    sample_object_key: null,
+    deleted_at: "trashedRuns.deletedAt",
+    change_seq: "trashedRuns.changeSeq",
+    purge_after: "trashedRuns.purgeAfter",
+    rows_json: "trashedRuns.distanceM",
+    scheduled_revision: null,
+    duplicate_ids_json: null,
+  },
   shoes: {
     id: "shoes.id",
     brand: "shoes.brand",
@@ -1023,7 +1037,6 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
 /** The tables that stay out of the export. The document tells why. */
 const LEFT_OUT_TABLES = [
   "account_deletion",
-  "deleted_runs",
   "deleted_scheduled_runs",
   "fitness_daily",
   "prediction_state",

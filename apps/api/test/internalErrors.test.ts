@@ -87,6 +87,7 @@ const QUERIES: Readonly<Record<string, string>> = {
   "GET /scheduled-runs": "?from=2100-01-01&to=2100-01-07",
   "DELETE /scheduled-runs/:scheduledRunId": "?baseRevision=1",
   "DELETE /workouts/:workoutId": "?baseRevision=1",
+  "POST /trash/runs/:runId/restore": "?baseChangeSeq=1",
 };
 
 /** The endpoints that read no store, or only the session, so no outage of the test can fail them. */

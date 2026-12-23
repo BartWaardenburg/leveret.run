@@ -66,7 +66,7 @@ export const reviewStyle = `
 .rr-rv-actions .rr-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .rr-rv-actions .rr-button { min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 500; box-shadow: ${BUTTON_SHADOW}; }
 .rr-rv-actions .rr-status { margin: 0; font-size: 12px; }
-.rr-run-controls > .rr-trim-row, .rr-run-controls > .rr-confirm, .rr-run-controls > .rr-rv-edit, .rr-run-controls > .rr-alert { grid-column: 1 / -1; margin: 0; }
+.rr-run-controls > .rr-trim-row, .rr-run-controls > .rr-confirm, .rr-run-controls > .rr-delete, .rr-run-controls > .rr-rv-edit, .rr-run-controls > .rr-alert { grid-column: 1 / -1; margin: 0; }
 .rr-run-controls > .rr-trim-row .rr-button { min-height: 28px; font-size: 12px; box-shadow: ${BUTTON_SHADOW}; }
 
 .rr-rv-edit { padding: 16px 20px; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }

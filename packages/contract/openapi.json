@@ -1432,6 +1432,14 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "name": "baseChangeSeq",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
           }
         ],
         "security": [
@@ -1449,6 +1457,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeleteRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
                 }
               }
             }
@@ -1479,6 +1497,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
                 }
               }
             }
@@ -1558,6 +1586,310 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runs/{runId}/delete-effect": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "runs.deleteEffect",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RunDeleteEffect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDeleteEffect"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trash/runs": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "runs.trash",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RunTrashDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunTrashDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trash/runs/{runId}/restore": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "runs.restoreDeleted",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          },
+          {
+            "name": "baseChangeSeq",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RestoreRunResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trash/runs/purge": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "runs.purgeDeleted",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PurgeRunsResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurgeRunsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
                 }
               }
             }
@@ -6278,6 +6610,12 @@
               "$ref": "#/components/schemas/ExportedRun"
             }
           },
+          "trashedRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrashedRun"
+            }
+          },
           "workouts": {
             "type": "array",
             "items": {
@@ -7130,6 +7468,77 @@
           "deleted",
           "changeSeq",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "TrashedRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "family": {
+            "$ref": "#/components/schemas/WorkoutFamily"
+          },
+          "startedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "localDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "timeZone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "durationSec": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deletedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "purgeAfter": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "startedAt",
+          "localDate",
+          "timeZone",
+          "distanceM",
+          "durationSec",
+          "changeSeq",
+          "deletedAt",
+          "purgeAfter"
         ],
         "additionalProperties": false
       },
@@ -12417,6 +12826,255 @@
         "required": [
           "startSec",
           "endSec"
+        ],
+        "additionalProperties": false
+      },
+      "PurgeRunsResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "purgedRunIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "version",
+          "purgedRunIds"
+        ],
+        "additionalProperties": false
+      },
+      "RestoreRunResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunSummary"
+          }
+        },
+        "required": [
+          "version",
+          "run"
+        ],
+        "additionalProperties": false
+      },
+      "RunTrashDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunTrashItem"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "runs"
+        ],
+        "additionalProperties": false
+      },
+      "RunTrashItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "family": {
+            "$ref": "#/components/schemas/WorkoutFamily"
+          },
+          "startedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "localDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "timeZone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "durationSec": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deletedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "purgeAfter": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "daysLeft": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "startedAt",
+          "localDate",
+          "timeZone",
+          "distanceM",
+          "durationSec",
+          "changeSeq",
+          "deletedAt",
+          "purgeAfter",
+          "daysLeft"
+        ],
+        "additionalProperties": false
+      },
+      "RunDeleteEffect": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trashDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "recordDistancesM": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "stretchAttempts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "weekLoad": {
+            "$ref": "#/components/schemas/WeekLoadChange"
+          },
+          "criticalPower": {
+            "$ref": "#/components/schemas/CriticalPowerChange"
+          },
+          "scheduledRunId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          }
+        },
+        "required": [
+          "version",
+          "runId",
+          "trashDays",
+          "recordDistancesM",
+          "stretchAttempts",
+          "criticalPower"
+        ],
+        "additionalProperties": false
+      },
+      "CriticalPowerChange": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "$ref": "#/components/schemas/CriticalPowerInUse"
+          },
+          "after": {
+            "$ref": "#/components/schemas/CriticalPowerInUse"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CriticalPowerInUse": {
+        "type": "object",
+        "properties": {
+          "watts": {
+            "type": "number"
+          },
+          "powerSource": {
+            "$ref": "#/components/schemas/RunPowerSource"
+          }
+        },
+        "required": [
+          "watts",
+          "powerSource"
+        ],
+        "additionalProperties": false
+      },
+      "WeekLoadChange": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": "number"
+          },
+          "after": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "before",
+          "after"
         ],
         "additionalProperties": false
       },

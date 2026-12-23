@@ -6,6 +6,7 @@
 import type { Query } from "effect/ui";
 import {
   GetAccountDeletion,
+  GetDeleteEffect,
   GetFitness,
   GetPlan,
   GetPrediction,
@@ -21,6 +22,7 @@ import {
   ListPasskeys,
   ListRoutes,
   ListRuns,
+  ListRunTrash,
   ListScheduledRuns,
   ListShoes,
   ListStretches,
@@ -35,7 +37,16 @@ const RIBBON = [ListRuns, GetFitness, GetSettings];
 export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.Target>>> = {
   Home: [...RIBBON, ListShoes],
   Runs: [...RIBBON, ListShoes],
-  RunReview: [GetRun, GetRunComparison, ListRuns, GetSettings, GetFitness, ListShoes],
+  Trash: [...RIBBON, ListRunTrash],
+  RunReview: [
+    GetRun,
+    GetRunComparison,
+    GetDeleteEffect,
+    ListRuns,
+    GetSettings,
+    GetFitness,
+    ListShoes,
+  ],
   Import: RIBBON,
   Fitness: [...RIBBON, GetRecords, GetPrediction],
   Prepare: [...RIBBON, GetPrediction, ListRoutes, ListStretches, ListWorkouts, ListScheduledRuns],

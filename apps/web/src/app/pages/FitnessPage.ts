@@ -19,7 +19,7 @@ import { clockSubscription } from "../clock.ts";
 import { compareTable } from "../compareTable.ts";
 import { effectiveCp } from "../criticalPower.ts";
 import { dayIn, runDay, timeZoneOf } from "../days.ts";
-import { clockText, finite, numberText } from "../format.ts";
+import { clockText, finite, numberText, standardDistance } from "../format.ts";
 import {
   GetFitness,
   GetPrediction,
@@ -99,24 +99,6 @@ const ReadClock = Command.make("leveret/FitnessReadClock", {}, () =>
   Clock.currentTimeMillis.pipe(Effect.map((now) => FitnessMessage.ReadClock({ now }))),
 );
 
-/** The long name and the short label of each standard distance of the records. */
-const DISTANCES: Readonly<Record<number, { readonly name: string; readonly label: string }>> = {
-  400: { name: "400 m", label: "400 m" },
-  1000: { name: "1 km", label: "1K" },
-  5000: { name: "5 km", label: "5K" },
-  10000: { name: "10 km", label: "10K" },
-  15000: { name: "15 km", label: "15K" },
-  21097: { name: "Half marathon", label: "Half" },
-  42195: { name: "Marathon", label: "Marathon" },
-};
-
-/** The long name and the short label of a standard distance. */
-const distanceNames = (distanceM: number): { readonly name: string; readonly label: string } =>
-  DISTANCES[distanceM] ?? {
-    name: distanceM < 1000 ? `${distanceM} m` : `${numberText(distanceM / 1000, 1)} km`,
-    label: distanceM < 1000 ? `${distanceM} m` : `${numberText(distanceM / 1000, 1)}K`,
-  };
-
 /** The best record of one distance in a scope, or `null` without one. */
 const bestRecord = (distance: DistanceRecords, scope: RecordScope) =>
   Option.getOrNull(Arr.head(scope === "allTime" ? distance.allTime : distance.currentYear));
@@ -143,7 +125,7 @@ const recordCell = (
   now: number | null,
 ) => {
   const record = bestRecord(distance, scope);
-  const names = distanceNames(distance.distanceM);
+  const names = standardDistance(distance.distanceM);
   const fresh = record !== null && isNewRecord(record.date, now);
   return h.div
     .key(String(distance.distanceM))

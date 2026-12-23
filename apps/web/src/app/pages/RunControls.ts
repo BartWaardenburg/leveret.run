@@ -1,4 +1,5 @@
 import {
+  RUN_TRASH_DAYS,
   RunDetailDocument,
   RunPowerSource,
   RunSummary,
@@ -34,10 +35,12 @@ import {
 import { compareTable } from "../compareTable.ts";
 import { Writer } from "../pageUser.ts";
 import { RangeBase, rangeRefusal, saveRange } from "../rangeWrite.ts";
+import { RUN_CHANGE_TAGS } from "../runTrash.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
+import { DeleteEffect } from "./review/DeleteEffect.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -217,7 +220,8 @@ const ControlsMessage = UiSchema.TaggedEnum({
   KeptMine: {},
   AskedDelete: {},
   ConfirmedDelete: {},
-  DeletedRun: {},
+  /** `changeSeq` is the number of the delete, or `null` for a run that is gone for good. */
+  DeletedRun: { changeSeq: Schema.NullOr(Schema.Int) },
   Failed: { reason: Schema.String },
   ClickedExport: {},
   ClickedRestore: {},
@@ -276,19 +280,19 @@ class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** Deletes a run with `DELETE /runs/:runId`. */
+/** Moves a run to Trash with `DELETE /runs/:runId`, from the change number that the runner saw. */
 class DeleteRun extends Command.Service<DeleteRun>()("leveret/DeleteRun", {
-  args: { writer: Writer, runId: Schema.String },
+  args: { writer: Writer, runId: Schema.String, baseChangeSeq: Schema.Int },
   success: ControlsMessage,
-  invalidates: () => [RunsTag, ShoesTag],
+  invalidates: () => RUN_CHANGE_TAGS,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, runId }) =>
-        send(writer, client.runs.remove({ params: { runId } }), {
-          stored: () => ControlsMessage.DeletedRun(),
-          missing: () => ControlsMessage.DeletedRun(),
+      return ({ writer, runId, baseChangeSeq }) =>
+        send(writer, client.runs.remove({ params: { runId }, query: { baseChangeSeq } }), {
+          stored: ({ changeSeq }) => ControlsMessage.DeletedRun({ changeSeq }),
+          missing: () => ControlsMessage.DeletedRun({ changeSeq: null }),
           refused: (reason) => ControlsMessage.Failed({ reason }),
         });
     }),
@@ -458,24 +462,46 @@ const editForm = (
       ),
     );
 
-/** The delete confirmation of a run. */
-const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean, old: boolean) =>
+/** What the delete confirmation shows: the run, and the state of the delete. */
+interface DeleteView {
+  readonly userId: string;
+  readonly run: RunSummary;
+  readonly deleting: boolean;
+  readonly old: boolean;
+}
+
+/** The delete confirmation of a run, with the values that the delete changes. */
+const deleteConfirmation = (
+  h: Html.H<ControlsMessage>,
+  { userId, run, deleting, old }: DeleteView,
+) =>
   h.div
-    .class("rr-confirm")
+    .class("rr-card", "rr-delete")
     .attrs({ role: "group", "aria-label": "Delete run" })
     .children(
-      h.b("Delete this run and its samples?"),
-      h.button
-        .attr("type", "button")
-        .class("rr-button", "rr-button-danger", "rr-button-sm")
-        .disabled(deleting || old)
-        .on("click", ControlsMessage.ConfirmedDelete())
-        .children(deleting ? "Deleting" : "Delete run"),
-      h.button
-        .attr("type", "button")
-        .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .on("click", ControlsMessage.ClosedPanel())
-        .children("Keep run"),
+      h.p.children(`Moves to Trash for ${RUN_TRASH_DAYS} days, then removed for good.`),
+      DeleteEffect(h, {
+        key: `delete-effect-${run.id}`,
+        props: {
+          userId,
+          runId: run.id,
+          shoeDistanceM: run.shoeId === undefined ? null : run.distanceM,
+        },
+      }),
+      h.div.class("rr-dialog-actions").children(
+        h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-quiet", "rr-button-sm")
+          .disabled(deleting)
+          .on("click", ControlsMessage.ClosedPanel())
+          .children("Keep run"),
+        h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-danger", "rr-button-sm")
+          .disabled(deleting || old)
+          .on("click", ControlsMessage.ConfirmedDelete())
+          .children(deleting ? "Deleting" : "Delete run"),
+      ),
     );
 
 type PanelTag = (typeof Panel.Type)["_tag"];
@@ -536,6 +562,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
         .ref(EDIT_RUN_REF)
         .attrs({ type: "button", "aria-expanded": ariaFlag(isEditing(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .disabled(panel === "Deleting")
         .on(
           "click",
           panel === "Editing" ? ControlsMessage.ClosedPanel() : ControlsMessage.OpenedEditor(),
@@ -544,6 +571,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .disabled(panel === "Deleting")
         .on("click", ControlsMessage.AskedDelete())
         .children(icon(h, "trash", 14), "Delete run"),
       view.gpx
@@ -685,7 +713,7 @@ const panelBody = (
   h: Html.H<ControlsMessage>,
   { panel, edit }: ControlsModel,
   shoes: ReadonlyArray<Shoe>,
-  old: boolean,
+  { userId, run, old }: Omit<DeleteView, "deleting">,
 ) => {
   switch (panel._tag) {
     case "Editing":
@@ -695,7 +723,7 @@ const panelBody = (
       return versionsCard(h, edit, panel.newer, shoes);
     case "Confirming":
     case "Deleting":
-      return deleteConfirmation(h, panel._tag === "Deleting", old);
+      return deleteConfirmation(h, { userId, run, deleting: panel._tag === "Deleting", old });
     case "Closed":
       return null;
   }
@@ -752,17 +780,22 @@ export const RunControls = Html.component({
       restoring: false,
     }),
     update: {
+      // A delete that waits for its answer keeps its panel, because it cannot stop.
       OpenedEditor: ($) =>
-        $.evolve({
-          panel: Panel.Editing(),
-          edit: editOf($.props.run),
-          failure: null,
-          saved: false,
-        }),
+        $.model.panel._tag === "Deleting"
+          ? $.evolve({})
+          : $.evolve({
+              panel: Panel.Editing(),
+              edit: editOf($.props.run),
+              failure: null,
+              saved: false,
+            }),
       ClosedPanel: ($) =>
-        $.evolve({ panel: Panel.Closed(), failure: null }).run(
-          HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
-        ),
+        $.model.panel._tag === "Deleting"
+          ? $.evolve({})
+          : $.evolve({ panel: Panel.Closed(), failure: null }).run(
+              HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
+            ),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, [field]: text } }) }),
       ChoseRace: ($, { race }) =>
@@ -798,16 +831,25 @@ export const RunControls = Html.component({
             )
           : $.evolve({});
       },
-      AskedDelete: ($) => $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
+      AskedDelete: ($) =>
+        $.model.panel._tag === "Deleting"
+          ? $.evolve({})
+          : $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>
         $.model.panel._tag === "Deleting"
           ? $.evolve({})
           : $.evolve({ panel: Panel.Deleting() }).run(
-              DeleteRun.make({ writer: writerOf($.props.userId), runId: $.props.run.id }),
+              DeleteRun.make({
+                writer: writerOf($.props.userId),
+                runId: $.props.run.id,
+                baseChangeSeq: $.props.run.changeSeq,
+              }),
             ),
-      DeletedRun: ($) =>
+      DeletedRun: ($, { changeSeq }) =>
         $.evolve({ panel: Panel.Closed() }).run(
-          AppNavigation.Runs.push({ search: { deleted: "run" } }).pipe(Command.asNoop),
+          AppNavigation.Runs.push({
+            search: changeSeq === null ? {} : { deleted: $.props.run.id, change: changeSeq },
+          }).pipe(Command.asNoop),
         ),
       Failed: ($, { reason }) =>
         $.evolve({
@@ -842,7 +884,7 @@ export const RunControls = Html.component({
           }),
           model.panel._tag === "Editing" ? oldBanner(h, [h.queries.shoes]) : null,
           h.props.canRestore ? trimRow(h, h.props.trim, model.restoring, h.props.old) : null,
-          panelBody(h, model, shoes, h.props.old),
+          panelBody(h, model, shoes, h.props),
           model.failure === null
             ? null
             : h.p.attr("role", "alert").class("rr-alert").children(model.failure),

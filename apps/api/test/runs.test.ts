@@ -147,6 +147,7 @@ describe("ADR 0009 endpoint authentication coverage", () => {
         "GET /scheduled-runs": "?from=2026-12-21&to=2026-12-27",
         "DELETE /scheduled-runs/:scheduledRunId": "?baseRevision=1",
         "DELETE /workouts/:workoutId": "?baseRevision=1",
+        "POST /trash/runs/:runId/restore": "?baseChangeSeq=1",
       };
 
       const forbiddenChecked: Array<string> = [];

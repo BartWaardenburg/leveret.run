@@ -53,6 +53,7 @@ import { RunRibbon } from "./pages/review/RunRibbon.ts";
 import { RunsPage } from "./pages/RunsPage.ts";
 import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
+import { TrashPage } from "./pages/TrashPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
 import { PageFocus } from "./pageFocus.ts";
 import { PAGE_READS } from "./pageReads.ts";
@@ -95,6 +96,7 @@ const currentLink = (route: AppRoute): string =>
   AppRoute.match(route, {
     Home: () => AppRoute.Runs.href(),
     Runs: () => AppRoute.Runs.href(),
+    Trash: () => AppRoute.Runs.href(),
     RunReview: () => AppRoute.Runs.href(),
     Import: () => AppRoute.Runs.href(),
     Fitness: () => AppRoute.Fitness.href(),
@@ -282,6 +284,7 @@ const pageTitle = (route: AppRoute): string =>
   AppRoute.match(route, {
     Home: () => "Runs",
     Runs: () => "Runs",
+    Trash: () => "Trash",
     RunReview: () => "Run",
     Import: () => "Import",
     Fitness: () => "Fitness",
@@ -426,9 +429,20 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
   const key = `${userId}${AppRoute.printPath(route)}`;
   const props = { userId };
   return AppRoute.match(route, {
-    Home: () => RunsPage(h, { key, props: { userId, shown, deleted: false } }),
-    Runs: ({ search }) =>
-      RunsPage(h, { key, props: { userId, shown, deleted: search.deleted !== undefined } }),
+    Home: () => RunsPage(h, { key, props: { userId, shown, deleted: null } }),
+    Runs: ({ search: { deleted, change } }) =>
+      RunsPage(h, {
+        key,
+        props: {
+          userId,
+          shown,
+          deleted:
+            deleted === undefined || change === undefined
+              ? null
+              : { runId: deleted, changeSeq: change },
+        },
+      }),
+    Trash: () => TrashPage(h, { key, props }),
     RunReview: ({ params }) =>
       RunReviewPage(h, { key, props: { userId, runId: params.runId, shown } }),
     Import: () => ImportPage(h, { key, props: { userId, shown } }),

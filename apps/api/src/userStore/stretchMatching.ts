@@ -21,7 +21,6 @@ import {
   trackBox,
 } from "@leveret/models/Stretch";
 import * as Arr from "effect/Array";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -40,19 +39,13 @@ import {
   runDayOf,
   textOf,
 } from "./store.ts";
-import { nextSearchMs, saveRunBox } from "./stretchQueue.ts";
+import { saveRunBox } from "./stretchQueue.ts";
 
 /** The runs of one batch. Each run costs one read of the object store. */
 const BATCH_RUNS = 20;
 
 /** The tries of a run whose samples cannot be read. Their waits take about 3 hours together. */
 const MAX_TRIES = 12;
-
-/** The alarm of the user store. */
-export interface StoreAlarm<R> {
-  readonly get: Effect.Effect<number | null, never, R>;
-  readonly set: (atMs: number) => Effect.Effect<void, never, R>;
-}
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
 
@@ -283,28 +276,3 @@ export const matchNextRuns = <E, R>(
       discard: true,
     });
   });
-
-/** Sets the alarm for the next search, when a pair waits and no earlier alarm is set. */
-export const armSearch = <R>(
-  sql: UserStoreSql<R>,
-  alarm: StoreAlarm<R>,
-): Effect.Effect<void, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const waitMs = yield* nextSearchMs(sql);
-    if (waitMs === null) {
-      return;
-    }
-    const atMs = (yield* Clock.currentTimeMillis) + waitMs;
-    const current = yield* alarm.get;
-    if (current === null || current > atMs) {
-      yield* alarm.set(atMs);
-    }
-  });
-
-/** Runs a write and sets the alarm for the pairs that it made, in one transaction. */
-export const withSearch = <A, E, R>(
-  sql: UserStoreSql<R>,
-  alarm: StoreAlarm<R>,
-  write: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | UserStoreError, R> =>
-  sql.transaction(Effect.tap(write, () => armSearch(sql, alarm)));

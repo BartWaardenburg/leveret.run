@@ -75,6 +75,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /runs/{runId}/comparison`.
     /// - Remark: Generated from `#/paths//runs/{runId}/comparison/get(runs.comparison)`.
     func runs_comparison(_ input: Operations.Runs_comparison.Input) async throws -> Operations.Runs_comparison.Output
+    /// - Remark: HTTP `GET /runs/{runId}/delete-effect`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/delete-effect/get(runs.deleteEffect)`.
+    func runs_deleteEffect(_ input: Operations.Runs_deleteEffect.Input) async throws -> Operations.Runs_deleteEffect.Output
+    /// - Remark: HTTP `GET /trash/runs`.
+    /// - Remark: Generated from `#/paths//trash/runs/get(runs.trash)`.
+    func runs_trash(_ input: Operations.Runs_trash.Input) async throws -> Operations.Runs_trash.Output
+    /// - Remark: HTTP `POST /trash/runs/{runId}/restore`.
+    /// - Remark: Generated from `#/paths//trash/runs/{runId}/restore/post(runs.restoreDeleted)`.
+    func runs_restoreDeleted(_ input: Operations.Runs_restoreDeleted.Input) async throws -> Operations.Runs_restoreDeleted.Output
+    /// - Remark: HTTP `POST /trash/runs/purge`.
+    /// - Remark: Generated from `#/paths//trash/runs/purge/post(runs.purgeDeleted)`.
+    func runs_purgeDeleted(_ input: Operations.Runs_purgeDeleted.Input) async throws -> Operations.Runs_purgeDeleted.Output
     /// - Remark: HTTP `POST /runs/{runId}/trim`.
     /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)`.
     func runs_trim(_ input: Operations.Runs_trim.Input) async throws -> Operations.Runs_trim.Output
@@ -415,10 +427,12 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//runs/{runId}/delete(runs.remove)`.
     public func runs_remove(
         path: Operations.Runs_remove.Input.Path,
+        query: Operations.Runs_remove.Input.Query = .init(),
         headers: Operations.Runs_remove.Input.Headers = .init()
     ) async throws -> Operations.Runs_remove.Output {
         try await runs_remove(Operations.Runs_remove.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }
@@ -432,6 +446,40 @@ extension APIProtocol {
             path: path,
             headers: headers
         ))
+    }
+    /// - Remark: HTTP `GET /runs/{runId}/delete-effect`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/delete-effect/get(runs.deleteEffect)`.
+    public func runs_deleteEffect(
+        path: Operations.Runs_deleteEffect.Input.Path,
+        headers: Operations.Runs_deleteEffect.Input.Headers = .init()
+    ) async throws -> Operations.Runs_deleteEffect.Output {
+        try await runs_deleteEffect(Operations.Runs_deleteEffect.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /trash/runs`.
+    /// - Remark: Generated from `#/paths//trash/runs/get(runs.trash)`.
+    public func runs_trash(headers: Operations.Runs_trash.Input.Headers = .init()) async throws -> Operations.Runs_trash.Output {
+        try await runs_trash(Operations.Runs_trash.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /trash/runs/{runId}/restore`.
+    /// - Remark: Generated from `#/paths//trash/runs/{runId}/restore/post(runs.restoreDeleted)`.
+    public func runs_restoreDeleted(
+        path: Operations.Runs_restoreDeleted.Input.Path,
+        query: Operations.Runs_restoreDeleted.Input.Query,
+        headers: Operations.Runs_restoreDeleted.Input.Headers = .init()
+    ) async throws -> Operations.Runs_restoreDeleted.Output {
+        try await runs_restoreDeleted(Operations.Runs_restoreDeleted.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `POST /trash/runs/purge`.
+    /// - Remark: Generated from `#/paths//trash/runs/purge/post(runs.purgeDeleted)`.
+    public func runs_purgeDeleted(headers: Operations.Runs_purgeDeleted.Input.Headers = .init()) async throws -> Operations.Runs_purgeDeleted.Output {
+        try await runs_purgeDeleted(Operations.Runs_purgeDeleted.Input(headers: headers))
     }
     /// - Remark: HTTP `POST /runs/{runId}/trim`.
     /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)`.

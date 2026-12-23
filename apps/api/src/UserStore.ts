@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import { PlanRefusedError } from "@leveret/contract/Errors";
 import type { GeneratePlanResponse, TodaySuggestionDocument } from "@leveret/contract/Generation";
-import type { RunWeather } from "@leveret/contract/Runs";
+import type { RunDeleteEffect, RunTrashItem, RunWeather } from "@leveret/contract/Runs";
 import type { ScheduledRunOperation, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { PutWorkoutRequest, SavedWorkout } from "@leveret/contract/Workouts";
 import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObjectStorage";
@@ -31,12 +31,14 @@ import {
   listStretches,
   updateStretch,
 } from "./userStore/stretches.ts";
+import { runAlarm, type StoreAlarm, withAlarm } from "./userStore/storeAlarm.ts";
 import {
-  armSearch,
-  matchNextRuns,
-  type StoreAlarm,
-  withSearch,
-} from "./userStore/stretchMatching.ts";
+  dropExpiredRuns,
+  getDeleteEffect,
+  getRunTrash,
+  restoreDeletedRun,
+  trashRun,
+} from "./userStore/trash.ts";
 import { generatePlan, suggestForDay } from "./userStore/generation.ts";
 import { getPlan, putPlan } from "./userStore/plan.ts";
 import { getPrediction } from "./userStore/predictions.ts";
@@ -56,13 +58,13 @@ import {
   PlanWriteError,
   type PredictionSource,
   type PreparedSource,
+  type PurgedRuns,
   type PutWorkoutResult,
   type RecordRunInput,
   type RecordRunResult,
   type RecordWatchRecordingResult,
   type RunDocumentSource,
   DeletedRunIdError,
-  type DeletedRun,
   type SqlParam,
   StaleZoneFillError,
   type StoredAccountDeletionState,
@@ -94,7 +96,6 @@ import {
   type UserStoreSql,
 } from "./userStore/schema.ts";
 import {
-  deleteRun,
   getFitnessReport,
   getImportRunId,
   getRecordingHash,
@@ -205,9 +206,38 @@ interface UserStoreShape {
     PlanWriteError | UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
-  readonly deleteRun: (
+  readonly trashRun: (
     runId: string,
-  ) => Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+    baseChangeSeq: number | null,
+  ) => Effect.Effect<
+    DeleteEntityResult | null,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly getDeleteEffect: (
+    runId: string,
+    nowMs: number,
+  ) => Effect.Effect<
+    RunDeleteEffect | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly getRunTrash: () => Effect.Effect<
+    StoredList<RunTrashItem>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly restoreDeletedRun: (
+    runId: string,
+    baseChangeSeq: number,
+  ) => Effect.Effect<
+    StoredRun | null,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly dropExpiredRuns: (
+    nowMs: number,
+  ) => Effect.Effect<PurgedRuns, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly getFitnessReport: () => Effect.Effect<
     StoredFitnessReport,
     UserStoreError | UserStoreMigrationError,
@@ -419,7 +449,7 @@ interface UserStoreShape {
     UserStoreError,
     RuntimeContext
   >;
-  /** Searches the next runs for attempts, and sets the next alarm while a run waits. */
+  /** Searches the next runs for attempts, purges the trash, and sets the next alarm. */
   readonly alarm: () => Effect.Effect<void, never, RuntimeContext>;
 }
 
@@ -468,8 +498,8 @@ const durableSqlOf = (storage: DurableStorage): UserStoreSql<RuntimeContext> => 
     ),
 });
 
-/** The time until the next search after a search that failed as a whole. */
-const FAILED_SEARCH_WAIT_MS = 60_000;
+/** The time until the next alarm after one that failed as a whole. */
+const FAILED_ALARM_WAIT_MS = 60_000;
 
 const alarmOf = (storage: DurableStorage): StoreAlarm<RuntimeContext> => ({
   get: storage.getAlarm(),
@@ -493,12 +523,19 @@ export const UserStoreLive = UserStore.make(
         openUpload: (files) => openUpload(sql, files),
         releaseUpload: (keys) => releaseUpload(store, keys),
         forgetFiles: (keys) => forgetFiles(sql, keys),
-        recordRun: (input) => withSearch(sql, alarm, commitRun(sql, input)),
-        recordWatchRecording: (input) => withSearch(sql, alarm, commitWatchRecording(sql, input)),
+        recordRun: (input) => withAlarm(sql, alarm, commitRun(sql, input)),
+        recordWatchRecording: (input) => withAlarm(sql, alarm, commitWatchRecording(sql, input)),
         listRuns: () => listRuns(sql),
         getRun: (runId) => getRun(sql, runId),
         updateRun: (runId, patch) => updateRun(sql, runId, patch),
-        deleteRun: (runId) => deleteRun(sql, runId),
+        trashRun: (runId, baseChangeSeq) =>
+          withAlarm(sql, alarm, trashRun(sql, runId, baseChangeSeq)),
+        getDeleteEffect: (runId, nowMs) => getDeleteEffect(sql, runId, nowMs),
+        // A list also sets a lost alarm again.
+        getRunTrash: () => withAlarm(sql, alarm, getRunTrash(sql)),
+        restoreDeletedRun: (runId, baseChangeSeq) =>
+          withAlarm(sql, alarm, restoreDeletedRun(sql, runId, baseChangeSeq)),
+        dropExpiredRuns: (nowMs) => withAlarm(sql, alarm, dropExpiredRuns(sql, nowMs)),
         getFitnessReport: () => getFitnessReport(sql),
         getPrediction: (nowMs) => getPrediction(sql, nowMs),
         getRecords: (nowMs) => getRecords(sql, nowMs),
@@ -510,16 +547,16 @@ export const UserStoreLive = UserStore.make(
         updateRoute: (routeId, input) => updateRoute(sql, routeId, input),
         deleteRoute: (routeId) => deleteRoute(sql, routeId),
         // A list also sets a lost alarm again.
-        listStretches: () => withSearch(sql, alarm, listStretches(sql)),
+        listStretches: () => withAlarm(sql, alarm, listStretches(sql)),
         createStretch: (id, input, measured) =>
-          withSearch(sql, alarm, createStretch(sql, id, input, measured)),
+          withAlarm(sql, alarm, createStretch(sql, id, input, measured)),
         updateStretch: (stretchId, input) => updateStretch(sql, stretchId, input),
         deleteStretch: (stretchId, baseChangeSeq) => deleteStretch(sql, stretchId, baseChangeSeq),
         getSettings: () => getSettings(sql),
         listZoneFillRuns: (timeZone) => listZoneFillRuns(sql, timeZone),
         updateSettings: (patch, fill) => updateSettings(sql, patch, fill),
         updateRunMetrics: (runId, update, baseChangeSeq, nowMs) =>
-          withSearch(sql, alarm, updateRunMetrics(sql, runId, update, baseChangeSeq, nowMs)),
+          withAlarm(sql, alarm, updateRunMetrics(sql, runId, update, baseChangeSeq, nowMs)),
         getRecordingHash: (runId) => getRecordingHash(sql, runId),
         getRunDocument: (runId, nowMs) => getRunDocument(sql, runId, nowMs),
         getRunComparison: (runId) => getRunComparison(sql, runId),
@@ -548,14 +585,16 @@ export const UserStoreLive = UserStore.make(
             if (yield* isStoreClosed(store)) {
               return;
             }
-            yield* matchNextRuns(sql, readObject);
-            yield* armSearch(sql, alarm);
+            yield* runAlarm(sql, alarm, {
+              read: readObject,
+              remove: (key) => runSamples.delete(key),
+            });
           }).pipe(
             Effect.catchCause((cause) =>
               Effect.andThen(
-                Effect.logError("The search for stretch attempts failed", cause),
+                Effect.logError("The alarm of the user store failed", cause),
                 Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-                  alarm.set(nowMs + FAILED_SEARCH_WAIT_MS),
+                  alarm.set(nowMs + FAILED_ALARM_WAIT_MS),
                 ),
               ),
             ),

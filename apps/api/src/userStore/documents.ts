@@ -3,6 +3,7 @@
  * reads its rows in one transaction, so no write lands between them and the
  * document never contradicts itself.
  */
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { getSettings, listRoutes, listShoes } from "./entities.ts";
@@ -24,6 +25,7 @@ import type {
 } from "./schema.ts";
 import { getPlannedForRun, listScheduledRuns } from "./scheduledRuns.ts";
 import { applyRunMetricsUpdate, getRun, listRuns, orLogged } from "./store.ts";
+import { listTrashedRuns } from "./trash.ts";
 import { listWorkouts } from "./workouts.ts";
 
 /** Reads a run with its scheduled run and its effect on the prediction, or `null` for an unknown run. */
@@ -94,6 +96,7 @@ export const getExportSource = <R>(
       yield* updatePredictions(sql, model);
       return {
         rows: yield* readExportRows(sql),
+        trashedRuns: yield* listTrashedRuns(sql, yield* Clock.currentTimeMillis),
         plan: yield* singleRow(getExportedPlan(sql)),
         runs: yield* listRuns(sql),
         objects: yield* listRunObjects(sql),

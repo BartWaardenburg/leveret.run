@@ -5,6 +5,7 @@
  */
 import { StepKind } from "@leveret/contract/PreparedRun";
 import {
+  RUN_TRASH_DAYS,
   RunLoadBasis,
   RunPowerSource,
   RunSignature64,
@@ -12,7 +13,7 @@ import {
   RunSurface,
   RunWeather,
 } from "@leveret/contract/Runs";
-import { isDuplicateRun } from "@leveret/ingest/Duplicate";
+import { isDuplicateRun, type RunTimeWindow } from "@leveret/ingest/Duplicate";
 import {
   CRITICAL_POWER_MAX_DURATION_SECONDS,
   CRITICAL_POWER_MIN_DURATION_SECONDS,
@@ -41,7 +42,7 @@ import {
   decodeRow,
   PlanWriteError,
   type BestPowerInput,
-  type DeletedRun,
+  type DeleteEntityResult,
   DeletedRunIdError,
   LATEST_SCHEMA_VERSION,
   type MigrateResult,
@@ -79,6 +80,7 @@ import { isRaceRun, RaceChoice, type RaceGoal, raceMarkOf, readRaceGoal } from "
 import { closeUserStore } from "./closed.ts";
 import { forgetRunMatches, queueRun, queueTrimmedRun, saveRunBox } from "./stretchQueue.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
+import { readRunRows } from "./trashRows.ts";
 import {
   addDays,
   DEFAULT_TIME_ZONE,
@@ -177,8 +179,6 @@ const RawKnownRecordingRow = Schema.Struct({
 });
 
 const RawDeletedRunRow = Schema.Struct({
-  original_object_key: Schema.String,
-  sample_object_key: Schema.String,
   change_seq: Schema.Finite,
 });
 
@@ -199,6 +199,17 @@ const RawCpHistoryRow = Schema.Struct({
 });
 
 const SignatureJsonSchema = Schema.fromJsonString(RunSignature64);
+
+const RunIdRow = Schema.Struct({ id: Schema.String });
+
+/** The column with the identifiers of runs. */
+export const RunIdsJson = Schema.fromJsonString(Schema.Array(Schema.String));
+
+const encodeRunIds = (ids: ReadonlyArray<string>): Effect.Effect<string, UserStoreError> =>
+  Effect.mapError(
+    Schema.encodeEffect(RunIdsJson)(ids),
+    (error) => new UserStoreError({ operation: "deleteRun.duplicates", message: String(error) }),
+  );
 
 const WeatherJsonSchema = Schema.fromJsonString(RunWeather);
 
@@ -821,13 +832,10 @@ const insertRunAndUpdateFitness = <R>(
 const findDeletedRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
-): Effect.Effect<DeletedRun | null, UserStoreError, R> =>
+): Effect.Effect<DeleteEntityResult | null, UserStoreError, R> =>
   Effect.gen(function* () {
     const first = Arr.head(
-      yield* sql.exec(
-        "SELECT original_object_key, sample_object_key, change_seq FROM deleted_runs WHERE id = ?",
-        [runId],
-      ),
+      yield* sql.exec("SELECT change_seq FROM deleted_runs WHERE id = ?", [runId]),
     );
     if (Option.isNone(first)) {
       return null;
@@ -836,7 +844,6 @@ const findDeletedRun = <R>(
     return {
       deletedId: runId,
       changeSeq: row.change_seq,
-      objectKeys: Arr.dedupe([row.sample_object_key, row.original_object_key]),
     };
   });
 
@@ -860,6 +867,65 @@ export const getImportRunId = <R>(
     }),
   );
 
+const windowOf = (row: typeof RawRunCandidateRow.Type): RunTimeWindow => ({
+  sourceId: row.source_id,
+  startedAtMs: row.started_at,
+  durationSec: row.duration_sec,
+});
+
+/**
+ * The runs of the store that are the same activity as `run`. A run that does
+ * not read is no duplicate, so its file can come in again. The list of runs
+ * names it.
+ */
+export const findDuplicates = <R>(
+  sql: UserStoreSql<R>,
+  run: RunTimeWindow,
+): Effect.Effect<ReadonlyArray<typeof RawRunCandidateRow.Type>, UserStoreError, R> =>
+  Effect.map(
+    Effect.flatMap(
+      sql.exec("SELECT id, source_id, started_at, duration_sec, change_seq FROM runs"),
+      (rows) => readableRows(rows, (raw) => decodeRow(RawRunCandidateRow, "findDuplicates", raw)),
+    ),
+    Arr.filter((candidate) => isDuplicateRun(windowOf(candidate), run)),
+  );
+
+/** The time window of the stored row of a run. */
+export const decodeRunWindow = (raw: SqlRow): Effect.Effect<RunTimeWindow, UserStoreError> =>
+  Effect.map(decodeRow(RawRunCandidateRow, "runWindow", raw), windowOf);
+
+/**
+ * The identifiers of the other runs that are the same activity as a stored
+ * run, also of a run in the trash that was beside it. So each of them can come
+ * back, in any order.
+ */
+const otherDuplicates = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+): Effect.Effect<ReadonlyArray<string>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const [window] = yield* readableRows(
+      yield* sql.exec(
+        "SELECT id, source_id, started_at, duration_sec, change_seq FROM runs WHERE id = ?",
+        [runId],
+      ),
+      decodeRunWindow,
+    );
+    const same = window === undefined ? [] : yield* findDuplicates(sql, window);
+    const trashed = yield* Effect.forEach(
+      yield* sql.exec(
+        `SELECT id FROM deleted_runs
+         WHERE EXISTS (SELECT 1 FROM json_each(duplicate_ids_json) WHERE value = ?)`,
+        [runId],
+      ),
+      (raw) => decodeRow(RunIdRow, "deleteRun.duplicates", raw),
+    );
+    return Arr.filter(
+      Arr.map([...same, ...trashed], ({ id }) => id),
+      (id) => id !== runId,
+    );
+  });
+
 /**
  * Records a parsed run inside the user store, applying the ADR 0008 duplicate
  * matching rule (identical `source_id`, or within 60 seconds with overlap).
@@ -881,35 +947,17 @@ export const recordRun = <R>(
       if ((yield* findDeletedRun(sql, input.id)) !== null) {
         return yield* new DeletedRunIdError({ runId: input.id });
       }
-      const existingRows = yield* sql.exec(
-        "SELECT id, source_id, started_at, duration_sec, change_seq FROM runs",
-      );
-      // A run that does not read is no duplicate, so its file can come in again. The list of runs
-      // names it.
-      const candidates = yield* readableRows(existingRows, (raw) =>
-        decodeRow(RawRunCandidateRow, "recordRun.candidates", raw),
-      );
-      for (const candidate of candidates) {
-        if (
-          isDuplicateRun(
-            {
-              sourceId: candidate.source_id,
-              startedAtMs: candidate.started_at,
-              durationSec: candidate.duration_sec,
-            },
-            {
-              sourceId: input.sourceId,
-              startedAtMs: input.startedAt,
-              durationSec: input.durationSec,
-            },
-          )
-        ) {
-          return {
-            runId: candidate.id,
-            deduplicated: true,
-            changeSeq: candidate.change_seq,
-          };
-        }
+      const [duplicate] = yield* findDuplicates(sql, {
+        sourceId: input.sourceId,
+        startedAtMs: input.startedAt,
+        durationSec: input.durationSec,
+      });
+      if (duplicate !== undefined) {
+        return {
+          runId: duplicate.id,
+          deduplicated: true,
+          changeSeq: duplicate.change_seq,
+        };
       }
 
       const changeSeq = yield* insertRunAndUpdateFitness(sql, input);
@@ -1656,37 +1704,20 @@ const completeMigration = <R>(
     }
   });
 
-/**
- * Marks the files of a deleted run. The next cleanup removes what the delete
- * request leaves. A run from before version 13 gets its rows here, without a
- * size, because nothing reads the size of a dropped file.
- */
-const dropRunFiles = <R>(
-  sql: UserStoreSql<R>,
-  runId: string,
-  nowMs: number,
-): Effect.Effect<void, UserStoreError, R> =>
-  Effect.asVoid(
-    sql.exec(
-      `INSERT INTO run_files (key, bytes, sha256, state, delete_after)
-       SELECT original_object_key, 0, original_sha256, 'dropped', ? FROM runs WHERE id = ?
-       UNION ALL
-       SELECT sample_object_key, 0, sample_sha256, 'dropped', ? FROM runs WHERE id = ?
-       ON CONFLICT (key) DO UPDATE SET state = 'dropped', delete_after = excluded.delete_after`,
-      [nowMs, runId, nowMs, runId],
-    ),
-  );
+/** The time that a deleted run stays in the trash. */
+const TRASH_KEEP_MS = RUN_TRASH_DAYS * 24 * 60 * 60 * 1000;
 
 /**
- * Deletes a run and its derived rows, plans its scheduled run again,
- * recomputes CP, load, and `fitness_daily`, and advances `change_seq`. The
- * tombstone keeps the hash of the original for a late repeat of the upload. A
+ * Moves a run and its derived rows to the trash, plans its scheduled run
+ * again, recomputes CP, load, and `fitness_daily`, and advances `change_seq`.
+ * The tombstone keeps the rows for a restore, and the hash of the original
+ * for a late repeat of the upload. The files stay until the purge. A
  * repeated delete writes nothing and gives the result of the first one.
  */
 export const deleteRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
-): Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<DeleteEntityResult | null, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
@@ -1706,6 +1737,8 @@ export const deleteRun = <R>(
       const activeBefore = yield* readActiveSource(sql);
       const changeSeq = yield* incrementChangeSeq(sql);
       const deletedAtMs = yield* Clock.currentTimeMillis;
+      const rowsJson = yield* readRunRows(sql, runId);
+      const duplicateIds = yield* otherDuplicates(sql, runId);
       yield* releaseRun(sql, runId, changeSeq);
       yield* forgetRunMatches(sql, runId);
       yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
@@ -1714,13 +1747,21 @@ export const deleteRun = <R>(
       yield* sql.exec("DELETE FROM cp_history WHERE run_id = ?", [runId]);
       yield* sql.exec(
         `INSERT INTO deleted_runs (
-           id, original_sha256, original_object_key, sample_object_key, deleted_at, change_seq
+           id, original_sha256, original_object_key, sample_object_key, deleted_at, change_seq,
+           purge_after, rows_json, duplicate_ids_json, scheduled_revision
          )
-         SELECT id, original_sha256, original_object_key, sample_object_key, ?, ?
+         SELECT id, original_sha256, original_object_key, sample_object_key, ?, ?, ?, ?, ?,
+           (SELECT revision FROM scheduled_runs WHERE id = runs.scheduled_run_id)
          FROM runs WHERE id = ?`,
-        [deletedAtMs, changeSeq, runId],
+        [
+          deletedAtMs,
+          changeSeq,
+          deletedAtMs + TRASH_KEEP_MS,
+          rowsJson,
+          yield* encodeRunIds(duplicateIds),
+          runId,
+        ],
       );
-      yield* dropRunFiles(sql, runId, deletedAtMs);
       yield* sql.exec("DELETE FROM runs WHERE id = ?", [runId]);
       yield* recomputeModels(sql, { activeBefore, fromDate: deletedDate, changeSeq });
       return yield* findDeletedRun(sql, runId);
