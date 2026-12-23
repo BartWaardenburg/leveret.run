@@ -68,13 +68,6 @@ final class RunSession {
         }
     }
 
-    /// The state of one sensor check on the pre-run screen.
-    enum SensorCheck: Equatable {
-        case searching
-        case locked
-        case unavailable
-    }
-
     /// The result of a press at a course marker in race mode, shown for 2 seconds.
     enum MarkerFlash: Equatable {
         /// The course distance snapped to the marker with this number of kilometers or miles.
@@ -356,6 +349,11 @@ final class RunSession {
         }
     }
 
+    /// The power check on the pre-run screen. See ``PowerSensorCheck``.
+    var powerCheck: PowerSensorCheck {
+        PowerSensorCheck(preference: settings.powerSource, hasPairedPod: store.pairedPod != nil, pod: podCheck)
+    }
+
     /// The GPS check on the pre-run screen.
     var gpsCheck: SensorCheck {
         switch location.lock {
@@ -368,10 +366,9 @@ final class RunSession {
     /// The heart rate check on the pre-run screen.
     var heartRateCheck: SensorCheck { heartRateReady ? .locked : .searching }
 
-    /// `true` when the GPS and the heart rate sensor are ready, and the pod too when the preference waits for it.
+    /// `true` when the three checks on the pre-run screen are ready.
     var allLocked: Bool {
-        let podReady = !settings.powerSource.waitsForPod || podCheck == .locked
-        return podReady && gpsCheck == .locked && heartRateCheck == .locked
+        powerCheck.state == .locked && gpsCheck == .locked && heartRateCheck == .locked
     }
 
     /// Asks for the Health permission, prepares the workout session and starts the GPS, so the start has no delay.

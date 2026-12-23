@@ -41,6 +41,36 @@ public enum PowerSourcePreference: String, Codable, CaseIterable, Hashable, Send
     }
 }
 
+/// The state of one sensor check on the pre-run screen.
+public enum SensorCheck: Hashable, Sendable {
+    case searching
+    case locked
+    case unavailable
+}
+
+/// The power check on the pre-run screen: the sensor that the check names and its state.
+///
+/// The Paper boards are A2-01 and A2-02. The watch is ready at once, so its check is always locked. A pod that the
+/// runner expects keeps the check until it connects, so a missing pod never shows as ready.
+public struct PowerSensorCheck: Hashable, Sendable {
+    public let source: RecordingPowerSource
+    public let state: SensorCheck
+
+    public init(source: RecordingPowerSource, state: SensorCheck) {
+        self.source = source
+        self.state = state
+    }
+
+    /// Creates the check for the preference of the runner and the state of the pod.
+    ///
+    /// With the preference `auto` and no paired pod, a search that finds nothing is no fault: the watch measures the power.
+    public init(preference: PowerSourcePreference, hasPairedPod: Bool, pod: SensorCheck) {
+        let expectsPod = preference == .pod || (preference == .auto && (hasPairedPod || pod != .searching))
+        source = expectsPod ? .pod : .watch
+        state = expectsPod ? pod : .locked
+    }
+}
+
 extension RecordingPowerSource {
     /// The locked source and the power window on the pre-run screen, such as `Power: Pod, 10 s`.
     public func lockLine(smoothing: PowerSmoothingWindow) -> String {

@@ -221,9 +221,17 @@ enum WatchButtonRole {
 struct WatchButtonStyle: ButtonStyle {
     let role: WatchButtonRole
     let minHeight: CGFloat
+    /// `true` for a button of a screen that does not scroll. It has one line of live text and one touch target of height.
+    let isPinned: Bool
 
-    init(_ role: WatchButtonRole, minHeight: CGFloat? = nil) {
+    /// A button of a screen that does not scroll, so all the actions of the screen are visible at each text size.
+    static func pinned(_ role: WatchButtonRole) -> WatchButtonStyle {
+        WatchButtonStyle(role, minHeight: Tokens.Watch.touchTarget, isPinned: true)
+    }
+
+    init(_ role: WatchButtonRole, minHeight: CGFloat? = nil, isPinned: Bool = false) {
         self.role = role
+        self.isPinned = isPinned
         let standard: CGFloat
         switch role {
         case .primary, .action, .keep: standard = Tokens.Watch.primaryTarget
@@ -234,12 +242,12 @@ struct WatchButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .watchFont(.text(.bold), size: 17)
+            .watchFont(.text(.bold), size: 17, role: isPinned ? .live : .content)
             .foregroundStyle(foreground)
             .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, 10)
+            .lineLimit(isPinned ? 1 : 2)
+            .minimumScaleFactor(isPinned ? 0.6 : 0.8)
+            .padding(.horizontal, isPinned ? 6 : 10)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: minHeight)
             .background(Capsule().fill(fill))
@@ -285,12 +293,53 @@ struct HoldToConfirmButton: View {
     let holdSeconds: Double
     let fill: Color
     var ink = Color.white
+    /// `true` for a button of a screen that does not scroll. The text stays on two lines of live text, and the edge of
+    /// the button fills instead of a ring, so the text has the full width.
+    var isPinned = false
     let accessibilityHint: String
     let action: () -> Void
     @State private var progress = 0.0
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        label
+            .contentShape(shape)
+            .onLongPressGesture(minimumDuration: holdSeconds) {
+                action()
+            } onPressingChanged: { pressing in
+                if pressing {
+                    withAnimation(.linear(duration: holdSeconds)) { progress = 1 }
+                } else {
+                    withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityHint(accessibilityHint)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
+
+    @ViewBuilder private var label: some View {
+        if isPinned { pinnedLabel } else { ringLabel }
+    }
+
+    private var pinnedLabel: some View {
+        Text(title)
+            .watchFont(.text(.bold), size: 15, role: .live)
+            .foregroundStyle(ink)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: Tokens.Watch.touchTarget)
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(ink.opacity(0.3), lineWidth: 2))
+            .overlay(shape.inset(by: 1).trim(from: 0, to: progress).stroke(ink, style: StrokeStyle(lineWidth: 3, lineCap: .round)))
+    }
+
+    private var ringLabel: some View {
         layout {
             ZStack {
                 Circle().stroke(ink.opacity(0.3), lineWidth: 3)
@@ -311,21 +360,6 @@ struct HoldToConfirmButton: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget)
         .background(shape.fill(fill))
-        .contentShape(shape)
-        .onLongPressGesture(minimumDuration: holdSeconds) {
-            action()
-        } onPressingChanged: { pressing in
-            if pressing {
-                withAnimation(.linear(duration: holdSeconds)) { progress = 1 }
-            } else {
-                withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityHint(accessibilityHint)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { action() }
     }
 
     /// The ring sits before the title. At an accessibility text size the ring sits above it, so a long word of the
