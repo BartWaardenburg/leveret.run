@@ -57,11 +57,11 @@ public struct RaceProjection: Hashable, Sendable {
     public let remainingM: Double
     /// The finish time at the average pace up to now, in whole seconds, or `nil` before ``minimumMeters``.
     public let etaSec: Double?
-    /// The whole seconds behind the goal schedule at this distance. A negative value means ahead.
+    /// The finish time minus the goal in whole seconds. A negative value means ahead.
     /// `nil` before ``minimumMeters`` and without a goal.
     public let deltaSec: Double?
-    /// The runner against the goal, or `nil` when ``deltaSec`` is `nil`. When the finish time equals the goal, or the
-    /// gap is less than half a second, the runner is on the goal.
+    /// The runner against the goal, or `nil` when ``deltaSec`` is `nil`. When the finish time equals the
+    /// goal, the runner is on the goal.
     public let standing: Standing?
     /// The share of the course that is done, from 0 to 1.
     public let progress: Double
@@ -73,16 +73,13 @@ public struct RaceProjection: Hashable, Sendable {
         let elapsed = max(elapsedSec.isFinite ? elapsedSec : 0, 0)
         let remaining = total - distance
         let eta = distance >= minimumMeters ? (elapsed + remaining * (elapsed / distance)).rounded() : nil
-        let delta = eta == nil ? nil : goal.goalSec.map { (elapsed - $0 * (distance / total)).rounded() }
+        let delta = eta.flatMap { finish in goal.goalSec.map { finish - $0.rounded() } }
         return RaceProjection(
             distanceM: distance,
             remainingM: remaining,
             etaSec: eta,
             deltaSec: delta,
-            standing: delta.map { gap in
-                if gap == 0 || eta == goal.goalSec?.rounded() { return .onGoal }
-                return gap < 0 ? .ahead : .behind
-            },
+            standing: delta.map { $0 == 0 ? .onGoal : $0 < 0 ? .ahead : .behind },
             progress: distance / total
         )
     }
