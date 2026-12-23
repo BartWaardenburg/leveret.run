@@ -15,7 +15,7 @@ import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { dateText } from "../../dateText.ts";
-import { clockText, numberText, signedClock, signedWhole } from "../../format.ts";
+import { clockText, numberText, signedClock, signedWhole, wholeChange } from "../../format.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import {
   daysBetween,
@@ -34,7 +34,7 @@ import {
   targetFor,
 } from "../../prediction.ts";
 import { AppRoute } from "../../routes.ts";
-import { distanceNumber, paceNumber } from "../../units.ts";
+import { distanceNumber, paceIn, paceNumber } from "../../units.ts";
 import { ariaFlag } from "../../view.ts";
 import {
   CHOICE_NAMES,
@@ -159,8 +159,11 @@ const needsTable = <M>(
   const goal = goalSeconds(race);
   const now = prediction?.seconds ?? null;
   const target = targetFor(document, race);
-  const pace = (seconds: number | null, metres: number): string =>
-    seconds === null ? "" : paceNumber(seconds / (metres / 1000), unit);
+  const cp = document?.cpWatts;
+  const paceOf = (seconds: number, metres: number): number =>
+    Math.round(paceIn(seconds / (metres / 1000), unit) ?? 0);
+  const goalPace = paceOf(goal, race.distanceKm * 1000);
+  const pace = prediction === null ? null : paceOf(prediction.seconds, prediction.distanceM);
   return compareTable(h, {
     label: "Goal needs",
     columns: ["Measure", "Now", "Target", "Gap"],
@@ -172,25 +175,29 @@ const needsTable = <M>(
         cells:
           now === null
             ? ["", clockText(goal), ""]
-            : [clockText(now), clockText(goal), signedClock(goal - now)],
+            : [clockText(now), clockText(goal), signedClock(Math.round(goal) - Math.round(now))],
       },
       {
         key: "pace",
         name: `Pace /${unit}`,
-        cells: [
-          prediction === null ? "" : pace(prediction.seconds, prediction.distanceM),
-          pace(goal, race.distanceKm * 1000),
-          "",
-        ],
+        cells:
+          pace === null
+            ? ["", clockText(goalPace), ""]
+            : [clockText(pace), clockText(goalPace), signedClock(goalPace - pace)],
       },
       {
         key: "cp",
         name: "CP W",
         cells: [
-          document?.cpWatts === undefined ? "" : numberText(document.cpWatts),
+          cp === undefined ? "" : numberText(cp),
           ...(target === null
             ? ["", ""]
-            : [numberText(target.requiredCpWatts), signedWhole(target.gapWatts)]),
+            : [
+                numberText(target.requiredCpWatts),
+                cp === undefined
+                  ? signedWhole(target.gapWatts)
+                  : wholeChange(cp, target.requiredCpWatts),
+              ]),
         ],
       },
     ],

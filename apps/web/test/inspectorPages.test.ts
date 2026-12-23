@@ -288,6 +288,33 @@ describe("the range inspector of a run review", () => {
   });
 });
 
+describe("the GPX file of a trimmed run", () => {
+  const detail = { ...gpsDetail, trim: { startSec: 723, endSec: 1023 }, canRestore: true };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    ...gpsRoutes,
+    [`/runs/${gpsRun.id}`]: { status: 200, body: detail },
+  });
+
+  layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("gives each point the clock time at which the runner was there", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Export GPX" }));
+        yield* TestHost.settle;
+        const [file] = yield* TestFiles.downloads;
+        const text = file === undefined ? "" : yield* Effect.promise(() => file.text());
+        const times = Arr.map(Arr.fromIterable(text.matchAll(/<time>([^<]+)<\/time>/gu)), (match) =>
+          Date.parse(match[1] ?? ""),
+        );
+        const start = gpsRun.startedAt + 723_000;
+        // The time of the file, then the time of the first and of the last point.
+        expect([times[0], times[1], times.at(-1)]).toStrictEqual([start, start, start + 299_000]);
+      }),
+    );
+  });
+});
+
 describe("the review of a run with a zero track and a late distance", () => {
   const zeros = Arr.makeBy(300, () => 0);
   const detail = {

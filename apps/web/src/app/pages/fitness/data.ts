@@ -203,9 +203,15 @@ const matchingFit = (fit: CpFit | null, cpWatts: number | null): CpFit | null =>
     ? null
     : fit;
 
+/** One CP of the history that the page shows, with its run. */
+export interface CpPoint extends CpProvenance {
+  /** The change in whole watts against the CP that the page shows before it, or `null` for the first one. */
+  readonly change: number | null;
+}
+
 /** One row of the CP history with the fit that gives its CP. */
 export interface CpRow {
-  readonly provenance: CpProvenance;
+  readonly provenance: CpPoint;
   readonly fit: CpFit | null;
   /** The day of the CP before this one, or `null` for the first CP. */
   readonly previousDate: string | null;
@@ -213,7 +219,7 @@ export interface CpRow {
 
 /** The rows of the CP history, newest first, each with its fit and the day of the CP before it. */
 const cpRows = (
-  rows: ReadonlyArray<CpProvenance>,
+  rows: ReadonlyArray<CpPoint>,
   runs: ReadonlyArray<RunSummary>,
 ): ReadonlyArray<CpRow> =>
   Arr.map(rows, (provenance, index) => {
@@ -363,20 +369,58 @@ export const cpDetailText = (
       };
 };
 
+/** The Leveret CP of a history entry in whole watts, as the page shows it, or `null`. */
+const shownCp = ({ entry }: CpProvenance): number | null => {
+  const watts = finite(entry.leveretCpWatts);
+  return watts === null ? null : Math.round(watts);
+};
+
 /**
- * The points of the CP history, newest first: each CP that differs from the
- * CP before it. The history holds one entry per run, so most entries repeat
- * the CP. A history without a Leveret CP keeps every entry with a Stryd CP.
+ * The run that raised or lowered the CP on its day. Each run of a day holds
+ * the CP of the whole day, so the run with the best power at the most of the
+ * standard durations is the one behind it.
  */
-export const cpPoints = (rows: ReadonlyArray<CpProvenance>): ReadonlyArray<CpProvenance> =>
-  Arr.some(rows, (row) => finite(row.entry.leveretCpWatts) !== null)
-    ? Arr.filter(
-        rows,
-        (row) =>
-          finite(row.entry.leveretCpWatts) !== null &&
-          (row.change === null || Math.round(row.change) !== 0),
-      )
-    : Arr.filter(rows, (row) => finite(row.entry.strydCpWatts) !== null);
+const runBehind = (first: CpProvenance, rows: ReadonlyArray<CpProvenance>): CpProvenance => {
+  const cp = shownCp(first);
+  const day = Arr.filter(rows, (row) => row.entry.date === first.entry.date && shownCp(row) === cp);
+  const wattsOf = (row: CpProvenance, seconds: number): number =>
+    Option.match(
+      Arr.findFirst(row.efforts, (effort) => effort.seconds === seconds),
+      { onNone: () => 0, onSome: ({ watts }) => watts ?? 0 },
+    );
+  const bestsOf = (row: CpProvenance): number =>
+    Arr.filter(row.efforts, ({ seconds, watts }) =>
+      Arr.every(day, (other) => watts !== null && wattsOf(other, seconds) <= watts),
+    ).length;
+  return Arr.reduce(day, first, (best, row) => (bestsOf(row) > bestsOf(best) ? row : best));
+};
+
+/**
+ * The points of the CP history, newest first: each CP that differs in whole
+ * watts from the point before it. The history holds one entry per run, so
+ * most entries repeat the CP. The change is the difference between the two
+ * shown values. A history without a Leveret CP keeps every entry with a
+ * Stryd CP.
+ */
+export const cpPoints = (rows: ReadonlyArray<CpProvenance>): ReadonlyArray<CpPoint> => {
+  const fitted = Arr.filter(rows, (row) => shownCp(row) !== null);
+  if (fitted.length === 0) {
+    return Arr.map(
+      Arr.filter(rows, (row) => finite(row.entry.strydCpWatts) !== null),
+      (row) => ({ ...row, change: null }),
+    );
+  }
+  const points: Array<CpPoint> = [];
+  let before: number | null = null;
+  for (const row of Arr.reverse(fitted)) {
+    const cp = shownCp(row);
+    if (cp !== null && cp !== before) {
+      points.push({ ...runBehind(row, fitted), change: before === null ? null : cp - before });
+      before = cp;
+    }
+  }
+  return Arr.reverse(points);
+};
 
 /**
  * The rows with the fit of all loaded runs on the newest CP, when that fit

@@ -447,7 +447,6 @@ export interface CpProvenance {
   readonly entry: CpHistoryEntry;
   readonly source: CpRunSource;
   readonly efforts: ReadonlyArray<{ readonly seconds: number; readonly watts: number | null }>;
-  readonly change: number | null;
 }
 
 /** The standard durations that the CP history shows for each run. */
@@ -456,21 +455,15 @@ const CP_EFFORT_SECONDS: ReadonlyArray<number> = [180, 720, 1200];
 /**
  * The provenance of each critical power, newest first: `test` for a run of
  * the test family, `auto` for any other run, `unknown` for a run that is
- * not loaded, the bests of the run at 3, 12
- * and 20 minutes, and the change against the CP before it.
+ * not loaded, and the bests of the run at 3, 12 and 20 minutes.
  */
 export const cpProvenance = (
   history: ReadonlyArray<CpHistoryEntry>,
   runs: ReadonlyArray<RunSummary>,
 ): ReadonlyArray<CpProvenance> => {
   const byId = new Map(Arr.map(runs, (run): readonly [string, RunSummary] => [run.id, run]));
-  const rows = Arr.map(history, (entry, index): CpProvenance => {
+  const rows = Arr.map(history, (entry): CpProvenance => {
     const run = byId.get(entry.runId);
-    const previous = Option.getOrNull(
-      Arr.findLast(Arr.take(history, index), (earlier) => finite(earlier.leveretCpWatts) !== null),
-    );
-    const now = finite(entry.leveretCpWatts);
-    const before = previous === null ? null : finite(previous.leveretCpWatts);
     return {
       entry,
       source: run === undefined ? "unknown" : run.family === "test" ? "test" : "auto",
@@ -478,7 +471,6 @@ export const cpProvenance = (
         seconds,
         watts: run === undefined ? null : powerAt(run.bestPowers, seconds),
       })),
-      change: now === null || before === null ? null : now - before,
     };
   });
   return Arr.reverse(rows);

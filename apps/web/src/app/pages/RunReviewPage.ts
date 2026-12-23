@@ -1148,6 +1148,7 @@ export const RunReviewPage = Html.component({
         const name = runTitle(detail.run);
         const text = gpxFromRun({
           startedAt: detail.run.startedAt,
+          cutStartSec: detail.trim?.startSec,
           name,
           elapsedSec: detail.columns.elapsedSec,
           lat: detail.columns.lat,

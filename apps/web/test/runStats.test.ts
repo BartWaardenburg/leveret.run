@@ -244,9 +244,8 @@ describe("the filter of the runs list", () => {
 describe("the provenance of critical power", () => {
   const rows = cpProvenance(seasonRoutes["/fitness"].body.cpHistory, seasonRuns);
 
-  it("lists the history newest first with the change against the CP before", () => {
+  it("lists the history newest first", () => {
     expect(Arr.map(rows, (row) => row.entry.runId)).toStrictEqual(ids(seasonRuns));
-    expect(Arr.map(rows, (row) => row.change)).toStrictEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 5, null]);
   });
 
   it("marks a test run and keeps its 3, 12 and 20 minute efforts", () => {
