@@ -89,7 +89,7 @@ import UIKit
             let deletion = Task { await phone.model.scheduleDeletion(on: page) }
             try await server.holding(Self.verifyKey)
             switch closing {
-            case .cancelButton: #expect(try #require(Self.element("Cancel", in: window)).accessibilityActivate())
+            case .cancelButton: try Self.press("Cancel", in: window)
             case .system: sheet?.dismiss(animated: true)
             case .presenter: stage.showsSheet = false
             }
@@ -106,8 +106,8 @@ import UIKit
     @Test func cancelEndsTheSheetAtOnce() async throws {
         try await onScreen { phone, _, stage, window async throws in
             stage.showsSheet = true
-            try await eventually("the sheet") { phone.model.passkeyCheck.openPages.count == 2 && Self.element("Cancel", in: window) != nil }
-            #expect(try #require(Self.element("Cancel", in: window)).accessibilityActivate())
+            try await eventually("the sheet") { phone.model.passkeyCheck.openPages.count == 2 && Self.barButton("Cancel", in: window) != nil }
+            try Self.press("Cancel", in: window)
             #expect(phone.model.passkeyCheck.openPages == [stage.page])
         }
     }
@@ -157,13 +157,24 @@ import UIKit
         return nil
     }
 
-    /// The element of the accessibility tree with this label.
-    private static func element(_ label: String, in root: NSObject) -> NSObject? {
-        if root.accessibilityLabel == label, root.accessibilityTraits.contains(.button) { return root }
-        var children = (root as? UIView)?.subviews.map { $0 as NSObject } ?? []
-        children += (root.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-        for child in children {
-            if let found = element(label, in: child) { return found }
+    /// Presses a button of a navigation bar, as a tap does.
+    private static func press(_ title: String, in window: UIWindow) throws {
+        let button = try #require(barButton(title, in: window))
+        #expect(UIApplication.shared.sendAction(try #require(button.action), to: button.target, from: button, for: nil))
+    }
+
+    /// The button with this title in the navigation bar of the front screen.
+    ///
+    /// The accessibility tree does not help here. SwiftUI builds it only on a simulator with accessibility switched on, and
+    /// a new simulator has it off.
+    private static func barButton(_ title: String, in window: UIWindow) -> UIBarButtonItem? {
+        var front = window.rootViewController
+        while let next = front?.presentedViewController { front = next }
+        var controllers = [front].compactMap(\.self)
+        while let controller = controllers.popLast() {
+            let buttons = controller.navigationItem.leadingItemGroups.flatMap { $0.barButtonItems }
+            if let button = buttons.first(where: { $0.title == title }) { return button }
+            controllers += controller.children
         }
         return nil
     }
