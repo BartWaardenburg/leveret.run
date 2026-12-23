@@ -2,8 +2,10 @@ import Foundation
 
 /// A failure of a passkey request.
 public enum PasskeyError: Error, Equatable, Sendable {
-    /// The runner closed the sheet, or the system showed no sheet.
+    /// The runner closed the sheet, or the app cancelled the task of the request.
     case cancelled
+    /// The system showed no sheet, because this device has no passkey that can answer.
+    case notOnThisDevice
     /// The build or the domain does not allow passkeys.
     case notAvailable(String)
     case failed(String)
@@ -43,8 +45,13 @@ public struct PasskeyRegistration: Equatable, Sendable {
 /// The passkey requests of the system.
 @MainActor
 public protocol PasskeyAuthorizer: AnyObject {
-    /// Asks for an assertion. With `immediateOnly`, the system shows no sheet when this device has no passkey.
-    func assert(challenge: Data, relyingParty: String, immediateOnly: Bool) async throws(PasskeyError) -> PasskeyAssertion
+    /// Asks for an assertion of one of the `allowedCredentials`. An empty list allows each passkey of the relying party.
+    ///
+    /// `userVerification` is the WebAuthn value of the server. With `immediateOnly`, the system shows no sheet when this
+    /// device has no such passkey, and the request throws `notOnThisDevice`. A cancelled task closes the sheet.
+    func assert(
+        challenge: Data, relyingParty: String, allowedCredentials: [Data], userVerification: String?, immediateOnly: Bool
+    ) async throws(PasskeyError) -> PasskeyAssertion
     /// Asks the system to create a passkey for a new account.
     func register(challenge: Data, relyingParty: String, userName: String, userId: Data) async throws(PasskeyError) -> PasskeyRegistration
 }
@@ -65,7 +72,9 @@ public final class FakePasskeyAuthorizer: PasskeyAuthorizer {
         self.registration = registration
     }
 
-    public func assert(challenge: Data, relyingParty: String, immediateOnly: Bool) async throws(PasskeyError) -> PasskeyAssertion {
+    public func assert(
+        challenge: Data, relyingParty: String, allowedCredentials: [Data], userVerification: String?, immediateOnly: Bool
+    ) async throws(PasskeyError) -> PasskeyAssertion {
         requests.append((kind: "assert", challenge: challenge, immediateOnly: immediateOnly))
         return try assertion.get()
     }

@@ -58,7 +58,9 @@ private func accessState(_ source: any HealthWorkoutSource, request: Bool) async
 @Test func theFakeAuthorizerGivesItsAnswerAndRecordsTheRequest() async throws {
     let assertion = PasskeyAssertion(credentialId: Data([1]), clientDataJSON: Data([2]), authenticatorData: Data([3]), signature: Data([4]), userId: nil)
     let authorizer = FakePasskeyAuthorizer(assertion: .success(assertion))
-    let result = try await authorizer.assert(challenge: Data([9]), relyingParty: "leveret.run", immediateOnly: true)
+    let result = try await authorizer.assert(
+        challenge: Data([9]), relyingParty: "leveret.run", allowedCredentials: [], userVerification: nil, immediateOnly: true
+    )
     #expect(result == assertion)
     #expect(authorizer.requests.first?.immediateOnly == true)
     await #expect(throws: PasskeyError.notAvailable("No passkey provider")) {

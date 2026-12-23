@@ -16,18 +16,23 @@ public enum PasskeyWireError: Error, Equatable, Sendable {
     }
 }
 
-/// The values of `POST /auth/passkey/login/options` that the iPhone needs.
+/// The values of `POST /auth/passkey/login/options` and `POST /auth/passkey/check/options` that the iPhone needs.
 public struct PasskeyLoginOptions: Equatable, Sendable {
     public var challengeId: String
     public var challenge: Data
     public var relyingParty: String
     /// The `userVerification` value of the options, for example `preferred`.
     public var userVerification: String?
+    /// The identifiers of the passkeys that can answer. Empty at a sign-in, which takes each passkey of the relying party.
+    public var allowedCredentials: [Data]
 
-    public init(challengeId: String, challenge: Data, relyingParty: String, userVerification: String?) {
+    public init(
+        challengeId: String, challenge: Data, relyingParty: String, userVerification: String?, allowedCredentials: [Data] = []
+    ) {
         self.challengeId = challengeId
         self.challenge = challenge
         self.relyingParty = relyingParty
+        self.allowedCredentials = allowedCredentials
         self.userVerification = userVerification
     }
 }
@@ -67,7 +72,7 @@ public enum PasskeyWire {
     /// The transports that a passkey of this iPhone supports.
     public static let platformTransports = ["internal", "hybrid"]
 
-    /// Reads the sign-in options. Ignores the keys that the iPhone does not use.
+    /// Reads the options of a sign-in or of a passkey check. Ignores the keys that the iPhone does not use.
     public static func loginOptions(
         from data: Data,
         expectedRelyingParty: String = relyingParty
@@ -76,9 +81,13 @@ public enum PasskeyWire {
         let challenge = try bytes(document.options.challenge, field: "challenge")
         let party = document.options.rpId ?? ""
         guard party == expectedRelyingParty else { throw .wrongRelyingParty(party) }
+        var allowed: [Data] = []
+        for credential in document.options.allowCredentials ?? [] {
+            allowed.append(try bytes(credential.id, field: "allowCredentials"))
+        }
         return PasskeyLoginOptions(
             challengeId: document.challengeId, challenge: challenge, relyingParty: party,
-            userVerification: document.options.userVerification
+            userVerification: document.options.userVerification, allowedCredentials: allowed
         )
     }
 
@@ -99,7 +108,8 @@ public enum PasskeyWire {
         )
     }
 
-    /// The body of `POST /auth/passkey/login/verify`. A `nil` user handle leaves the key out.
+    /// The body of `POST /auth/passkey/login/verify`, and without a label also of `POST /auth/passkey/check/verify`.
+    /// A `nil` user handle leaves the key out.
     public static func loginBody(
         challengeId: String,
         deviceLabel: String?,
@@ -148,7 +158,10 @@ public enum PasskeyWire {
     }
 
     private struct LoginOptionsBody: Decodable {
+        struct Descriptor: Decodable { var id: String }
+
         var challenge: String
+        var allowCredentials: [Descriptor]?
         var rpId: String?
         var userVerification: String?
     }

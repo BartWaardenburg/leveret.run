@@ -71,6 +71,27 @@ private let registrationOptionsFixture = Data("""
     #expect(throws: PasskeyWireError.wrongRelyingParty("")) { try PasskeyWire.loginOptions(from: missing) }
 }
 
+@Test func checkOptionsNameThePasskeysOfTheAccount() throws {
+    let options = try PasskeyWire.loginOptions(from: Data("""
+    {"challengeId":"ch_check_1","options":{"rpId":"leveret.run","challenge":"3q2-7w","userVerification":"required",\
+    "allowCredentials":[{"id":"AQID","type":"public-key","transports":["internal"]},{"id":"-_8","type":"public-key"}]}}
+    """.utf8))
+    #expect(options.allowedCredentials == [Data([1, 2, 3]), Data([0xFB, 0xFF])])
+    #expect(options.userVerification == "required")
+    #expect(try PasskeyWire.loginOptions(from: loginOptionsFixture).allowedCredentials.isEmpty)
+    #expect(try PasskeyWire.loginOptions(from: Data("""
+    {"challengeId":"c","options":{"rpId":"leveret.run","challenge":"AQID"}}
+    """.utf8)).allowedCredentials.isEmpty)
+}
+
+/// A dropped identifier could leave the list empty, and an empty list allows each passkey of the iPhone.
+@Test func aDamagedPasskeyIdentifierStopsTheFlow() {
+    let options = Data("""
+    {"challengeId":"c","options":{"rpId":"leveret.run","challenge":"AQID","allowCredentials":[{"id":"!","type":"public-key"}]}}
+    """.utf8)
+    #expect(throws: PasskeyWireError.malformed("allowCredentials")) { try PasskeyWire.loginOptions(from: options) }
+}
+
 @Test func damagedOptionsAreMalformed() {
     #expect(throws: PasskeyWireError.self) { try PasskeyWire.loginOptions(from: Data("not json".utf8)) }
     let emptyChallenge = Data("""
