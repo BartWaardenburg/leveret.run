@@ -6,6 +6,7 @@
  * the toolbar. The zoom buttons hold the bottom right corner above the status and the attribution. Under 720 px the page is
  * one column, the toolbar scrolls sideways, and every target is 44 px or more.
  */
+import { CONTROL_EDGE } from "@leveret/tokens/tokens";
 
 /** The hairline ring and the soft shadow of a floating map panel. */
 const PANEL_SHADOW = "0 0 0 1px #1F1D1A14, 0 2px 8px #1F1D1A14";
@@ -56,7 +57,7 @@ export const builderStyle = `
 .rr-builder-plot-x span { position: absolute; transform: translateX(-50%); }
 .rr-builder-inspector { display: grid; gap: 16px; padding: 20px; border-radius: 12px; background: var(--color-surface); box-shadow: ${PANEL_SHADOW}; position: sticky; top: 16px; }
 .rr-builder-name { display: grid; gap: 4px; }
-.rr-builder-name input { width: 100%; box-sizing: border-box; padding: 4px 0; border: 0; border-bottom: 1px solid var(--color-border); background: transparent; color: var(--color-ink); font: 600 26px/32px "Source Serif 4", Georgia, serif; }
+.rr-builder-name input { width: 100%; box-sizing: border-box; padding: 4px 0; border: 0; border-bottom: 1px solid ${CONTROL_EDGE}; background: transparent; color: var(--color-ink); font: 600 26px/32px "Source Serif 4", Georgia, serif; }
 .rr-builder-name input:focus-visible { outline: none; border-bottom-color: var(--color-olive); }
 .rr-builder-readouts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 12px 0; border-top: 1px solid var(--color-hairline); border-bottom: 1px solid var(--color-hairline); }
 .rr-builder-readout dd { margin: 0; font: 600 28px/34px "Source Serif 4", Georgia, serif; font-variant-numeric: tabular-nums; }

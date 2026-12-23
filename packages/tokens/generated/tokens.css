@@ -71,6 +71,7 @@
   --radius-full: 9999px;
   --shadow-card: 0 0 0 1px #1F1D1A12, 0 1px 1px #1F1D1A08, 0 3px 6px -2px #1F1D1A0D, 0 10px 24px -12px #1F1D1A1F;
   --shadow-control: 0 1px 2px #1F1D1A1A, 0 0 0 1px #1F1D1A1F;
+  --shadow-field: 0 1px 2px #1F1D1A1A, 0 0 0 1px #8E8578;
   --shadow-button: inset 0 1px 0 #FFFFFF1F, 0 1px 2px #1F1D1A29;
   --shadow-thumb: 0 1px 2px #1F1D1A1A, 0 0 0 0.5px #1F1D1A14;
   --shadow-well: inset 0 0 0 1px #1F1D1A0A;

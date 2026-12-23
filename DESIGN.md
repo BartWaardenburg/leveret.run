@@ -27,7 +27,7 @@ The Paper design file "Leveret: Precision Instrument" is the source of the web l
 - The rail is 56 px wide and white, with a `border` line on its right. An item is 36 px with an 18 px glyph at a 1.5 stroke in `label`. The current item sits in the `railActive` well with an ink glyph. There is no bar on the edge of the rail. The settings link is the watch glyph at the foot.
 - The telemetry ribbon is 36 px tall and white, with a `border` line below it. A cell has an uppercase micro label in `label` and a value in ink, both 10 px with 0.08em tracking. A `hairline` separates the cells. The first cell carries the live dot. Paper gives each page its own ribbon cells: the runs list shows the last seven days, the run review shows the run.
 - A page title is Source Serif 4, 30 px, weight 600. A card title is an uppercase micro label.
-- A control (input, select, switch, quiet button) is 34 px tall with an 8 px radius and the `control` shadow. A select shows the quiet name in `muted` and the choice in ink. A solid button is deep olive with paper text.
+- A control (input, select, switch, quiet button) is 34 px tall with an 8 px radius. A quiet button has the `control` shadow. An input, a select and a search have the `field` shadow. Its edge is `#8E8578`, which has 3:1 contrast on white, on the ground and on paper. A switch, a settings well and a zone number have the same edge. A select shows the quiet name in `muted` and the choice in ink. A solid button is deep olive with paper text.
 - A segmented control is a `well` track with a 9 px radius and a 2 px inset. The chosen segment is white with the `thumb` shadow.
 - A family tag is 18 px tall with a 4 px radius, and uppercase 9.5 px text with 0.08em tracking on the solid family colour.
 - The runs list is a card per week under one column head. A row is 56 px. A hovered or focused row takes the `#F7F5F0` tint and a 2 px ink edge on the left.
@@ -55,7 +55,7 @@ In the review, the strip sits above the charts. The step boundaries go through a
 
 ## Charts
 
-- The data picks the chart type. Use bars for a value over time, for totals and for bests per category. Use dots, lines and range bars for the rest.
+- The data picks the chart type. Use bars for a value over time, for totals and for bests per category. Use dots, lines and range bars for the rest. A load bar has a 1 px `#8E8578` edge, because its pale fill alone has less than 3:1 contrast. The bar of a CP test has an ink edge.
 - Do not invent mark types. Do not style a mark when a plain mark shows the same data.
 - A route is one smooth line with a start mark, a finish mark and kilometre marks.
 - Every mark shows data. No decorative images, no textures.

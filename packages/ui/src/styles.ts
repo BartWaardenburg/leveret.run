@@ -11,10 +11,19 @@
  * the narrow-screen layout, and reduced motion.
  */
 
+import { CONTROL_EDGE } from "@leveret/tokens/tokens";
 import { prepareStyle } from "./prepareStyle.ts";
 
 /** The width of the icon rail on a wide screen, in pixels. */
 export const RAIL_WIDTH = 56;
+
+/**
+ * The height that the browser keeps free at the top when it scrolls to the
+ * focus, in pixels. The sticky bar there is the ribbon, or the rail on a
+ * narrow screen, and the focus ring needs space below it.
+ */
+const STICKY_TOP = 48;
+const STICKY_TOP_NARROW = 68;
 
 /** The size of one item of the icon rail, in pixels. */
 const RAIL_ITEM = 36;
@@ -27,12 +36,6 @@ const OLIVE_TINT = "rgba(86, 99, 63, 0.09)";
 
 /** The faint inset edge of an empty load pip, as in the Paper run row. */
 const TRACK_EDGE = "rgba(31, 29, 26, 0.08)";
-
-/**
- * The edge of an unchecked switch. A switch is a control, so WCAG 2.2
- * (1.4.11) asks for 3:1 on the surface. Paper draws no switch edge.
- */
-const SWITCH_EDGE = "#8E8578";
 
 /** The tint of a selected or hovered row of a card, from the selected run row of the Paper design. */
 const ROW_TINT = "#F7F5F0";
@@ -74,7 +77,7 @@ const RUN_CARDS = `
 `;
 
 /** The focus ring of an input: the control edge in olive. */
-const FOCUS_RING = "0 0 0 1.5px var(--color-olive), 0 1px 2px #1F1D1A1A";
+const FOCUS_RING = "0 0 0 2px var(--color-olive), 0 1px 2px #1F1D1A1A";
 
 /** The chevron of a select, in the label colour, from the select of the Paper design. */
 const CHEVRON =
@@ -83,7 +86,7 @@ const CHEVRON =
 /** The base rules and the component classes of Reed Rhythm. */
 export const reedRhythmStyle = `
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: ${STICKY_TOP}px; }
 html, body { margin: 0; background: var(--color-ground); color: var(--color-ink); }
 body { font-family: var(--font-sans); font-size: 13px; font-weight: 400; line-height: 16px; font-variant-numeric: var(--font-numeric); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
 h1 { font-family: var(--font-serif); font-weight: 600; letter-spacing: var(--tracking-tight); line-height: 1.1; color: var(--color-ink); font-optical-sizing: auto; }
@@ -160,7 +163,7 @@ th { font-weight: 500; }
 .rr-button-quiet { background: var(--color-surface); color: var(--color-ink); font-weight: 500; box-shadow: 0 0 0 1px #1F1D1A1A, 0 1px 2px #1F1D1A12; }
 .rr-button-quiet:hover:not(:disabled) { background: ${ROW_TINT}; }
 .rr-field { display: grid; gap: 6px; font-size: 13px; font-weight: 500; color: var(--color-muted); }
-.rr-input { min-height: 34px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; box-shadow: var(--shadow-control); transition: box-shadow 120ms ease; }
+.rr-input { min-height: 34px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; box-shadow: var(--shadow-field); transition: box-shadow 120ms ease; }
 .rr-input::placeholder { color: var(--color-label); opacity: 1; }
 .rr-input:focus-visible { outline: none; box-shadow: ${FOCUS_RING}; }
 .rr-input[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--color-deep-heather); }
@@ -168,11 +171,11 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-alert { color: var(--color-deep-heather); font-weight: 500; }
 .rr-status { color: var(--color-deep-olive); font-weight: 500; }
 
-.rr-table th { padding: 0 10px 8px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
-.rr-table td { height: 44px; padding: 6px 10px; border-bottom: 1px solid var(--color-hairline); vertical-align: middle; font-size: 13px; line-height: 16px; white-space: nowrap; }
+.rr-table thead th { padding: 0 10px 8px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.rr-table :is(td, tbody th) { height: 44px; text-align: left; font-weight: inherit; padding: 6px 10px; border-bottom: 1px solid var(--color-hairline); vertical-align: middle; font-size: 13px; line-height: 16px; white-space: nowrap; }
 .rr-table th:first-child, .rr-table td:first-child { padding-left: 0; }
 .rr-table th:last-child, .rr-table td:last-child { padding-right: 0; }
-.rr-table tbody tr:last-child td { border-bottom: 0; }
+.rr-table tbody tr:last-child > * { border-bottom: 0; }
 .rr-table tbody tr { transition: background-color 120ms ease; }
 .rr-table tbody tr:hover { background: ${ROW_TINT}; }
 .rr-table .rr-num { text-align: right; white-space: nowrap; }
@@ -206,20 +209,20 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-kpi-detail b { font-weight: 600; color: var(--color-ink); }
 
 .rr-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.rr-search { position: relative; display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0; height: 34px; padding: 0 12px; border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-label); }
+.rr-search { position: relative; display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0; height: 34px; padding: 0 12px; border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-field); color: var(--color-label); }
 .rr-search:focus-within { box-shadow: ${FOCUS_RING}; }
 .rr-search input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; appearance: none; }
 .rr-search input::placeholder { color: var(--color-label); opacity: 1; }
 .rr-search input:focus-visible { outline: none; }
 .rr-search input::-webkit-search-cancel-button { appearance: none; }
-.rr-select { min-height: 34px; padding: 0 30px 0 12px; border: 0; border-radius: var(--radius-md); background: var(--color-surface) ${CHEVRON} no-repeat right 12px center; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; appearance: none; box-shadow: var(--shadow-control); }
+.rr-select { min-height: 34px; padding: 0 30px 0 12px; border: 0; border-radius: var(--radius-md); background: var(--color-surface) ${CHEVRON} no-repeat right 12px center; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; appearance: none; box-shadow: var(--shadow-field); }
 .rr-select:focus-visible { outline: none; box-shadow: ${FOCUS_RING}; }
-.rr-select-field { display: inline-flex; align-items: center; height: 34px; padding-left: 12px; border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-muted); font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap; }
+.rr-select-field { display: inline-flex; align-items: center; height: 34px; padding-left: 12px; border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-field); color: var(--color-muted); font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap; }
 .rr-select-field:focus-within { box-shadow: ${FOCUS_RING}; }
 .rr-select-field .rr-select { min-height: 32px; padding-left: 8px; background-color: transparent; box-shadow: none; field-sizing: content; }
 .rr-select-field .rr-select:focus-visible { box-shadow: none; }
 .rr-toggle { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap; box-shadow: var(--shadow-control); cursor: pointer; }
-.rr-toggle input { position: relative; flex: none; width: 26px; height: 16px; margin: 0; border-radius: var(--radius-full); background: var(--color-well); box-shadow: inset 0 0 0 1px ${SWITCH_EDGE}; appearance: none; cursor: pointer; transition: background-color 120ms ease; }
+.rr-toggle input { position: relative; flex: none; width: 26px; height: 16px; margin: 0; border-radius: var(--radius-full); background: var(--color-well); box-shadow: inset 0 0 0 1px ${CONTROL_EDGE}; appearance: none; cursor: pointer; transition: background-color 120ms ease; }
 .rr-toggle input::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-surface); box-shadow: var(--shadow-knob); transition: transform 120ms ease; }
 .rr-toggle input:checked { background: var(--color-olive); box-shadow: none; }
 .rr-toggle input:checked::after { transform: translateX(10px); }
@@ -363,8 +366,8 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-route-side svg[data-elevation] { display: block; width: 100%; height: auto; }
 .rr-swatch-line { display: inline-block; flex: none; width: 14px; height: 0; border-top: 3px solid currentColor; border-radius: 2px; }
 .rr-swatch-line[data-dashed="true"] { border-top-style: dashed; }
-.rr-table tfoot td { height: 40px; padding: 6px 10px; border-top: 1px solid var(--color-hairline); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
-.rr-table tfoot td:first-child { padding-left: 0; }
+.rr-table tfoot :is(td, th) { height: 40px; padding: 6px 10px; border-top: 1px solid var(--color-hairline); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.rr-table tfoot :is(td, th):first-child { padding-left: 0; }
 .rr-table tfoot td:last-child { padding-right: 0; }
 .rr-in { font-weight: 600; }
 
@@ -405,7 +408,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-file-status { display: inline-flex; align-items: baseline; gap: 8px; font-weight: 500; white-space: normal; }
 .rr-file-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
-.rr-code-input { width: 100%; min-height: 72px; padding: 10px 16px; border: 0; border-radius: var(--radius-lg); background: var(--color-paper); color: var(--color-deep-olive); font-family: var(--font-sans); font-size: 36px; font-weight: 600; letter-spacing: 0.28em; text-indent: 0.28em; text-align: center; text-transform: uppercase; font-variant-numeric: var(--font-numeric); box-shadow: var(--shadow-control); }
+.rr-code-input { width: 100%; min-height: 72px; padding: 10px 16px; border: 0; border-radius: var(--radius-lg); background: var(--color-paper); color: var(--color-deep-olive); font-family: var(--font-sans); font-size: 36px; font-weight: 600; letter-spacing: 0.28em; text-indent: 0.28em; text-align: center; text-transform: uppercase; font-variant-numeric: var(--font-numeric); box-shadow: var(--shadow-field); }
 .rr-code-input:focus-visible { outline: none; box-shadow: ${FOCUS_RING}; }
 .rr-code-input::placeholder { color: var(--color-muted); }
 .rr-code-input[aria-invalid="true"] { box-shadow: 0 0 0 1px var(--color-deep-heather), 0 0 0 3px rgba(125, 68, 112, 0.16); }
@@ -658,6 +661,7 @@ textarea.rr-input { padding: 8px 12px; }
 }
 
 @media (max-width: ${NARROW_BREAKPOINT}px) {
+  html { scroll-padding-top: ${STICKY_TOP_NARROW}px; }
   .rr-plan-actions { width: 100%; }
   .rr-plan-goal-stats > div, .rr-plan-goal-stats > div:nth-child(2), .rr-plan-goal-stats > div:nth-child(3) { width: auto; }
   .rr-plan-goal-stats { display: grid; grid-template-columns: auto 1fr; }
@@ -720,6 +724,13 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-rail { gap: 2px; padding: 6px; }
   .rr-nav ul { gap: 2px; }
   .rr-brand, .rr-nav a, .rr-rail-action { width: 40px; height: 40px; flex: none; }
+}
+
+/* Forced colours remove each shadow and each background, so a field and a switch need another edge and focus. */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px !important; }
+  .rr-input, .rr-select, .rr-search, .rr-code-input, .rr-prep-field, .rr-set-well, .rr-set-zone-input, .rr-onb-code-panel { border: 1px solid; }
+  .rr-toggle input, .rr-set-switch { forced-color-adjust: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
