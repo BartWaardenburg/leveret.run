@@ -44,6 +44,13 @@ describe("the runs list with a large text size", () => {
     );
   });
 
+  it("frees the sums of a week from the columns of the wide list on a run card", () => {
+    const cards = /@container \(max-width: [\d.]+em\) \{([\s\S]*?)\n\}/u.exec(reedRhythmStyle)?.[1];
+    expect(cards).toMatch(
+      /\.rr-week-sum > \[data-col\] \{[^}]*grid-column: auto; grid-row: auto; justify-self: auto;/u,
+    );
+  });
+
   it("puts the sums of a week in the columns of its runs", () => {
     expect(declarations(".rr-week-sum")).toContain("display: contents");
     expect(declarations('.rr-week-sum > [data-col="load"]')).toContain("padding-right: 38px");

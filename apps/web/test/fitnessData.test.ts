@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { CpHistoryEntry, FitnessDailyPoint } from "@leveret/contract/Runs";
+import type { CpHistoryEntry, FitnessDailyPoint, RunSummary } from "@leveret/contract/Runs";
 import { DEFAULT_ZONE_BOUNDARIES_PCT } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
+import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import {
   changeText,
@@ -17,6 +18,7 @@ import {
   zoneShift,
 } from "../src/app/pages/fitness/data.ts";
 import { criticalPowerFit } from "../src/app/runStats.ts";
+import { sampleRun } from "./apiFake.ts";
 import { seasonRuns } from "./seasonFake.ts";
 
 /** A day of the series with a fitness of `fitness`. */
@@ -97,7 +99,7 @@ describe("cpPoints", () => {
       point("2026-11-20", 285, null),
       point("2026-11-18", null, null, 270),
     ];
-    expect(Arr.map(cpPoints(rows), (entry) => entry.entry.date)).toStrictEqual([
+    expect(Arr.map(cpPoints(rows, []), (entry) => entry.entry.date)).toStrictEqual([
       "2026-12-08",
       "2026-11-20",
     ]);
@@ -111,7 +113,7 @@ describe("cpPoints", () => {
       point("2026-12-03", 258.4, null),
       point("2026-12-01", 257.9, null),
     ];
-    expect(Arr.map(cpPoints(rows), ({ entry, change }) => [entry.date, change])).toStrictEqual([
+    expect(Arr.map(cpPoints(rows, []), ({ entry, change }) => [entry.date, change])).toStrictEqual([
       ["2026-12-20", 35],
       ["2026-12-10", 1],
       ["2026-12-05", 1],
@@ -125,30 +127,67 @@ describe("cpPoints", () => {
       point("2026-12-10", 258.4, null),
       point("2026-12-01", 257.6, null),
     ];
-    expect(Arr.map(cpPoints(rows), ({ entry, change }) => [entry.date, change])).toStrictEqual([
+    expect(Arr.map(cpPoints(rows, []), ({ entry, change }) => [entry.date, change])).toStrictEqual([
       ["2026-12-20", 37],
       ["2026-12-01", null],
     ]);
   });
 
+  /** A run on a day with its best powers at some durations in seconds. */
+  const runWith = (
+    id: string,
+    day: string,
+    bests: Readonly<Record<string, number>>,
+  ): RunSummary => ({
+    ...sampleRun,
+    id,
+    startedAt: Date.parse(`${day}T08:00:00.000Z`),
+    bestPowers: Arr.map(Rec.toEntries(bests), ([seconds, watts]) => ({
+      durationSec: Number(seconds),
+      watts,
+    })),
+  });
+  const base = runWith("base", "2026-11-20", { 180: 300, 300: 290, 720: 265, 1200: 255 });
+  const before = point("2026-11-20", 258, null);
+
   it("shows the hard run of a day with two runs, in each order of the history", () => {
     const easy = dayRun("easy", [204, 204, 204]);
     const hard = dayRun("hard", [365, 318, null]);
-    const before = point("2026-11-20", 258, null);
+    const runs = [
+      base,
+      runWith("easy", "2026-12-03", { 180: 204, 720: 204, 1200: 204 }),
+      runWith("hard", "2026-12-03", { 180: 365, 300: 345, 720: 318 }),
+    ];
     for (const day of [
       [easy, hard],
       [hard, easy],
     ]) {
-      const [newest] = cpPoints([...day, before]);
+      const [newest] = cpPoints([...day, before], runs);
       expect(newest?.entry.runId).toBe("hard");
       expect(newest?.change).toBe(37);
       expect(Arr.map(newest?.efforts ?? [], ({ watts }) => watts)).toStrictEqual([365, 318, null]);
     }
   });
 
+  it("shows the short test that changed the fit, not the long run with more bests of the day", () => {
+    const long = dayRun("long", [200, 200, 200]);
+    const test = dayRun("test", [330, 190, null]);
+    const runs = [
+      base,
+      runWith("long", "2026-12-03", { 180: 200, 720: 200, 1200: 200 }),
+      runWith("test", "2026-12-03", { 180: 330, 720: 190 }),
+    ];
+    for (const day of [
+      [long, test],
+      [test, long],
+    ]) {
+      expect(cpPoints([...day, before], runs)[0]?.entry.runId).toBe("test");
+    }
+  });
+
   it("keeps the Stryd points when no point has a Leveret CP", () => {
     const rows = [point("2026-12-10", null, null, 280), point("2026-12-01", null, null, null)];
-    expect(Arr.map(cpPoints(rows), (entry) => entry.entry.date)).toStrictEqual(["2026-12-10"]);
+    expect(Arr.map(cpPoints(rows, []), (entry) => entry.entry.date)).toStrictEqual(["2026-12-10"]);
   });
 });
 

@@ -89,7 +89,10 @@ const OpenDeletion = Command.make("leveret/OpenDeletion", {}, () =>
   Clock.currentTimeMillis.pipe(Effect.map((now) => AccountMessage.OpenedDeletion({ now }))),
 );
 
-/** The time between the schedule and the deletion of the data, as the API sets it. */
+/**
+ * The time between the schedule and the deletion of the data, as the API sets it. The API counts
+ * from the schedule and not from the question, so the day before the schedule is an estimate.
+ */
 const GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Revokes one session of another device with `DELETE /account/sessions/:sessionId`. */
@@ -473,7 +476,7 @@ const deletionConfirmation = (
           h.div(h.dt("After a cancel"), h.dd("Sign in and pair again")),
           askedAt === null
             ? null
-            : h.div(h.dt("Data deleted"), h.dd(shortDayText(askedAt + GRACE_PERIOD_MS))),
+            : h.div(h.dt("Estimated deletion"), h.dd(shortDayText(askedAt + GRACE_PERIOD_MS))),
         ),
       h.button
         .ref(SCHEDULE_BUTTON)

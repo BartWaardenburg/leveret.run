@@ -7,7 +7,6 @@ import type { ScheduledRun, ScheduledRunOperation } from "@leveret/contract/Sche
 import type { Workout } from "@leveret/contract/Workout";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
-import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -19,6 +18,7 @@ import { dateMillis } from "../../plan.ts";
 import { changeRun, runWith } from "../../scheduled.ts";
 import type { PowerDisplay } from "../../units.ts";
 import { structureLine } from "../../workoutCatalogue.ts";
+import { plannedName } from "../../plannedName.ts";
 import {
   formOf,
   isChanged,
@@ -184,7 +184,7 @@ const workoutOf = (
 const workoutTexts = (
   mine: Workout | null,
   theirs: Workout | null,
-  { display, unit }: Pick<VersionNames, "display" | "unit">,
+  { display, saved, unit }: Pick<VersionNames, "display" | "saved" | "unit">,
 ): readonly [string, string] => {
   const isSameName = mine !== null && theirs !== null && mine.name === theirs.name;
   const text = (workout: Workout | null): string =>
@@ -192,19 +192,22 @@ const workoutTexts = (
       ? MISSING
       : isSameName
         ? structureLine(workout, display)
-        : shownName(workout, unit);
+        : plannedName(workout, saved, unit);
   const ownName = (workout: Workout | null): string =>
-    workout === null ? MISSING : shownName(workout, unit);
+    workout === null ? MISSING : plannedName(workout, saved, unit);
   return Equal.equals(mine, theirs) ? [ownName(mine), ownName(mine)] : [text(mine), text(theirs)];
 };
 
 /** The texts of a stored run. A run that is gone has only its status. */
-const storedTexts = (run: ScheduledRun | null, { routes, unit }: VersionNames): VersionTexts =>
+const storedTexts = (
+  run: ScheduledRun | null,
+  { routes, saved, unit }: VersionNames,
+): VersionTexts =>
   run === null
     ? { day: MISSING, workout: MISSING, route: MISSING, status: "Removed", lock: MISSING }
     : {
         day: dayText(run.date),
-        workout: shownName(run.workout, unit),
+        workout: plannedName(run.workout, saved, unit),
         route: routeText(routes, run.routeId),
         status: STATUS_NAMES[run.status],
         lock: lockText(run.locked),
@@ -274,7 +277,7 @@ const versionRows = (
         : [
             {
               key: operation.id,
-              name: `${shownName(partner.workout, names.unit)} day`,
+              name: `${plannedName(partner.workout, names.saved, names.unit)} day`,
               cells: [dayText(operation.run.date), dayText(partner.date)],
             },
           ];

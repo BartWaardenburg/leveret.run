@@ -1020,7 +1020,7 @@ describe("the account card of the settings", () => {
           );
 
         yield* play.click(ask);
-        yield* play.expect(confirm).toHaveText(/Data deleted31 Dec 2026/u);
+        yield* play.expect(confirm).toHaveText(/Estimated deletion31 Dec 2026/u);
         yield* play.click(HtmlLocator.role("button", { name: "Keep account" }));
         yield* play.expect(confirm).toBeAbsent();
         expect(sent(deletionApi, "POST")).toHaveLength(0);

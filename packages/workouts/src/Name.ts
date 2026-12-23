@@ -148,9 +148,10 @@ export const structureName = (workout: Workout, unit: NameUnit = "km"): string =
 
 /**
  * The name of a workout for a runner who reads distances in `unit`. A name
- * that the runner typed stays as it is.
+ * that the runner typed stays as it is. `autoName` is `false` for a typed name
+ * that is equal to the name of the structure.
  */
-export const shownName = (workout: Workout, unit: NameUnit): string =>
-  unit !== "km" && workout.name === structureName(workout)
+export const shownName = (workout: Workout, unit: NameUnit, autoName = true): string =>
+  autoName && unit !== "km" && workout.name === structureName(workout)
     ? structureName(workout, unit)
     : workout.name;

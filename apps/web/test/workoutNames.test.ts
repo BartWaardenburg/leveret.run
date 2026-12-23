@@ -1,6 +1,7 @@
 /** The names of workouts with a distance, for a runner who reads miles. */
 import { describe, expect, it, layer } from "@effect/vitest";
-import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
+import type { PlannedForRun, ScheduledRun } from "@leveret/contract/ScheduledRuns";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { AtomRegistry } from "effect/reactivity";
@@ -28,15 +29,23 @@ const planned: PlannedForRun = {
   totals: {},
 };
 
-const open = (url: string) =>
+const open = (
+  url: string,
+  runs: ReadonlyArray<ScheduledRun> = [plannedRun("plan-sat", "2026-12-26", "long")],
+  workouts: ReadonlyArray<SavedWorkout> = [],
+  workout = planned.workout,
+) =>
   Layer.mergeAll(
     Router.memory({ routes: AppRoute, url }),
     AtomRegistry.layer,
     apiRoutes({
       ...prepareRoutes,
       "/plan": { status: 200, body: { version: 1, plan: samplePlan } },
-      ...planServer([plannedRun("plan-sat", "2026-12-26", "long")]).routes,
-      [`/runs/${gpsRun.id}`]: { status: 200, body: { ...gpsDetail, planned } },
+      ...planServer(runs, workouts).routes,
+      [`/runs/${gpsRun.id}`]: {
+        status: 200,
+        body: { ...gpsDetail, planned: { ...planned, workout } },
+      },
       "/settings": {
         status: 200,
         body: { version: 1, settings: { ...sampleSettings, distanceUnit: "mi" } },
@@ -80,6 +89,57 @@ describe("the name of an 18 km run in miles", () => {
       Effect.gen(function* () {
         const play = yield* page;
         yield* play.expect(Locator.className("rr-rv-planned")).toHaveText(/11\.2 mi long/u);
+      }),
+    );
+  });
+});
+
+describe("the typed name of an 18 km run in miles", () => {
+  const typed: SavedWorkout = {
+    id: "typed-long",
+    workout: { ...workoutOf("long"), id: "typed-long" },
+    autoName: false,
+    revision: 1,
+    updatedAt: 1_797_000_000_000,
+    deleted: false,
+    changeSeq: 9,
+  };
+  const run: ScheduledRun = {
+    ...plannedRun("plan-sat", "2026-12-26", "long"),
+    source: { type: "saved", workoutId: typed.id },
+    workout: typed.workout,
+    workoutRevision: 1,
+  };
+
+  layer(open("/plan", [run], [typed]))("/plan", (it) => {
+    it.effect("stays as it is in the week, in the sheet and in the list of workouts", () =>
+      Effect.gen(function* () {
+        const play = yield* page;
+        yield* play.click(HtmlLocator.role("button", { name: "18 km long" }));
+        const dialog = HtmlLocator.role("dialog", { name: "18 km long" });
+        yield* play.expect(dialog).toExist();
+        yield* play
+          .expect(Locator.inside(dialog, HtmlLocator.role("option", { name: "18 km long" })))
+          .toExist();
+      }),
+    );
+  });
+
+  layer(open(`/runs/${gpsRun.id}`, [run], [typed], typed.workout))("/runs/:runId", (it) => {
+    it.effect("stays as it is in the plan line of the review", () =>
+      Effect.gen(function* () {
+        const play = yield* page;
+        yield* play.expect(Locator.className("rr-rv-planned")).toHaveText(/18 km long/u);
+      }),
+    );
+  });
+
+  layer(open("/prepare?tab=workouts", [], [typed]))("/prepare", (it) => {
+    it.effect("stays as it is in the catalogue and in the builder", () =>
+      Effect.gen(function* () {
+        const play = yield* page;
+        yield* play.click(HtmlLocator.role("button", { name: /^18 km long/u }));
+        yield* play.expect(HtmlLocator.role("region", { name: "18 km long" })).toExist();
       }),
     );
   });

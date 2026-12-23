@@ -7,8 +7,8 @@ import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunSummary } from "@leveret/contract/Runs";
 import type { ScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { Workout, WorkoutFamily } from "@leveret/contract/Workout";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
-import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -16,6 +16,7 @@ import { runDay } from "../../days.ts";
 import { finite, runTitle } from "../../format.ts";
 import { addDays, dateMillis, mondayOf } from "../../plan.ts";
 import { type RunLoad, sumLoads } from "../../runStats.ts";
+import { plannedName } from "../../plannedName.ts";
 import type { DayRange } from "./scheduleFields.ts";
 
 /** A distance in metres and a load. A missing value is `null`. */
@@ -63,6 +64,8 @@ export interface WeekSources {
   readonly today: string;
   /** The unit of the distances in the workout names. */
   readonly unit: DistanceUnit;
+  /** The saved workouts, which tell the typed names. */
+  readonly saved: ReadonlyArray<SavedWorkout>;
   readonly scheduled: ReadonlyArray<ScheduledRun>;
   readonly runs: ReadonlyArray<RunSummary>;
   readonly loads: ReadonlyMap<string, RunLoad | null>;
@@ -92,7 +95,7 @@ const scheduledEntry = (run: ScheduledRun, sources: WeekSources): WeekEntry => {
   return {
     key: run.id,
     state: run.status,
-    name: shownName(run.workout, sources.unit),
+    name: plannedName(run.workout, sources.saved, sources.unit),
     family: run.workout.family,
     workout: run.workout,
     routeName: route?.name ?? null,

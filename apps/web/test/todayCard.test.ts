@@ -162,7 +162,7 @@ describe("the planned run of today", () => {
         yield* play.expect(run).toHaveText(/MeasurePlanned11 Dec/u);
         yield* play.expect(run).toHaveText(/Time50:0050:10/u);
         yield* play.expect(run).toHaveText(/Work target from W282274/u);
-        yield* play.expect(run).toHaveText(/Work done W281/u);
+        yield* play.expect(run).toHaveText(/Work done W-281Work in/u);
         const link = play.root.get(inCard(HtmlLocator.role("link", { name: "11 Dec" })));
         expect(link.attrs?.["href"]).toBe("/runs/run_last");
       }),
@@ -179,7 +179,7 @@ describe("the planned run of today", () => {
       Effect.gen(function* () {
         yield* play.expect(table("Steps")).toHaveText(/5 x 4 min98102/u);
         yield* play.expect(table("Run of today")).toHaveText(/Work target to % CP102102/u);
-        yield* play.expect(table("Run of today")).toHaveText(/Work done % CP100/u);
+        yield* play.expect(table("Run of today")).toHaveText(/Work done % CP-100Work in/u);
       }),
   );
 
@@ -193,9 +193,9 @@ describe("the planned run of today", () => {
     (play) =>
       Effect.gen(function* () {
         const run = table("Run of today");
-        yield* play.expect(run).toHaveText(/Work target from % CP98Work target from W274/u);
-        yield* play.expect(run).toHaveText(/Work target to % CP102Work target to W286/u);
-        yield* play.expect(run).toHaveText(/Work done W281/u);
+        yield* play.expect(run).toHaveText(/Work target from % CP98-Work target from W-274Work/u);
+        yield* play.expect(run).toHaveText(/Work target to % CP102-Work target to W-286Work/u);
+        yield* play.expect(run).toHaveText(/Work done W-281Work in/u);
         expect(Locator.textOf(play.root.get(run))).not.toContain("Work done % CP");
       }),
   );
@@ -227,7 +227,7 @@ describe("the planned run of today", () => {
         const run = table("Run of today");
         yield* play.expect(run).toHaveText(/MeasurePlannedDone11 Dec/u);
         yield* play.expect(run).toHaveText(/Time50:0051:4050:10/u);
-        yield* play.expect(run).toHaveText(/Work done W290281/u);
+        yield* play.expect(run).toHaveText(/Work done W-290281Work in/u);
       }),
   );
 

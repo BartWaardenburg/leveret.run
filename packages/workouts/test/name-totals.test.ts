@@ -73,6 +73,8 @@ describe("the automatic name", () => {
     expect(shownName(long, "km")).toBe("18 km long");
     expect(shownName(long, "mi")).toBe("11.2 mi long");
     expect(shownName({ ...long, name: "18 km with Sam" }, "mi")).toBe("18 km with Sam");
+    // The runner typed the text that the structure gives too.
+    expect(shownName(long, "mi", false)).toBe("18 km long");
     const reps = (length: number) =>
       named(workout("reps", repeat(5, step("work", "Rep", meters(length)), rest)));
     expect(shownName(reps(2000), "mi")).toBe("5 x 1.2 mi rep");

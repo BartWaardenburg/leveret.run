@@ -4,9 +4,9 @@
  */
 import type { ScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { Workout, WorkoutFamily } from "@leveret/contract/Workout";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
-import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import type { View } from "effect/ui";
@@ -22,6 +22,7 @@ import { rangeWithUnit, rowExtent, stepRows, workRow } from "../../stepRows.ts";
 import { distanceNumber, type PowerDisplay } from "../../units.ts";
 import { headCell, numberCell, type ValueText } from "../../view.ts";
 import { plannedBlocks } from "../../workoutCatalogue.ts";
+import { plannedName } from "../../plannedName.ts";
 import { rampOf, type WeekDay, type WeekEntry, type WeekTotals } from "./week.ts";
 
 /** The families in the order of the legend. */
@@ -56,6 +57,8 @@ interface WeekActions<M> {
 /** What the cards of the week share. */
 export interface WeekContext<M> {
   readonly unit: DistanceUnit;
+  /** The saved workouts, which tell the typed names. */
+  readonly saved: ReadonlyArray<SavedWorkout>;
   /** How the targets show. */
   readonly display: PowerDisplay;
   /** `true` while no change is possible. */
@@ -231,9 +234,9 @@ const entryCard = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: Wee
 const removedCard = <M>(
   h: Html.H<M>,
   { workout }: ScheduledRun,
-  { blocked, actions, unit }: WeekContext<M>,
+  { blocked, actions, saved, unit }: WeekContext<M>,
 ) => {
-  const name = shownName(workout, unit);
+  const name = plannedName(workout, saved, unit);
   return h.div
     .key("removed")
     .class("rr-cal-removed")

@@ -8,7 +8,6 @@ import {
   type ScheduledRunListDocument,
   TemplateSource,
 } from "@leveret/contract/ScheduledRuns";
-import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { shownName } from "@leveret/workouts/Name";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";

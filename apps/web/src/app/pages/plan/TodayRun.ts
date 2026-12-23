@@ -10,6 +10,7 @@ import type {
   RunSummary,
 } from "@leveret/contract/Runs";
 import type { ScheduledRun, ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
@@ -21,7 +22,14 @@ import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { dayMonthText } from "../../dateText.ts";
 import { clockText, finite, numberText, runTitle } from "../../format.ts";
-import { GetRun, ListRuns, ListScheduledRuns, shownRuns, shownValue } from "../../leveret.ts";
+import {
+  GetRun,
+  ListRuns,
+  ListScheduledRuns,
+  ListWorkouts,
+  shownRuns,
+  shownValue,
+} from "../../leveret.ts";
 import { miniStrip } from "../../miniStrip.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import { AppRoute } from "../../routes.ts";
@@ -37,6 +45,7 @@ import {
 } from "../../todayRun.ts";
 import { distanceNumber, type PowerDisplay, PowerDisplayProps, powerIn } from "../../units.ts";
 import { familyBadge, oldBanner, type ValueText } from "../../view.ts";
+import { plannedName, savedWorkoutsOf } from "../../plannedName.ts";
 
 /** The target of the first work step in watts, for a workout with power targets. */
 const plannedWork = ({ steps }: ScheduledRun): WorkResult | null => {
@@ -238,9 +247,20 @@ const lastTimeLine = <M>(h: Html.H<M>, last: ScheduledRun | "none") =>
     );
 
 /** The name of the run with its family. A done run links to its review. */
-const runName = <M>(h: Html.H<M>, { scheduled, runId }: DayRun, recorded: RunSummary | null) => {
+const runName = <M>(
+  h: Html.H<M>,
+  { scheduled, runId }: DayRun,
+  recorded: RunSummary | null,
+  saved: ReadonlyArray<SavedWorkout>,
+  unit: DistanceUnit,
+) => {
   const family = scheduled?.workout.family ?? recorded?.family;
-  const name = scheduled?.workout.name ?? (recorded === null ? "Run" : runTitle(recorded));
+  const name =
+    scheduled === null
+      ? recorded === null
+        ? "Run"
+        : runTitle(recorded)
+      : plannedName(scheduled.workout, saved, unit);
   return h.h3
     .class("rr-today-name")
     .children(
@@ -263,6 +283,7 @@ export const TodayRun = Html.component({
   message: Schema.Never,
   queries: {
     runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
+    workouts: { query: ListWorkouts, args: ({ props }) => ({ userId: props.userId }) },
     done: {
       query: GetRun,
       args: ({ props }) => runArgs(props.userId, props.run.runId),
@@ -292,7 +313,13 @@ export const TodayRun = Html.component({
       return h.div
         .class("rr-today-run")
         .children(
-          runName(h, run, runOf(shownRuns(h.queries.runs), run.runId)),
+          runName(
+            h,
+            run,
+            runOf(shownRuns(h.queries.runs), run.runId),
+            savedWorkoutsOf(h.queries.workouts),
+            unit,
+          ),
           readBanner(h, h.queries),
           scheduled === null ? null : miniStrip(h, scheduled.workout),
           h.div
@@ -307,4 +334,8 @@ export const TodayRun = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetRun.layer, ListScheduledRuns.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(ListRuns.layer, ListWorkouts.layer, GetRun.layer, ListScheduledRuns.layer),
+    ),
+  );

@@ -110,6 +110,7 @@ import {
   withName,
   withoutEmptyName,
   WorkoutEdit,
+  hasAutoName,
   WorkoutSubmission,
   WorkoutWrite,
 } from "./workoutEdit.ts";
@@ -1043,7 +1044,7 @@ const builderCard = (
   unit: DistanceUnit,
 ) => {
   const built = builtWorkout(edit);
-  const name = shownName(built, unit);
+  const name = shownName(built, unit, hasAutoName(edit));
   return h.section
     .class("rr-card", "rr-prep-builder")
     .attr("aria-label", name)
@@ -1551,7 +1552,11 @@ export const WorkoutBuilder = Html.component({
             shownValue(routes)?.routes ?? [],
             edit.write._tag === "Conflicted",
           ),
-          deleteSheet(h, h.props.shown && model.deleting, shownName(builtWorkout(edit), unit)),
+          deleteSheet(
+            h,
+            h.props.shown && model.deleting,
+            shownName(builtWorkout(edit), unit, hasAutoName(edit)),
+          ),
           leaveDialog(h, h.props.shown && model.next !== null, {
             stay: BuilderMessage.StayedOnWorkout(),
             leave: BuilderMessage.LeftWorkout(),

@@ -245,7 +245,7 @@ describe("the map mount", () => {
     }),
   );
 
-  it.effect("hides a distance pin under another one until the zoom sets them apart", () =>
+  it.effect("hides a distance pin under another mark until the zoom sets them apart", () =>
     Effect.gen(function* () {
       const mapModule = yield* loadMount;
       const map = mount(mapModule, "view");
@@ -255,22 +255,30 @@ describe("the map mount", () => {
         ({ kind: "distance", label, lon, lat: 52 }) as const;
       map.setData({
         ...route(COORDINATES),
-        marks: [pin("1", 5), pin("2", 5.1), pin("3", 5.005), { ...pin("", 5), kind: "start" }],
+        marks: [
+          pin("1", 5.05),
+          pin("2", 5.1),
+          pin("3", 5.055),
+          pin("4", 5.005),
+          { ...pin("", 5), kind: "start" },
+          pin("5", 5.205),
+          { ...pin("", 5.2), kind: "finish" },
+        ],
       });
       const shown = () =>
         Arr.map(
           Arr.filter(
-            fake.Marker.instances.slice(-4),
+            fake.Marker.instances.slice(-7),
             ({ element }) => element.style.visibility !== "hidden",
           ),
           ({ element }) => element.textContent,
         );
-      expect(shown()).toStrictEqual(["1", "2", ""]);
+      expect(shown()).toStrictEqual(["1", "2", "", ""]);
       if (target !== undefined) {
         target.scale = 10_000;
       }
       target?.fire("zoom");
-      expect(shown()).toStrictEqual(["1", "2", "3", ""]);
+      expect(shown()).toStrictEqual(["1", "2", "3", "4", "", "5", ""]);
     }),
   );
 

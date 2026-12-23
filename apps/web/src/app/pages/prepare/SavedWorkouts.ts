@@ -89,7 +89,7 @@ const catalogueCard = (
   base: Workout,
   chosen: boolean,
   physiology: Physiology,
-  unit: DistanceUnit,
+  name: string,
 ) => {
   const check = hasBalance(timedWorkout(base, physiology)) ? wPrimeCheck(base, physiology) : null;
   return h.li.key(row.id).children(
@@ -101,9 +101,7 @@ const catalogueCard = (
         h.span
           .class("rr-prep-workout-head")
           .children(
-            h.span
-              .class("rr-prep-workout-name")
-              .children(h.b(shownName(base, unit)), familyBadge(h, base.family)),
+            h.span.class("rr-prep-workout-name").children(h.b(name), familyBadge(h, base.family)),
             timeCell(h, base),
             check === null ? h.b : floorCell(h, base, check.tone, check.floor),
           ),
@@ -143,14 +141,14 @@ const savedGroup = (
     : h.ul
         .attr("aria-label", "Saved")
         .children(
-          Arr.map(saved.workouts, ({ id, workout }) =>
+          Arr.map(saved.workouts, ({ autoName, id, workout }) =>
             catalogueCard(
               h,
               { kind: "saved", id },
               workout,
               chosen.kind === "saved" && chosen.id === id,
               physiology,
-              unit,
+              shownName(workout, unit, autoName),
             ),
           ),
         );
@@ -195,7 +193,7 @@ export const catalogueColumn = (
               workout,
               chosen.kind === "template" && chosen.id === id,
               physiology,
-              unit,
+              shownName(workout, unit),
             ),
           ),
         ),

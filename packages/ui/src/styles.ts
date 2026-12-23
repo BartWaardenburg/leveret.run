@@ -75,7 +75,7 @@ const RUN_CARDS = `
   .rr-run-stats > span small { font-size: 11px; font-weight: 400; color: var(--color-muted); }
   .rr-week-head { display: flex; }
   .rr-week-head > .rr-week-sum { display: grid; flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(6em, 1fr)); }
-  .rr-week-sum > [data-col="load"] { padding-right: 0; }
+  .rr-week-sum > [data-col] { grid-column: auto; grid-row: auto; justify-self: auto; padding-right: 0; }
   .rr-week-unit { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
 `;
 
