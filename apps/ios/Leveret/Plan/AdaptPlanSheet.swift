@@ -12,7 +12,6 @@ struct AdaptPlanSheet: View {
     @State private var end = Date()
     @State private var capacity: Double = PlanAdaptationModel.defaultCapacityPct(.vacation)
     @State private var isSending = false
-    @State private var isReloading = false
 
     var body: some View {
         let adaptation = draft
@@ -51,27 +50,7 @@ struct AdaptPlanSheet: View {
                 } footer: {
                     Text("The share of your normal training that stays possible on these days.")
                 }
-                if !model.canReachPlan {
-                    Section {
-                        Label("Offline", systemImage: "wifi.slash")
-                            .scaledFont(15)
-                            .foregroundStyle(Tokens.Colour.deepHeather)
-                    }
-                } else if !model.canSavePlan {
-                    Section {
-                        Label("Could not load plan. Changes disabled.", systemImage: "exclamationmark.triangle")
-                            .scaledFont(15)
-                            .foregroundStyle(Tokens.Colour.deepHeather)
-                        Button(isReloading ? "Loading plan" : "Retry", systemImage: "arrow.clockwise") {
-                            isReloading = true
-                            Task {
-                                await model.reloadPlan()
-                                isReloading = false
-                            }
-                        }
-                        .disabled(isReloading)
-                    }
-                }
+                PlanAccessSection()
                 Section {
                     if model.planLoadState != .loaded {
                         Text("Load the plan to see the changed weeks.")
@@ -94,9 +73,7 @@ struct AdaptPlanSheet: View {
                 Button {
                     isSending = true
                     Task {
-                        var stored = adaptation
-                        stored.id = UUID().uuidString.lowercased()
-                        if await model.applyAdaptation(stored) { dismiss() }
+                        if await model.applyAdaptation(adaptation) { dismiss() }
                         isSending = false
                     }
                 } label: {
@@ -133,6 +110,36 @@ struct AdaptPlanSheet: View {
 
     private var draft: PlanAdaptation {
         PlanAdaptation(id: "draft", kind: kind, startDate: startDay, endDate: endDay, capacityPct: capacity)
+    }
+}
+
+/// Tells why the plan cannot change now: no connection, or no plan from the server yet. Empty while it can.
+struct PlanAccessSection: View {
+    @Environment(LeveretPhoneModel.self) private var model
+    @State private var isReloading = false
+
+    var body: some View {
+        if !model.canReachPlan {
+            Section {
+                Label("Offline", systemImage: "wifi.slash")
+                    .scaledFont(15)
+                    .foregroundStyle(Tokens.Colour.deepHeather)
+            }
+        } else if !model.canSavePlan {
+            Section {
+                Label("Could not load plan. Changes disabled.", systemImage: "exclamationmark.triangle")
+                    .scaledFont(15)
+                    .foregroundStyle(Tokens.Colour.deepHeather)
+                Button(isReloading ? "Loading plan" : "Retry", systemImage: "arrow.clockwise") {
+                    isReloading = true
+                    Task {
+                        await model.reloadPlan()
+                        isReloading = false
+                    }
+                }
+                .disabled(isReloading)
+            }
+        }
     }
 }
 

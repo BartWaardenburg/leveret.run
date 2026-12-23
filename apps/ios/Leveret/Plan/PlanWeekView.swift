@@ -9,6 +9,8 @@ struct PlanWeekView: View {
         case move(ScheduledRun)
         case plan(ScheduledRun)
         case adapt
+        case build
+        case goal
 
         var id: String {
             switch self {
@@ -16,6 +18,8 @@ struct PlanWeekView: View {
             case let .move(run): "move-\(run.id)"
             case let .plan(run): "plan-\(run.id)"
             case .adapt: "adapt"
+            case .build: "build"
+            case .goal: "goal"
             }
         }
     }
@@ -36,6 +40,9 @@ struct PlanWeekView: View {
                 if let week = model.blockWeek(containing: monday) {
                     BlockWeekCard(week: week, total: model.trainingPlan?.blockWeeks.count ?? 0, onAdapt: { sheet = .adapt })
                 }
+                if model.trainingPlan != nil || model.planLoadState == .loaded {
+                    GoalCard(race: model.trainingPlan?.goalRace) { sheet = .goal }
+                }
                 if model.hasShownWeek {
                     days(model.planWeek(containing: monday))
                 } else if model.scheduleState == .failed {
@@ -53,10 +60,16 @@ struct PlanWeekView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { SyncBadge() }.sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
-                Button { sheet = .adapt } label: {
-                    Image(systemName: "calendar.badge.exclamationmark")
+                Menu {
+                    Button { sheet = .build } label: {
+                        Label(generation == nil ? "Build plan" : "Rebuild plan", systemImage: "calendar.badge.clock")
+                        if generation?.stale == true { Text("Changed") }
+                    }
+                    Button("Adapt plan", systemImage: "calendar.badge.exclamationmark") { sheet = .adapt }
+                } label: {
+                    Image(systemName: "calendar")
                 }
-                .accessibilityLabel("Adapt plan")
+                .accessibilityLabel("Plan actions")
                 .disabled(!model.canReachPlan)
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -73,6 +86,8 @@ struct PlanWeekView: View {
             case let .move(run): MoveDaySheet(run: run)
             case let .plan(run): PlanAndSendSheet(run: run)
             case .adapt: AdaptPlanSheet()
+            case .build: BuildPlanSheet()
+            case .goal: GoalSheet()
             }
         }
         .removeDialog($removing)
@@ -80,6 +95,8 @@ struct PlanWeekView: View {
             RouteDetailView(routeId: route.id)
         }
     }
+
+    private var generation: PlanGeneration? { model.trainingPlan?.generation }
 
     private func days(_ week: [PlanDay]) -> some View {
         VStack(spacing: 0) {
@@ -120,6 +137,7 @@ struct PlanWeekView: View {
                 Button("Pick workout", systemImage: "square.grid.2x2") { sheet = .pick(date: date, replacing: run) }
                 Button("Move", systemImage: "arrow.up.arrow.down") { sheet = .move(run) }
                 SkipButton(run: run)
+                UnlockButton(run: run)
                 Button("Remove", systemImage: "trash", role: .destructive) { removing = run }
             }
             .disabled(!model.canEdit(run))
@@ -234,6 +252,19 @@ struct SkipButton: View {
         let isSkipped = run.status == .skipped
         Button(isSkipped ? "Restore" : "Skip", systemImage: isSkipped ? "arrow.uturn.backward" : "forward") {
             Task { await model.setSkipped(!isSkipped, run) }
+        }
+    }
+}
+
+/// `Unlock` for a locked run, which a new plan leaves as it is.
+struct UnlockButton: View {
+    let run: ScheduledRun
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    var body: some View {
+        if run.isLocked {
+            Button("Unlock", systemImage: "lock.open") { Task { await model.unlock(run) } }
         }
     }
 }
@@ -459,11 +490,19 @@ private struct PlanEntryRow: View {
 
     private var workout: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .scaledFont(16, weight: status == .rest ? .regular : .semibold)
-                .foregroundStyle(status == .rest ? Tokens.Colour.muted : Tokens.Colour.ink)
-                .strikethrough(status == .skipped, color: Tokens.Colour.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title)
+                    .scaledFont(16, weight: status == .rest ? .regular : .semibold)
+                    .foregroundStyle(status == .rest ? Tokens.Colour.muted : Tokens.Colour.ink)
+                    .strikethrough(status == .skipped, color: Tokens.Colour.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if entry.run?.isLocked == true {
+                    Image(systemName: "lock.fill")
+                        .scaledFont(12)
+                        .foregroundStyle(Tokens.Colour.muted)
+                        .accessibilityLabel("Locked")
+                }
+            }
             stateLine
             if let steps = entry.run?.steps, !steps.isEmpty {
                 WorkoutStrip(steps: steps, height: 10).opacity(status == .skipped ? 0.35 : 1)

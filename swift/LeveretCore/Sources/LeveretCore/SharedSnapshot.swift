@@ -3,7 +3,8 @@ import Foundation
 /// The values that the Home Screen widgets show. The phone writes it; the widget extension reads it.
 /// It holds no token, no account identifier and no value from Apple Health.
 public struct SharedSnapshot: Codable, Hashable, Sendable {
-    /// The version of the file format. A change of the format increments it, so an old file reads as missing.
+    /// The version of the file format. A change that an old file does not decode with increments it, so that file
+    /// reads as missing. A new optional value does not increment it.
     public static let formatVersion = 1
     /// The App Group that the phone and the widget extension share.
     public static let appGroup = "group.run.leveret.shared"
@@ -26,12 +27,28 @@ public struct SharedSnapshot: Codable, Hashable, Sendable {
         public var form: Double?
         /// The day of `form` as `yyyy-MM-dd`.
         public var formDate: String?
+        /// The prediction of the server for the goal race.
+        public var goal: GoalPrediction?
 
-        public init(cpWatts: Double? = nil, wPrimeJoules: Double? = nil, form: Double? = nil, formDate: String? = nil) {
+        public init(
+            cpWatts: Double? = nil, wPrimeJoules: Double? = nil, form: Double? = nil, formDate: String? = nil, goal: GoalPrediction? = nil
+        ) {
             self.cpWatts = cpWatts
             self.wPrimeJoules = wPrimeJoules
             self.form = form
             self.formDate = formDate
+            self.goal = goal
+        }
+    }
+
+    /// The predicted time of the goal race.
+    public struct GoalPrediction: Codable, Hashable, Sendable {
+        public var distanceM: Double
+        public var seconds: Double
+
+        public init(distanceM: Double, seconds: Double) {
+            self.distanceM = distanceM
+            self.seconds = seconds
         }
     }
 

@@ -38,7 +38,7 @@ struct AccountSecurityView: View {
                     Task { await export() }
                 }
                 .disabled(isExporting)
-                if let exportURL {
+                if let exportURL, model.exports.isPresent(exportURL) {
                     ShareLink(item: exportURL) {
                         Label("Share export file", systemImage: "square.and.arrow.up")
                     }

@@ -65,6 +65,15 @@ public enum RunFormat {
         return sign + duration(seconds: abs(seconds))
     }
 
+    /// Returns the signed change between two times, or `0:00` for equal times.
+    ///
+    /// It rounds both times first, so the change always agrees with the two times next to it.
+    public static func durationChange(from: Double, to: Double) -> String {
+        guard from.isFinite, to.isFinite else { return "-" }
+        let change = to.rounded() - from.rounded()
+        return change == 0 ? duration(seconds: 0) : signedDuration(seconds: change)
+    }
+
     /// Returns `value` without its decimals, for example `149` for 149.8.
     public static func whole(_ value: Double) -> String {
         fixed(value.rounded(.towardZero), digits: 0)

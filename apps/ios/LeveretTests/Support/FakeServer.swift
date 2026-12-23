@@ -11,14 +11,72 @@ struct FakeAccount {
     /// The scheduled runs that a client deleted. The server accepts no write for them.
     var deletedScheduled: Set<String> = []
     var routes: [RouteRecord] = []
+    var shoes: [ShoeRecord] = []
+    var stretches: [StretchRecord] = []
+    var workouts: [SavedWorkout] = []
+    /// The items that the server stores and cannot read. Each list leaves them out and names them.
+    var unreadable: Set<String> = []
+    /// The best powers of a run that the server stores and cannot read, by run and duration. Only the list names such a run.
+    var unreadablePowers: [String: Set<Int>] = [:]
+    /// The workout steps of a run that the server stores and cannot read, by run and index.
+    var unreadableSteps: [String: Set<Int>] = [:]
+    /// The identifiers of deleted routes. The server never uses one again.
+    var deletedRoutes: Set<String> = []
     var settings: SettingsRecord = .defaults
     var cpWatts: Double = 280
+    var plan: TrainingPlan?
+    /// The runs that the rules of the server give for the goal race.
+    var generated: [ScheduledRun] = []
+    /// The reason that the server makes no plan.
+    var planRefusal: PlanRefusal?
+    var prediction = PredictionDocument(refusal: .noCp)
+    var candidates: [WorkoutCandidate] = []
+
+    /// The difference between the scheduled runs and the runs of the rules. A generation touches only its own runs without a lock.
+    var planChange: (added: [ScheduledRun], changed: [(before: ScheduledRun, after: ScheduledRun)], removed: [ScheduledRun]) {
+        let own = scheduled.filter { $0.origin == .plan && !$0.isLocked }
+        let removed = own.filter { run in !generated.contains { $0.id == run.id } }
+        let changed = own.compactMap { before in
+            generated.first { $0.id == before.id && ($0.date != before.date || $0.workout != before.workout) }.map { (before: before, after: $0) }
+        }
+        let taken = Set(scheduled.filter { run in !removed.contains { $0.id == run.id } }.map(\.date))
+        let added = generated.filter { run in !taken.contains(run.date) && !scheduled.contains { $0.id == run.id } }
+        return (added, changed, removed)
+    }
+
+    /// The prediction for the present goal race and critical power.
+    var servedPrediction: PredictionDocument {
+        var document = prediction
+        document.goalRace = plan?.goalRace
+        if plan?.goalRace == nil { (document.goal, document.target) = (nil, nil) }
+        if settings.cpMode == .manual { (document.cpWatts, document.cpSource) = (settings.manualCpWatts, .manual) }
+        return document
+    }
+
+    /// The run as the server can send it.
+    func served(_ run: RunRecord) -> RunRecord {
+        var run = run
+        run.bestPowers.removeAll { unreadablePowers[run.id]?.contains($0.durationSec) == true }
+        return run
+    }
+
+    /// The runs of the list that lack a best power or a step.
+    var incompleteIds: [String] {
+        runs.map(\.id).filter { !unreadable.contains($0) && (unreadablePowers[$0] != nil || unreadableSteps[$0] != nil) }
+    }
+
+    /// The token of the present difference. A change of the plan or of a run gives another one.
+    var planToken: String {
+        "plan-\(plan?.revision ?? 0)-" + scheduled.map { "\($0.id).\($0.revision)" }.joined(separator: "-")
+    }
 }
 
 /// A request as the fake server received it.
 struct FakeRequest: Sendable {
     let method: String
     let path: String
+    /// The values after the question mark.
+    var query: [String: String] = [:]
     let token: String?
     let body: Data
 
@@ -45,8 +103,12 @@ final class FakeServer: HTTPSending {
     var passkeyAccount = "a"
     var isOffline = false
     var failures: [String: Failure] = [:]
+    /// The stored answers that the server gives in place of its own, by key.
+    var storedAnswers: [String: Data] = [:]
     private(set) var requests: [FakeRequest] = []
     private var signIns = 0
+    /// The number of answers with the prepared runs. A later answer has a later time, as on the real server.
+    private var preparedAnswers = 0
     /// The keys whose next answer waits. The server computes the answer before it waits.
     private var holds: Set<String> = []
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
@@ -102,6 +164,7 @@ final class FakeServer: HTTPSending {
         if isOffline { throw URLError(.notConnectedToInternet) }
         let failure = failures.first { Self.matches($0.key, request.key) }?.value
         if case let .status(status) = failure { return (Data("{}".utf8), status) }
+        if let stored = storedAnswers.first(where: { Self.matches($0.key, request.key) })?.value { return (stored, 200) }
         let answer = try respond(to: request)
         if let key = holds.first(where: { Self.matches($0, request.key) }) {
             holds.remove(key)
@@ -135,29 +198,90 @@ final class FakeServer: HTTPSending {
         let id = String(request.path.split(separator: "/").dropFirst().first ?? "")
         switch request.key {
         case "GET /auth/session": return try json(SessionInfo(userId: user, deviceId: "phone", expiresAt: 1_900_000_000_000))
-        case "GET /runs": return try json(["runs": account.runs])
-        case "GET /runs/next": return (Data(#"{"version":1,"runs":[]}"#.utf8), 200)
-        case "GET /prepared-runs": return (Data(#"{"version":2,"runs":[],"routes":[]}"#.utf8), 200)
+        case "GET /runs": return try list("runs", account.runs.map(account.served), account, incompleteIds: account.incompleteIds)
+        case "GET /runs/next":
+            return try json(NextAnswer(runs: account.scheduled.filter { $0.status == .planned && !account.unreadable.contains($0.id) }.map {
+                .init(id: "sr.\($0.id).\($0.revision)", name: $0.name, date: $0.date)
+            }))
+        case "GET /prepared-runs":
+            preparedAnswers += 1
+            let routes = account.routes.filter { !account.unreadable.contains($0.id) }.map {
+                PreparedAnswer.Route(id: $0.id, hash: "hash-\($0.id)", name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline)
+            }
+            return try json(PreparedAnswer(generatedAt: 1_797_930_000_000 + preparedAnswers, today: Sample.today, runs: account.scheduled.filter {
+                $0.status == .planned && !account.unreadable.contains($0.id)
+            }.map { run in
+                let route = routes.first { $0.id == run.routeId }
+                return .init(
+                    id: "sr.\(run.id).\(run.revision)", scheduledRunId: run.id, name: run.name, date: run.date, family: "easy", routeId: route?.id,
+                    routeHash: route?.hash
+                )
+            }, routes: routes))
+        case "GET /prediction": return try json(account.servedPrediction)
+        case "POST /workouts/today":
+            let date = try JSONDecoder().decode(DayBody.self, from: request.body).date
+            return try json(TodaySuggestions(date: date, candidates: account.candidates))
+        case "POST /plan/generate": return try generatePlan(request, account: &account)
         case "GET /fitness":
             let load = account.runs.reduce(0) { $0 + Double($1.durationSec) / 60 }
             return try json(FitnessReport(
                 latestCpWatts: account.cpWatts, series: [FitnessPoint(date: Sample.today, load: load, fitness: 40, fatigue: 50, form: -10)], cpHistory: []
             ))
         case "GET /records": return try json(RecordsReport(year: 2026, distances: []))
-        case "GET /shoes": return (Data(#"{"shoes":[]}"#.utf8), 200)
-        case "GET /stretches": return (Data(#"{"stretches":[]}"#.utf8), 200)
-        case "GET /routes": return try json(["routes": account.routes])
+        case "GET /shoes": return try list("shoes", account.shoes, account)
+        case "POST /shoes":
+            let new = try JSONDecoder().decode(ShoeBody.self, from: request.body)
+            let shoe = ShoeRecord(
+                id: new.id ?? UUID().uuidString, brand: new.brand, model: new.model, customName: nil, startingKm: 0, limitKm: new.limitKm,
+                loggedKm: 0, defaultFamilies: [], retiredAt: nil, changeSeq: 1
+            )
+            if let stored = account.shoes.first(where: { $0.id == shoe.id }) {
+                return stored == shoe ? try json(["shoe": stored]) : (Data("{}".utf8), 409)
+            }
+            account.shoes.append(shoe)
+            return try json(["shoe": shoe])
+        case "POST /routes":
+            let new = try JSONDecoder().decode(NewRouteBody.self, from: request.body)
+            let route = RouteRecord(
+                id: new.id ?? UUID().uuidString, name: new.name, distanceM: new.distanceM, elevationGainM: new.elevationGainM, shape: new.shape,
+                surfaceBreakdown: [], waytypeBreakdown: [], polyline: new.polyline, changeSeq: 1
+            )
+            if let stored = account.routes.first(where: { $0.id == route.id }) {
+                return stored == route ? try json(["route": stored]) : (Data("{}".utf8), 409)
+            }
+            guard !account.deletedRoutes.contains(route.id) else { return (Data("{}".utf8), 409) }
+            account.routes.append(route)
+            return try json(["route": route])
+        case "GET /stretches": return try list("stretches", account.stretches, account)
+        case "GET /routes": return try list("routes", account.routes, account)
         case "GET /settings": return try json(["settings": account.settings])
         case "PATCH /settings":
+            let patch = try JSONDecoder().decode(SettingsBody.self, from: request.body)
             account.settings.timeZone = TimeZone.current.identifier
+            if let mode = patch.cpMode { account.settings.cpMode = mode }
+            if let watts = patch.manualCpWatts { account.settings.manualCpWatts = watts }
             return try json(["settings": account.settings])
-        case "GET /plan": return try json(TrainingPlanDocument(plan: nil))
-        case "GET /workouts": return (Data(#"{"workouts":[]}"#.utf8), 200)
+        case "GET /plan": return try json(TrainingPlanDocument(plan: account.plan))
+        case "PUT /plan":
+            let body = try JSONDecoder().decode(PlanBody.self, from: request.body)
+            // The base 0 writes only without a plan. A repeat of the stored plan changes nothing.
+            if let plan = account.plan, plan.goalRace == body.goalRace, plan.blockWeeks == body.blockWeeks, plan.adaptations == body.adaptations {
+                return try json(TrainingPlanDocument(plan: plan))
+            }
+            guard body.baseRevision == nil || body.baseRevision == account.plan?.revision ?? 0 else { return (Data("{}".utf8), 409) }
+            account.plan = TrainingPlan(
+                goalRace: body.goalRace, blockWeeks: body.blockWeeks, adaptations: body.adaptations, updatedAt: 2, changeSeq: 2,
+                revision: (account.plan?.revision ?? 0) + 1, generation: account.plan?.generation.map { _ in PlanGeneration(stale: true) }
+            )
+            return try json(TrainingPlanDocument(plan: account.plan))
+        case "GET /workouts": return try list("workouts", account.workouts, account)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
         case "GET /map/manifest":
             return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: "tiles-1"))
-        case "GET /scheduled-runs": return try json(["runs": account.scheduled])
+        case "GET /scheduled-runs":
+            let (from, to) = (request.query["from"] ?? "", request.query["to"] ?? "9999")
+            return try list("runs", account.scheduled.filter { from <= $0.date && $0.date <= to }, account)
         case "POST /scheduled-runs/batch":
             let batch = try JSONDecoder().decode(Batch.self, from: request.body)
             // The server takes each operation of a batch or none.
@@ -177,8 +301,24 @@ final class FakeServer: HTTPSending {
         }
         switch (request.method, request.path.split(separator: "/").first ?? "") {
         case ("GET", "runs"):
-            guard let detail = account.details[id] else { return (Data("{}".utf8), 404) }
+            guard var detail = account.details[id] else { return (Data("{}".utf8), 404) }
+            detail.run = account.served(detail.run)
+            detail.stepResults.removeAll { account.unreadableSteps[id]?.contains($0.stepIndex) == true }
             return try json(detail)
+        case ("PATCH", "runs"):
+            guard let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            let edit = try JSONDecoder().decode(RunBody.self, from: request.body)
+            guard edit.baseChangeSeq == nil || edit.baseChangeSeq == account.runs[index].changeSeq else { return (Data("{}".utf8), 409) }
+            if let title = edit.title { account.runs[index].title = title }
+            if let note = edit.note { account.runs[index].note = note }
+            if edit.hasEffort { account.runs[index].effort = edit.effort }
+            if let isRace = edit.isRace {
+                account.runs[index].isRace = isRace
+                account.prediction.goal?.rangeSource = isRace ? .ownRaces : .published
+            }
+            account.runs[index].changeSeq += 1
+            account.details[id]?.run = account.runs[index]
+            return try json(["run": account.served(account.runs[index])])
         case ("POST", "runs") where request.path.hasSuffix("/trim"):
             guard var detail = account.details[id], let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
             let range = try JSONDecoder().decode(RunTrimRange.self, from: request.body)
@@ -196,6 +336,7 @@ final class FakeServer: HTTPSending {
         case ("DELETE", "routes"):
             guard account.routes.contains(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
             account.routes.removeAll { $0.id == id }
+            account.deletedRoutes.insert(id)
             for index in account.scheduled.indices where account.scheduled[index].routeId == id {
                 account.scheduled[index].routeId = nil
                 account.scheduled[index].revision += 1
@@ -203,6 +344,99 @@ final class FakeServer: HTTPSending {
             return (Data(#"{"version":1,"deletedRouteId":"\#(id)","changeSeq":2}"#.utf8), 200)
         default: return (Data("{}".utf8), 404)
         }
+    }
+
+    /// The dry run and the write of a plan. The server stores a difference only with the token of that difference.
+    private func generatePlan(_ request: FakeRequest, account: inout FakeAccount) throws -> (Data, Int) {
+        if let reason = account.planRefusal { return (Data(#"{"reason":"\#(reason.rawValue)"}"#.utf8), 400) }
+        guard var plan = account.plan else { return (Data(#"{"reason":"no-goal"}"#.utf8), 400) }
+        let token = try JSONDecoder().decode(GenerateBody.self, from: request.body).applyToken
+        guard token == nil || token == account.planToken else { return (Data("{}".utf8), 409) }
+        let change = account.planChange
+        let present = account.planToken
+        plan.generation = PlanGeneration(stale: false)
+        if token != nil {
+            plan.revision = (plan.revision ?? 0) + 1
+            account.plan = plan
+            account.scheduled.removeAll { run in change.removed.contains { $0.id == run.id } }
+            for (before, after) in change.changed {
+                guard let index = account.scheduled.firstIndex(where: { $0.id == before.id }) else { continue }
+                account.scheduled[index] = after
+                account.scheduled[index].revision = before.revision + 1
+            }
+            account.scheduled += change.added
+        }
+        let line = { (run: ScheduledRun) in PlanRun(id: run.id, date: run.date, name: run.name) }
+        return try json(GeneratedPlan(
+            applied: token != nil, applyToken: present, weeks: [], added: change.added.map(line),
+            changed: change.changed.map { PlanRunChange(before: line($0.before), after: line($0.after)) }, removed: change.removed.map(line), plan: plan
+        ))
+    }
+
+    private struct DayBody: Decodable { let date: String }
+    private struct SettingsBody: Decodable { let cpMode: SettingsRecord.CpMode?; let manualCpWatts: Double? }
+    private struct PlanBody: Decodable {
+        let goalRace: GoalRace?
+        let blockWeeks: [PlanBlockWeek]
+        let adaptations: [PlanAdaptation]
+        let baseRevision: Int?
+    }
+
+    private struct GenerateBody: Decodable { let applyToken: String? }
+    private struct RunBody: Decodable {
+        let title, note: String?
+        let effort: Int?
+        /// `true` also for `null`, which removes the rating.
+        let hasEffort: Bool
+        let isRace: Bool?
+        let baseChangeSeq: Int?
+
+        private enum CodingKeys: String, CodingKey { case title, note, effort, isRace, baseChangeSeq }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            title = try container.decodeIfPresent(String.self, forKey: .title)
+            note = try container.decodeIfPresent(String.self, forKey: .note)
+            effort = try container.decodeIfPresent(Int.self, forKey: .effort)
+            hasEffort = container.contains(.effort)
+            isRace = try container.decodeIfPresent(Bool.self, forKey: .isRace)
+            baseChangeSeq = try container.decodeIfPresent(Int.self, forKey: .baseChangeSeq)
+        }
+    }
+
+    private struct ShoeBody: Decodable { let id: String?; let brand, model: String; let limitKm: Double? }
+    private struct NewRouteBody: Decodable {
+        let id: String?
+        let name, polyline: String
+        let distanceM, elevationGainM: Double
+        let shape: RouteShapeChoice
+    }
+
+    private struct PreparedAnswer: Encodable {
+        struct Run: Encodable { let id, scheduledRunId, name, date, family: String; let steps: [String] = []; let routeId, routeHash: String? }
+        struct Route: Encodable { let id, hash, name: String; let distanceM: Double; let polyline: String }
+
+        let version = 2
+        let generatedAt: Int
+        let today: String
+        let runs: [Run]
+        let routes: [Route]
+    }
+
+    private struct NextAnswer: Encodable {
+        struct Run: Encodable { let version = 1; let id, name, date: String; let steps: [String] = [] }
+
+        let version = 1
+        let runs: [Run]
+    }
+
+    /// A list without the unreadable items, which `unreadableIds` names.
+    private func list<Item: Encodable & Identifiable>(_ key: String, _ items: [Item], _ account: FakeAccount, incompleteIds: [String] = []) throws -> (Data, Int) where Item.ID == String {
+        let unreadable = items.map(\.id).filter(account.unreadable.contains)
+        var document: [String: Any] = [key: try JSONSerialization.jsonObject(with: JSONEncoder().encode(items.filter { !unreadable.contains($0.id) }))]
+        if !unreadable.isEmpty { document["unreadableIds"] = unreadable }
+        if !incompleteIds.isEmpty { document["incompleteIds"] = incompleteIds }
+        return (try JSONSerialization.data(withJSONObject: document), 200)
     }
 
     private func json(_ value: some Encodable) throws -> (Data, Int) { (try JSONEncoder().encode(value), 200) }
@@ -220,6 +454,7 @@ final class FakeServer: HTTPSending {
             let status: ScheduledRunStatus
             let link: Link?
             let baseRevision: Int?
+            let locked: Bool?
         }
         struct Operation: Decodable {
             let type: String
@@ -248,12 +483,17 @@ final class FakeServer: HTTPSending {
         )
         guard let index else {
             guard write.baseRevision == nil else { return .conflict }
+            next.origin = .user
+            next.locked = false
             account.scheduled.append(next)
             return .stored(next)
         }
         let present = account.scheduled[index]
         next.workout = present.workout
         next.revision = present.revision
+        next.origin = present.origin
+        // An edit of a run of the plan locks it.
+        next.locked = present.origin == .plan ? write.locked ?? true : present.locked
         // A repeat of a stored write changes nothing.
         if next == present { return .stored(present) }
         guard write.baseRevision == present.revision else { return .conflict }
@@ -267,9 +507,14 @@ extension FakeRequest {
     init(_ request: URLRequest) {
         let header = request.value(forHTTPHeaderField: "Authorization")
         self.init(
-            method: request.httpMethod ?? "GET", path: request.url?.path() ?? "", token: header.map { String($0.dropFirst("Bearer ".count)) },
+            method: request.httpMethod ?? "GET", path: request.url?.path() ?? "", query: Self.query(request.url), token: header.map { String($0.dropFirst("Bearer ".count)) },
             body: request.httpBody ?? request.httpBodyStream.map(Self.read) ?? Data()
         )
+    }
+
+    private static func query(_ url: URL?) -> [String: String] {
+        let items = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        return Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
     }
 
     /// `URLSession` gives the body to a protocol as a stream.

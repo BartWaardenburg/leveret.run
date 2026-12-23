@@ -87,19 +87,3 @@ private let tenK = [
     #expect(RunFormat.fixed(7.6, digits: 0) == "8")
     #expect(tenK[5].secondsPerKm == 238.5)
 }
-
-@Test func theHalfMarathonRangeSpansTheRiegelPredictions() throws {
-    let efforts = [
-        EffortRecord(distanceM: 1000, elapsedSeconds: 200, date: "2026-12-01", runId: "short"),
-        EffortRecord(distanceM: 5000, elapsedSeconds: 1140, date: "2026-12-01", runId: "five"),
-        EffortRecord(distanceM: 10000, elapsedSeconds: 2385, date: "2026-12-06", runId: "ten"),
-        EffortRecord(distanceM: 15000, elapsedSeconds: 3660, date: "2026-11-15", runId: "fifteen"),
-    ]
-    let range = try #require(RaceTimeRange.predict(from: efforts))
-    let predict = { (seconds: Double, meters: Double) in seconds * pow(RaceGoal.halfMarathonMeters / meters, 1.06) }
-    let expected = [predict(1140, 5000), predict(2385, 10000), predict(3660, 15000)].sorted()
-    #expect(abs(range.fastestSec - expected[0]) < 1e-9)
-    #expect(abs(range.likelySec - expected[1]) < 1e-9)
-    #expect(abs(range.slowestSec - expected[2]) < 1e-9)
-    #expect(RaceTimeRange.predict(from: [efforts[0]]) == nil)
-}

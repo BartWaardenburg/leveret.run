@@ -70,6 +70,11 @@ public enum ScheduledRunStatus: String, Codable, Hashable, Sendable {
     case planned, skipped, done
 }
 
+/// Who made a scheduled run, from `ScheduledRunOrigin`.
+public enum ScheduledRunOrigin: String, Codable, Hashable, Sendable {
+    case user, plan
+}
+
 /// A workout on a calendar day of the runner, from `ScheduledRun`.
 ///
 /// The encoded form has the keys of the server, so the cache and the response decode with one type.
@@ -87,11 +92,15 @@ public struct ScheduledRun: Codable, Hashable, Sendable, Identifiable {
     /// The steps with absolute targets. Empty when a target needs a critical power and the server knows none.
     @WireSteps public var steps: [PreparedStep]
     public var totals: PlannedTotals
+    /// `nil` for a run from an older cache.
+    public var origin: ScheduledRunOrigin?
+    /// `true` for a run of the plan that a generation does not change. `nil` for a run from an older cache.
+    public var locked: Bool?
 
     public init(
         id: String, date: String, source: WorkoutSource, workout: WorkoutTitle, routeId: String? = nil,
         status: ScheduledRunStatus = .planned, runId: String? = nil, revision: Int = 1, steps: [PreparedStep] = [],
-        totals: PlannedTotals = PlannedTotals()
+        totals: PlannedTotals = PlannedTotals(), origin: ScheduledRunOrigin? = nil, locked: Bool? = nil
     ) {
         self.id = id
         self.date = date
@@ -103,7 +112,12 @@ public struct ScheduledRun: Codable, Hashable, Sendable, Identifiable {
         self.revision = revision
         self.steps = steps
         self.totals = totals
+        self.origin = origin
+        self.locked = locked
     }
+
+    /// `true` when the runner took this run of the plan out of the reach of a generation.
+    public var isLocked: Bool { origin == .plan && locked == true }
 
     public var name: String { workout.name }
     public var family: RecordingFamily { workout.family }
@@ -135,6 +149,8 @@ public struct ScheduledRunWrite: Hashable, Sendable {
     public var linkedRunId: String?
     /// The revision that the write starts from, or `nil` for a new run.
     public var baseRevision: Int?
+    /// `false` gives a run back to the plan. With `nil`, the server locks a run of the plan that the write changes.
+    public var locked: Bool?
 
     public init(date: String, source: WorkoutSource, routeId: String? = nil, isSkipped: Bool = false, baseRevision: Int? = nil) {
         self.date = date
@@ -143,10 +159,16 @@ public struct ScheduledRunWrite: Hashable, Sendable {
         self.isSkipped = isSkipped
         self.baseRevision = baseRevision
     }
+
+    /// Gives the run another workout. The run is planned again when it was skipped.
+    public mutating func take(_ source: WorkoutSource) {
+        self.source = source
+        isSkipped = false
+    }
 }
 
 extension ScheduledRunWrite: Encodable {
-    private enum CodingKeys: String, CodingKey { case date, source, routeId, status, link, baseRevision }
+    private enum CodingKeys: String, CodingKey { case date, source, routeId, status, link, baseRevision, locked }
     private struct Link: Encodable { let type = "run"; let runId: String }
 
     public func encode(to encoder: any Encoder) throws {
@@ -157,6 +179,7 @@ extension ScheduledRunWrite: Encodable {
         try container.encode(isSkipped ? ScheduledRunStatus.skipped : .planned, forKey: .status)
         try container.encodeIfPresent(linkedRunId.map(Link.init(runId:)), forKey: .link)
         try container.encodeIfPresent(baseRevision, forKey: .baseRevision)
+        try container.encodeIfPresent(locked, forKey: .locked)
     }
 }
 

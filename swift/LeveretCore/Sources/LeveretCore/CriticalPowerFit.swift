@@ -79,31 +79,3 @@ public struct CriticalPowerFit: Hashable, Sendable {
         }
     }
 }
-
-/// A finish time range for the half marathon from the best efforts of shorter distances.
-///
-/// Each effort gives a Riegel prediction, `T2 = T1 * (D2 / D1) ^ 1.06`. The range spans the predictions and the
-/// middle is their median. DESIGN.md records that this formula is not calibrated.
-public struct RaceTimeRange: Hashable, Sendable {
-    public static let riegelExponent = 1.06
-
-    public let fastestSec: Double
-    public let likelySec: Double
-    public let slowestSec: Double
-
-    /// Returns the range for `targetM` from `efforts`, or `nil` without a usable effort.
-    ///
-    /// Only efforts from 3 km up to the target count, because shorter efforts overrate the endurance.
-    public static func predict(targetM: Double = RaceGoal.halfMarathonMeters, from efforts: [EffortRecord]) -> RaceTimeRange? {
-        let predictions = efforts
-            .filter { $0.distanceM >= 3000 && Double($0.distanceM) < targetM && $0.elapsedSeconds > 0 }
-            .map { $0.elapsedSeconds * pow(targetM / Double($0.distanceM), riegelExponent) }
-            .sorted()
-        guard let fastest = predictions.first, let slowest = predictions.last else { return nil }
-        let middle = predictions.count / 2
-        let likely = predictions.count % 2 == 0
-            ? (predictions[middle - 1] + predictions[middle]) / 2
-            : predictions[middle]
-        return RaceTimeRange(fastestSec: fastest, likelySec: likely, slowestSec: slowest)
-    }
-}

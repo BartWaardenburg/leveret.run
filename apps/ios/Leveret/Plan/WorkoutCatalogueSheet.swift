@@ -5,13 +5,21 @@ import SwiftUI
 struct WorkoutCatalogueSheet: View {
     let date: String
     /// The run that gets the new workout, or `nil` to add a run.
-    var replacing: ScheduledRun?
+    let replacing: ScheduledRun?
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var family: RecordingFamily?
     @State private var sheet = UUID()
+    /// The replaced run that the runner saw before the pick.
+    @State private var opened: ScheduledRun?
+
+    init(date: String, replacing: ScheduledRun? = nil) {
+        self.date = date
+        self.replacing = replacing
+        _opened = State(initialValue: replacing)
+    }
 
     var body: some View {
         NavigationStack {
@@ -111,7 +119,9 @@ struct WorkoutCatalogueSheet: View {
     private var canAdd: Bool { target.map(model.canEdit) ?? (model.canEditPlan && !model.isWriting(on: date)) }
 
     private func add(_ source: WorkoutSource) async {
-        await model.plan(PlanPick(sheet: sheet, date: date, source: source), replacing: target)
+        let isStored = await model.plan(PlanPick(sheet: sheet, date: date, source: source), replacing: target, openedAs: opened)
+        // The banner tells about the change of the other device. A second pick wins.
+        if !isStored, model.planBanner == .conflict { opened = target }
     }
 }
 

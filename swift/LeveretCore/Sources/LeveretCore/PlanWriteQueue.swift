@@ -15,10 +15,15 @@ public struct PlanWrite: Hashable, Sendable {
 
     public let operations: [ScheduledRunOperation]
     public let followUp: FollowUp
+    /// The only day on which the write makes sense, or `nil` for a write that waits as long as it needs.
+    ///
+    /// A workout that the runner adds for today has this day. After it, nobody wants the run any more.
+    public let onlyOn: String?
 
-    public init(_ operations: [ScheduledRunOperation], then followUp: FollowUp = .none) {
+    public init(_ operations: [ScheduledRunOperation], then followUp: FollowUp = .none, onlyOn: String? = nil) {
         self.operations = operations
         self.followUp = followUp
+        self.onlyOn = onlyOn
     }
 
     public var runIds: Set<String> { Set(operations.map(\.id)) }
@@ -30,8 +35,8 @@ public struct PlanWrite: Hashable, Sendable {
 
 /// A workout that the runner picks for a day in one open sheet.
 ///
-/// The identifier of the new run follows from the pick. A second Add of the same pick then writes the same run,
-/// also when the answer to the first Add was lost.
+/// The identifier of the new run follows from the sheet and the day. A second Add of the sheet then writes the same
+/// run, also with another workout and also when the answer to the first Add was lost.
 public struct PlanPick: Hashable, Sendable {
     public let sheet: UUID
     public let date: String
@@ -44,10 +49,7 @@ public struct PlanPick: Hashable, Sendable {
     }
 
     public var runId: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let choice = (try? encoder.encode(source)) ?? Data()
-        return String(SHA256.hex(Data("\(sheet.uuidString) \(date) ".utf8) + choice).prefix(32))
+        String(SHA256.hex(Data("\(sheet.uuidString) \(date)".utf8)).prefix(32))
     }
 }
 
@@ -70,8 +72,22 @@ public struct PlanWriteQueue: Hashable, Sendable {
     /// The runs of the writes that wait for the server.
     public var runIds: Set<String> { Set(inFlight.flatMap(\.write.runIds)) }
 
+    /// `true` while a write waits for the server.
+    public var isSending: Bool { !inFlight.isEmpty }
+
+    /// `true` when the server has each edit of this phone.
+    public var isEmpty: Bool { inFlight.isEmpty && failed.isEmpty }
+
     /// `true` while a write that puts a run on `day` waits for the server.
     public func isWriting(on day: String) -> Bool { inFlight.contains { $0.write.changes(day: day) } }
+
+    /// The identifier of the new run that a failed write puts on `day`, or `nil`. The server can have this run.
+    public func unconfirmedRun(on day: String) -> String? {
+        failed.lazy.flatMap(\.operations).compactMap { operation -> String? in
+            guard case let .put(id, write) = operation, write.baseRevision == nil, write.date == day else { return nil }
+            return id
+        }.first
+    }
 
     /// Starts a write. Returns `false` when a write of one of its runs already waits for the server.
     public mutating func start(_ write: PlanWrite) -> Bool {
@@ -100,6 +116,15 @@ public struct PlanWriteQueue: Hashable, Sendable {
 
     public mutating func dismissFailed() {
         failed = []
+    }
+
+    /// Drops the failed writes whose only day is before `today`. Returns `true` when it dropped one.
+    ///
+    /// The server can have a dropped write whose answer was lost, so the caller reads the schedule again.
+    public mutating func dropFailed(before today: String) -> Bool {
+        let count = failed.count
+        failed.removeAll { $0.onlyOn.map { $0 < today } ?? false }
+        return failed.count < count
     }
 
     /// Starts a session. A new session of the same account keeps its failed writes.

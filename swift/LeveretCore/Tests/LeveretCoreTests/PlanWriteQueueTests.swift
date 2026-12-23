@@ -80,12 +80,21 @@ private func begin(_ write: PlanWrite, in queue: inout PlanWriteQueue) {
 @Test func onePickHasOneRunId() {
     let sheet = UUID()
     let pick = PlanPick(sheet: sheet, date: "2026-12-22", source: source)
-    #expect(pick.runId == PlanPick(sheet: sheet, date: "2026-12-22", source: .template(templateId: "easy", values: ["strides": 4, "minutes": 45])).runId)
-    let others = [
-        PlanPick(sheet: UUID(), date: "2026-12-22", source: source), PlanPick(sheet: sheet, date: "2026-12-23", source: source),
-        PlanPick(sheet: sheet, date: "2026-12-22", source: .template(templateId: "easy", values: ["minutes": 50, "strides": 4])),
-    ]
-    #expect(Set((others + [pick]).map(\.runId)).count == 4)
+    // Another workout from the same sheet takes the place of the first one.
+    #expect(pick.runId == PlanPick(sheet: sheet, date: "2026-12-22", source: .template(templateId: "long", values: ["km": 18])).runId)
+    let others = [PlanPick(sheet: UUID(), date: "2026-12-22", source: source), PlanPick(sheet: sheet, date: "2026-12-23", source: source)]
+    #expect(Set((others + [pick]).map(\.runId)).count == 3)
+}
+
+@Test func onlyAFailedNewRunIsUnconfirmed() {
+    let new = PlanWrite([.put(id: "new", ScheduledRunWrite(date: "2026-12-22", source: source))])
+    let edit = PlanWrite([.put(id: "old", ScheduledRunWrite(date: "2026-12-22", source: source, baseRevision: 2))])
+    var queue = PlanWriteQueue()
+    fail(edit, in: &queue)
+    begin(new, in: &queue)
+    #expect(queue.unconfirmedRun(on: "2026-12-22") == nil)
+    _ = queue.finish(new, keepsForRetry: true)
+    #expect(queue.unconfirmedRun(on: "2026-12-22") == "new" && queue.unconfirmedRun(on: "2026-12-23") == nil)
 }
 
 @Test func theEditRulesNeedAGoodReadAndAConnection() {
@@ -102,4 +111,16 @@ private func begin(_ write: PlanWrite, in queue: inout PlanWriteQueue) {
     #expect(repeats(1) && repeats(1, hasWeek: false, needsNewRuns: false))
     #expect(!repeats(1, overtaken: false) && !repeats(1, needsNewRuns: false))
     #expect(!repeats(PlanEditRules.maximumReads))
+}
+
+@Test func onlyAWriteForOneDayEndsWithItsDay() {
+    var queue = PlanWriteQueue()
+    let suggestion = PlanWrite([put("a")], onlyOn: "2026-12-22")
+    let own = PlanWrite([put("b")])
+    fail(suggestion, in: &queue)
+    fail(own, in: &queue)
+    let sameDay = queue.dropFailed(before: "2026-12-22")
+    #expect(!sameDay && queue.failed == [suggestion, own])
+    let nextDay = queue.dropFailed(before: "2026-12-23")
+    #expect(nextDay && queue.failed == [own])
 }

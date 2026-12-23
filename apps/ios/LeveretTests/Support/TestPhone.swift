@@ -1,6 +1,7 @@
 import Foundation
 import LeveretCore
 import LeveretDevice
+import Synchronization
 import Testing
 @testable import Leveret
 
@@ -34,9 +35,26 @@ final class MemoryKeychain: SessionKeychain {
     }
 }
 
-@MainActor
-final class FakeShareSheet {
-    var isOpen = false
+/// The time of a test phone: the clock that the runner can set, and the seconds since the start of the device.
+final class TestClock: Sendable {
+    private let state = Mutex((now: Sample.now, uptime: 90_000.0))
+
+    var now: Date { state.withLock { $0.now } }
+    var uptime: TimeInterval { state.withLock { $0.uptime } }
+
+    /// Lets `seconds` go by.
+    func advance(_ seconds: TimeInterval) {
+        state.withLock {
+            $0.now += seconds
+            $0.uptime += seconds
+        }
+    }
+
+    /// Sets the clock `seconds` later, or earlier for a negative value. No time goes by.
+    func set(_ seconds: TimeInterval) { state.withLock { $0.now += seconds } }
+
+    /// Starts the device again. The uptime starts at zero.
+    func restartDevice() { state.withLock { $0.uptime = 0 } }
 }
 
 /// One iPhone with its own folder, Keychain, defaults and network, and the store with the widget wiring of the app.
@@ -46,8 +64,7 @@ final class TestPhone {
     let folder: URL
     let network = MapNetwork(followsPath: false)
     let snapshots: SharedSnapshotStore
-    /// The share sheet of the test.
-    let share = FakeShareSheet()
+    let clock = TestClock()
     private let keychain: MemoryKeychain
     private let defaults: UserDefaults
     private let defaultsName: String
@@ -69,13 +86,13 @@ final class TestPhone {
         if session != nil { defaults.set(server.baseURL.absoluteString, forKey: "leveret.serverURL") }
         snapshots = SharedSnapshotStore(directory: folder.appendingPathComponent("group", isDirectory: true))
         surfaces = PhoneSystemSurfaces(publisher: SharedSnapshotPublisher(store: snapshots))
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, share: share)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock)
         connectSurfaces()
     }
 
     /// Ends the process of the app and starts it again. The disk, the Keychain and the defaults stay.
     func relaunch() async {
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, share: share)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock)
         connectSurfaces()
         await model.start()
     }
@@ -108,19 +125,19 @@ final class TestPhone {
 
     private static func model(
         _ server: FakeServer, folder: URL, keychain: MemoryKeychain, defaults: UserDefaults, network: MapNetwork,
-        share: FakeShareSheet
+        clock: TestClock
     ) -> LeveretPhoneModel {
         let passkey = PasskeyAssertion(credentialId: Data([1]), clientDataJSON: Data(), authenticatorData: Data(), signature: Data(), userId: nil)
         return LeveretPhoneModel(
             cacheDirectory: folder.appendingPathComponent("cache", isDirectory: true),
-            now: { Sample.now },
+            now: { clock.now },
             passkeys: FakePasskeyAuthorizer(assertion: .success(passkey)),
             transport: PhoneTransport(session: FakeServer.session(), authSender: server),
             credentials: PhoneCredentials(defaults: defaults, keychain: keychain, defaultServerURL: server.baseURL),
             defaults: defaults,
             network: network,
             tileRoot: folder.appendingPathComponent("tiles", isDirectory: true),
-            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), isSharing: { share.isOpen }, checkInterval: .milliseconds(5))
+            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), uptime: { clock.uptime })
         )
     }
 }
@@ -168,6 +185,30 @@ enum Sample {
         RouteRecord(
             id: id, name: name, distanceM: 2000, elevationGainM: 10, shape: .loop, surfaceBreakdown: [], waytypeBreakdown: [],
             polyline: RoutePolyline.encode([GeoPoint(lat: 52.1, lon: 4.9), GeoPoint(lat: 52.11, lon: 4.91)]), changeSeq: 1
+        )
+    }
+
+    static let race = GoalRace(name: "City Half", date: "2027-02-14", distanceKm: 21.0975, targetMinSec: 6200, targetMaxSec: 6400)
+
+    /// An account with a goal race, a prediction for it, and two runs that the rules add.
+    static func racer(_ name: String) -> FakeAccount {
+        var account = account(name)
+        account.plan = TrainingPlan(goalRace: race, blockWeeks: [], adaptations: [], updatedAt: 1, changeSeq: 1, revision: 1)
+        account.prediction = prediction(seconds: 6432)
+        account.generated = ["2026-12-26", "2026-12-28"].map { date in
+            var run = planned("plan-\(date)", on: date, name: "\(name) plan")
+            run.origin = .plan
+            run.locked = false
+            return run
+        }
+        return account
+    }
+
+    static func prediction(seconds: Double, history: [PredictionPoint] = []) -> PredictionDocument {
+        let goal = RacePrediction(distanceM: 21097.5, seconds: seconds, lowSeconds: seconds - 300, highSeconds: seconds + 300, powerWatts: 261)
+        return PredictionDocument(
+            cpWatts: 280, goalRace: race, goal: goal, target: PredictionTarget(targetSeconds: 6300, requiredCpWatts: 286, gapWatts: 6, insideRange: true),
+            standard: [goal], history: history
         )
     }
 

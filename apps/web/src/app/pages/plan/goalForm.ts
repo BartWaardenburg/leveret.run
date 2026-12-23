@@ -4,8 +4,8 @@ import { parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { clockText } from "../../format.ts";
 import {
+  goalClockText,
   goalSeconds,
   parseGoalClock,
   RACE_METRES,
@@ -44,13 +44,15 @@ export const goalFormOf = (race: GoalRace | null, unit: DistanceUnit): GoalForm 
   }
   const metres = race.distanceKm * 1000;
   const distance: RaceDistance | null = raceDistanceOf(metres);
-  return {
+  const form: GoalForm = {
     name: race.name,
     distance: distance ?? "other",
     length: distance === null ? distanceInput(metres, unit) : "",
     date: race.date,
-    time: clockText(goalSeconds(race)),
+    time: "",
   };
+  // The form reads the time for its own rounded length.
+  return { ...form, time: goalClockText(goalSeconds(race), goalMetres(form, unit) ?? metres) };
 };
 
 /** The length of the race in metres, or `null` while the text of another length is not a length. */

@@ -46,6 +46,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var efficiencyWPerBpm: Double?
     /// The training load, or `nil` from a server that sends only the load of each day.
     var load: Double?
+    /// `true` for a race. `nil` for a run from an older cache.
+    var isRace: Bool?
     /// The scheduled run that this run completed.
     var scheduledRunId: String?
     /// The calendar day of the start in `timeZone` as `yyyy-MM-dd`. A run from an older cache has none.
@@ -55,6 +57,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var signature64: RunSignature
     var bestPowers: [PowerCurvePoint]
     var changeSeq: Int
+    /// `true` for a run with a best power or a step that the server could not read. The phone sets it from the list of runs.
+    var isIncomplete: Bool?
 
     var startDate: Date { Date(timeIntervalSince1970: Double(startedAt) / 1000) }
     /// The day of the start. The API files the load of the run under `localDate`, so the kilometers and the load agree.
@@ -70,6 +74,7 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         run.effort = other.effort
         run.note = other.note
         run.surface = other.surface
+        run.isRace = other.isRace
         return run
     }
 
@@ -77,9 +82,36 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var measured: RunRecord {
         var run = self
         (run.title, run.family, run.shoeId, run.effort, run.note, run.surface) = (nil, nil, nil, nil, nil, nil)
+        run.isRace = nil
         run.scheduledRunId = nil
         run.changeSeq = 0
+        run.isIncomplete = nil
         return run
+    }
+
+    /// `true` when both have the same recorded range. A trim gives another one.
+    func hasSameRange(as other: RunRecord) -> Bool {
+        startedAt == other.startedAt && durationSec == other.durationSec && distanceM == other.distanceM
+    }
+
+    /// This run with each best power that only `earlier` has. After a trim, the earlier values are of another range.
+    func completed(from earlier: RunRecord?) -> RunRecord {
+        guard let earlier, hasSameRange(as: earlier) else { return self }
+        let held = Set(bestPowers.map(\.durationSec))
+        let missing = earlier.bestPowers.filter { !held.contains($0.durationSec) }
+        guard !missing.isEmpty else { return self }
+        var run = self
+        run.bestPowers = (bestPowers + missing).sorted { $0.durationSec < $1.durationSec }
+        return run
+    }
+
+    /// One text for the values of `runs` that a prediction follows from: the measured values and the race marks.
+    static func predictionDigest(_ runs: [RunRecord]) -> String {
+        PredictionFacts.digest(ofRuns: runs.map { run in
+            let powers = run.bestPowers.map { "\($0.durationSec):\($0.watts)" }.joined(separator: ",")
+            let values = [run.averagePowerW, run.maxPowerW, run.averageSpeedMps, run.elevationGainM].map { $0.map { "\($0)" } ?? "-" }
+            return "\(run.id) \(run.startedAt) \(run.day) \(run.durationSec) \(run.distanceM) \(values.joined(separator: " ")) \(powers) \(run.isRace == true)"
+        })
     }
 
     /// The title for a person, with the rule of `runTitle` in `apps/web/src/app/format.ts`.
@@ -197,10 +229,12 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
     var canRestore: Bool
     /// The plan of the run, or `nil` for a run without a plan.
     var planned: PlannedForRun?
+    /// The change of the prediction at the time of the read. Screens use `LeveretPhoneModel.predictionEffect(of:)`.
+    var predictionEffect: PredictionEffect?
 
     init(
         run: RunRecord, columns: RunColumns, stepResults: [RunStepResult] = [], trim: RunTrimRange? = nil, canRestore: Bool = false,
-        planned: PlannedForRun? = nil
+        planned: PlannedForRun? = nil, predictionEffect: PredictionEffect? = nil
     ) {
         self.run = run
         self.columns = columns
@@ -208,6 +242,7 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
         self.trim = trim
         self.canRestore = canRestore
         self.planned = planned
+        self.predictionEffect = predictionEffect
     }
 
     init(from decoder: any Decoder) throws {
@@ -218,6 +253,7 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
         trim = try container.decodeIfPresent(RunTrimRange.self, forKey: .trim)
         canRestore = try container.decodeIfPresent(Bool.self, forKey: .canRestore) ?? false
         planned = try container.decodeIfPresent(PlannedForRun.self, forKey: .planned)
+        predictionEffect = try container.decodeIfPresent(PredictionEffect.self, forKey: .predictionEffect)
     }
 
     var id: String { run.id }
@@ -417,6 +453,10 @@ struct RunPatch: Encodable, Hashable, Sendable {
     var effort: PatchField<Int> = .unchanged
     var note: PatchField<String> = .unchanged
     var surface: PatchField<RunSurfaceChoice> = .unchanged
+    /// The choice of the runner. The server has no value that removes a choice, so this field never clears.
+    var isRace: PatchField<Bool> = .unchanged
+    /// The `changeSeq` of the run that the edit starts from. The server refuses the edit when the run has another one.
+    var baseChangeSeq: Int?
 
     /// The patch that changes `run` into the edited values. An empty title or note clears the field.
     init(
@@ -426,19 +466,24 @@ struct RunPatch: Encodable, Hashable, Sendable {
         shoeId: String?,
         effort: Int?,
         note: String?,
-        surface: RunSurfaceChoice?
+        surface: RunSurfaceChoice?,
+        isRace: Bool? = nil,
+        baseChangeSeq: Int? = nil
     ) {
+        self.baseChangeSeq = baseChangeSeq
         self.title = .change(from: run.title, to: Self.text(title))
         self.family = .change(from: run.family, to: family)
         self.shoeId = .change(from: run.shoeId, to: shoeId)
         self.effort = .change(from: run.effort, to: effort)
         self.note = .change(from: Self.text(run.note), to: Self.text(note))
         self.surface = .change(from: run.surface, to: surface)
+        if let isRace { self.isRace = .change(from: run.isRace ?? false, to: isRace) }
     }
 
     /// `true` when the patch changes no field.
     var isEmpty: Bool {
         title.isUnchanged && family.isUnchanged && shoeId.isUnchanged && effort.isUnchanged && note.isUnchanged && surface.isUnchanged
+            && isRace.isUnchanged
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -449,10 +494,12 @@ struct RunPatch: Encodable, Hashable, Sendable {
         try container.encode(patch: effort, forKey: .effort)
         try container.encode(patch: note, forKey: .note)
         try container.encode(patch: surface, forKey: .surface)
+        try container.encode(patch: isRace, forKey: .isRace)
+        try container.encodeIfPresent(baseChangeSeq, forKey: .baseChangeSeq)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, family, shoeId, effort, note, surface
+        case title, family, shoeId, effort, note, surface, isRace, baseChangeSeq
     }
 
     /// Returns `run` with the changes.
@@ -464,10 +511,12 @@ struct RunPatch: Encodable, Hashable, Sendable {
         copy.effort = effort.applied(to: run.effort)
         copy.note = note.applied(to: run.note)
         copy.surface = surface.applied(to: run.surface)
+        copy.isRace = isRace.applied(to: run.isRace)
         return copy
     }
 
-    private static func text(_ value: String?) -> String? {
+    /// `nil` for text without a visible character.
+    static func text(_ value: String?) -> String? {
         guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return value
     }
@@ -491,34 +540,44 @@ struct ShoePatch: Encodable, Hashable, Sendable {
     }
 }
 
-/// The changes of the settings for `PATCH /settings`.
+/// The changes of the settings for `PATCH /settings`. A field without a change is `nil`, so a value of another device stays.
 struct SettingsPatch: Encodable, Hashable, Sendable {
-    var distanceUnit: DistanceUnitChoice
-    var powerDisplay: SettingsRecord.PowerDisplay
-    var tempUnit: SettingsRecord.TempUnit
-    var powerSmoothingSec: Double
-    var autoPauseEasy: Bool
-    var cpMode: SettingsRecord.CpMode
+    var distanceUnit: DistanceUnitChoice?
+    var powerDisplay: SettingsRecord.PowerDisplay?
+    var tempUnit: SettingsRecord.TempUnit?
+    var powerSmoothingSec: Double?
+    var autoPauseEasy: Bool?
+    var cpMode: SettingsRecord.CpMode?
     var manualCpWatts: Double?
 
-    init(_ settings: SettingsRecord) {
-        distanceUnit = settings.distanceUnit
-        powerDisplay = settings.powerDisplay
-        tempUnit = settings.tempUnit
-        powerSmoothingSec = settings.powerSmoothingSec
-        autoPauseEasy = settings.autoPauseEasy
-        cpMode = settings.cpMode
-        manualCpWatts = settings.cpMode == .manual ? settings.manualCpWatts : nil
+    /// The fields of `settings` that differ from one of `possible`: the settings that the server can have.
+    init(_ settings: SettingsRecord, from possible: [SettingsRecord]) {
+        func change<Value: Equatable>(_ field: KeyPath<SettingsRecord, Value>) -> Value? {
+            possible.contains { $0[keyPath: field] != settings[keyPath: field] } ? settings[keyPath: field] : nil
+        }
+        distanceUnit = change(\.distanceUnit)
+        powerDisplay = change(\.powerDisplay)
+        tempUnit = change(\.tempUnit)
+        powerSmoothingSec = change(\.powerSmoothingSec)
+        autoPauseEasy = change(\.autoPauseEasy)
+        cpMode = change(\.cpMode)
+        // The manual value goes with a change to the manual mode.
+        if settings.cpMode == .manual, cpMode != nil || change(\.manualCpWatts) != nil { manualCpWatts = settings.manualCpWatts }
+    }
+
+    var isEmpty: Bool {
+        distanceUnit == nil && powerDisplay == nil && tempUnit == nil && powerSmoothingSec == nil && autoPauseEasy == nil && cpMode == nil
+            && manualCpWatts == nil
     }
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(distanceUnit, forKey: .distanceUnit)
-        try container.encode(powerDisplay, forKey: .powerDisplay)
-        try container.encode(tempUnit, forKey: .tempUnit)
-        try container.encode(powerSmoothingSec, forKey: .powerSmoothingSec)
-        try container.encode(autoPauseEasy, forKey: .autoPauseEasy)
-        try container.encode(cpMode, forKey: .cpMode)
+        try container.encodeIfPresent(distanceUnit, forKey: .distanceUnit)
+        try container.encodeIfPresent(powerDisplay, forKey: .powerDisplay)
+        try container.encodeIfPresent(tempUnit, forKey: .tempUnit)
+        try container.encodeIfPresent(powerSmoothingSec, forKey: .powerSmoothingSec)
+        try container.encodeIfPresent(autoPauseEasy, forKey: .autoPauseEasy)
+        try container.encodeIfPresent(cpMode, forKey: .cpMode)
         try container.encodeIfPresent(manualCpWatts, forKey: .manualCpWatts)
     }
 

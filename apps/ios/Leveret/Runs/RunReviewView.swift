@@ -76,6 +76,7 @@ struct RunReviewView: View {
                 .leveretCard()
 
                 if let planned = detail?.planned { PlannedAndDone(planned: planned.totals, run: run) }
+                if let effect = detail.flatMap(model.predictionEffect(of:)) { PredictionEffectCard(effect: effect) }
                 if let detail {
                     let route = detail.columns.route
                     if route.count > 1 {
@@ -177,7 +178,8 @@ struct RunReviewView: View {
     }
 
     private var startText: some View {
-        Text(model.run(id: runId).map(DayText.start) ?? "")
+        let run = model.run(id: runId)
+        return FactLine([run.map(DayText.start) ?? ""] + (run?.isIncomplete == true ? ["Incomplete"] : []))
             .scaledFont(14)
             .foregroundStyle(Tokens.Colour.muted)
     }
@@ -198,6 +200,7 @@ struct RunReviewView: View {
     private func details(_ run: RunRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Details")
+            detailRow("Race", run.isRace == true ? "Yes" : nil)
             detailRow("Effort", run.effort.map { "\($0) \(CheckInSheet.effortName($0))" })
             detailRow("Shoe", model.shoe(id: run.shoeId)?.name)
             detailRow("Surface", run.surface?.title)
@@ -307,15 +310,39 @@ private struct PlannedAndDone: View {
 
     private var time: CompareRow {
         let done = Double(run.durationSec)
-        let change = planned.seconds.map { planned -> String in
-            let difference = done - planned.rounded()
-            let sign = difference < 0 ? "\u{2212}" : difference > 0 ? "+" : ""
-            return sign + RunFormat.duration(seconds: abs(difference))
-        }
+        let change = planned.seconds.map { RunFormat.durationChange(from: $0, to: done) }
         return CompareRow(
             name: "Time", columns: Self.columns,
             values: [planned.seconds.map(RunFormat.duration(seconds:)) ?? "", RunFormat.duration(seconds: done), change ?? ""], strongColumn: 1
         )
+    }
+}
+
+/// The predicted time before and after the run.
+private struct PredictionEffectCard: View {
+    let effect: PredictionEffect
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    private static let columns = ["Before", "After", "Change"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "Prediction")
+            CompareGrid {
+                CompareHeader(name: "Distance", columns: Self.columns)
+                CompareRow(
+                    name: RaceDistance.name(meters: effect.distanceM, unit: model.units),
+                    columns: Self.columns,
+                    values: [
+                        RunFormat.duration(seconds: effect.beforeSeconds), RunFormat.duration(seconds: effect.afterSeconds),
+                        RunFormat.durationChange(from: effect.beforeSeconds, to: effect.afterSeconds),
+                    ],
+                    strongColumn: 1
+                )
+            }
+        }
+        .leveretCard()
     }
 }
 
@@ -554,67 +581,82 @@ struct FlowLegend<Content: View>: View {
     }
 }
 
-/// Edits the title, the family, the surface, the shoe, the effort and the note of a run.
+/// Edits the title, the family, the surface, the shoe, the effort, the race mark and the note of a run.
+///
+/// The sheet stays open with the typed values until the server stored them.
 struct RunEditSheet: View {
-    let run: RunRecord
-
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var family: RecordingFamily?
-    @State private var surface: RunSurfaceChoice?
-    @State private var shoeId: String?
-    /// The effort from 1 to 5, or `nil` for a run without a rating.
-    @State private var effort: Int?
-    @State private var note = ""
+    /// The run that the edit starts from.
+    @State private var opened: RunRecord
+    @State private var edit: RunEdit
+    /// The fields that another device changed too.
+    @State private var conflicts: [RunEdit.Field] = []
+    @State private var isSaving = false
+
+    init(run: RunRecord) {
+        _opened = State(initialValue: run)
+        _edit = State(initialValue: RunEdit(run))
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Title", text: $title, prompt: Text(run.displayTitle))
-                Picker("Family", selection: $family) {
-                    Text("None").tag(RecordingFamily?.none)
-                    ForEach(RecordingFamily.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                }
-                Picker("Surface", selection: $surface) {
-                    Text("None").tag(RunSurfaceChoice?.none)
-                    ForEach(RunSurfaceChoice.allCases) { Text($0.title).tag(Optional($0)) }
-                }
-                Picker("Shoe", selection: $shoeId) {
-                    Text("None").tag(String?.none)
-                    ForEach(model.activeShoes) { Text($0.name).tag(Optional($0.id)) }
-                }
-                Picker("Effort", selection: $effort) {
-                    Text("Not rated").tag(Int?.none)
-                    ForEach(1...5, id: \.self) { value in
-                        Text("\(value) \(CheckInSheet.effortName(value))").tag(Optional(value))
+                if !conflicts.isEmpty {
+                    RunConflictSection(fields: conflicts, edit: edit, newer: RunEdit(opened)) {
+                        for field in conflicts { edit.take(field, from: RunEdit(opened)) }
+                        conflicts = []
                     }
                 }
-                TextField("Note", text: $note, axis: .vertical).lineLimit(2...5)
+                fields
             }
+            .scrollContentBackground(.hidden)
+            .background(Tokens.Colour.canvas.ignoresSafeArea())
             .navigationTitle("Edit run")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        Task {
-                            let patch = RunPatch(
-                                from: run, title: title, family: family, shoeId: shoeId, effort: effort, note: note, surface: surface
-                            )
-                            if await model.updateRun(id: run.id, patch: patch) { dismiss() }
-                        }
-                    }
+                    Button("Save") { Task { await save() } }.disabled(isSaving)
                 }
             }
-            .onAppear {
-                title = run.title ?? ""
-                family = run.family
-                surface = run.surface
-                shoeId = run.shoeId
-                effort = run.effort
-                note = run.note ?? ""
+        }
+        // A swipe must not drop the typed values of a conflict.
+        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty)
+    }
+
+    @ViewBuilder
+    private var fields: some View {
+        TextField("Title", text: $edit.title, prompt: Text(opened.displayTitle))
+        Picker("Family", selection: $edit.family) {
+            Text("None").tag(RecordingFamily?.none)
+            ForEach(RecordingFamily.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+        }
+        Picker("Surface", selection: $edit.surface) {
+            Text("None").tag(RunSurfaceChoice?.none)
+            ForEach(RunSurfaceChoice.allCases) { Text($0.title).tag(Optional($0)) }
+        }
+        Picker("Shoe", selection: $edit.shoeId) {
+            Text("None").tag(String?.none)
+            ForEach(model.activeShoes) { Text($0.name).tag(Optional($0.id)) }
+        }
+        Picker("Effort", selection: $edit.effort) {
+            Text("Not rated").tag(Int?.none)
+            ForEach(1...5, id: \.self) { value in
+                Text("\(value) \(CheckInSheet.effortName(value))").tag(Optional(value))
             }
+        }
+        Toggle("Race", isOn: $edit.isRace).tint(Tokens.Colour.olive)
+        TextField("Note", text: $edit.note, axis: .vertical).lineLimit(2...5)
+    }
+
+    private func save() async {
+        isSaving = true
+        defer { isSaving = false }
+        switch await model.save(edit, of: opened) {
+        case .saved: dismiss()
+        case let .changedElsewhere(newer): (edit, opened, conflicts) = edit.resolved(from: opened, newer: newer)
+        case .notSaved: break
         }
     }
 }

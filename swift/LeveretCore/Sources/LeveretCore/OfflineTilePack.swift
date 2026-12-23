@@ -143,8 +143,7 @@ public enum OfflinePackPlan {
 
 /// The map manifest of `GET /map/manifest`, version 1.
 ///
-/// The generated client leaves out the nullable `tileUrlTemplate` and `bounds` and refuses the document,
-/// so the phone decodes this copy.
+/// The phone decodes this copy, because the generated type refuses a document with an unknown key.
 public struct MapTileManifest: Codable, Hashable, Sendable {
     public static let currentVersion = 1
 

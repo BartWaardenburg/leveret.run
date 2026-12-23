@@ -14,6 +14,7 @@ public struct AccountVersions: Equatable, Sendable {
     /// A document with its own request.
     public enum Document: Hashable, Sendable {
         case runs, nextRuns, fitness, records, shoes, routes, stretches, settings, plan, scheduledRuns, preparedRunSet, workouts
+        case prediction
 
         /// `true` for a document that the server computes from the runs.
         var isTotal: Bool { self == .fitness || self == .records }
@@ -29,11 +30,12 @@ public struct AccountVersions: Equatable, Sendable {
     public init() {}
 
     /// The versions of the cached documents of an account. `nil` stands for a missing document.
-    public init(runsMeasuredAt: Int?, fitness: Int?, records: Int?) {
+    public init(runsMeasuredAt: Int?, fitness: Int?, records: Int?, prediction: Int? = nil) {
         self.runsMeasuredAt = runsMeasuredAt ?? 0
         held[.fitness] = fitness
         held[.records] = records
-        counter = max(self.runsMeasuredAt, fitness ?? 0, records ?? 0)
+        held[.prediction] = prediction
+        counter = max(self.runsMeasuredAt, fitness ?? 0, records ?? 0, prediction ?? 0)
     }
 
     /// The number of the event that gave the value of `document`, or 0 without a value.

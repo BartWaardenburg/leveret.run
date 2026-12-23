@@ -688,6 +688,25 @@ describe("the persisted plan", () => {
     expect(goalRaceOf(form, race, "2027-04-12", "km")).toBeNull();
     expect(goalRaceOf({ ...form, distance: "other", length: "x" }, race, null, "km")).toBeNull();
   });
+
+  it("opens a goal below one hour as a time that the form accepts", () => {
+    const tenMiles = {
+      name: "Ten miles",
+      date: "2027-04-11",
+      distanceKm: 16.09,
+      targetMinSec: 3500,
+      targetMaxSec: 3500,
+    };
+    // The form rounds the length of this race up to 15 km, where a goal time needs its hours.
+    const almost15 = { ...tenMiles, distanceKm: 14.999 };
+    const tenKm = { ...tenMiles, distanceKm: 10 };
+    expect(goalFormOf(tenMiles, "km").time).toBe("0:58:20");
+    expect(goalFormOf(tenKm, "km").time).toBe("58:20");
+    for (const race of [tenMiles, almost15, tenKm]) {
+      expect(goalRaceOf(goalFormOf(race, "km"), race, null, "km")).toStrictEqual(race);
+      expect(goalRaceOf(goalFormOf(race, "mi"), race, null, "mi")).toStrictEqual(race);
+    }
+  });
 });
 
 describe("the account card of the settings", () => {

@@ -101,13 +101,73 @@ The server holds the plan. The phone keeps the last answer in its cache, and it 
 
 - The Plan tab shows the cached week without a connection. The edit controls are then disabled.
 - Each write names the revision that the phone knows. When another device changed the run, the server refuses the write. The phone then reads the week again and shows `Changed on another device`.
+- A sheet also keeps the run that it opened with. A chosen day, route or workout does not replace a newer one that the runner did not see.
 - `PlanWriteQueue` in `swift/LeveretCore` keeps each write that failed. Retry sends all of them again, and each write then completes its original action. A dismissal, or a newer edit of the same run, removes a failed write.
 - A write and a read can overlap. The phone keeps the highest revision of each run, and it reads the week again when the two answers do not agree.
 - `PlanEditsMigration` in `swift/LeveretCore` sends the plan edits of an earlier app version to the server one time. The edits stay on the phone when the server refuses one of them.
 
+### Goal race
+
+The Plan tab shows the goal race and opens `GoalSheet`. The prediction card and the build sheet open the same sheet when no goal race exists.
+
+- `GoalEntry` in `swift/LeveretCore` holds the rules of the form. It has the same distances and time formats as the web app.
+- `GoalEdit` keeps the plan that the sheet opened with. `PUT /plan` sends the revision of that plan, or 0 without a plan, also after a refresh behind the sheet.
+- After a conflict, the sheet keeps the typed values and shows them next to the newer goal. A second save starts from the newer plan. A newer plan with the same goal is no conflict.
+- The phone refuses a race date in the past before it sends a request.
+
+### Build a plan
+
+`Build plan` asks the server for the plan to the goal race with `POST /plan/generate`. `PlanBuild.Phase` holds the step of the build.
+
+1. The phone sends each waiting edit. When the server does not take one, the phone asks for no plan.
+2. The phone asks for a dry run and shows each week before and after. The server stores nothing.
+3. `Apply` sends the token of that dry run. During the write, the phone starts no other edit of the plan.
+4. After the write, the phone reads the week and the prepared runs again. The watch then gets the new runs.
+
+A conflict in step 1 or 3 stops the build and shows `Changed on another device`. `Retry` asks for a new dry run. The phone accepts a plan only when its revision is higher than the stored one.
+
+An edit of a run from the plan locks the run, so a new plan leaves it as it is. `Unlock` gives the run back to the plan.
+
+### Workout for today
+
+When today has no run, the Today tab shows the workouts of `POST /workouts/today`. Without a connection, it shows a rest day.
+
+- An answer belongs to one day, one plan and one set of settings. The phone hides it when one of them changes.
+- `Add` makes the identifier of the run from the day and the Today screen, not from the workout. Two picks then never add two runs.
+- After a lost answer, the phone reads the schedule before the next `Add`. The second workout replaces the first one.
+- A failed `Add` ends with its day. The phone then drops the write. A run that the runner planned on a date keeps its write.
+
+## Unreadable items
+
+A list of the server names each item that the server could not read in `unreadableIds`. The item is not deleted.
+
+- `ListAnswer` in `swift/LeveretCore` keeps the item that the phone has. An absent item without a name is deleted.
+- The offline map of an unreadable route stays, also when the phone does not have the route.
+- The phone takes the names of the unreadable runs and routes for the watch from the lists. `UnreadablePlanItems` takes these runs and routes from the earlier document, so the watch keeps them. The phone does not use the names in `GET /prepared-runs`.
+- `ApiAnswerTests` reads the stored answers of each endpoint that the phone uses. An unknown key in an answer is no failure.
+- `ScheduledWindow` keeps an unreadable run of another week until the server answers for its day without its name.
+- A good read or write of one item removes its name.
+- `incompleteIds` names a run with a best power or a step that the server could not read. The phone keeps the best powers and the steps that it knows for the same recorded range, and shows `Incomplete`.
+
+## Edits of a run and the settings, and new items
+
+- An edit of a run sends the `changeSeq` of the run that the sheet opened with. After a conflict, the phone reads the run again.
+- When no other device changed an edited field, the phone sends the edit again. Otherwise the sheet keeps the typed values and shows them next to the newer values.
+- The phone makes the identifier of a new route or shoe. A second attempt after a lost answer sends the same identifier, so the server stores one item. A route or shoe that is deleted gets a new identifier when the runner makes it again.
+- After a lost answer to an edit of a run, the phone reads the run before the next save. A value that the runner took back then does not stay on the server.
+- A save of the settings sends only the changed fields. After a lost answer, it also sends the fields that the server can have.
+
+## Prediction
+
+The phone does not calculate a prediction. It reads `GET /prediction` after the runs and keeps the answer in the cache of the account. The Fitness tab, the run review and the Fitness widget use this one document.
+
+The cache stores the document with its `PredictionFacts`: the goal race, the manual critical power, and the runs. The phone shows the document only when these facts are equal to the present facts. This rule also applies after a start without a connection.
+
 ## Exports
 
-`ExportFiles` writes the GPX, CSV and account files in `tmp/exports/`, in one folder for each account. A sign-out and a change of account remove them. While the share sheet is open, the removal waits until the sheet closes. Each start removes the files of an earlier launch.
+`ExportFiles` writes the GPX, CSV and account files in `tmp/exports/`, in one folder with a random name for each account session.
+
+A sign-out, a change of account and a new start end the folder. No screen offers a file from an ended folder. The phone removes the folder 1 hour after its end, or at the next start after that hour. The end mark in the folder holds the time since the start of the device, so a change of the clock does not remove a folder early. A restart of the device ends each transfer, and the next start of the app removes the folder. The app cannot see the end of an AirDrop transfer, so a removal at the sign-out could break one.
 
 ## Watch link
 

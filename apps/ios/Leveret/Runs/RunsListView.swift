@@ -201,7 +201,7 @@ private struct RunRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             FamilyLine(family: run.family) { title }
-            Text(DayText.start(run))
+            FactLine([DayText.start(run)] + (run.isIncomplete == true ? ["Incomplete"] : []))
                 .scaledFont(13)
                 .foregroundStyle(Tokens.Colour.muted)
             HStack(alignment: .center, spacing: RunSignatureLayout.spacing) {
@@ -237,6 +237,7 @@ private struct RunRow: View {
             "\(RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2)) \(unit.spokenName)",
             RunFormat.duration(seconds: Double(run.durationSec)),
             run.averagePowerW.map { "\(RunFormat.whole($0)) watts" },
+            run.isIncomplete == true ? "Incomplete" : nil,
         ].compactMap { $0 }.joined(separator: ", ")
     }
 }

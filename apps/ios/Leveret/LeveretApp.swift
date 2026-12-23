@@ -1,3 +1,4 @@
+import Combine
 import LeveretCore
 import SwiftUI
 
@@ -17,13 +18,24 @@ struct LeveretApp: App {
             PhoneRootView()
                 .environment(model)
                 .task { await launch() }
+                .onReceive(Self.newDay) { _ in model.dayMayHaveChanged() }
         }
         .onChange(of: scenePhase) { _, phase in
             guard !Self.hostsTests else { return }
             surfaces.scenePhaseChanged(phase, model: model)
-            if phase == .active { bridges.sceneBecameActive(model: model) }
+            if phase == .active {
+                model.becameActive()
+                bridges.sceneBecameActive(model: model)
+            }
         }
     }
+
+    /// Midnight, or a change of the time zone. The system can post both on another thread.
+    private static let newDay = Publishers.Merge(
+        NotificationCenter.default.publisher(for: .NSCalendarDayChanged),
+        NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)
+    )
+    .receive(on: DispatchQueue.main)
 
     /// `true` while the app only hosts the unit tests. The app then reads no session and starts no link.
     private static let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil

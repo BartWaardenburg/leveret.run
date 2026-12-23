@@ -17,6 +17,7 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import { clockText } from "./format.ts";
 
 /** The race distances of a goal. */
 export type RaceDistance = "5k" | "10k" | "half" | "marathon";
@@ -394,6 +395,12 @@ const MIN_GOAL_SECONDS = 600;
 
 /** From this length a goal time needs its hours, so nobody reads `1:29` as minutes. */
 const HOURS_FROM_METRES = 15_000;
+
+/** Shows a goal time as {@link parseGoalClock} accepts it: below one hour a long race gets `0:MM:SS`. */
+export const goalClockText = (seconds: number, metres: number): string => {
+  const clock = clockText(seconds);
+  return metres >= HOURS_FROM_METRES && Math.round(seconds) < 3600 ? `0:${clock}` : clock;
+};
 
 /**
  * Parses the goal time of a race. A half marathon and a longer race need

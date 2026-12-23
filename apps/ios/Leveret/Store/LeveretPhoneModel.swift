@@ -52,6 +52,64 @@ final class LeveretPhoneModel {
         case failed
     }
 
+    /// The state of the workouts that the server suggests for today.
+    enum SuggestionState: Equatable, Sendable {
+        case idle
+        case loading
+        case failed
+        case loaded(TodaySuggestions)
+    }
+
+    /// The day, the plan and the settings that the suggestions of the server follow from. An answer to another request is old.
+    struct SuggestionRequest: Equatable, Sendable {
+        fileprivate let session: Int
+        fileprivate let facts: PredictionFacts
+        fileprivate let plan: TrainingPlan?
+        fileprivate let schedule: [ScheduledRun]
+        let date: String
+    }
+
+    /// The outcome of a write of the training plan.
+    enum PlanSave: Equatable, Sendable {
+        case saved
+        /// Another device changed the plan first. The value is the plan of the server, or `nil` without a plan.
+        case changedElsewhere(TrainingPlan?)
+        case notSaved(String)
+    }
+
+    /// The outcome of an edit of a run.
+    enum RunSave: Equatable, Sendable {
+        case saved
+        /// Another device changed an edited field. The value is the run of the server.
+        case changedElsewhere(RunRecord)
+        case notSaved
+    }
+
+    /// The generation of a plan: the edits that go first, the dry run, the write, and the read after it.
+    struct PlanBuild: Equatable, Sendable {
+        enum Phase: Equatable, Sendable {
+            /// The phone sends the waiting edits and asks for a dry run.
+            case loading
+            /// The dry run answered. The store of the server is as it was.
+            case ready(GeneratedPlan)
+            /// The server stores the plan, and then the phone reads the new runs. No other edit of the plan starts.
+            case applying(GeneratedPlan)
+            case applied
+            case refused(PlanRefusal)
+            /// The server does not have each edit of this phone, so the phone asks for no dry run.
+            case editsNotSent
+            /// Another device changed the plan or an edited run first. The phone has the values of the server.
+            case changedElsewhere
+            /// The dry run failed.
+            case failed
+            /// The write has no answer, so the server can have the new plan.
+            case notConfirmed
+        }
+
+        fileprivate let number: Int
+        fileprivate(set) var phase: Phase
+    }
+
     /// A line at the top of the plan screens after a write that did not go as asked.
     enum PlanBanner: Equatable, Sendable {
         /// Another device changed the run first. The week shows its values.
@@ -62,7 +120,14 @@ final class LeveretPhoneModel {
 
     private(set) var mode: Mode = .demo
     private(set) var sync: SyncState = .idle
-    private(set) var runs: [RunRecord] = []
+    private(set) var runs: [RunRecord] = [] {
+        didSet {
+            runsDigest = RunRecord.predictionDigest(runs)
+            predictionFactsDidChange()
+        }
+    }
+    /// The runs as one text, for ``predictionFacts``.
+    private var runsDigest = RunRecord.predictionDigest([])
     /// The planned steps of each run, when the phone knows the plan of the run.
     private(set) var runPlans: [String: [PreparedStep]] = [:]
     private(set) var details: [String: RunDetail] = [:]
@@ -71,6 +136,18 @@ final class LeveretPhoneModel {
     private(set) var scheduleState: ScheduleState = .unread
     /// The writes of scheduled runs that wait for the server or failed.
     private var planWrites = PlanWriteQueue()
+    /// The callers that wait until no write is on its way to the server.
+    @ObservationIgnored private var writeWaiters: [CheckedContinuation<Void, Never>] = []
+    /// The generation that the build sheet shows, or `nil` without the sheet.
+    private(set) var planBuild: PlanBuild?
+    @ObservationIgnored private var planBuildCount = 0
+    /// The number of edits that the server refused in this session because another device changed the run first.
+    @ObservationIgnored private var editConflicts = 0
+    /// `true` while the plan, its runs or the documents of the watch can be older than a write that the server has.
+    @ObservationIgnored private var planNeedsRead = false
+    /// The last read of the workouts for today, with its request. Screens use ``suggestions``.
+    private var heldSuggestions: (request: SuggestionRequest, state: SuggestionState)?
+    @ObservationIgnored private var suggestionReads = 0
     /// The task that ends the conflict banner, or `nil` while no conflict shows.
     private var conflictTimer: Task<Void, Never>?
     /// The scheduled runs that a read of this session no longer had.
@@ -89,18 +166,37 @@ final class LeveretPhoneModel {
     private var fitnessReport: FitnessReport?
     /// The last records report. Screens use ``records``.
     private var recordsReport: RecordsReport?
+    /// The last prediction of the server with its facts. Screens and widgets use ``prediction``.
+    private var storedPrediction: StoredPrediction?
+    /// The facts of the last request for the prediction, or `nil` before the first one of the session.
+    @ObservationIgnored private var askedPrediction: PredictionFacts?
+    @ObservationIgnored private var newItemIds = NewItemIds()
+    /// The last edit of each run whose answer did not arrive.
+    @ObservationIgnored private var lostRunEdits: [String: LostRunEdit] = [:]
+    /// The settings that the phone sent without an answer after the last good read. The server can have them.
+    @ObservationIgnored private var lostSettings: [SettingsRecord] = []
+    /// The last plan that the phone sent without an answer. The server can have it.
+    @ObservationIgnored private var lostPlan: TrainingPlanUpdate?
+    /// The items of the last good answer for each list that the server could not read. They are not deleted.
+    private var unreadableIds: [AccountVersions.Document: Set<String>] = [:]
+    /// The number of reads of the prediction that have no answer yet, without the reads of a refresh.
+    private var predictionReads = 0
     /// The order of the writes and the refreshes. It decides whether a response, a detail or a total is current.
     private var versions = AccountVersions()
     private(set) var shoes: [ShoeRecord] = []
     private(set) var routes: [RouteRecord] = []
     private(set) var stretches: [StretchRecord] = []
-    private(set) var settings = SettingsRecord.defaults
+    private(set) var settings = SettingsRecord.defaults {
+        didSet { predictionFactsDidChange() }
+    }
     private(set) var watch: WatchLink?
     /// The recovery values of the last 30 mornings. The phone has no Apple Health access yet, so only demo data fills it.
     private(set) var recovery: [RecoveryDay] = []
     private(set) var syncLog: [SyncEvent] = []
     /// The training plan on the server: the goal race, the block weeks and the adaptations. `nil` without a plan.
-    private(set) var trainingPlan: TrainingPlan?
+    private(set) var trainingPlan: TrainingPlan? {
+        didSet { predictionFactsDidChange() }
+    }
     /// The state of `trainingPlan`. Only a loaded plan can change with `PUT /plan`.
     private(set) var planLoadState: PlanLoadState = .unloaded
     /// The active sessions and watch credentials of the account, after `loadAccount()`.
@@ -133,9 +229,6 @@ final class LeveretPhoneModel {
     private var demoOriginals: [String: RunDetail] = [:]
     /// The demo data before any trim, or `nil` outside the demo.
     @ObservationIgnored private var demoSeed: DemoSeed.Seed?
-    /// The goal time of the half marathon in seconds.
-    var halfGoalSec: Double = LeveretPhoneModel.defaultHalfGoalSec
-    private static let defaultHalfGoalSec: Double = 5400
     /// The last error of an edit, for the banner.
     var errorMessage: String?
     /// The writes and removals on this iPhone that failed: the cache key or `credentials`, and the reason.
@@ -198,6 +291,8 @@ final class LeveretPhoneModel {
     /// The cache of the account of the session. The demo writes nothing to it.
     @ObservationIgnored private var cache: PhoneCache
     private let now: @Sendable () -> Date
+    /// Increments when the day of ``today`` can be another one, so the screens read it again.
+    private var dayMark = 0
     private let passkeys: any PasskeyAuthorizer
     private let transport: PhoneTransport
     @ObservationIgnored private let credentials: PhoneCredentials
@@ -542,11 +637,15 @@ final class LeveretPhoneModel {
         await migratePlanEdits(api, epoch: epoch)
         guard epoch == sessionEpoch else { return }
         var overtaken = true
+        var readForOtherFacts = false
         while overtaken {
             let number = versions.beginRefresh()
             sync = .syncing
             guard let dropped = await refreshOnce(api, number: number, epoch: epoch) else { return }
-            overtaken = dropped && versions.isLatest(refresh: number)
+            // A change on the server between two answers gives a prediction for other facts. One more read settles that.
+            let hasOtherFacts = !readForOtherFacts && versions.version(of: .prediction) == number && prediction == nil
+            if hasOtherFacts { readForOtherFacts = true }
+            overtaken = (dropped || hasOtherFacts) && versions.isLatest(refresh: number)
         }
         await loadOfflinePacks()
     }
@@ -577,20 +676,37 @@ final class LeveretPhoneModel {
         guard epoch == sessionEpoch else { return nil }
 
         var intake = Intake(number: number)
-        apply(results.account.runs, .runs, &intake) { setRuns($0.sorted { $0.startedAt > $1.startedAt }) }
-        applyPrepared(next: results.next, set: results.set, &intake)
-        applySchedule(results.schedule, &intake)
+        let known = Dictionary(runs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let runList = results.account.runs.map { $0.mapItems { $0.isIncomplete == true ? $0.completed(from: known[$0.id]) : $0 } }
+        // The prediction of this answer belongs to these runs, also when a later write keeps them out of the list.
+        let answeredRuns = runList.map { $0.items(keeping: runs) }
+        applyList(runList, .runs, earlier: runs, &intake) { setRuns($0.sorted { $0.startedAt > $1.startedAt }) }
+        applySchedule(results.schedule, range, &intake)
         applyLibrary(results.library, &intake)
         if let totals = results.account.totals {
             apply(totals.fitness, .fitness, &intake) { fitnessReport = $0; persist($0, "fitness", version: number) }
             apply(totals.records, .records, &intake) { recordsReport = $0; persist($0, "records", version: number) }
+            applyPrediction(totals.prediction, runs: (try? answeredRuns.get()).map(RunRecord.predictionDigest) ?? runsDigest, &intake)
         }
-        apply(results.shoes, .shoes, &intake) { shoes = $0; persist(shoes, "shoes") }
+        applyList(results.shoes, .shoes, earlier: shoes, &intake) {
+            newItemIds.forget(Set(shoes.map(\.id)).subtracting($0.map(\.id)))
+            shoes = $0
+            persist(shoes, "shoes")
+        }
         var fetchedRoutes = false
-        apply(results.routes, .routes, &intake) { routes = $0; persist(routes, "routes"); fetchedRoutes = true }
-        apply(results.stretches, .stretches, &intake) { stretches = $0; persist(stretches, "stretches") }
-        apply(results.settings, .settings, &intake) { settings = $0; persist(settings, "settings") }
+        applyList(results.routes, .routes, earlier: routes, &intake) {
+            newItemIds.forget(Set(routes.map(\.id)).subtracting($0.map(\.id)))
+            routes = $0
+            persist(routes, "routes")
+            fetchedRoutes = true
+        }
+        // The documents of the watch follow the lists, which name the unreadable runs and routes.
+        applyPrepared(next: results.next, set: results.set, &intake)
+        applyList(results.stretches, .stretches, earlier: stretches, &intake) { stretches = $0; persist(stretches, "stretches") }
+        apply(results.settings, .settings, &intake) { settings = $0; lostSettings = []; persist(settings, "settings") }
         applyPlan(results.plan, &intake)
+        askedPrediction = predictionFacts
+        if intake.failures.isEmpty, !intake.overtaken { planNeedsRead = false }
 
         if intake.failures.contains(.unauthorized) { signInRequired = true }
         if versions.isLatest(refresh: number) {
@@ -605,7 +721,7 @@ final class LeveretPhoneModel {
         }
         sharedStateDidChange()
         bridges?.accountDocumentsChanged()
-        if fetchedRoutes { await pruneOrphanPacks(routeIds: Set(routes.map(\.id))) }
+        if fetchedRoutes { await pruneOrphanPacks(routeIds: Set(routes.map(\.id)).union(unreadableIds[.routes] ?? [])) }
         guard epoch == sessionEpoch else { return nil }
         return intake.overtaken
     }
@@ -615,9 +731,10 @@ final class LeveretPhoneModel {
         struct Totals: Sendable {
             let fitness: Result<FitnessReport, PhoneAPIError>
             let records: Result<RecordsReport, PhoneAPIError>
+            let prediction: Result<PredictionDocument, PhoneAPIError>
         }
 
-        let runs: Result<[RunRecord], PhoneAPIError>
+        let runs: Result<ListAnswer<RunRecord>, PhoneAPIError>
         /// `nil` when the runs did not arrive. The phone then asks for no totals, because it cannot take them.
         let totals: Totals?
     }
@@ -627,7 +744,8 @@ final class LeveretPhoneModel {
         guard case .success = runs else { return AccountRuns(runs: runs, totals: nil) }
         async let fitness = attempt { () async throws(PhoneAPIError) in try await api.fitness() }
         async let records = attempt { () async throws(PhoneAPIError) in try await api.records() }
-        return AccountRuns(runs: runs, totals: .init(fitness: await fitness, records: await records))
+        async let prediction = attempt { () async throws(PhoneAPIError) in try await api.prediction() }
+        return AccountRuns(runs: runs, totals: .init(fitness: await fitness, records: await records, prediction: await prediction))
     }
 
     // MARK: Runs
@@ -647,9 +765,11 @@ final class LeveretPhoneModel {
         let epoch = sessionEpoch
         // A write or a refresh can change the run during the request. Then the answer is older than the summary.
         for _ in 0..<3 {
-            guard let fetched = try? await api.runDetail(id: runId) else { return epoch == sessionEpoch ? unlinkedDetail(of: runId) : nil }
+            guard var fetched = try? await api.runDetail(id: runId) else { return epoch == sessionEpoch ? unlinkedDetail(of: runId) : nil }
             guard epoch == sessionEpoch, let current = self.run(id: runId) else { return nil }
+            serverRead([runId], .runs)
             guard fetched.run.changeSeq >= current.changeSeq else { continue }
+            fetched = completed(fetched)
             details[runId] = fetched
             persist(fetched, Self.detailKey(runId))
             if fetched.run.changeSeq > current.changeSeq, replaceRun(fetched.run) { Task { await refresh() } }
@@ -672,13 +792,38 @@ final class LeveretPhoneModel {
     }
 
     private func heldSamples(of run: RunRecord) -> RunDetail? {
-        if let detail = details[run.id], detail.run.changeSeq == run.changeSeq { return detail }
-        guard mode == .live, let cached = cache.load(RunDetail.self, key: Self.detailKey(run.id))?.value,
-              cached.run.changeSeq == run.changeSeq
-        else { return nil }
-        details[run.id] = cached
-        return cached
+        guard var held = storedDetail(of: run.id), held.run.changeSeq == run.changeSeq else { return nil }
+        // The list can have a best power that the server could not read before, without a new change sequence.
+        held.run = run
+        details[run.id] = held
+        return held
     }
+
+    /// The last detail of the run in memory or in the cache, also when it is older than the summary.
+    private func storedDetail(of runId: String) -> RunDetail? {
+        details[runId] ?? (mode == .live ? cache.load(RunDetail.self, key: Self.detailKey(runId))?.value : nil)
+    }
+
+    /// The summary `served` with the best powers that this phone has. An answer for one run does not name what is missing in it.
+    private func completed(_ served: RunRecord) -> RunRecord {
+        guard let held = run(id: served.id), served.hasSameRange(as: held) else { return served }
+        var run = served.completed(from: held)
+        run.isIncomplete = held.isIncomplete
+        return run
+    }
+
+    /// The detail `served` with the best powers and the steps that this phone has for the same recorded range.
+    private func completed(_ served: RunDetail) -> RunDetail {
+        var detail = served
+        detail.run = completed(served.run)
+        guard detail.run.isIncomplete == true, let earlier = storedDetail(of: served.id), earlier.run.hasSameRange(as: detail.run) else { return detail }
+        let held = Set(detail.stepResults.map(\.stepIndex))
+        detail.stepResults = (detail.stepResults + earlier.stepResults.filter { !held.contains($0.stepIndex) }).sorted { $0.stepIndex < $1.stepIndex }
+        return detail
+    }
+
+    /// Records that the server could read these items, so a later answer without them deletes them.
+    private func serverRead(_ ids: [String], _ document: AccountVersions.Document) { unreadableIds[document]?.subtract(ids) }
 
     /// Gives the samples `held` to the summary `updated` from an edit, in memory and in the cache.
     ///
@@ -691,29 +836,67 @@ final class LeveretPhoneModel {
         persist(detail, Self.detailKey(updated.id))
     }
 
-    /// Sends the changes of a run. Returns `true` when the server accepted them.
-    @discardableResult
-    func updateRun(id: String, patch: RunPatch) async -> Bool {
-        guard let current = run(id: id) else { return false }
-        guard !patch.isEmpty else { return true }
+    /// Sends the edit of a run that the runner opened as `opened`.
+    ///
+    /// The version of a run also changes without an edit, for example after a new zone calculation. After a conflict the
+    /// phone reads the run again, and it sends the edit again when no other device changed an edited field.
+    ///
+    /// After an edit without an answer, the phone does not know the run of the server. It reads the run first, so a value
+    /// that the runner took back does not stay on the server.
+    func save(_ edit: RunEdit, of opened: RunRecord) async -> RunSave {
         let epoch = sessionEpoch
-        let updated: RunRecord
-        if let api {
-            do {
-                updated = try await api.updateRun(id: id, patch: patch)
-            } catch {
-                return fail(error, epoch: epoch)
+        var (edit, base) = (edit, opened)
+        var isBaseOld = lostRunEdits[opened.id] != nil
+        for _ in 0..<Self.runSaveAttempts {
+            if isBaseOld, let api {
+                let newer: RunRecord
+                do { newer = try await api.runDetail(id: base.id).run } catch {
+                    fail(error, epoch: epoch)
+                    return .notSaved
+                }
+                guard epoch == sessionEpoch else { return .notSaved }
+                storeEdited(newer)
+                let after = RunEdit(newer)
+                let lost = lostRunEdits.removeValue(forKey: base.id)
+                let before = lost.map { RunEdit(base).confirming($0, in: after) } ?? RunEdit(base)
+                guard edit.conflicts(opened: before, newer: after).isEmpty else { return .changedElsewhere(newer) }
+                (edit, base) = (edit.onTop(of: after, opened: before), newer)
             }
-            guard epoch == sessionEpoch else { return false }
-        } else {
-            updated = patch.applied(to: current)
+            let patch = edit.patch(from: base)
+            guard !patch.isEmpty else { return .saved }
+            let updated: RunRecord
+            do {
+                updated = try await api?.updateRun(id: base.id, patch: patch) ?? patch.applied(to: run(id: base.id) ?? base)
+            } catch .conflict {
+                guard epoch == sessionEpoch else { return .notSaved }
+                isBaseOld = true
+                continue
+            } catch {
+                if error.isUncertain, epoch == sessionEpoch {
+                    lostRunEdits[base.id] = LostRunEdit(edit: edit, fields: edit.changes(from: RunEdit(base)))
+                }
+                fail(error, epoch: epoch)
+                return .notSaved
+            }
+            guard epoch == sessionEpoch else { return .notSaved }
+            storeEdited(updated)
+            log(.edited, updated.displayTitle)
+            return .saved
         }
-        let held = run(id: id).flatMap(heldSamples)
-        // The server sends the present values of the run, which another client can have trimmed.
+        fail(.conflict, epoch: epoch)
+        return .notSaved
+    }
+
+    /// The number of times that the phone sends one edit while the run keeps changing.
+    private static let runSaveAttempts = 3
+
+    /// Stores the present values of a run from the server, which another client can have edited or trimmed.
+    private func storeEdited(_ served: RunRecord) {
+        serverRead([served.id], .runs)
+        let updated = completed(served)
+        let held = run(id: updated.id).flatMap(heldSamples)
         if replaceRun(updated) { Task { await refresh() } }
         if let held { keepDetail(held, for: updated) }
-        log(.edited, updated.displayTitle)
-        return true
     }
 
     /// Deletes a run on the server and on the phone.
@@ -726,6 +909,7 @@ final class LeveretPhoneModel {
         }
         let deleted = run(id: id)
         versions.recordWrite(.runs)
+        serverRead([id], .runs)
         setRuns(runs.filter { $0.id != id })
         details[id] = nil
         demoOriginals[id] = nil
@@ -807,17 +991,25 @@ final class LeveretPhoneModel {
     @discardableResult
     func addShoe(brand: String, model: String, limitKm: Double?) async -> Bool {
         let epoch = sessionEpoch
+        let content = PhoneAPI.NewShoe(brand: brand, model: model, limitKm: limitKm)
         let shoe: ShoeRecord
         if let api {
-            do { shoe = try await api.createShoe(brand: brand, model: model, limitKm: limitKm) } catch { return fail(error, epoch: epoch) }
+            do { shoe = try await api.createShoe(content, id: newItemIds.id(for: content)) } catch {
+                if case .conflict = error, epoch == sessionEpoch { newItemIds.finish(content) }
+                return fail(error, epoch: epoch)
+            }
             guard epoch == sessionEpoch else { return false }
+            newItemIds.finish(content)
         } else {
             shoe = ShoeRecord(
                 id: "demo-shoe-\(shoes.count + 1)", brand: brand, model: model, customName: nil, startingKm: 0,
                 limitKm: limitKm, loggedKm: 0, defaultFamilies: [], retiredAt: nil, changeSeq: 0
             )
         }
+        // A refresh after a lost answer can have the shoe.
+        shoes.removeAll { $0.id == shoe.id }
         shoes.append(shoe)
+        serverRead([shoe.id], .shoes)
         versions.recordWrite(.shoes)
         persist(shoes, "shoes")
         return true
@@ -833,6 +1025,7 @@ final class LeveretPhoneModel {
             // Another edit or a refresh can change the list during the request, so the index is looked up again.
             guard epoch == sessionEpoch, let index = shoes.firstIndex(where: { $0.id == id }) else { return false }
             shoes[index] = updated
+            serverRead([id], .shoes)
             versions.recordWrite(.shoes)
         } else if let index = shoes.firstIndex(where: { $0.id == id }) {
             if let name = patch.customName { shoes[index].customName = name }
@@ -849,10 +1042,16 @@ final class LeveretPhoneModel {
     func saveSettings(_ changed: SettingsRecord) async -> Bool {
         let epoch = sessionEpoch
         if let api {
+            let patch = SettingsPatch(changed, from: [settings] + lostSettings)
+            guard !patch.isEmpty else { return true }
             let saved: SettingsRecord
-            do { saved = try await api.updateSettings(SettingsPatch(changed)) } catch { return fail(error, epoch: epoch) }
+            do { saved = try await api.updateSettings(patch) } catch {
+                if error.isUncertain, epoch == sessionEpoch { lostSettings.append(changed) }
+                return fail(error, epoch: epoch)
+            }
             guard epoch == sessionEpoch else { return false }
             settings = saved
+            lostSettings = []
             versions.recordWrite(.settings)
         } else {
             settings = changed
@@ -1151,11 +1350,13 @@ final class LeveretPhoneModel {
         let epoch = sessionEpoch
         let saved: RouteRecord
         if let api {
-            do { saved = try await api.createRoute(request) } catch {
+            do { saved = try await api.createRoute(request, id: newItemIds.id(for: request)) } catch {
+                if case .conflict = error, epoch == sessionEpoch { newItemIds.finish(request) }
                 fail(error, epoch: epoch)
                 return nil
             }
             guard epoch == sessionEpoch else { return nil }
+            newItemIds.finish(request)
         } else {
             saved = RouteRecord(
                 id: "demo-route-\(routes.count + 1)", name: request.name, distanceM: request.distanceM,
@@ -1163,7 +1364,10 @@ final class LeveretPhoneModel {
                 waytypeBreakdown: request.waytypeBreakdown, polyline: request.polyline, changeSeq: 0
             )
         }
+        // A refresh after a lost answer can have the route.
+        routes.removeAll { $0.id == saved.id }
         routes.append(saved)
+        serverRead([saved.id], .routes)
         versions.recordWrite(.routes)
         persist(routes, "routes")
         return saved
@@ -1178,6 +1382,8 @@ final class LeveretPhoneModel {
             guard epoch == sessionEpoch else { return false }
         }
         routes.removeAll { $0.id == id }
+        newItemIds.forget([id])
+        serverRead([id], .routes)
         versions.recordWrite(.routes)
         persist(routes, "routes")
         await deletePack(routeId: id)
@@ -1194,9 +1400,12 @@ final class LeveretPhoneModel {
 
     // MARK: Plan
 
+    /// `true` while the server stores a new plan. An edit in that time would start from runs that the plan replaces.
+    private var isStoringPlan: Bool { if case .applying = planBuild?.phase { true } else { false } }
+
     /// `true` when the phone can change scheduled runs: in the demo, or with a connection after a good read.
     var canEditPlan: Bool {
-        PlanEditRules.canEdit(isDemo: mode == .demo, isLoaded: scheduleState == .current, isConnected: mapNetwork.isConnected)
+        !isStoringPlan && PlanEditRules.canEdit(isDemo: mode == .demo, isLoaded: scheduleState == .current, isConnected: mapNetwork.isConnected)
     }
 
     /// `true` when the phone can ask the server for a change of the plan: in the demo, or with a connection.
@@ -1252,7 +1461,7 @@ final class LeveretPhoneModel {
             var intake = Intake(number: versions.beginRequest())
             let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.scheduledRuns(from: range.from, to: range.to) }
             guard epoch == sessionEpoch else { return }
-            applySchedule(result, &intake)
+            applySchedule(result, range, &intake)
             if intake.failures.contains(.unauthorized) { signInRequired = true }
             sharedStateDidChange()
             reads += 1
@@ -1284,17 +1493,45 @@ final class LeveretPhoneModel {
 
     /// Puts the workout of `pick` on its day, or in the place of `replaced` with its day and its route.
     /// The sheet of the pick closes after the server stored the write.
+    ///
+    /// `opened` is the replaced run that the runner saw. When another device gave it another workout since then, the
+    /// phone shows the conflict and sends nothing.
     @discardableResult
-    func plan(_ pick: PlanPick, replacing replaced: ScheduledRun? = nil) async -> Bool {
-        let operation = if let replaced {
-            replaced.write { write in
-                write.source = pick.source
-                write.isSkipped = false
-            }
-        } else {
-            ScheduledRunOperation.put(id: pick.runId, ScheduledRunWrite(date: pick.date, source: pick.source))
+    func plan(_ pick: PlanPick, replacing replaced: ScheduledRun? = nil, openedAs opened: ScheduledRun? = nil) async -> Bool {
+        guard let replaced else { return await add(pick, toOpenDay: false) }
+        if let opened, opened.source != replaced.source, pick.source != replaced.source {
+            showConflict()
+            return false
         }
-        return await write(operation.map { [$0] } ?? [], then: .closeSheet(pick.sheet))
+        return await write(replaced.write { $0.take(pick.source) }.map { [$0] } ?? [], then: .closeSheet(pick.sheet))
+    }
+
+    /// Puts a suggested workout on its day. The phone refuses a workout for another day than today, and a day that has its run.
+    @discardableResult
+    func addSuggestion(_ candidate: WorkoutCandidate, for date: String) async -> Bool {
+        guard date == today, isTodayOpen, !isWriting(on: date) else { return false }
+        return await add(PlanPick(sheet: UUID(), date: date, source: candidate.source), toOpenDay: true)
+    }
+
+    /// Adds a run. After an Add for the same day that has no answer, the new pick takes the place of that run.
+    ///
+    /// The server can have the first run, so the phone reads the schedule before the second pick.
+    private func add(_ pick: PlanPick, toOpenDay: Bool) async -> Bool {
+        let unconfirmed = planWrites.unconfirmedRun(on: pick.date)
+        if unconfirmed != nil, api != nil {
+            let epoch = sessionEpoch
+            await reloadSchedule(needsNewRuns: true)
+            guard epoch == sessionEpoch, canEditPlan else { return false }
+        }
+        let id = unconfirmed ?? pick.runId
+        if toOpenDay, schedule?.runs.contains(where: { $0.date == pick.date && $0.status != .skipped && $0.id != id }) == true { return false }
+        let present = scheduledRun(id: id).flatMap { $0.date == pick.date ? $0 : nil }
+        let operation = if let present {
+            present.write { $0.take(pick.source) }
+        } else {
+            ScheduledRunOperation.put(id: id, ScheduledRunWrite(date: pick.date, source: pick.source))
+        }
+        return await write(operation.map { [$0] } ?? [], then: .closeSheet(pick.sheet), onlyOn: toOpenDay ? pick.date : nil)
     }
 
     /// Moves a run to `date` and then closes `sheet`. A planned run on that day takes the old day.
@@ -1308,14 +1545,27 @@ final class LeveretPhoneModel {
         await write(run.write { $0.isSkipped = skipped }.map { [$0] } ?? [])
     }
 
+    /// Gives a locked run back to the plan, so the next generation can change it.
+    @discardableResult
+    func unlock(_ run: ScheduledRun) async -> Bool {
+        await write(run.write { $0.locked = false }.map { [$0] } ?? [])
+    }
+
     @discardableResult
     func removeScheduled(_ run: ScheduledRun) async -> Bool {
         await write([run.removal])
     }
 
     /// Stores the day and the route of a run in one step and then closes `sheet`. `nil` removes the route.
+    ///
+    /// `opened` is the run that the runner saw before the choice. When another device changed a chosen value since
+    /// then, the phone shows the conflict and sends nothing.
     @discardableResult
-    func change(_ run: ScheduledRun, date: String, routeId: String?, closing sheet: UUID) async -> Bool {
+    func change(_ run: ScheduledRun, openedAs opened: ScheduledRun, date: String, routeId: String?, closing sheet: UUID) async -> Bool {
+        guard date == run.date || run.date == opened.date, routeId == run.routeId || run.routeId == opened.routeId else {
+            showConflict()
+            return false
+        }
         var routed = run
         routed.routeId = routeId
         let operations = date == run.date
@@ -1336,14 +1586,28 @@ final class LeveretPhoneModel {
     func retryPlanWrites() {
         guard canReachPlan else { return }
         Task {
+            dropPastSuggestions()
             if scheduleState != .current { await reloadSchedule() }
             for write in planWrites.failed where planWrites.failed.contains(write) { await send(write) }
         }
     }
 
-    /// Drops the failed writes.
+    /// Drops each failed Add of a suggestion whose day is over. Returns `true` when it dropped one.
+    ///
+    /// The server can have the run, so no edit starts before the phone read the schedule again.
+    @discardableResult
+    private func dropPastSuggestions() -> Bool {
+        guard planWrites.dropFailed(before: today) else { return false }
+        if api != nil { scheduleState = .unread }
+        return true
+    }
+
+    /// Drops the failed writes. The server can have one of them, so no edit starts before the phone read the schedule again.
     func dismissPlanBanner() {
         planWrites.dismissFailed()
+        guard api != nil else { return }
+        scheduleState = .unread
+        Task { await reloadSchedule(needsNewRuns: true) }
     }
 
     /// Shows the conflict banner for the closed sheet of a run that another device removed.
@@ -1355,8 +1619,10 @@ final class LeveretPhoneModel {
     ///
     /// A second write of a run waits: the screens disable its controls, and this function refuses it.
     @discardableResult
-    private func write(_ operations: [ScheduledRunOperation], then followUp: PlanWrite.FollowUp = .none) async -> Bool {
-        await send(PlanWrite(operations, then: followUp))
+    private func write(
+        _ operations: [ScheduledRunOperation], then followUp: PlanWrite.FollowUp = .none, onlyOn day: String? = nil
+    ) async -> Bool {
+        await send(PlanWrite(operations, then: followUp, onlyOn: day))
     }
 
     /// Sends one unit of writes and runs its follow-up after the server stored it, also in a retry.
@@ -1374,8 +1640,9 @@ final class LeveretPhoneModel {
         guard epoch == sessionEpoch else { return false }
         switch result {
         case let .success(change):
-            let sawRead = planWrites.finish(write)
+            let sawRead = finish(write)
             versions.recordWrite(.scheduledRuns)
+            serverRead(change.runs.map(\.id) + change.deletedIds, .scheduledRuns)
             schedule?.merge(change.runs, deletedIds: Set(change.deletedIds), sawRead: sawRead)
             persist(schedule, "scheduled-runs")
             sharedStateDidChange()
@@ -1385,17 +1652,32 @@ final class LeveretPhoneModel {
             await complete(write.followUp)
             return true
         case .failure(.conflict):
-            planWrites.finish(write)
+            editConflicts += 1
+            finish(write)
             log(.failed, PhoneAPIError.conflict.message)
             await reloadSchedule(needsNewRuns: true)
             guard epoch == sessionEpoch else { return false }
             showConflict()
         case let .failure(error):
-            planWrites.finish(write, keepsForRetry: true)
+            finish(write, keepsForRetry: true)
             if error == .unauthorized { signInRequired = true }
             log(.failed, error.message)
         }
         return false
+    }
+
+    /// Ends a write in the queue. Returns `true` when the phone took a read of the schedule during the write.
+    @discardableResult
+    private func finish(_ write: PlanWrite, keepsForRetry: Bool = false) -> Bool {
+        let sawRead = planWrites.finish(write, keepsForRetry: keepsForRetry)
+        if !planWrites.isSending { resumeWriteWaiters() }
+        return sawRead
+    }
+
+    private func resumeWriteWaiters() {
+        let waiters = writeWaiters
+        writeWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
     private func complete(_ followUp: PlanWrite.FollowUp) async {
@@ -1429,7 +1711,8 @@ final class LeveretPhoneModel {
                 schedule?.merge([ScheduledRun(
                     id: id, date: write.date, source: write.source, workout: title, routeId: write.routeId,
                     status: write.linkedRunId != nil ? .done : write.isSkipped ? .skipped : .planned, runId: write.linkedRunId, revision: (present?.revision ?? 0) + 1,
-                    steps: template?.defaultSteps ?? present?.steps ?? [], totals: template?.defaultTotals ?? present?.totals ?? PlannedTotals()
+                    steps: template?.defaultSteps ?? present?.steps ?? [], totals: template?.defaultTotals ?? present?.totals ?? PlannedTotals(),
+                    origin: present?.origin ?? .user, locked: present?.origin == .plan ? write.locked ?? true : false
                 )])
             }
         }
@@ -1437,7 +1720,7 @@ final class LeveretPhoneModel {
         return true
     }
 
-    /// Fetches the documents of the watch after a change of the plan.
+    /// Fetches the documents of the watch after a change of the plan. After a failure, a later read of the plan tries again.
     private func reloadPreparedRuns() async {
         guard let api else { return }
         let epoch = sessionEpoch
@@ -1447,6 +1730,7 @@ final class LeveretPhoneModel {
         let results = (next: await nextResult, set: await setResult)
         guard epoch == sessionEpoch else { return }
         applyPrepared(next: results.next, set: results.set, &intake)
+        if !intake.failures.isEmpty { planNeedsRead = true }
         sharedStateDidChange()
         bridges?.accountDocumentsChanged()
     }
@@ -1454,7 +1738,25 @@ final class LeveretPhoneModel {
     /// Reacts to a change of the network path: the Wi-Fi rule of the packs, and a new read after the connection returns.
     private func networkChanged() {
         enforceWiFiRule()
-        guard mode == .live, mapNetwork.isConnected, scheduleState == .failed, !isSyncing else { return }
+        readWhatIsOld()
+    }
+
+    /// Reacts to the return of the app to the foreground: the day can be another one, and a failed read gets another try.
+    func becameActive() {
+        dayMayHaveChanged()
+        readWhatIsOld()
+    }
+
+    /// Reacts to a new day or to another time zone.
+    func dayMayHaveChanged() {
+        dayMark += 1
+        if dropPastSuggestions() { Task { await reloadSchedule(needsNewRuns: true) } }
+        sharedStateDidChange()
+    }
+
+    /// Reads the account again when the last read left a document of the plan or the prediction behind.
+    private func readWhatIsOld() {
+        guard mode == .live, mapNetwork.isConnected, !isSyncing, scheduleState == .failed || planNeedsRead || predictionFailed else { return }
         Task { await refresh() }
     }
 
@@ -1471,16 +1773,17 @@ final class LeveretPhoneModel {
               let edits = cache.load(PlanEditsMigration.StoredEdits.self, key: PlanEditsMigration.editsKey)?.value
         else { return }
         guard let serverRoutes = try? await api.routes(), epoch == sessionEpoch else { return }
-        let plan = PlanEditsMigration.plan(edits, today: today, routeIds: Set(serverRoutes.map(\.id)))
+        let plan = PlanEditsMigration.plan(edits, today: today, routeIds: Set(serverRoutes.items.map(\.id)).union(serverRoutes.unreadableIds))
         let outcome = await PlanEditsMigration.run(plan) { operations in
             guard epoch == sessionEpoch else { return .unavailable }
             do throws(PhoneAPIError) {
-                _ = try await api.write(operations)
+                let change = try await api.write(operations)
+                if epoch == sessionEpoch { serverRead(change.runs.map(\.id) + change.deletedIds, .scheduledRuns) }
                 return .saved
             } catch {
                 switch error {
                 case .conflict: return .conflict
-                case .notFound, .rejected: return .refused(error.message)
+                case .notFound, .rejected, .refused: return .refused(error.message)
                 case .unauthorized, .rateLimited, .unavailable: return .unavailable
                 }
             }
@@ -1506,21 +1809,28 @@ final class LeveretPhoneModel {
         }
     }
 
-    private func applySchedule(_ result: Result<ScheduledWindow, PhoneAPIError>, _ intake: inout Intake) {
+    private func applySchedule(
+        _ result: Result<ListAnswer<ScheduledRun>, PhoneAPIError>, _ range: (from: String, to: String), _ intake: inout Intake
+    ) {
         if case .failure = result, intake.number > versions.version(of: .scheduledRuns) { scheduleState = .failed }
-        apply(result, .scheduledRuns, &intake) {
-            lostRunIds.formUnion($0.runsLost(since: schedule).subtracting(planWrites.runIds))
+        apply(result, .scheduledRuns, &intake) { answer in
+            unreadableIds[.scheduledRuns] = answer.unreadableIds
+            let window = ScheduledWindow(from: range.from, to: range.to, answer: answer, after: schedule)
+            lostRunIds.formUnion(window.runsLost(since: schedule).subtracting(planWrites.runIds))
             planWrites.recordRead()
-            schedule = $0
+            schedule = window
             scheduleState = .current
             persist(schedule, "scheduled-runs")
         }
     }
 
-    private func applyLibrary(_ result: Result<WorkoutLibrary, PhoneAPIError>, _ intake: inout Intake) {
+    private func applyLibrary(
+        _ result: Result<(saved: ListAnswer<SavedWorkout>, templates: [WorkoutTemplate]), PhoneAPIError>, _ intake: inout Intake
+    ) {
         if case .failure = result { workoutLibraryFailed = true }
-        apply(result, .workouts, &intake) {
-            workoutLibrary = $0
+        let templates = (try? result.get())?.templates ?? []
+        applyList(result.map(\.saved), .workouts, earlier: workoutLibrary?.saved ?? [], &intake) {
+            workoutLibrary = WorkoutLibrary(saved: $0, templates: templates)
             workoutLibraryFailed = false
             persist(workoutLibrary, "workouts")
         }
@@ -1530,64 +1840,404 @@ final class LeveretPhoneModel {
     private func applyPrepared(next: Result<Data?, PhoneAPIError>, set: Result<Data, PhoneAPIError>, _ intake: inout Intake) {
         let readAtMs = Int64(now().timeIntervalSince1970 * 1000)
         let before = watchPlan
-        apply(next, .nextRuns, &intake) { if let json = $0 { watchPlan.readNextRuns(json, atMs: readAtMs) } }
+        // The last answer names only the runs of its days. The other unreadable runs are in the window.
+        let kept = schedule?.unreadable ?? []
+        let unreadable = UnreadablePlanItems(
+            runIds: (unreadableIds[.scheduledRuns] ?? []).union(kept.map(\.id)), routeIds: unreadableIds[.routes] ?? [],
+            scheduled: (schedule?.runs ?? []) + kept
+        )
+        apply(next, .nextRuns, &intake) { if let json = $0 { watchPlan.readNextRuns(json, atMs: readAtMs, unreadable: unreadable) } }
         apply(set, .preparedRunSet, &intake) {
-            if let document = PreparedRunSetDocument($0) { watchPlan.readRunSet(document, atMs: readAtMs) }
+            if let document = PreparedRunSetDocument($0) { watchPlan.readRunSet(document, atMs: readAtMs, unreadable: unreadable) }
         }
         if watchPlan != before { persist(watchPlan, "watch-plan") }
     }
 
     /// `true` when the phone can send the plan with `PUT /plan`: in the demo, or with a connection after a good `GET /plan`.
     var canSavePlan: Bool {
-        PlanEditRules.canEdit(isDemo: mode == .demo, isLoaded: planLoadState == .loaded, isConnected: mapNetwork.isConnected)
+        !isStoringPlan && PlanEditRules.canEdit(isDemo: mode == .demo, isLoaded: planLoadState == .loaded, isConnected: mapNetwork.isConnected)
     }
 
     /// Fetches the plan with `GET /plan` again, for example after a failed refresh.
     func reloadPlan() async {
-        guard let api else {
+        guard api != nil else {
             planLoadState = .loaded
             return
         }
         let epoch = sessionEpoch
+        if let failure = await readPlan() { fail(failure, epoch: epoch) }
+    }
+
+    /// Reads the plan and returns the failure of the request. A session change gives `nil`.
+    private func readPlan() async -> PhoneAPIError? {
+        guard let api else { return nil }
+        let epoch = sessionEpoch
         var intake = Intake(number: versions.beginRequest())
         let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.plan() }
-        guard epoch == sessionEpoch else { return }
+        guard epoch == sessionEpoch else { return nil }
         applyPlan(result, &intake)
-        if let failure = intake.failures.first { fail(failure, epoch: epoch) }
+        return intake.failures.first
     }
 
     /// Applies an adaptation to the block weeks and stores the plan with `PUT /plan`.
     ///
-    /// The phone refuses the change until `GET /plan` succeeded, so a failed load never replaces the plan of the server.
+    /// The phone gives the adaptation its identifier. A second attempt has the same one, so a lost answer never applies
+    /// the adaptation two times.
     @discardableResult
-    func applyAdaptation(_ adaptation: PlanAdaptation) async -> Bool {
-        guard canSavePlan else {
-            errorMessage = planLoadState == .loaded ? "Offline" : "The plan is not loaded. Load the plan again before you change it."
-            return false
+    func applyAdaptation(_ draft: PlanAdaptation) async -> Bool {
+        var adaptation = draft
+        adaptation.id = newItemIds.id(for: draft)
+        if trainingPlan?.adaptations.contains(where: { $0.id == adaptation.id }) == true {
+            newItemIds.finish(draft)
+            return true
         }
-        let current = trainingPlan
-        let weeks = PlanAdaptationModel.apply(adaptation, to: current?.blockWeeks ?? [])
-        let update = TrainingPlanUpdate(
-            goalRace: current?.goalRace,
-            blockWeeks: weeks,
-            adaptations: (current?.adaptations ?? []) + [adaptation]
-        )
+        var update = TrainingPlanUpdate(changing: trainingPlan)
+        update.blockWeeks = PlanAdaptationModel.apply(adaptation, to: update.blockWeeks)
+        update.adaptations.append(adaptation)
         let epoch = sessionEpoch
-        let saved: TrainingPlan?
-        if let api {
-            do { saved = try await api.savePlan(update) } catch { return fail(error, epoch: epoch) }
-            guard epoch == sessionEpoch else { return false }
-        } else {
-            saved = TrainingPlan(
-                goalRace: update.goalRace, blockWeeks: update.blockWeeks, adaptations: update.adaptations,
-                updatedAt: Int64(now().timeIntervalSince1970 * 1000), changeSeq: (current?.changeSeq ?? 0) + 1
-            )
+        let outcome = await save(update, note: "\(adaptation.kind.title) added to the plan")
+        guard epoch == sessionEpoch else { return false }
+        switch outcome {
+        case .saved:
+            newItemIds.finish(draft)
+            return true
+        case .changedElsewhere: errorMessage = PhoneAPIError.conflict.message
+        case let .notSaved(reason): errorMessage = reason
         }
-        trainingPlan = saved
+        return false
+    }
+
+    /// Stores the goal race with `PUT /plan`. The weeks and the adaptations stay as they are.
+    ///
+    /// The phone refuses a race before today. `opened` is the plan that the runner saw, or `nil` without a plan. When another
+    /// device changed the goal since then, the phone takes the plan of the server, and a second save starts from that plan.
+    /// After a change of only the weeks or the adaptations, the phone sends the goal again with the newer ones.
+    func saveGoal(_ race: GoalRace, from opened: TrainingPlan?) async -> PlanSave {
+        guard race.date >= today else { return .notSaved(PlanRefusal.raceInPast.title) }
+        let send = { (base: TrainingPlan?) in
+            var update = TrainingPlanUpdate(changing: base)
+            update.goalRace = race
+            return await self.save(update, note: "Goal race saved")
+        }
+        let outcome = await send(opened)
+        guard case let .changedElsewhere(newer?) = outcome, let opened, newer.goalRace == opened.goalRace else { return outcome }
+        return await send(newer)
+    }
+
+    /// Sends the plan. The phone refuses the change until `GET /plan` succeeded, so a failed load never replaces the plan of the server.
+    private func save(_ update: TrainingPlanUpdate, note: String) async -> PlanSave {
+        guard canSavePlan else {
+            return .notSaved(planLoadState == .loaded ? "Offline" : "The plan is not loaded. Load the plan again before you change it.")
+        }
+        let epoch = sessionEpoch
+        guard let api else {
+            trainingPlan = TrainingPlan(
+                goalRace: update.goalRace, blockWeeks: update.blockWeeks, adaptations: update.adaptations,
+                updatedAt: Int64(now().timeIntervalSince1970 * 1000), changeSeq: (trainingPlan?.changeSeq ?? 0) + 1,
+                generation: trainingPlan?.generation.map { _ in PlanGeneration(stale: true) }
+            )
+            log(.edited, note)
+            return .saved
+        }
+        let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.savePlan(update) }
+        guard epoch == sessionEpoch else { return .notSaved("") }
+        switch result {
+        case let .success(saved):
+            lostPlan = nil
+            take(saved)
+        case .failure(.conflict):
+            if let failure = await readPlan() { return .notSaved(failure.message) }
+            guard epoch == sessionEpoch else { return .notSaved("") }
+            let lost = lostPlan
+            lostPlan = nil
+            // The server can have this change from an earlier send whose answer was lost.
+            if let stored = trainingPlan, update.isStored(in: stored) { break }
+            // The newer plan is an earlier send of this phone, and the runner changed the values after it.
+            if let stored = trainingPlan, let lost, lost.isStored(in: stored) {
+                var next = update
+                next.baseRevision = stored.revision
+                return await save(next, note: note)
+            }
+            log(.failed, PhoneAPIError.conflict.message)
+            return .changedElsewhere(trainingPlan)
+        case let .failure(error):
+            if error.isUncertain { lostPlan = update }
+            if error == .unauthorized { signInRequired = true }
+            log(.failed, error.message)
+            return .notSaved(error.message)
+        }
+        log(.edited, note)
+        return .saved
+    }
+
+    /// Takes the plan from the answer to a write. An answer that is older than the plan on the phone changes nothing.
+    private func take(_ plan: TrainingPlan?) {
+        guard let plan, plan.replaces(trainingPlan) else { return }
+        trainingPlan = plan
+        planLoadState = .loaded
         versions.recordWrite(.plan)
         persist(trainingPlan, "training-plan")
-        log(.edited, "\(adaptation.kind.title) added to the plan")
-        return true
+    }
+
+    // MARK: Plan generation
+
+    /// Asks the server for the plan to the goal race without a write, and shows it in ``planBuild``.
+    ///
+    /// The plan of the server follows from the scheduled runs. The edits of this phone go first, so the generation sees them.
+    func startPlanBuild() async {
+        guard !isStoringPlan else { return }
+        planBuildCount += 1
+        let number = planBuildCount
+        planBuild = PlanBuild(number: number, phase: .loading)
+        guard let api else {
+            planBuild?.phase = demoPlan().map(PlanBuild.Phase.ready) ?? .refused(.noGoal)
+            return
+        }
+        let conflicts = editConflicts
+        if planNeedsRead { await readPlanAgain() }
+        guard planBuild?.number == number else { return }
+        guard !planNeedsRead else {
+            planBuild?.phase = .failed
+            return
+        }
+        let allSent = await sendWaitingEdits(api)
+        guard planBuild?.number == number else { return }
+        guard editConflicts == conflicts else {
+            planBuild?.phase = .changedElsewhere
+            return
+        }
+        guard allSent else {
+            planBuild?.phase = .editsNotSent
+            return
+        }
+        let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.generatePlan() }
+        guard planBuild?.number == number else { return }
+        switch result {
+        case let .success(plan): planBuild?.phase = .ready(plan)
+        case let .failure(error): planBuild?.phase = failurePhase(error, else: .failed)
+        }
+    }
+
+    /// Stores the shown plan on the server, and then reads its runs and the documents of the watch.
+    ///
+    /// The server refuses the write when the plan or a run changed after the dry run.
+    func applyPlanBuild() async {
+        guard canReachPlan, case let .ready(preview) = planBuild?.phase else { return }
+        guard let api else {
+            storeDemoPlan(preview)
+            planBuild?.phase = .applied
+            return
+        }
+        guard planWrites.isEmpty else { return await startPlanBuild() }
+        planBuild?.phase = .applying(preview)
+        let epoch = sessionEpoch
+        let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.generatePlan(applyToken: preview.applyToken) }
+        guard epoch == sessionEpoch else { return }
+        var next = PlanBuild.Phase.applied
+        switch result {
+        case let .success(stored):
+            take(stored.plan)
+            // A read of the schedule from before the write has none of the new runs.
+            versions.recordWrite(.scheduledRuns)
+            log(.edited, "Plan built")
+            await readRunsOfPlan()
+        case .failure(.conflict):
+            log(.failed, PhoneAPIError.conflict.message)
+            await readPlanAgain()
+            next = .changedElsewhere
+        case let .failure(error):
+            planNeedsRead = true
+            log(.failed, error.message)
+            next = failurePhase(error, else: .notConfirmed)
+        }
+        guard epoch == sessionEpoch else { return }
+        planBuild?.phase = next
+    }
+
+    /// Forgets the shown generation, unless the server stores it now. A plan that can be old on this phone gets a new read.
+    func closePlanBuild() {
+        guard !isStoringPlan else { return }
+        planBuild = nil
+        if planNeedsRead { Task { await readPlanAgain() } }
+    }
+
+    private func failurePhase(_ error: PhoneAPIError, else phase: PlanBuild.Phase) -> PlanBuild.Phase {
+        if error == .unauthorized { signInRequired = true }
+        if case let .refused(reason) = error { return .refused(reason) }
+        return phase
+    }
+
+    /// Reads the plan, its runs and the documents of the watch.
+    private func readPlanAgain() async {
+        guard api != nil else { return }
+        let epoch = sessionEpoch
+        let failure = await readPlan()
+        guard epoch == sessionEpoch else { return }
+        await readRunsOfPlan()
+        if failure != nil, epoch == sessionEpoch { planNeedsRead = true }
+    }
+
+    /// Reads the scheduled runs and the documents of the watch. ``planNeedsRead`` stays `true` after a failure.
+    private func readRunsOfPlan() async {
+        let epoch = sessionEpoch
+        planNeedsRead = false
+        await reloadSchedule(needsNewRuns: true)
+        guard epoch == sessionEpoch else { return }
+        await reloadPreparedRuns()
+        guard epoch == sessionEpoch else { return }
+        if scheduleState != .current { planNeedsRead = true }
+    }
+
+    /// Sends each edit of the plan that the server does not have. Returns `false` when one of them stays on this phone.
+    private func sendWaitingEdits(_ api: PhoneAPI) async -> Bool {
+        let epoch = sessionEpoch
+        if hasUnsentPlanEdits {
+            await migratePlanEdits(api, epoch: epoch)
+            guard epoch == sessionEpoch, !hasUnsentPlanEdits else { return false }
+            await reloadSchedule(needsNewRuns: true)
+        }
+        await writesToEnd()
+        guard epoch == sessionEpoch else { return false }
+        if dropPastSuggestions() { await reloadSchedule(needsNewRuns: true) }
+        guard epoch == sessionEpoch else { return false }
+        if planWrites.isEmpty { return true }
+        if scheduleState != .current { await reloadSchedule() }
+        for write in planWrites.failed where planWrites.failed.contains(write) { await send(write) }
+        await writesToEnd()
+        return epoch == sessionEpoch && planWrites.isEmpty
+    }
+
+    /// Waits until no write is on its way to the server.
+    private func writesToEnd() async {
+        while planWrites.isSending { await withCheckedContinuation { writeWaiters.append($0) } }
+    }
+
+    private func demoPlan() -> GeneratedPlan? {
+        guard let trainingPlan, let library = workoutLibrary else { return nil }
+        return DemoPlan.preview(plan: trainingPlan, scheduled: schedule?.runs ?? [], library: library, today: today)
+    }
+
+    private func storeDemoPlan(_ preview: GeneratedPlan) {
+        trainingPlan = preview.plan
+        schedule?.merge(DemoPlan.runs(of: preview, library: workoutLibrary ?? WorkoutLibrary()))
+        sharedStateDidChange()
+    }
+
+    // MARK: Workouts for today
+
+    /// `true` when today has no planned, done or recorded run.
+    var isTodayOpen: Bool {
+        let hasPlan = schedule?.runs.contains { $0.date == today && $0.status != .skipped } ?? false
+        return !hasPlan && !runs.contains { $0.day == today }
+    }
+
+    /// The request for the workouts of today, or `nil` when today has its run or the phone cannot ask the server.
+    var suggestionRequest: SuggestionRequest? {
+        guard isTodayOpen, canEditPlan else { return nil }
+        return SuggestionRequest(session: sessionEpoch, facts: predictionFacts, plan: trainingPlan, schedule: schedule?.runs ?? [], date: today)
+    }
+
+    /// The workouts for today. An answer for another day, another plan or other settings does not count.
+    var suggestions: SuggestionState {
+        guard let heldSuggestions, heldSuggestions.request == suggestionRequest else { return .idle }
+        return heldSuggestions.state
+    }
+
+    /// Reads the workouts for today. Only the answer to the newest request counts.
+    func loadSuggestions() async {
+        guard let request = suggestionRequest else { return }
+        if case .loaded = suggestions { return }
+        guard let api else {
+            heldSuggestions = (request, .loaded(DemoPlan.suggestions(library: workoutLibrary ?? WorkoutLibrary(), today: today)))
+            return
+        }
+        suggestionReads += 1
+        let number = suggestionReads
+        heldSuggestions = (request, .loading)
+        let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.todaySuggestions(date: request.date) }
+        guard !Task.isCancelled, number == suggestionReads, request == suggestionRequest else { return }
+        switch result {
+        case let .success(answer):
+            heldSuggestions = (request, answer.date == request.date ? .loaded(answer) : .failed)
+        case let .failure(error):
+            if error == .unauthorized { signInRequired = true }
+            heldSuggestions = (request, .failed)
+        }
+    }
+
+    // MARK: Prediction
+
+    /// The facts of a prediction as they are on this phone now.
+    private var predictionFacts: PredictionFacts {
+        PredictionFacts(
+            goalRace: trainingPlan?.goalRace, manualCpWatts: settings.cpMode == .manual ? settings.manualCpWatts : nil, runs: runsDigest
+        )
+    }
+
+    /// The prediction for the present goal race, critical power and runs, or `nil` while the phone has none.
+    ///
+    /// The Fitness tab, the run review and the widget all read this value.
+    var prediction: PredictionDocument? { storedPrediction?.document(for: predictionFacts) }
+
+    /// `true` when the phone has no prediction for the present facts and no read is on its way.
+    var predictionFailed: Bool { prediction == nil && predictionReads == 0 && !isSyncing }
+
+    /// The change of the prediction that came with a run, or `nil` without a present prediction.
+    func predictionEffect(of detail: RunDetail) -> PredictionEffect? {
+        prediction?.effect(ofRun: detail.run.id, on: detail.run.day, stored: detail.predictionEffect)
+    }
+
+    /// Reads the prediction again.
+    ///
+    /// The server can answer for a goal race or a critical power that this phone does not have yet. The phone then reads
+    /// the whole account.
+    func reloadPrediction() async {
+        guard let api else { return }
+        let epoch = sessionEpoch
+        let runs = runsDigest
+        askedPrediction = predictionFacts
+        predictionReads += 1
+        var intake = Intake(number: versions.beginRequest())
+        let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.prediction() }
+        guard epoch == sessionEpoch else { return }
+        predictionReads -= 1
+        applyPrediction(result, runs: runs, &intake)
+        if intake.failures.contains(.unauthorized) { signInRequired = true }
+        sharedStateDidChange()
+        if intake.failures.isEmpty, prediction == nil, askedPrediction == predictionFacts, !isSyncing { await refresh() }
+    }
+
+    /// Follows each change of the goal race, the settings and the runs. A prediction for other facts gets a new read.
+    ///
+    /// A refresh reads the prediction itself, so nothing starts during a refresh or before the first one.
+    private func predictionFactsDidChange() {
+        guard let askedPrediction, askedPrediction != predictionFacts else { return }
+        guard api != nil else { return updateDemoPrediction() }
+        let epoch = sessionEpoch
+        Task {
+            guard epoch == sessionEpoch, !isSyncing, self.askedPrediction != predictionFacts else { return }
+            await reloadPrediction()
+        }
+    }
+
+    private func updateDemoPrediction() {
+        guard let demoSeed else { return }
+        let facts = predictionFacts
+        askedPrediction = facts
+        storedPrediction = StoredPrediction(
+            DemoPlan.prediction(cp: demoSeed.cpWatts, manualCp: facts.manualCpWatts, goalRace: facts.goalRace, history: demoSeed.cpPoints),
+            runs: facts.runs
+        )
+    }
+
+    /// Stores a prediction for the runs of `runs`, a digest from the time of the request.
+    private func applyPrediction(_ result: Result<PredictionDocument, PhoneAPIError>, runs: String, _ intake: inout Intake) {
+        let number = intake.number
+        apply(result, .prediction, &intake) {
+            let stored = StoredPrediction($0, runs: runs)
+            storedPrediction = stored
+            persist(stored, "prediction", version: number)
+        }
     }
 
     /// The week of the training block that holds `date`, or `nil`.
@@ -1915,7 +2565,10 @@ final class LeveretPhoneModel {
     /// `true` while the totals that the phone has do not cover the present runs.
     var totalsAreOutOfDate: Bool { !versions.totalsAreCurrent }
 
-    var today: String { IsoDay.string(from: now()) }
+    var today: String {
+        _ = dayMark
+        return IsoDay.string(from: now())
+    }
 
     var isSyncing: Bool { sync == .syncing }
 
@@ -1995,13 +2648,6 @@ final class LeveretPhoneModel {
         return currentYear ? set.currentYear : set.allTime
     }
 
-    var halfRange: RaceTimeRange? {
-        let efforts = (records?.distances ?? []).compactMap { set in
-            set.allTime.min { $0.elapsedSeconds < $1.elapsedSeconds }
-        }
-        return RaceTimeRange.predict(from: efforts)
-    }
-
     /// The share of the work time with power in the target, from 0 to 1, or `nil` without a power plan.
     func inTargetShare(_ detail: RunDetail) -> Double? {
         RunStepResult.inTargetShare(stepResults(for: detail))
@@ -2013,7 +2659,9 @@ final class LeveretPhoneModel {
     ///
     /// The load, the best efforts and the shoe distance follow from the runs. The server computes them for an
     /// account, so the phone fetches them again. The demo computes its own.
-    private func storeDetail(_ detail: RunDetail) {
+    private func storeDetail(_ served: RunDetail) {
+        serverRead([served.id], .runs)
+        let detail = completed(served)
         let previous = run(id: detail.run.id)
         details[detail.run.id] = detail
         persist(detail, Self.detailKey(detail.run.id))
@@ -2082,6 +2730,18 @@ final class LeveretPhoneModel {
         watchState = .empty
         scheduleState = .unread
         planWrites.beginSession(sameAccount: session?.userId != nil && session?.userId == self.session?.userId)
+        resumeWriteWaiters()
+        planBuild = nil
+        planNeedsRead = false
+        editConflicts = 0
+        heldSuggestions = nil
+        askedPrediction = nil
+        predictionReads = 0
+        newItemIds = NewItemIds()
+        lostRunEdits = [:]
+        lostSettings = []
+        lostPlan = nil
+        unreadableIds = [:]
         conflictTimer?.cancel()
         conflictTimer = nil
         lostRunIds = []
@@ -2114,7 +2774,8 @@ final class LeveretPhoneModel {
         AccountVersions(
             runsMeasuredAt: cache.load([RunRecord].self, key: "runs")?.version,
             fitness: cache.load(FitnessReport.self, key: "fitness")?.version,
-            records: cache.load(RecordsReport.self, key: "records")?.version
+            records: cache.load(RecordsReport.self, key: "records")?.version,
+            prediction: cache.load(StoredPrediction.self, key: "prediction")?.version
         )
     }
 
@@ -2149,6 +2810,20 @@ final class LeveretPhoneModel {
             if versions.accept(document, from: intake.number) { update(value) } else { intake.overtaken = true }
         case let .failure(error):
             intake.failures.append(error)
+        }
+    }
+
+    /// Gives a good list to `update`, with the earlier item for each item that the server could not read.
+    private func applyList<Item: Identifiable & Sendable>(
+        _ result: Result<ListAnswer<Item>, PhoneAPIError>,
+        _ document: AccountVersions.Document,
+        earlier: [Item],
+        _ intake: inout Intake,
+        _ update: ([Item]) -> Void
+    ) where Item.ID == String {
+        apply(result, document, &intake) { answer in
+            unreadableIds[document] = answer.unreadableIds
+            update(answer.items(keeping: earlier))
         }
     }
 
@@ -2229,6 +2904,7 @@ final class LeveretPhoneModel {
         workoutLibrary = cache.load(WorkoutLibrary.self, key: "workouts")?.value
         fitnessReport = cache.load(FitnessReport.self, key: "fitness")?.value
         recordsReport = cache.load(RecordsReport.self, key: "records")?.value
+        storedPrediction = cache.load(StoredPrediction.self, key: "prediction")?.value
         shoes = cache.load([ShoeRecord].self, key: "shoes")?.value ?? []
         routes = cache.load([RouteRecord].self, key: "routes")?.value ?? []
         stretches = cache.load([StretchRecord].self, key: "stretches")?.value ?? []
@@ -2270,17 +2946,18 @@ final class LeveretPhoneModel {
         syncLog = []
         trainingPlan = seed.plan
         planLoadState = .loaded
+        updateDemoPrediction()
         accountSessions = []
         deletion = nil
         keptCpFit = nil
         demoOriginals = [:]
-        halfGoalSec = 6480
         errorMessage = nil
         sync = .synced(now())
         sharedStateDidChange()
     }
 
     private func clearState() {
+        askedPrediction = nil
         runs = []
         runPlans = [:]
         details = [:]
@@ -2288,6 +2965,7 @@ final class LeveretPhoneModel {
         workoutLibrary = nil
         fitnessReport = nil
         recordsReport = nil
+        storedPrediction = nil
         shoes = []
         routes = []
         stretches = []
@@ -2302,7 +2980,6 @@ final class LeveretPhoneModel {
         keptCpFit = nil
         demoOriginals = [:]
         demoSeed = nil
-        halfGoalSec = Self.defaultHalfGoalSec
         errorMessage = nil
         watchPlan = WatchPlanDocuments()
         watchLink.pendingHandoff = nil

@@ -3,14 +3,19 @@ import SwiftUI
 
 /// The quick check-in after a run: the shoe, the effort from 1 to 5, and a note. It saves with `PATCH /runs/:id`.
 struct CheckInSheet: View {
-    let run: RunRecord
-
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var shoeId: String?
-    @State private var effort: Int?
-    @State private var note = ""
+    /// The run that the check-in starts from.
+    @State private var run: RunRecord
+    @State private var edit: RunEdit
+    /// The fields that another device changed too.
+    @State private var conflicts: [RunEdit.Field] = []
     @State private var isSaving = false
+
+    init(run: RunRecord) {
+        _run = State(initialValue: run)
+        _edit = State(initialValue: RunEdit(run))
+    }
 
     var body: some View {
         NavigationStack {
@@ -24,45 +29,54 @@ struct CheckInSheet: View {
                             .scaledFont(15)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
+                    if !conflicts.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            RunConflictSection(fields: conflicts, edit: edit, newer: RunEdit(run)) {
+                                for field in conflicts { edit.take(field, from: RunEdit(run)) }
+                                conflicts = []
+                            }
+                        }
+                        .leveretCard()
+                    }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Shoe")
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(alignment: .top, spacing: 10) {
                                 ForEach(model.activeShoes) { shoe in
-                                    ShoeChoice(shoe: shoe, unit: model.units, isSelected: shoeId == shoe.id) { shoeId = shoe.id }
+                                    ShoeChoice(shoe: shoe, unit: model.units, isSelected: edit.shoeId == shoe.id) { edit.shoeId = shoe.id }
                                 }
                             }
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionTitle(title: "Effort", trailing: effort.map { Self.effortName($0) })
+                        SectionTitle(title: "Effort", trailing: edit.effort.map { Self.effortName($0) })
                         HStack(spacing: 10) {
                             ForEach(1...5, id: \.self) { value in
                                 Button {
-                                    effort = value
+                                    edit.effort = value
                                 } label: {
                                     Text("\(value)")
                                         .scaledFont(18, weight: .semibold)
                                         .frame(maxWidth: .infinity, minHeight: 48)
-                                        .foregroundStyle(effort == value ? Tokens.Colour.surface : Tokens.Colour.ink)
+                                        .foregroundStyle(edit.effort == value ? Tokens.Colour.surface : Tokens.Colour.ink)
                                         .background(
                                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(effort == value ? Tokens.Colour.deepOlive : Tokens.Colour.surface)
+                                                .fill(edit.effort == value ? Tokens.Colour.deepOlive : Tokens.Colour.surface)
                                         )
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .strokeBorder(Tokens.Colour.line, lineWidth: effort == value ? 0 : 1)
+                                                .strokeBorder(Tokens.Colour.line, lineWidth: edit.effort == value ? 0 : 1)
                                         )
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Effort \(value), \(Self.effortName(value))")
-                                .accessibilityAddTraits(effort == value ? .isSelected : [])
+                                .accessibilityAddTraits(edit.effort == value ? .isSelected : [])
                             }
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Note")
-                        TextField("Legs, weather, anything", text: $note, axis: .vertical)
+                        TextField("Legs, weather, anything", text: $edit.note, axis: .vertical)
                             .lineLimit(3...6)
                             .padding(12)
                             .background(RoundedRectangle(cornerRadius: 12).fill(Tokens.Colour.surface))
@@ -78,24 +92,26 @@ struct CheckInSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task { await save() } }
-                        .disabled(isSaving || (shoeId == nil && effort == nil && note.isEmpty))
+                        .disabled(isSaving || (edit.shoeId == nil && edit.effort == nil && edit.note.isEmpty))
                 }
             }
             .onAppear {
-                shoeId = run.shoeId ?? model.activeShoes.first { $0.defaultFamilies.contains(where: { $0 == run.family }) }?.id
-                effort = run.effort
-                note = run.note ?? ""
+                guard edit.shoeId == nil else { return }
+                edit.shoeId = model.activeShoes.first { $0.defaultFamilies.contains(where: { $0 == run.family }) }?.id
             }
         }
+        // A swipe must not drop the typed values of a conflict.
+        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty)
         .presentationDetents([.large])
     }
 
     private func save() async {
         isSaving = true
-        let patch = RunPatch(
-            from: run, title: run.title, family: run.family, shoeId: shoeId, effort: effort, note: note, surface: run.surface
-        )
-        if await model.updateRun(id: run.id, patch: patch) { dismiss() }
+        switch await model.save(edit, of: run) {
+        case .saved: dismiss()
+        case let .changedElsewhere(newer): (edit, run, conflicts) = edit.resolved(from: run, newer: newer)
+        case .notSaved: break
+        }
         isSaving = false
     }
 

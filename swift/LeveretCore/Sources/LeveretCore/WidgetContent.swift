@@ -27,7 +27,7 @@ public enum WidgetContent {
         }
     }
 
-    /// The small widget: the critical power, the anaerobic capacity and the form.
+    /// The small widget: the critical power, the anaerobic capacity, the form and the goal prediction.
     public struct Fitness: Hashable, Sendable {
         /// The label of the main value, `CP`.
         public let cpLabel: String
@@ -39,6 +39,8 @@ public enum WidgetContent {
         public let wPrime: Row
         /// The form as a signed whole number, for example `−7`.
         public let form: Row
+        /// The goal distance with the predicted time, for example `Half marathon` and `1:42:02`, or `nil` without a goal.
+        public let goal: Row?
         public let isDemo: Bool
         /// The text that VoiceOver reads for the full widget.
         public let accessibilityLabel: String
@@ -55,6 +57,11 @@ public enum WidgetContent {
         var spoken = ["Critical power \(cp.map { "\($0) watts" } ?? "not known")."]
         spoken.append("W prime \(wPrime.map { "\($0) kilojoules" } ?? "not known").")
         spoken.append("Form \(form.map(\.spoken) ?? "not known").")
+        let goal = values?.goal.flatMap { goal -> Row? in
+            guard let meters = bounded(goal.distanceM), let seconds = bounded(goal.seconds) else { return nil }
+            return Row(label: RaceDistance.name(meters: meters, unit: snapshot.distanceUnit), value: RunFormat.duration(seconds: seconds))
+        }
+        if let goal { spoken.append("\(goal.label) prediction \(goal.value).") }
         if snapshot.source == .demo { spoken.append("\(demoLabel) values.") }
 
         return Fitness(
@@ -63,6 +70,7 @@ public enum WidgetContent {
             cpUnit: "W",
             wPrime: Row(label: "W\u{2032}", value: wPrime.map { "\($0) kJ" } ?? missingValue),
             form: Row(label: "Form", value: form?.shown ?? missingValue),
+            goal: goal,
             isDemo: snapshot.source == .demo,
             accessibilityLabel: spoken.joined(separator: " ")
         )
@@ -277,7 +285,7 @@ public enum WidgetContent {
             generatedAtMs: 0,
             source: .live,
             distanceUnit: .km,
-            fitness: SharedSnapshot.Fitness(cpWatts: 305, wPrimeJoules: 18_400, form: -7, formDate: today),
+            fitness: SharedSnapshot.Fitness(cpWatts: 305, wPrimeJoules: 18_400, form: -7, formDate: today, goal: SharedSnapshot.GoalPrediction(distanceM: 21_097.5, seconds: 5710)),
             upcoming: [
                 SharedSnapshot.PlannedRun(
                     id: "sample",

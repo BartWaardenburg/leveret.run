@@ -83,9 +83,9 @@ Some columns of an exported table stay out:
 
 Each row of an exported table is in the document or in `unreadable`, which gives its table and its identifier. A row is in `unreadable` when it does not read, or when the run or the stretch that shows it does not read. The export holds each other row. Settings that do not read appear as the default settings.
 
-The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. A run whose start is no date does not read. The row is not deleted, so a client keeps what it has for that identifier. The web does this. The phone does not read `unreadableIds` yet.
+The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. A run whose start is no date does not read. The row is not deleted, so a client keeps what it has for that identifier. The web and the phone do this.
 
-A run stays in the list when only one of its best powers or steps does not read. The run then has no such part, and `incompleteIds` names it. An upload, a trim or a delete of a run leaves out each value that does not read, so one bad value never stops a write of another run. The web shows `Incomplete` under the name of such a run.
+A run stays in the list when only one of its best powers or steps does not read. The run then has no such part, and `incompleteIds` names it. An upload, a trim or a delete of a run leaves out each value that does not read, so one bad value never stops a write of another run. The web and the phone show `Incomplete` with such a run.
 
 A value that comes from more than one row has a mark when one of the rows does not read. The web shows the number of these rows next to the value:
 
