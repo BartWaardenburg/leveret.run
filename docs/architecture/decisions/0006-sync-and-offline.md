@@ -59,7 +59,12 @@ A deleted run stays deleted, also when the watch or the phone sends its recordin
 
 - A delete of a run leaves a tombstone with the run identifier, the hash of the original, the keys of its objects and the `changeSeq` of the delete.
 - For 30 days the run is in the trash. The tombstone holds the rows of the run and `purge_after`, and the objects stay. The run counts in no list, record, fitness value or stretch.
-- A restore in these 30 days writes the rows back with the same identifier and computes the models again. A run that a file import brought in again gives 409.
+- A restore in these 30 days writes the rows back with the same identifier and computes the models again. A run that came in again after the delete gives 409, also from another file of the same activity. A duplicate from before the delete does not count.
+- A restore names the `changeSeq` of the delete in `baseChangeSeq`. `GET /trash/runs` gives it. After a later delete, a late repeat of the first restore gives 409.
+- A delete can name the `changeSeq` of the run in `baseChangeSeq`. A restore gives the run a new number, so a late repeat of the delete gives 409. A delete without the number, from an older client, has no such check.
+- The scheduled run of a restored run is done again only when it did not change after the delete. Otherwise the run has no scheduled run.
+- A run without a time zone gets the zone of the settings at the restore, unless that zone is UTC. Its load base stays.
+- The purge removes each object on its own. An object that R2 keeps waits for the next alarm.
 - After `purge_after` the alarm of the user store removes the rows and the objects. The tombstone stays without them.
 - No later run gets the identifier of a deleted run. So a late step or a repeat of the old delete cannot reach a newer run.
 - A repeated delete gives 200 and the `changeSeq` of the first delete. It writes nothing in the store. An unknown identifier gives 404.

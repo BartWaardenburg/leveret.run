@@ -13,7 +13,7 @@ import type { ApiBackend } from "../src/http/routes.ts";
 import { readSnapshot } from "../src/userStore/store.ts";
 import { importRequests } from "./support/activities.ts";
 import { openPlanApiWith, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
-import { endTrashTime, filesOutsideTrash } from "./support/trash.ts";
+import { activeFiles, endTrashTime } from "./support/trash.ts";
 
 const FULL = "full-token";
 const STARTED_AT = Date.parse("2026-12-21T07:00:00Z");
@@ -43,8 +43,10 @@ const withHooks =
         Effect.suspend(() => hooks.beforeRecord),
         backend.recordRun(userId, input),
       ),
-    deleteRun: (userId, runId) =>
-      Effect.tap(backend.deleteRun(userId, runId), () => Effect.suspend(() => hooks.afterDelete)),
+    trashRun: (userId, runId, base) =>
+      Effect.tap(backend.trashRun(userId, runId, base), () =>
+        Effect.suspend(() => hooks.afterDelete),
+      ),
     deleteRunObject: (key) =>
       Effect.suspend(() =>
         hooks.objectDeletesFail
@@ -88,7 +90,7 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
         return act;
       });
     };
-    const files = filesOutsideTrash(sql, objects);
+    const files = activeFiles(sql, objects);
     return { call, detailStatus, files, hooks, importRun, once, remove, runIds, send, sql };
   });
 

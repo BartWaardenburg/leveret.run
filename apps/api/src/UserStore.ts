@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import { PlanRefusedError } from "@leveret/contract/Errors";
 import type { GeneratePlanResponse, TodaySuggestionDocument } from "@leveret/contract/Generation";
-import type { RunDeleteEffect, RunWeather, TrashedRun } from "@leveret/contract/Runs";
+import type { RunDeleteEffect, RunTrashItem, RunWeather } from "@leveret/contract/Runs";
 import type { ScheduledRunOperation, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { PutWorkoutRequest, SavedWorkout } from "@leveret/contract/Workouts";
 import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObjectStorage";
@@ -35,8 +35,9 @@ import { runAlarm, type StoreAlarm, withAlarm } from "./userStore/storeAlarm.ts"
 import {
   dropExpiredRuns,
   getDeleteEffect,
-  listTrashedRuns,
+  getRunTrash,
   restoreDeletedRun,
+  trashRun,
 } from "./userStore/trash.ts";
 import { generatePlan, suggestForDay } from "./userStore/generation.ts";
 import { getPlan, putPlan } from "./userStore/plan.ts";
@@ -64,7 +65,6 @@ import {
   type RecordWatchRecordingResult,
   type RunDocumentSource,
   DeletedRunIdError,
-  type DeletedRun,
   type SqlParam,
   StaleZoneFillError,
   type StoredAccountDeletionState,
@@ -96,7 +96,6 @@ import {
   type UserStoreSql,
 } from "./userStore/schema.ts";
 import {
-  deleteRun,
   getFitnessReport,
   getImportRunId,
   getRecordingHash,
@@ -207,9 +206,14 @@ interface UserStoreShape {
     PlanWriteError | UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
-  readonly deleteRun: (
+  readonly trashRun: (
     runId: string,
-  ) => Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+    baseChangeSeq: number | null,
+  ) => Effect.Effect<
+    DeleteEntityResult | null,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly getDeleteEffect: (
     runId: string,
     nowMs: number,
@@ -218,16 +222,14 @@ interface UserStoreShape {
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
-  readonly listTrashedRuns: (
-    nowMs: number,
-  ) => Effect.Effect<
-    StoredList<TrashedRun>,
+  readonly getRunTrash: () => Effect.Effect<
+    StoredList<RunTrashItem>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
   readonly restoreDeletedRun: (
     runId: string,
-    nowMs: number,
+    baseChangeSeq: number,
   ) => Effect.Effect<
     StoredRun | null,
     PlanWriteError | UserStoreError | UserStoreMigrationError,
@@ -526,12 +528,13 @@ export const UserStoreLive = UserStore.make(
         listRuns: () => listRuns(sql),
         getRun: (runId) => getRun(sql, runId),
         updateRun: (runId, patch) => updateRun(sql, runId, patch),
-        deleteRun: (runId) => withAlarm(sql, alarm, deleteRun(sql, runId)),
+        trashRun: (runId, baseChangeSeq) =>
+          withAlarm(sql, alarm, trashRun(sql, runId, baseChangeSeq)),
         getDeleteEffect: (runId, nowMs) => getDeleteEffect(sql, runId, nowMs),
         // A list also sets a lost alarm again.
-        listTrashedRuns: (nowMs) => withAlarm(sql, alarm, listTrashedRuns(sql, nowMs)),
-        restoreDeletedRun: (runId, nowMs) =>
-          withAlarm(sql, alarm, restoreDeletedRun(sql, runId, nowMs)),
+        getRunTrash: () => withAlarm(sql, alarm, getRunTrash(sql)),
+        restoreDeletedRun: (runId, baseChangeSeq) =>
+          withAlarm(sql, alarm, restoreDeletedRun(sql, runId, baseChangeSeq)),
         dropExpiredRuns: (nowMs) => withAlarm(sql, alarm, dropExpiredRuns(sql, nowMs)),
         getFitnessReport: () => getFitnessReport(sql),
         getPrediction: (nowMs) => getPrediction(sql, nowMs),

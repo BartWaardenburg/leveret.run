@@ -2959,6 +2959,8 @@ extension Components {
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/TrashedRun/durationSec`.
             public var durationSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/TrashedRun/changeSeq`.
+            public var changeSeq: Swift.Int
             /// - Remark: Generated from `#/components/schemas/TrashedRun/deletedAt`.
             public var deletedAt: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/TrashedRun/purgeAfter`.
@@ -2975,6 +2977,7 @@ extension Components {
             ///   - timeZone:
             ///   - distanceM:
             ///   - durationSec:
+            ///   - changeSeq:
             ///   - deletedAt:
             ///   - purgeAfter:
             public init(
@@ -2987,6 +2990,7 @@ extension Components {
                 timeZone: Swift.String,
                 distanceM: Swift.Double,
                 durationSec: Swift.Int,
+                changeSeq: Swift.Int,
                 deletedAt: Swift.Int64,
                 purgeAfter: Swift.Int64
             ) {
@@ -2999,6 +3003,7 @@ extension Components {
                 self.timeZone = timeZone
                 self.distanceM = distanceM
                 self.durationSec = durationSec
+                self.changeSeq = changeSeq
                 self.deletedAt = deletedAt
                 self.purgeAfter = purgeAfter
             }
@@ -3012,6 +3017,7 @@ extension Components {
                 case timeZone
                 case distanceM
                 case durationSec
+                case changeSeq
                 case deletedAt
                 case purgeAfter
             }
@@ -3053,6 +3059,10 @@ extension Components {
                     Swift.Int.self,
                     forKey: .durationSec
                 )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
                 self.deletedAt = try container.decode(
                     Swift.Int64.self,
                     forKey: .deletedAt
@@ -3071,6 +3081,7 @@ extension Components {
                     "timeZone",
                     "distanceM",
                     "durationSec",
+                    "changeSeq",
                     "deletedAt",
                     "purgeAfter"
                 ])
@@ -13598,6 +13609,8 @@ extension Components {
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/RunTrashItem/durationSec`.
             public var durationSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RunTrashItem/changeSeq`.
+            public var changeSeq: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RunTrashItem/deletedAt`.
             public var deletedAt: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/RunTrashItem/purgeAfter`.
@@ -13616,6 +13629,7 @@ extension Components {
             ///   - timeZone:
             ///   - distanceM:
             ///   - durationSec:
+            ///   - changeSeq:
             ///   - deletedAt:
             ///   - purgeAfter:
             ///   - daysLeft:
@@ -13629,6 +13643,7 @@ extension Components {
                 timeZone: Swift.String,
                 distanceM: Swift.Double,
                 durationSec: Swift.Int,
+                changeSeq: Swift.Int,
                 deletedAt: Swift.Int64,
                 purgeAfter: Swift.Int64,
                 daysLeft: Swift.Int
@@ -13642,6 +13657,7 @@ extension Components {
                 self.timeZone = timeZone
                 self.distanceM = distanceM
                 self.durationSec = durationSec
+                self.changeSeq = changeSeq
                 self.deletedAt = deletedAt
                 self.purgeAfter = purgeAfter
                 self.daysLeft = daysLeft
@@ -13656,6 +13672,7 @@ extension Components {
                 case timeZone
                 case distanceM
                 case durationSec
+                case changeSeq
                 case deletedAt
                 case purgeAfter
                 case daysLeft
@@ -13698,6 +13715,10 @@ extension Components {
                     Swift.Int.self,
                     forKey: .durationSec
                 )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
                 self.deletedAt = try container.decode(
                     Swift.Int64.self,
                     forKey: .deletedAt
@@ -13720,6 +13741,7 @@ extension Components {
                     "timeZone",
                     "distanceM",
                     "durationSec",
+                    "changeSeq",
                     "deletedAt",
                     "purgeAfter",
                     "daysLeft"
@@ -13744,8 +13766,8 @@ extension Components {
             public var stretchAttempts: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RunDeleteEffect/weekLoad`.
             public var weekLoad: Components.Schemas.WeekLoadChange?
-            /// - Remark: Generated from `#/components/schemas/RunDeleteEffect/cpWatts`.
-            public var cpWatts: Components.Schemas.CriticalPowerChange
+            /// - Remark: Generated from `#/components/schemas/RunDeleteEffect/criticalPower`.
+            public var criticalPower: Components.Schemas.CriticalPowerChange
             /// - Remark: Generated from `#/components/schemas/RunDeleteEffect/scheduledRunId`.
             public var scheduledRunId: Swift.String?
             /// Creates a new `RunDeleteEffect`.
@@ -13757,7 +13779,7 @@ extension Components {
             ///   - recordDistancesM:
             ///   - stretchAttempts:
             ///   - weekLoad:
-            ///   - cpWatts:
+            ///   - criticalPower:
             ///   - scheduledRunId:
             public init(
                 version: Components.Schemas.RunDeleteEffect.VersionPayload,
@@ -13766,7 +13788,7 @@ extension Components {
                 recordDistancesM: [Swift.Double],
                 stretchAttempts: Swift.Int,
                 weekLoad: Components.Schemas.WeekLoadChange? = nil,
-                cpWatts: Components.Schemas.CriticalPowerChange,
+                criticalPower: Components.Schemas.CriticalPowerChange,
                 scheduledRunId: Swift.String? = nil
             ) {
                 self.version = version
@@ -13775,7 +13797,7 @@ extension Components {
                 self.recordDistancesM = recordDistancesM
                 self.stretchAttempts = stretchAttempts
                 self.weekLoad = weekLoad
-                self.cpWatts = cpWatts
+                self.criticalPower = criticalPower
                 self.scheduledRunId = scheduledRunId
             }
             public enum CodingKeys: String, CodingKey {
@@ -13785,7 +13807,7 @@ extension Components {
                 case recordDistancesM
                 case stretchAttempts
                 case weekLoad
-                case cpWatts
+                case criticalPower
                 case scheduledRunId
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -13814,9 +13836,9 @@ extension Components {
                     Components.Schemas.WeekLoadChange.self,
                     forKey: .weekLoad
                 )
-                self.cpWatts = try container.decode(
+                self.criticalPower = try container.decode(
                     Components.Schemas.CriticalPowerChange.self,
-                    forKey: .cpWatts
+                    forKey: .criticalPower
                 )
                 self.scheduledRunId = try container.decodeIfPresent(
                     Swift.String.self,
@@ -13829,7 +13851,7 @@ extension Components {
                     "recordDistancesM",
                     "stretchAttempts",
                     "weekLoad",
-                    "cpWatts",
+                    "criticalPower",
                     "scheduledRunId"
                 ])
             }
@@ -13837,17 +13859,17 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/CriticalPowerChange`.
         public struct CriticalPowerChange: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/CriticalPowerChange/before`.
-            public var before: Swift.Double?
+            public var before: Components.Schemas.CriticalPowerInUse?
             /// - Remark: Generated from `#/components/schemas/CriticalPowerChange/after`.
-            public var after: Swift.Double?
+            public var after: Components.Schemas.CriticalPowerInUse?
             /// Creates a new `CriticalPowerChange`.
             ///
             /// - Parameters:
             ///   - before:
             ///   - after:
             public init(
-                before: Swift.Double? = nil,
-                after: Swift.Double? = nil
+                before: Components.Schemas.CriticalPowerInUse? = nil,
+                after: Components.Schemas.CriticalPowerInUse? = nil
             ) {
                 self.before = before
                 self.after = after
@@ -13859,16 +13881,54 @@ extension Components {
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
                 self.before = try container.decodeIfPresent(
-                    Swift.Double.self,
+                    Components.Schemas.CriticalPowerInUse.self,
                     forKey: .before
                 )
                 self.after = try container.decodeIfPresent(
-                    Swift.Double.self,
+                    Components.Schemas.CriticalPowerInUse.self,
                     forKey: .after
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "before",
                     "after"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CriticalPowerInUse`.
+        public struct CriticalPowerInUse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CriticalPowerInUse/watts`.
+            public var watts: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/CriticalPowerInUse/powerSource`.
+            public var powerSource: Components.Schemas.RunPowerSource
+            /// Creates a new `CriticalPowerInUse`.
+            ///
+            /// - Parameters:
+            ///   - watts:
+            ///   - powerSource:
+            public init(
+                watts: Swift.Double,
+                powerSource: Components.Schemas.RunPowerSource
+            ) {
+                self.watts = watts
+                self.powerSource = powerSource
+            }
+            public enum CodingKeys: String, CodingKey {
+                case watts
+                case powerSource
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.watts = try container.decode(
+                    Swift.Double.self,
+                    forKey: .watts
+                )
+                self.powerSource = try container.decode(
+                    Components.Schemas.RunPowerSource.self,
+                    forKey: .powerSource
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "watts",
+                    "powerSource"
                 ])
             }
         }
@@ -13922,31 +13982,25 @@ extension Components {
             public var deletedRunId: Swift.String
             /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/changeSeq`.
             public var changeSeq: Swift.Int
-            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/purgeAfter`.
-            public var purgeAfter: Swift.Int64?
             /// Creates a new `DeleteRunResponse`.
             ///
             /// - Parameters:
             ///   - version:
             ///   - deletedRunId:
             ///   - changeSeq:
-            ///   - purgeAfter:
             public init(
                 version: Components.Schemas.DeleteRunResponse.VersionPayload,
                 deletedRunId: Swift.String,
-                changeSeq: Swift.Int,
-                purgeAfter: Swift.Int64? = nil
+                changeSeq: Swift.Int
             ) {
                 self.version = version
                 self.deletedRunId = deletedRunId
                 self.changeSeq = changeSeq
-                self.purgeAfter = purgeAfter
             }
             public enum CodingKeys: String, CodingKey {
                 case version
                 case deletedRunId
                 case changeSeq
-                case purgeAfter
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -13962,15 +14016,10 @@ extension Components {
                     Swift.Int.self,
                     forKey: .changeSeq
                 )
-                self.purgeAfter = try container.decodeIfPresent(
-                    Swift.Int64.self,
-                    forKey: .purgeAfter
-                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "deletedRunId",
-                    "changeSeq",
-                    "purgeAfter"
+                    "changeSeq"
                 ])
             }
         }

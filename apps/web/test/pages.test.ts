@@ -107,6 +107,7 @@ const planRoutes = {
           timeZone: "UTC",
           distanceM: 8000,
           durationSec: 2400,
+          changeSeq: 8,
           deletedAt: 1_797_000_000_000,
           purgeAfter: 1_799_592_000_000,
           daysLeft: 25,

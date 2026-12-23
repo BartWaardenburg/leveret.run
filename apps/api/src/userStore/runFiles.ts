@@ -74,6 +74,30 @@ export const takeDueFiles = <R>(
     );
   });
 
+/** The files that the object store removed, and the files that it kept. */
+interface RemovedFiles {
+  readonly removed: ReadonlyArray<string>;
+  readonly kept: ReadonlyArray<string>;
+}
+
+/** Removes each file from the object store. A file that fails does not stop the others. */
+export const removeFiles = <E, R>(
+  keys: ReadonlyArray<string>,
+  removeObject: (key: string) => Effect.Effect<unknown, E, R>,
+): Effect.Effect<RemovedFiles, never, R> =>
+  Effect.gen(function* () {
+    const [removed, kept] = yield* Effect.partition(keys, (key) =>
+      removeObject(key).pipe(
+        Effect.as(key),
+        Effect.mapError(() => key),
+      ),
+    );
+    if (kept.length > 0) {
+      yield* Effect.logWarning("Unused run files stay for now", { paths: kept });
+    }
+    return { removed, kept };
+  });
+
 /** Lets files that the object store did not remove wait for a later cleanup. */
 export const postponeFiles = <R>(
   sql: UserStoreSql<R>,

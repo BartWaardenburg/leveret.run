@@ -971,9 +971,11 @@ const EXPORTED_TABLES: Readonly<Record<string, Columns>> = {
     original_object_key: null,
     sample_object_key: null,
     deleted_at: "trashedRuns.deletedAt",
-    change_seq: null,
+    change_seq: "trashedRuns.changeSeq",
     purge_after: "trashedRuns.purgeAfter",
     rows_json: "trashedRuns.distanceM",
+    scheduled_revision: null,
+    duplicate_ids_json: null,
   },
   shoes: {
     id: "shoes.id",

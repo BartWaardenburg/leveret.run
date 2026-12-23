@@ -7,19 +7,27 @@
  * files, and the tombstone stays without them, because it stops a late
  * upload.
  */
-import { RUN_TRASH_DAYS, RunDeleteEffect, TrashedRun } from "@leveret/contract/Runs";
+import {
+  RUN_TRASH_DAYS,
+  RunDeleteEffect,
+  type RunPowerSource,
+  type RunTrashItem,
+  TrashedRun,
+} from "@leveret/contract/Runs";
 import { parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
+import * as Num from "effect/Number";
 import * as Schema from "effect/Schema";
-import { addDays, StoredMoment } from "../time/localDate.ts";
+import { addDays, DAY_MS, StoredMoment } from "../time/localDate.ts";
 import { readActiveSource } from "./activeSource.ts";
-import { postponeFiles, forgetFiles, takeDueFiles } from "./runFiles.ts";
+import { forgetFiles, postponeFiles, removeFiles, takeDueFiles } from "./runFiles.ts";
 import { linkRun } from "./runLink.ts";
 import { getPlanContext } from "./scheduledRuns.ts";
 import {
   decodeRow,
+  type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
   PlanWriteError,
   type PurgedRuns,
@@ -31,7 +39,9 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import {
+  decodeRunWindow,
   deleteRun,
+  findDuplicates,
   getRun,
   incrementChangeSeq,
   migrateStore,
@@ -40,10 +50,12 @@ import {
   readTimeZone,
   recomputeModels,
   runDayOf,
+  RunIdsJson,
   textOf,
 } from "./store.ts";
 import { queueRun } from "./stretchQueue.ts";
 import { decodeRunRows, rowsOf, writeRunRows } from "./trashRows.ts";
+import { fillRestoredZone } from "./zoneFill.ts";
 
 const NullableText = Schema.NullOr(Schema.String);
 
@@ -51,6 +63,7 @@ const TrashRow = Schema.Struct({
   id: Schema.String,
   deleted_at: Schema.Finite,
   purge_after: Schema.Finite,
+  change_seq: Schema.Finite,
 });
 
 const TrashedRunRow = Schema.Struct({
@@ -81,6 +94,7 @@ const decodeTrashedRun =
         timeZone: run.time_zone ?? settingsZone,
         distanceM: run.distance_m,
         durationSec: run.duration_sec,
+        changeSeq: tombstone.change_seq,
         deletedAt: tombstone.deleted_at,
         purgeAfter: tombstone.purge_after,
       });
@@ -95,7 +109,7 @@ export const listTrashedRuns = <R>(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
       const rows = yield* sql.exec(
-        `SELECT id, deleted_at, purge_after, rows_json FROM deleted_runs
+        `SELECT id, deleted_at, purge_after, change_seq, rows_json FROM deleted_runs
          WHERE purge_after > ? ORDER BY deleted_at DESC, change_seq DESC`,
         [nowMs],
       );
@@ -103,18 +117,94 @@ export const listTrashedRuns = <R>(
     }),
   );
 
+/**
+ * The runs of the trash with the days that are left. The list and the days
+ * use one reading of the clock of the store. A delete can have a later
+ * moment, because a clock can go back.
+ */
+export const getRunTrash = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<StoredList<RunTrashItem>, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const { items, unreadableIds } = yield* listTrashedRuns(sql, nowMs);
+      return {
+        items: Arr.map(items, (run) => ({
+          ...run,
+          daysLeft: Num.clamp(Math.ceil((run.purgeAfter - nowMs) / DAY_MS), {
+            minimum: 0,
+            maximum: RUN_TRASH_DAYS,
+          }),
+        })),
+        unreadableIds,
+      };
+    }),
+  );
+
+const conflict = (message: string): Effect.Effect<never, PlanWriteError> =>
+  Effect.fail(new PlanWriteError({ code: "conflict", message }));
+
+/**
+ * Moves a run to the trash from the change number that the runner saw. A
+ * restore gives the run a new number, so a late repeat of the delete before
+ * it conflicts. An older client sends no number.
+ */
+export const trashRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  baseChangeSeq: number | null,
+): Effect.Effect<
+  DeleteEntityResult | null,
+  PlanWriteError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const changed = yield* sql.exec("SELECT id FROM runs WHERE id = ? AND change_seq <> ?", [
+        runId,
+        baseChangeSeq,
+      ]);
+      return changed.length > 0
+        ? yield* conflict("This run changed after you opened it.")
+        : yield* deleteRun(sql, runId);
+    }),
+  );
+
+const RestorableRow = Schema.Struct({
+  change_seq: Schema.Finite,
+  scheduled_revision: Schema.NullOr(Schema.Finite),
+  duplicate_ids_json: RunIdsJson,
+});
+
+/** Refuses a restore when the same activity came in again after the delete. */
+const assertNoDuplicate = <R>(
+  sql: UserStoreSql<R>,
+  runRow: SqlRow,
+  knownIds: ReadonlyArray<string>,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    const duplicates = yield* findDuplicates(sql, yield* decodeRunWindow(runRow));
+    if (Arr.some(duplicates, ({ id }) => !Arr.contains(knownIds, id))) {
+      return yield* conflict("This run was imported again after the delete.");
+    }
+  });
+
 const RunDayRow = Schema.Struct({ started_at: StoredMoment, local_date: NullableText });
 
 /**
- * Brings a deleted run back with its own identifier and computes the models
- * again. A repeat gives the same run. Gives `null` for an unknown run and
- * after the time in the trash. The scheduled run gets its link again when no
- * other run has it. A run that came in again from the same source conflicts.
+ * Takes back the delete with the number `baseChangeSeq`. The run gets its own
+ * identifier and the models are computed again. A repeat gives the same run.
+ * After a later delete the repeat names an old number and conflicts. A run
+ * that came in again from the same activity also conflicts. Gives `null` for
+ * an unknown run and after the time in the trash. The scheduled run gets its
+ * link again when it did not change after the delete.
  */
 export const restoreDeletedRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
-  nowMs: number,
+  baseChangeSeq: number,
 ): Effect.Effect<StoredRun | null, PlanWriteError | UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
@@ -122,37 +212,41 @@ export const restoreDeletedRun = <R>(
       if (active !== null) {
         return active;
       }
-      const tombstone = Arr.head(
-        yield* sql.exec("SELECT rows_json FROM deleted_runs WHERE id = ? AND purge_after > ?", [
-          runId,
-          nowMs,
-        ]),
+      const nowMs = yield* Clock.currentTimeMillis;
+      const [raw] = yield* sql.exec(
+        `SELECT change_seq, scheduled_revision, duplicate_ids_json, rows_json
+         FROM deleted_runs WHERE id = ? AND purge_after > ?`,
+        [runId, nowMs],
       );
-      if (Option.isNone(tombstone)) {
+      if (raw === undefined) {
         return null;
       }
-      const tables = yield* decodeRunRows(tombstone.value["rows_json"]);
-      const runRows = rowsOf(tables, "runs");
-      const sourceId = textOf(runRows[0]?.["source_id"]);
-      const twins = yield* sql.exec("SELECT id FROM runs WHERE source_id = ?", [sourceId]);
-      if (twins.length > 0) {
-        return yield* new PlanWriteError({
-          code: "conflict",
-          message: "This run was imported again after the delete.",
-        });
+      const tombstone = yield* decodeRow(RestorableRow, "restoreDeletedRun.tombstone", raw);
+      if (tombstone.change_seq !== baseChangeSeq) {
+        return yield* conflict("This run was deleted again.");
       }
+      const tables = yield* decodeRunRows(raw["rows_json"]);
+      const [runRow = {}] = rowsOf(tables, "runs");
+      yield* assertNoDuplicate(sql, runRow, tombstone.duplicate_ids_json);
       const activeBefore = yield* readActiveSource(sql);
       const changeSeq = yield* incrementChangeSeq(sql);
       yield* sql.exec("DELETE FROM deleted_runs WHERE id = ?", [runId]);
       yield* writeRunRows(sql, tables, changeSeq);
-      yield* linkRun(sql, runId, textOf(runRows[0]?.["scheduled_run_id"]), changeSeq);
-      const [day] = yield* readableRows(runRows, (raw) =>
-        decodeRow(RunDayRow, "restoreDeletedRun.day", raw),
+      yield* fillRestoredZone(sql, runId, changeSeq);
+      yield* linkRun(
+        sql,
+        runId,
+        textOf(runRow["scheduled_run_id"]),
+        changeSeq,
+        tombstone.scheduled_revision,
+      );
+      const [day] = yield* readableRows([runRow], (row) =>
+        decodeRow(RunDayRow, "restoreDeletedRun.day", row),
       );
       yield* recomputeModels(sql, {
         activeBefore,
-        // A run whose day does not read can touch each day.
-        fromDate: day === undefined ? null : runDayOf(day, yield* readTimeZone(sql)),
+        // A run whose day does not read, or that had no zone, can touch each day.
+        fromDate: day?.local_date ?? null,
         changeSeq,
       });
       yield* queueRun(sql, runId);
@@ -184,7 +278,8 @@ export const dropExpiredRuns = <R>(
         [nowMs],
       );
       const rows = yield* sql.exec(
-        `UPDATE deleted_runs SET purge_after = NULL, rows_json = NULL
+        `UPDATE deleted_runs SET purge_after = NULL, rows_json = NULL,
+           scheduled_revision = NULL, duplicate_ids_json = NULL
          WHERE purge_after <= ? RETURNING id`,
         [nowMs],
       );
@@ -209,14 +304,9 @@ export const purgeExpiredRuns = <E, R>(
     if (objectKeys.length === 0) {
       return;
     }
-    const removed = yield* Effect.result(
-      Effect.forEach(objectKeys, removeObject, { discard: true }),
-    );
-    if (removed._tag === "Success") {
-      return yield* forgetFiles(sql, objectKeys);
-    }
-    yield* Effect.logWarning("The files of deleted runs stay for now", { paths: objectKeys });
-    yield* postponeFiles(sql, objectKeys, nowMs);
+    const { kept, removed } = yield* removeFiles(objectKeys, removeObject);
+    yield* forgetFiles(sql, removed);
+    yield* postponeFiles(sql, kept, nowMs);
   });
 
 const NextPurgeRow = Schema.Struct({ at: Schema.NullOr(Schema.Finite) });
@@ -271,11 +361,18 @@ class DeleteEffectRead extends Schema.TaggedError<DeleteEffectRead>()(
   { effect: RunDeleteEffect },
 ) {}
 
-/** The change of the critical power in use. A value that is `null` has no key. */
-const cpChange = (before: number | null, after: number | null): RunDeleteEffect["cpWatts"] => ({
-  ...(before === null ? {} : { before }),
-  ...(after === null ? {} : { after }),
-});
+/** The critical power in use with its power source, or `null` without one. */
+const criticalPowerInUse = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<
+  { readonly watts: number; readonly powerSource: RunPowerSource } | null,
+  UserStoreError | UserStoreMigrationError,
+  R
+> =>
+  Effect.map(getPlanContext(sql, nowMs), ({ cpSource, cpWatts }) =>
+    cpWatts === null ? null : { watts: cpWatts, powerSource: cpSource ?? "unknown" },
+  );
 
 /**
  * What a delete of the run changes, or `null` for an unknown run. The store
@@ -315,9 +412,9 @@ export const getDeleteEffect = <R>(
         );
         const monday = mondayOf(run.localDate);
         const loadBefore = monday === null ? 0 : yield* weekLoadOf(sql, monday);
-        const cpBefore = (yield* getPlanContext(sql, nowMs)).cpWatts;
+        const cpBefore = yield* criticalPowerInUse(sql, nowMs);
         yield* deleteRun(sql, runId);
-        const cpAfter = (yield* getPlanContext(sql, nowMs)).cpWatts;
+        const cpAfter = yield* criticalPowerInUse(sql, nowMs);
         return yield* new DeleteEffectRead({
           effect: {
             version: 1,
@@ -328,7 +425,10 @@ export const getDeleteEffect = <R>(
             ...(monday === null
               ? {}
               : { weekLoad: { before: loadBefore, after: yield* weekLoadOf(sql, monday) } }),
-            cpWatts: cpChange(cpBefore, cpAfter),
+            criticalPower: {
+              ...(cpBefore === null ? {} : { before: cpBefore }),
+              ...(cpAfter === null ? {} : { after: cpAfter }),
+            },
             ...(run.scheduledRunId === null ? {} : { scheduledRunId: run.scheduledRunId }),
           },
         });

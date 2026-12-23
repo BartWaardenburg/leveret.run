@@ -581,8 +581,7 @@
     {
       "version": 1,
       "deletedRunId": "deleted-run-id",
-      "changeSeq": 1,
-      "purgeAfter": 1797843600000
+      "changeSeq": 1
     }
   ],
   "runs.deleteEffect": [
@@ -593,7 +592,10 @@
       "recordDistancesM": [5000],
       "stretchAttempts": 2,
       "weekLoad": { "before": 268.5, "after": 200.5 },
-      "cpWatts": { "before": 281.5, "after": 279.5 },
+      "criticalPower": {
+        "before": { "watts": 281.5, "powerSource": "pod" },
+        "after": { "watts": 279.5, "powerSource": "pod" }
+      },
       "scheduledRunId": "scheduled-run-id"
     }
   ],
@@ -611,6 +613,7 @@
           "timeZone": "Europe/Amsterdam",
           "distanceM": 1.5,
           "durationSec": 1,
+          "changeSeq": 1,
           "deletedAt": 1797843600000,
           "purgeAfter": 1800435600000,
           "daysLeft": 30

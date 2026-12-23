@@ -412,10 +412,12 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//runs/{runId}/delete(runs.remove)`.
     public func runs_remove(
         path: Operations.Runs_remove.Input.Path,
+        query: Operations.Runs_remove.Input.Query = .init(),
         headers: Operations.Runs_remove.Input.Headers = .init()
     ) async throws -> Operations.Runs_remove.Output {
         try await runs_remove(Operations.Runs_remove.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }
@@ -450,10 +452,12 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//trash/runs/{runId}/restore/post(runs.restoreDeleted)`.
     public func runs_restoreDeleted(
         path: Operations.Runs_restoreDeleted.Input.Path,
+        query: Operations.Runs_restoreDeleted.Input.Query,
         headers: Operations.Runs_restoreDeleted.Input.Headers = .init()
     ) async throws -> Operations.Runs_restoreDeleted.Output {
         try await runs_restoreDeleted(Operations.Runs_restoreDeleted.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }

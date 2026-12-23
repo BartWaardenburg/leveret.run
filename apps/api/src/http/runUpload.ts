@@ -9,7 +9,7 @@ import { InternalError } from "@leveret/contract/Errors";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { randomToken } from "../auth/crypto.ts";
-import type { UploadFile } from "../userStore/runFiles.ts";
+import { removeFiles, type UploadFile } from "../userStore/runFiles.ts";
 
 /**
  * The time that an upload can write its files. It is shorter than the settle
@@ -63,8 +63,10 @@ export const removeUnusedFiles = (
 ): Effect.Effect<void> =>
   keys.length === 0
     ? Effect.void
-    : Effect.forEach(keys, backend.deleteRunObject, { discard: true }).pipe(
-        Effect.andThen(backend.forgetFiles(userId, keys)),
+    : removeFiles(keys, backend.deleteRunObject).pipe(
+        Effect.flatMap(({ removed }) =>
+          removed.length === 0 ? Effect.void : backend.forgetFiles(userId, removed),
+        ),
         Effect.catch(() => Effect.logWarning("Unused run files stay for now", { paths: keys })),
       );
 

@@ -357,6 +357,8 @@ const dropLaterVersions = (sql: UserStoreSql) =>
     yield* sql.exec("DROP INDEX idx_deleted_runs_purge_after");
     yield* sql.exec("ALTER TABLE deleted_runs DROP COLUMN purge_after");
     yield* sql.exec("ALTER TABLE deleted_runs DROP COLUMN rows_json");
+    yield* sql.exec("ALTER TABLE deleted_runs DROP COLUMN scheduled_revision");
+    yield* sql.exec("ALTER TABLE deleted_runs DROP COLUMN duplicate_ids_json");
     yield* sql.exec("ALTER TABLE run_step_results DROP COLUMN is_lap");
     yield* sql.exec("DROP TABLE stretch_matches");
     yield* sql.exec("DROP TABLE run_boxes");

@@ -53,7 +53,10 @@ const effect: RunDeleteEffect = {
   recordDistancesM: [5000, 21097],
   stretchAttempts: 2,
   weekLoad: { before: 210.4, after: 142.2 },
-  cpWatts: { before: 288, after: 281 },
+  criticalPower: {
+    before: { watts: 288, powerSource: "pod" },
+    after: { watts: 281, powerSource: "pod" },
+  },
   scheduledRunId: "scheduled_1",
 };
 
@@ -68,6 +71,7 @@ const item: RunTrashItem = {
   timeZone: "UTC",
   distanceM: 12_345,
   durationSec: 3725,
+  changeSeq: 8,
   deletedAt: Date.parse("2026-12-22T09:00:00Z"),
   purgeAfter: Date.parse("2027-01-21T09:00:00Z"),
   daysLeft: 29,
@@ -81,14 +85,16 @@ const deleteRoutes = {
     version: 1,
     deletedRunId: sampleRun.id,
     changeSeq: 8,
-    purgeAfter: item.purgeAfter,
   }),
   [RESTORE_PATH]: ok({ version: 1, run: sampleRun }),
 };
 
 const conflict: Answer = {
   status: 409,
-  body: { _tag: "@leveret/contract/ConflictError", message: "The run is in the store again." },
+  body: {
+    _tag: "@leveret/contract/ConflictError",
+    message: "This run was imported again after the delete.",
+  },
 };
 
 /** The cells of each body row of the table with `name`. */
@@ -125,7 +131,7 @@ describe("the delete of a run", () => {
         yield* play.expect(HtmlLocator.role("table", { name: "Changes" })).toExist();
         expect(rowsOf(play, "Changes")).toStrictEqual([
           ["PR (5 km, Half marathon)", "\u22122"],
-          ["CP (W)", "\u22127"],
+          ["CP (W) Pod", "\u22127"],
           ["Week load", "\u221268"],
           ["Shoe (km)", "\u221212.35"],
           ["Stretch attempts", "\u22122"],
@@ -149,6 +155,11 @@ describe("the delete of a run", () => {
         expect(urlsOf(sent(api, "POST"))).toStrictEqual([
           `http://api.test/trash/runs/${sampleRun.id}/restore`,
         ]);
+        // Each write names the version that the runner saw.
+        expect(Arr.map(sent(api, "DELETE"), ({ query }) => query)).toStrictEqual([
+          `baseChangeSeq=${sampleRun.changeSeq}`,
+        ]);
+        expect(Arr.map(sent(api, "POST"), ({ query }) => query)).toStrictEqual(["baseChangeSeq=8"]);
       }),
     );
   });
@@ -163,7 +174,10 @@ describe("the delete of a run", () => {
       recordDistancesM: [],
       stretchAttempts: 0,
       weekLoad: { before: 0, after: 0 },
-      cpWatts: { before: 288, after: 288 },
+      criticalPower: {
+        before: { watts: 288, powerSource: "pod" },
+        after: { watts: 288, powerSource: "pod" },
+      },
     }),
     [RESTORE_PATH]: conflict,
   });
@@ -185,8 +199,11 @@ describe("the delete of a run", () => {
           const play = yield* open;
           yield* deleteRun(play);
           yield* play.click(button("Undo"));
-          yield* play.expect(HtmlLocator.role("alert")).toHaveText("Already imported again.");
+          yield* play
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText("This run was imported again after the delete.");
           yield* play.expect(button("Undo")).toBeDisabled(false);
+          yield* play.expect(button("Undo")).toBeFocused();
         }),
       );
     },
@@ -213,6 +230,58 @@ describe("the delete of a run", () => {
       );
     },
   );
+});
+
+for (const { name, after, change } of [
+  { name: "no critical power", after: undefined, change: "Unavailable" },
+  {
+    name: "the critical power of another power source",
+    after: { watts: 274.6, powerSource: "watch" },
+    change: "275 Watch",
+  },
+]) {
+  describe(`a delete that leaves ${name}`, () => {
+    const api = apiRoutes({
+      ...deleteRoutes,
+      [EFFECT_PATH]: ok({
+        ...effect,
+        criticalPower: {
+          before: { watts: 270, powerSource: "pod" },
+          ...(after === undefined ? {} : { after }),
+        },
+      }),
+    });
+    layer(appTest(`/runs/${sampleRun.id}`, api.layer))("the summary", (it) => {
+      it.effect("shows it in place of a difference", () =>
+        Effect.gen(function* () {
+          const play = yield* open;
+          yield* play.click(button("Delete run"));
+          yield* play.expect(HtmlLocator.role("table", { name: "Changes" })).toExist();
+          expect(rowsOf(play, "Changes")).toContainEqual(["CP (W) Pod", change]);
+        }),
+      );
+    });
+  });
+}
+
+describe("a delete that waits for its answer", () => {
+  const api = apiRoutes({
+    ...deleteRoutes,
+    [`DELETE /runs/${sampleRun.id}`]: { ...ok({}), pending: true },
+  });
+  layer(appTest(`/runs/${sampleRun.id}`, api.layer))("the confirmation", (it) => {
+    it.effect("cannot close, because the delete goes on", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.click(button("Delete run"));
+        yield* play.click(inConfirm("Delete run"));
+        yield* play.expect(inConfirm("Deleting")).toBeDisabled();
+        yield* play.expect(inConfirm("Keep run")).toBeDisabled();
+        yield* play.expect(button("Edit run")).toBeDisabled();
+        yield* play.expect(button("Delete run")).toBeDisabled();
+      }),
+    );
+  });
 });
 
 describe("the Trash page", () => {
@@ -252,8 +321,11 @@ describe("the Trash page", () => {
         yield* play.expect(Locator.text("1 run cannot be read")).toExist();
         const restore = button("Restore Tempo, 20 Dec 2026");
         yield* play.click(restore);
-        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Tempo: Already imported again.");
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Tempo: This run was imported again after the delete.");
         yield* play.expect(restore).toBeDisabled(false);
+        yield* play.expect(restore).toBeFocused();
       }),
     );
   });

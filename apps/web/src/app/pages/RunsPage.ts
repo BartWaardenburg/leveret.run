@@ -49,14 +49,14 @@ import {
   shownSettings,
   shownValue,
 } from "../leveret.ts";
-import { focusWhenLost } from "../focus.ts";
 import { AppRoute } from "../routes.ts";
 import {
   keptNotice,
-  RESTORED_RUN_REF,
+  focusAfterRestore,
   restoreRun,
   restoreRunLayer,
   TrashNotice,
+  DeletedRun,
   undoNotice,
 } from "../runTrash.ts";
 import {
@@ -118,8 +118,8 @@ const RunsMessage = UiSchema.TaggedEnum({
   ChoseSurface: { value: Schema.String },
   ToggledBests: { on: Schema.Boolean },
   ClearedFilters: {},
-  ShowedDeleted: { runId: Schema.String },
-  ClickedUndo: { runId: Schema.String },
+  ShowedDeleted: { run: DeletedRun },
+  ClickedUndo: { run: DeletedRun },
   AnsweredUndo: { notice: TrashNotice },
   ReadClock: { now: Schema.Finite },
 });
@@ -736,7 +736,7 @@ export const RunsPage = Html.component({
     userId: Schema.String,
     shown: Schema.Boolean,
     /** The run that the runner just deleted, or `null`. */
-    deleted: Schema.NullOr(Schema.String),
+    deleted: Schema.NullOr(DeletedRun),
   }),
   model: Schema.Struct({
     query: Schema.String,
@@ -769,26 +769,26 @@ export const RunsPage = Html.component({
       ClearedFilters: ($) => $.evolve(NO_FILTER),
       ReadClock: ($, { now }) => $.evolve({ now }),
       // Without `deleted` in the URL, a reload or Back does not show the message again.
-      ShowedDeleted: ($, { runId }) =>
-        $.evolve({ notice: () => TrashNotice.Deleted({ runId }) }).run(
+      ShowedDeleted: ($, { run }) =>
+        $.evolve({ notice: () => TrashNotice.Deleted({ run }) }).run(
           AppNavigation.Runs.replace().pipe(Command.asNoop),
         ),
-      ClickedUndo: ($, { runId }) =>
+      ClickedUndo: ($, { run }) =>
         $.model.notice._tag === "Restoring"
           ? $.evolve({})
-          : $.evolve({ notice: () => TrashNotice.Restoring({ runId }) }).run(
-              restoreRun($.props.userId, runId, (notice) => RunsMessage.AnsweredUndo({ notice })),
+          : $.evolve({ notice: () => TrashNotice.Restoring({ run }) }).run(
+              restoreRun($.props.userId, run, (notice) => RunsMessage.AnsweredUndo({ notice })),
             ),
       AnsweredUndo: ($, { notice }) =>
-        $.evolve({ notice: () => notice }).run(focusWhenLost(RESTORED_RUN_REF)),
+        $.evolve({ notice: () => notice }).run(focusAfterRestore(notice)),
     },
     subscriptions: ({ props: { shown, deleted } }) => [
       shown && clockSubscription((now) => RunsMessage.ReadClock({ now })),
       shown &&
         deleted !== null &&
         Subscription.make(
-          `showed-deleted-${deleted}`,
-          Stream.sync(() => RunsMessage.ShowedDeleted({ runId: deleted })),
+          `showed-deleted-${deleted.runId}-${deleted.changeSeq}`,
+          Stream.sync(() => RunsMessage.ShowedDeleted({ run: deleted })),
         ),
     ],
     head: () => [Head.title("Runs")],
@@ -813,8 +813,8 @@ export const RunsPage = Html.component({
         ),
         undoNotice(
           h,
-          h.props.deleted === null ? model.notice : TrashNotice.Deleted({ runId: h.props.deleted }),
-          (runId) => RunsMessage.ClickedUndo({ runId }),
+          h.props.deleted === null ? model.notice : TrashNotice.Deleted({ run: h.props.deleted }),
+          (run) => RunsMessage.ClickedUndo({ run }),
         ),
         oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.shoes, h.queries.settings]),
         unreadableNotice(h, "run", document?.unreadableIds),

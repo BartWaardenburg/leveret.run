@@ -28,7 +28,7 @@ import { makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
 import { importRequests } from "./support/activities.ts";
 import { openPlanApiWith } from "./support/plan.ts";
 import { recordingUpload, runInput } from "./support/runs.ts";
-import { endTrashTime, filesOutsideTrash } from "./support/trash.ts";
+import { activeFiles, endTrashTime } from "./support/trash.ts";
 
 const FULL = "full-token";
 const WATCH = "watch-token";
@@ -115,7 +115,7 @@ const expectOnlyOwnedFiles = ({ call, objects, sql }: Api, runs: number) =>
       (row) => Effect.orDie(Schema.decodeUnknownEffect(OwnerRow)(row)),
     );
     expect(rows).toHaveLength(runs);
-    expect(Arr.sort(yield* filesOutsideTrash(sql, objects), Str.Order)).toEqual(
+    expect(Arr.sort(yield* activeFiles(sql, objects), Str.Order)).toEqual(
       Arr.sort(
         Arr.flatMap(rows, (row) => [row.original_object_key, row.sample_object_key]),
         Str.Order,
@@ -234,7 +234,8 @@ describe("the files of an upload", () => {
         yield* endTrashTime(api.sql);
         api.at("remove", r2Down);
         expect((yield* api.call(FULL, "POST", "/trash/runs/purge")).status).toBe(200);
-        expect(api.objects.size).toBe(2);
+        // The object store kept only the file whose removal failed.
+        expect(api.objects.size).toBe(1);
         yield* api.importFit(STARTED_AT + 5 * HOUR_MS);
         yield* expectOnlyOwnedFiles(api, 1);
       }).pipe(Effect.scoped),

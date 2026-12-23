@@ -22,6 +22,7 @@ import {
   recordRun,
   textOf,
 } from "../src/userStore/store.ts";
+import { updateSettings } from "../src/userStore/entities.ts";
 import { armAlarm, runAlarm, type StoreAlarm, withAlarm } from "../src/userStore/storeAlarm.ts";
 import type { UserStoreSql } from "../src/userStore/schema.ts";
 import { listTrashedRuns, purgeExpiredRuns } from "../src/userStore/trash.ts";
@@ -35,6 +36,7 @@ import {
   workoutRequest,
 } from "./support/plan.ts";
 import { recordingUpload, runInput } from "./support/runs.ts";
+import { activeFiles } from "./support/trash.ts";
 import { openMemoryStore } from "./support/userStore.ts";
 
 const FULL = "full-token";
@@ -55,7 +57,11 @@ const strongEffort = (distanceM: number, elapsedSeconds: number) => ({
 /** The API on a clock that the test moves, with 3 runs. `strong` has the best times and powers. */
 const openTrash = Effect.gen(function* () {
   const objects = new Map<string, Uint8Array>();
-  const state = { nowMs: NOW, objectDeletesFail: false };
+  const state: { nowMs: number; objectDeletesFail: boolean; stuckKey: string | null } = {
+    nowMs: NOW,
+    objectDeletesFail: false,
+    stuckKey: null,
+  };
   const api = yield* openPlanApiWith({
     objects,
     middleware: (effect) =>
@@ -63,15 +69,16 @@ const openTrash = Effect.gen(function* () {
     adapt: (backend) => ({
       ...backend,
       deleteRunObject: (key) =>
-        state.objectDeletesFail
+        state.objectDeletesFail || key === state.stuckKey
           ? Effect.fail(new InternalError({ message: "R2 is down." }))
           : backend.deleteRunObject(key),
     }),
   });
   const { call, sql } = api;
   const inputs = [
-    runInput("first", "2026-12-15T07:00:00Z"),
+    runInput("first", "2026-12-15T07:00:00Z", { powerSource: "pod" }),
     runInput("strong", "2026-12-22T07:00:00Z", {
+      powerSource: "pod",
       bestPowers: Arr.map([120, 300, 600, 900], (durationSec) => ({
         durationSec,
         watts: 300 + 15_000 / durationSec,
@@ -79,7 +86,7 @@ const openTrash = Effect.gen(function* () {
       powerW: Arr.makeBy(1800, () => 300),
       bestEfforts: [strongEffort(1000, 240), strongEffort(5000, 1400)],
     }),
-    runInput("last", "2026-12-23T07:00:00Z"),
+    runInput("last", "2026-12-23T07:00:00Z", { powerSource: "pod" }),
   ];
   for (const input of inputs) {
     yield* Effect.orDie(recordRun(sql, input));
@@ -114,9 +121,21 @@ const openTrash = Effect.gen(function* () {
     Arr.map(runs, ({ id }) => id),
   );
   const remove = (runId: string) => call(FULL, "DELETE", `/runs/${runId}`);
-  const restore = (runId: string) => call(FULL, "POST", `/trash/runs/${runId}/restore`);
+  /** Restores the last delete of a run, or the delete with the number `base`. */
+  const restore = (runId: string, base?: number) =>
+    Effect.gen(function* () {
+      const [row] = yield* Effect.orDie(
+        sql.exec("SELECT change_seq FROM deleted_runs WHERE id = ?", [runId]),
+      );
+      const number = base ?? Number(row?.["change_seq"] ?? 0);
+      return yield* call(FULL, "POST", `/trash/runs/${runId}/restore?baseChangeSeq=${number}`);
+    });
+  const revisionOf = Effect.map(
+    Effect.orDie(sql.exec("SELECT revision FROM scheduled_runs WHERE id = 's'")),
+    ([row]) => Number(row?.["revision"]),
+  );
   const purge = call(FULL, "POST", "/trash/runs/purge");
-  return { ...api, objects, purge, read, remove, restore, runIds, state, trash };
+  return { ...api, objects, purge, read, remove, restore, revisionOf, runIds, state, trash };
 });
 
 /** The rows that a run is part of, without the change numbers. */
@@ -131,7 +150,7 @@ const derivedValues = (sql: UserStoreSql) =>
       ),
       powers: sql.exec("SELECT * FROM run_best_powers ORDER BY run_id, duration_sec"),
       efforts: sql.exec("SELECT * FROM best_efforts ORDER BY run_id, distance_m"),
-      attempts: sql.exec("SELECT id, run_id, elapsed_seconds FROM stretch_attempts ORDER BY id"),
+      attempts: sql.exec("SELECT run_id, elapsed_seconds FROM stretch_attempts ORDER BY run_id"),
       planned: sql.exec("SELECT id, status, run_id FROM scheduled_runs"),
       runs: sql.exec("SELECT id, load, cp_watts, scheduled_run_id, note FROM runs ORDER BY id"),
     }),
@@ -146,7 +165,13 @@ describe("a deleted run", () => {
       const { call, objects, remove, runIds, sql, trash } = yield* openTrash;
       const cpBefore = yield* latestCp(sql);
       const purgeAfter = NOW + 30 * DAY_MS;
-      expect((yield* remove("strong")).body).toMatchObject({ deletedRunId: "strong", purgeAfter });
+      // The decoder of an older phone refuses a key that it does not know.
+      const { changeSeq } = yield* readSnapshot(sql);
+      expect((yield* remove("strong")).body).toEqual({
+        version: 1,
+        deletedRunId: "strong",
+        changeSeq: changeSeq + 1,
+      });
       expect(yield* runIds).toEqual(["last", "first"]);
       expect((yield* call(FULL, "GET", "/runs/strong")).status).toBe(404);
       expect((yield* call(FULL, "GET", "/runs/strong/comparison")).status).toBe(404);
@@ -170,6 +195,7 @@ describe("a deleted run", () => {
           durationSec: 1800,
           deletedAt: NOW,
           purgeAfter,
+          changeSeq: changeSeq + 1,
           daysLeft: 30,
         },
       ]);
@@ -181,7 +207,7 @@ describe("a deleted run", () => {
       const { call, remove, restore, trash } = yield* openTrash;
       yield* remove("strong");
       expect((yield* call("other-token", "GET", "/trash/runs")).body).toMatchObject({ runs: [] });
-      const path = "/trash/runs/strong/restore";
+      const path = "/trash/runs/strong/restore?baseChangeSeq=1";
       expect((yield* call("other-token", "POST", path)).status).toBe(404);
       for (const [method, url] of [
         ["GET", "/trash/runs"],
@@ -193,6 +219,50 @@ describe("a deleted run", () => {
       }
       expect((yield* trash).runs).toHaveLength(1);
       expect((yield* restore("unknown")).status).toBe(404);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a late request", () => {
+  it.effect("does not delete a run again after its restore", () =>
+    Effect.gen(function* () {
+      const { call, read, remove, restore, runIds, sql } = yield* openTrash;
+      const { runs } = yield* read(RunListDocument, "/runs");
+      const [seen] = Arr.filter(runs, ({ id }) => id === "strong");
+      const path = `/runs/strong?baseChangeSeq=${seen?.changeSeq}`;
+      const first = yield* call(FULL, "DELETE", path);
+      expect(first.status).toBe(200);
+      expect(yield* call(FULL, "DELETE", path)).toEqual(first);
+      yield* restore("strong");
+      const before = yield* readSnapshot(sql);
+      expect((yield* call(FULL, "DELETE", path)).status).toBe(409);
+      expect(yield* readSnapshot(sql)).toEqual(before);
+      expect(yield* runIds).toContain("strong");
+      expect((yield* remove("strong")).status).toBe(200);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("does not restore a run again after a later delete", () =>
+    Effect.gen(function* () {
+      const { remove, restore, runIds, trash } = yield* openTrash;
+      yield* remove("strong");
+      const [first] = (yield* trash).runs;
+      expect((yield* restore("strong", first?.changeSeq)).status).toBe(200);
+      yield* remove("strong");
+      expect((yield* restore("strong", first?.changeSeq)).status).toBe(409);
+      expect(yield* runIds).not.toContain("strong");
+      const [second] = (yield* trash).runs;
+      expect((yield* restore("strong", second?.changeSeq)).status).toBe(200);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lists a run that was deleted after the clock of the list", () =>
+    Effect.gen(function* () {
+      const { remove, state, trash } = yield* openTrash;
+      state.nowMs = NOW + 1;
+      yield* remove("strong");
+      state.nowMs = NOW;
+      expect((yield* trash).runs).toMatchObject([{ id: "strong", daysLeft: 30 }]);
     }).pipe(Effect.scoped),
   );
 });
@@ -274,6 +344,90 @@ describe("a restore", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("conflicts with a new import of the same activity from another file", () =>
+    Effect.gen(function* () {
+      const { remove, restore, runIds, sql } = yield* openTrash;
+      yield* remove("strong");
+      yield* Effect.orDie(recordRun(sql, runInput("twin", "2026-12-22T07:00:30Z")));
+      const ids = yield* runIds;
+      expect((yield* restore("strong")).status).toBe(409);
+      expect(yield* runIds).toEqual(ids);
+      yield* remove("twin");
+      expect((yield* restore("strong")).status).toBe(200);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("brings a run back beside a recording that was there before the delete", () =>
+    Effect.gen(function* () {
+      const { call, remove, restore, runIds } = yield* openTrash;
+      const startedAt = Date.parse("2026-12-22T07:00:30Z");
+      const upload = yield* recordingUpload("watch-1", "sr.none.1", startedAt);
+      expect((yield* call(WATCH, "PUT", "/runs/watch-1/recording", upload)).status).toBe(200);
+      yield* remove("strong");
+      expect((yield* restore("strong")).status).toBe(200);
+      expect(yield* runIds).toEqual(["last", "watch-1", "strong", "first"]);
+      yield* remove("strong");
+      yield* remove("watch-1");
+      expect((yield* restore("strong")).status).toBe(200);
+      expect((yield* restore("watch-1")).status).toBe(200);
+      expect(yield* runIds).toEqual(["last", "watch-1", "strong", "first"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("leaves a scheduled run open that the runner moved after the delete", () =>
+    Effect.gen(function* () {
+      const { call, remove, restore, revisionOf, sql } = yield* openTrash;
+      yield* remove("strong");
+      const moved = runRequest("2026-12-27", yield* revisionOf);
+      expect((yield* call(FULL, "PUT", "/scheduled-runs/s", moved)).status).toBe(200);
+      const revision = yield* revisionOf;
+      const reply = yield* restore("strong");
+      expect(reply.status).toBe(200);
+      expect(reply.body).not.toHaveProperty("run.scheduledRunId");
+      expect((yield* derivedValues(sql)).planned).toEqual([
+        { id: "s", status: "planned", run_id: null },
+      ]);
+      expect(yield* revisionOf).toBe(revision);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives a run without a time zone the zone that the runner chose after the delete", () =>
+    Effect.gen(function* () {
+      /** The dates and values after the first time zone, with a delete around it or without one. */
+      const values = (deletes: boolean) =>
+        Effect.gen(function* () {
+          const { remove, restore, sql } = yield* openTrash;
+          yield* sql.exec("UPDATE runs SET started_at = ? WHERE id = 'strong'", [
+            Date.parse("2026-12-21T23:30:00Z"),
+          ]);
+          yield* sql.exec("UPDATE runs SET time_zone = NULL, local_date = NULL");
+          if (deletes) {
+            yield* remove("strong");
+          }
+          const { changeSeq } = yield* readSnapshot(sql);
+          yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" }, { changeSeq, loads: [] });
+          if (deletes) {
+            expect((yield* restore("strong")).status).toBe(200);
+          }
+          return {
+            ...(yield* derivedValues(sql)),
+            days: yield* sql.exec("SELECT id, time_zone, local_date FROM runs ORDER BY id"),
+            cpDays: yield* sql.exec("SELECT run_id, date FROM cp_history ORDER BY run_id"),
+            attemptDays: yield* sql.exec(
+              "SELECT run_id, date FROM stretch_attempts ORDER BY run_id",
+            ),
+          };
+        });
+      const restored = yield* values(true);
+      expect(restored).toEqual(yield* values(false));
+      expect(restored.days).toContainEqual({
+        id: "strong",
+        time_zone: "Europe/Amsterdam",
+        local_date: "2026-12-22",
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("keeps a number that JSON does not have", () =>
     Effect.gen(function* () {
       const { sql } = yield* openTrash;
@@ -315,13 +469,49 @@ describe("the effect of a delete", () => {
         recordDistancesM: [1000, 5000],
         stretchAttempts: 1,
         weekLoad: { before: loadBefore, after: loadAfter },
-        cpWatts: { before: cpBefore, after: yield* latestCp(sql) },
+        criticalPower: {
+          before: { watts: cpBefore, powerSource: "pod" },
+          after: { watts: yield* latestCp(sql), powerSource: "pod" },
+        },
         scheduledRunId: "s",
       });
       expect((yield* call(FULL, "GET", "/runs/strong/delete-effect")).status).toBe(404);
       const small = yield* read(RunDeleteEffect, "/runs/first/delete-effect");
       expect(small.recordDistancesM).toEqual([]);
       expect(small.scheduledRunId).toBeUndefined();
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("the effect of a delete of the last run with a critical power", () => {
+  it.effect("has no critical power after the delete", () =>
+    Effect.gen(function* () {
+      const { read, remove, sql } = yield* openTrash;
+      yield* remove("first");
+      yield* remove("last");
+      const { criticalPower } = yield* read(RunDeleteEffect, "/runs/strong/delete-effect");
+      expect(criticalPower).toEqual({
+        before: { watts: yield* latestCp(sql), powerSource: "pod" },
+      });
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("the files of the runs", () => {
+  it.effect("are the files of the active runs and of the trash, and no other file", () =>
+    Effect.gen(function* () {
+      const { objects, remove, sql } = yield* openTrash;
+      const before = yield* activeFiles(sql, objects);
+      expect(before).toHaveLength(6);
+      yield* remove("strong");
+      const active = yield* activeFiles(sql, objects);
+      expect(active).toHaveLength(4);
+      const [trashed] = Arr.difference(before, active);
+      objects.delete(trashed ?? "");
+      expect((yield* Effect.exit(activeFiles(sql, objects)))._tag).toBe("Failure");
+      objects.set(trashed ?? "", Uint8Array.of(1));
+      objects.set("stray", Uint8Array.of(1));
+      expect((yield* Effect.exit(activeFiles(sql, objects)))._tag).toBe("Failure");
     }).pipe(Effect.scoped),
   );
 });
@@ -378,6 +568,39 @@ describe("the end of the time in the trash", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("removes the other files when the object store keeps one", () =>
+    Effect.gen(function* () {
+      const { objects, purge, remove, sql, state } = yield* openTrash;
+      const [keys] = yield* sql.exec(
+        "SELECT original_object_key AS original, sample_object_key AS samples FROM runs WHERE id = 'strong'",
+      );
+      const [original, samples] = [textOf(keys?.["original"]), textOf(keys?.["samples"])];
+      yield* remove("strong");
+      const end = NOW + 30 * DAY_MS;
+      const waiting = sql.exec("SELECT key, delete_after FROM run_files WHERE state = 'dropped'");
+      state.stuckKey = original;
+      const removeObject = (key: string) =>
+        key === state.stuckKey
+          ? Effect.fail("R2 keeps this file.")
+          : Effect.sync(() => objects.delete(key));
+      yield* purgeExpiredRuns(sql, removeObject, end);
+      expect([objects.has(original), objects.has(samples)]).toEqual([true, false]);
+      expect(yield* waiting).toEqual([{ key: original, delete_after: end + HOUR_MS }]);
+      state.stuckKey = null;
+      yield* purgeExpiredRuns(sql, removeObject, end + HOUR_MS);
+      expect(objects.has(original)).toBe(false);
+      expect(yield* waiting).toEqual([]);
+
+      const last = "SELECT original_object_key AS original FROM runs WHERE id = 'last'";
+      state.stuckKey = textOf((yield* sql.exec(last))[0]?.["original"]);
+      yield* remove("last");
+      state.nowMs = end + HOUR_MS;
+      expect((yield* purge).body).toEqual({ version: 1, purgedRunIds: ["last"] });
+      expect(objects.size).toBe(3);
+      expect(yield* waiting).toMatchObject([{ key: state.stuckKey }]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("comes with the alarm of the store", () =>
     Effect.gen(function* () {
       const { objects, sql } = yield* openTrash;
@@ -430,7 +653,6 @@ describe("the store of the trash", () => {
       expect(yield* deleteRun(sql, "old")).toEqual({
         deletedId: "old",
         changeSeq: 1,
-        purgeAfterMs: null,
       });
     }).pipe(Effect.scoped),
   );

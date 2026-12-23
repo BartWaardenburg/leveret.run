@@ -7,8 +7,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
-import { signedWhole, standardDistance, wholeChange } from "../../format.ts";
+import { numberText, signedWhole, standardDistance, wholeChange } from "../../format.ts";
 import { GetDeleteEffect, GetSettings, keptResult, userQueryArgs } from "../../leveret.ts";
+import { POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { distanceNumber, unitOf } from "../../units.ts";
 import { loading } from "../../view.ts";
 
@@ -16,6 +17,7 @@ import { loading } from "../../view.ts";
 interface Change {
   readonly key: string;
   readonly name: string;
+  readonly note?: string;
   readonly change: string;
 }
 
@@ -23,17 +25,55 @@ interface Change {
 const changeRow = (key: string, name: string, change: string): ReadonlyArray<Change> =>
   change === "0" ? [] : [{ key, name, change }];
 
+/**
+ * The change of the critical power in use, with its power source. Values of
+ * two power sources have no difference, so the row then shows the new value.
+ */
+const criticalPowerRow = ({
+  before,
+  after,
+}: RunDeleteEffect["criticalPower"]): ReadonlyArray<Change> => {
+  const row = { key: "cp", name: "CP (W)" };
+  if (after === undefined) {
+    return before === undefined
+      ? []
+      : [{ ...row, note: POWER_SOURCE_NAMES[before.powerSource], change: "Unavailable" }];
+  }
+  const source = POWER_SOURCE_NAMES[after.powerSource];
+  if (before === undefined) {
+    return [{ ...row, note: source, change: numberText(after.watts) }];
+  }
+  return before.powerSource === after.powerSource
+    ? Arr.map(changeRow("cp", row.name, wholeChange(before.watts, after.watts)), (change) => ({
+        ...change,
+        note: source,
+      }))
+    : [
+        {
+          ...row,
+          note: POWER_SOURCE_NAMES[before.powerSource],
+          change: `${numberText(after.watts)} ${source}`,
+        },
+      ];
+};
+
 /** The values that a delete changes. A value that stays the same has no row. */
 const changesOf = (
   effect: RunDeleteEffect,
   shoeDistanceM: number | null,
   unit: DistanceUnit,
 ): ReadonlyArray<Change> => {
-  const { recordDistancesM: records, weekLoad, cpWatts, stretchAttempts, scheduledRunId } = effect;
+  const {
+    recordDistancesM: records,
+    weekLoad,
+    criticalPower,
+    stretchAttempts,
+    scheduledRunId,
+  } = effect;
   const names = Arr.map(records, (distanceM) => standardDistance(distanceM).name);
   return [
     ...changeRow("records", `PR (${Arr.join(names, ", ")})`, signedWhole(-records.length)),
-    ...changeRow("cp", "CP (W)", wholeChange(cpWatts.before ?? 0, cpWatts.after ?? 0)),
+    ...criticalPowerRow(criticalPower),
     ...changeRow("load", "Week load", wholeChange(weekLoad?.before ?? 0, weekLoad?.after ?? 0)),
     ...(shoeDistanceM === null
       ? []
@@ -83,9 +123,10 @@ export const DeleteEffect = Html.component({
                   label: "Changes",
                   columns: ["Measure", "Change"],
                   strong: [0],
-                  rows: Arr.map(changes, ({ key, name, change }) => ({
+                  rows: Arr.map(changes, ({ key, name, note, change }) => ({
                     key,
                     name,
+                    note,
                     cells: [change],
                   })),
                 });

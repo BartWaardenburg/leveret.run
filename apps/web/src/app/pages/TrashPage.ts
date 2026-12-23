@@ -9,7 +9,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { runClock, timeZoneOf } from "../days.ts";
-import { focusWhenLost } from "../focus.ts";
 import { clockText, runTitle, shortDayText } from "../format.ts";
 import {
   GetSettings,
@@ -20,8 +19,10 @@ import {
   userQueryArgs,
 } from "../leveret.ts";
 import {
+  DeletedRun,
   keptNotice,
-  RESTORED_RUN_REF,
+  focusAfterRestore,
+  restoreButtonRef,
   restoredNotice,
   restoreRun,
   restoreRunLayer,
@@ -40,7 +41,7 @@ import {
 } from "../view.ts";
 
 const TrashMessage = UiSchema.TaggedEnum({
-  ClickedRestore: { runId: Schema.String },
+  ClickedRestore: { run: DeletedRun },
   AnsweredRestore: { notice: TrashNotice },
 });
 
@@ -52,6 +53,18 @@ interface RowUnits {
   readonly timeZone: string;
 }
 
+/** The run of a notice, or `null` without one. */
+const noticeRunId = (notice: TrashNotice): string | null => {
+  switch (notice._tag) {
+    case "None":
+      return null;
+    case "Restored":
+      return notice.runId;
+    default:
+      return notice.run.runId;
+  }
+};
+
 /** One deleted run with its Restore button. */
 const trashRow = (
   h: Html.H<TrashMessage>,
@@ -60,8 +73,9 @@ const trashRow = (
   { unit, timeZone }: RowUnits,
 ) => {
   const title = runTitle(run);
+  const deleted = { runId: run.id, changeSeq: run.changeSeq };
   const day = shortDayText(runClock(run));
-  const mine = notice._tag !== "None" && notice.runId === run.id ? notice._tag : "None";
+  const mine = noticeRunId(notice) === run.id ? notice._tag : "None";
   return h.tr.key(run.id).children(
     // A narrow screen has no room for a date column, so the day goes below the title.
     rowHead(h).children(title, h.small.attr("data-narrow", "true").children(day)),
@@ -74,11 +88,12 @@ const trashRow = (
     numberCell(h, String(run.daysLeft), true),
     h.td.class("rr-num").children(
       h.button
+        .ref(restoreButtonRef(deleted))
         .attrs({ type: "button", "aria-label": `Restore ${title}, ${day}` })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         // A restored run keeps its row until the list is fresh.
         .disabled(notice._tag === "Restoring" || mine === "Restored")
-        .on("click", TrashMessage.ClickedRestore({ runId: run.id }))
+        .on("click", TrashMessage.ClickedRestore({ run: deleted }))
         .children(icon(h, "restore", 14), mine === "Restoring" ? "Restoring" : "Restore"),
     ),
   );
@@ -139,16 +154,14 @@ export const TrashPage = Html.component({
   .make({
     init: () => ({ notice: TrashNotice.None() }),
     update: {
-      ClickedRestore: ($, { runId }) =>
+      ClickedRestore: ($, { run }) =>
         $.model.notice._tag === "Restoring"
           ? $.evolve({})
-          : $.evolve({ notice: () => TrashNotice.Restoring({ runId }) }).run(
-              restoreRun($.props.userId, runId, (notice) =>
-                TrashMessage.AnsweredRestore({ notice }),
-              ),
+          : $.evolve({ notice: () => TrashNotice.Restoring({ run }) }).run(
+              restoreRun($.props.userId, run, (notice) => TrashMessage.AnsweredRestore({ notice })),
             ),
       AnsweredRestore: ($, { notice }) =>
-        $.evolve({ notice: () => notice }).run(focusWhenLost(RESTORED_RUN_REF)),
+        $.evolve({ notice: () => notice }).run(focusAfterRestore(notice)),
     },
     head: () => [Head.title("Trash")],
     view: (h, { notice }) => {
@@ -165,7 +178,7 @@ export const TrashPage = Html.component({
               .key("failed")
               .attr("role", "alert")
               .class("rr-alert")
-              .children(failureText(notice.runId, notice.reason, document))
+              .children(failureText(notice.run.runId, notice.reason, document))
           : null,
         oldBanner(h, [h.queries.trash, h.queries.settings]),
         unreadableNotice(h, "run", document?.unreadableIds),

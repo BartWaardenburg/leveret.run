@@ -309,12 +309,6 @@ export interface DeleteEntityResult {
   readonly changeSeq: number;
 }
 
-/** A deleted run. */
-export interface DeletedRun extends DeleteEntityResult {
-  /** The end of its time in the trash, or `null` when it is gone for good. */
-  readonly purgeAfterMs: number | null;
-}
-
 /** The runs that a purge of the trash removed, and the files that no run uses any more. */
 export interface PurgedRuns {
   readonly runIds: ReadonlyArray<string>;
@@ -1023,9 +1017,12 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
     version: 19,
     statements: [
-      // A run in the trash has both values, and a run that is gone for good has neither.
+      // A run in the trash has each value, except a revision without a scheduled run. A run that is gone for good has none.
       `ALTER TABLE deleted_runs ADD COLUMN purge_after INTEGER`,
       `ALTER TABLE deleted_runs ADD COLUMN rows_json TEXT`,
+      // The scheduled run and the duplicates as the delete left them, so a restore sees a later change.
+      `ALTER TABLE deleted_runs ADD COLUMN scheduled_revision INTEGER`,
+      `ALTER TABLE deleted_runs ADD COLUMN duplicate_ids_json TEXT`,
       `CREATE INDEX idx_deleted_runs_purge_after ON deleted_runs (purge_after)
         WHERE purge_after IS NOT NULL`,
     ],

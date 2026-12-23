@@ -1432,6 +1432,14 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "name": "baseChangeSeq",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
           }
         ],
         "security": [
@@ -1449,6 +1457,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeleteRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
                 }
               }
             }
@@ -1479,6 +1497,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
                 }
               }
             }
@@ -1728,6 +1756,14 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "name": "baseChangeSeq",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
           }
         ],
         "security": [
@@ -1745,6 +1781,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RestoreRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
                 }
               }
             }
@@ -7046,6 +7092,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "deletedAt": {
             "format": "int64",
             "type": "integer",
@@ -7067,6 +7118,7 @@
           "timeZone",
           "distanceM",
           "durationSec",
+          "changeSeq",
           "deletedAt",
           "purgeAfter"
         ],
@@ -12316,6 +12368,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "deletedAt": {
             "format": "int64",
             "type": "integer",
@@ -12330,7 +12387,7 @@
           },
           "daysLeft": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 0,
             "maximum": 30
           }
         },
@@ -12342,6 +12399,7 @@
           "timeZone",
           "distanceM",
           "durationSec",
+          "changeSeq",
           "deletedAt",
           "purgeAfter",
           "daysLeft"
@@ -12382,7 +12440,7 @@
           "weekLoad": {
             "$ref": "#/components/schemas/WeekLoadChange"
           },
-          "cpWatts": {
+          "criticalPower": {
             "$ref": "#/components/schemas/CriticalPowerChange"
           },
           "scheduledRunId": {
@@ -12396,7 +12454,7 @@
           "trashDays",
           "recordDistancesM",
           "stretchAttempts",
-          "cpWatts"
+          "criticalPower"
         ],
         "additionalProperties": false
       },
@@ -12404,12 +12462,28 @@
         "type": "object",
         "properties": {
           "before": {
-            "type": "number"
+            "$ref": "#/components/schemas/CriticalPowerInUse"
           },
           "after": {
-            "type": "number"
+            "$ref": "#/components/schemas/CriticalPowerInUse"
           }
         },
+        "additionalProperties": false
+      },
+      "CriticalPowerInUse": {
+        "type": "object",
+        "properties": {
+          "watts": {
+            "type": "number"
+          },
+          "powerSource": {
+            "$ref": "#/components/schemas/RunPowerSource"
+          }
+        },
+        "required": [
+          "watts",
+          "powerSource"
+        ],
         "additionalProperties": false
       },
       "WeekLoadChange": {
@@ -12444,12 +12518,6 @@
             "minLength": 1
           },
           "changeSeq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "purgeAfter": {
-            "format": "int64",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991

@@ -21,10 +21,13 @@ import {
   readableRows,
   readCurvePoints,
   readMetaInteger,
+  readTimeZone,
   recomputeModels,
 } from "./store.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
+
+const StartRow = Schema.Struct({ started_at: StoredMoment });
 
 const FillRow = Schema.Struct({
   id: Schema.String,
@@ -182,7 +185,7 @@ export const freshFillRuns = <R>(
 
 const writeZone = <R>(
   sql: UserStoreSql<R>,
-  { date, runId }: FilledRun,
+  { date, runId }: Pick<FilledRun, "date" | "runId">,
   timeZone: string,
   changeSeq: number,
 ): Effect.Effect<void, UserStoreError, R> =>
@@ -200,6 +203,32 @@ const writeZone = <R>(
     ]);
     yield* sql.exec("UPDATE best_efforts SET date = ? WHERE run_id = ?", [date, runId]);
     yield* sql.exec("UPDATE stretch_attempts SET date = ? WHERE run_id = ?", [date, runId]);
+  });
+
+/**
+ * Gives a run that comes back from the trash the zone of the runner when it
+ * has none, as `fillRunZones` gave it to the other runs. The default zone can
+ * also mean that the runner has not chosen one, so it changes nothing. Its
+ * stored load base stays. The caller computes the models again.
+ */
+export const fillRestoredZone = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const timeZone = yield* readTimeZone(sql);
+    if (timeZone === DEFAULT_TIME_ZONE) {
+      return;
+    }
+    const rows = yield* readableRows(
+      yield* sql.exec("SELECT started_at FROM runs WHERE id = ? AND local_date IS NULL", [runId]),
+      (raw) => decodeRow(StartRow, "zoneFill.restored", raw),
+    );
+    for (const { started_at } of rows) {
+      const date = localDateOf(started_at, timeZone);
+      yield* writeZone(sql, { date, runId }, timeZone, changeSeq);
+    }
   });
 
 /**

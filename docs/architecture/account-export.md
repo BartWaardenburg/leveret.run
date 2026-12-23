@@ -78,7 +78,7 @@ An import or a delete between two downloads can move a run to another archive. E
 | `routes` | `routes` |
 | `stretches`, `stretch_attempts` | `stretches`, with the line and the source of a stretch that has them |
 | `fitness_daily`, `race_predictions`, `prediction_state` | No. The server computes them from the runs and the settings. |
-| `deleted_runs` | `trashedRuns`: the runs that a restore can bring back, with the time of the delete and of the permanent removal. A run that is gone for good is not in the export. |
+| `deleted_runs` | `trashedRuns`: the runs that a restore can bring back, with the time and the change number of the delete, and the time of the permanent removal. A run that is gone for good is not in the export. |
 | `deleted_scheduled_runs` | No. It holds only identifiers, which stop a late write. |
 | `run_files` | No. It holds the place, the size and the hash of each file, which `runs` names. |
 | `run_boxes`, `stretch_matches` | No. The first holds the area of each run, which the samples give. The second holds the runs that wait for the search for attempts. |
@@ -90,7 +90,8 @@ Some columns of an exported table stay out:
 |---|---|
 | `runs.original_object_key`, `runs.sample_object_key` | The place of a file in the object store. `files` names the file in the archive. |
 | `deleted_runs.original_object_key`, `deleted_runs.sample_object_key` | The place of a file in the object store. The archives hold no file of a run in the trash. Restore the run to export its files. |
-| `deleted_runs.original_sha256`, `deleted_runs.change_seq` | A hash that stops a late upload, and a counter of the server. |
+| `deleted_runs.original_sha256` | A hash that stops a late upload. |
+| `deleted_runs.scheduled_revision`, `deleted_runs.duplicate_ids_json` | The revision of the scheduled run and the runs of the same activity at the delete. A restore compares them with the store. |
 | `cp_history.id`, `cp_history.change_seq` | A key and a counter of the server. The date and the run name the row. |
 | `removed_scheduled_runs.day_run_ids` | The identifiers of the other scheduled runs of that day. A restore uses them. |
 | `stretches.start_lat`, `stretches.start_lon`, `stretches.end_lat`, `stretches.end_lon` | The two ends of the line. `line` holds them. |

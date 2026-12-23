@@ -26,7 +26,7 @@ import {
   type RunWeather,
   type StravaActivityUpload,
   type StravaImportResult,
-  type TrashedRun,
+  type RunTrashItem,
 } from "@leveret/contract/Runs";
 import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
 import type { PredictionEffect } from "@leveret/contract/Prediction";
@@ -97,7 +97,7 @@ import { describeError, orInternal } from "../errors/internalError.ts";
 import { noMapTiles } from "../maps/backend.ts";
 import { makeRouteService, type RouteService } from "../routing/service.ts";
 import type { McpTokenService } from "../mcp/tokens.ts";
-import { DAY_MS, refusedStart } from "../time/localDate.ts";
+import { refusedStart } from "../time/localDate.ts";
 import { preparedRunSet, preparedRunsV1 } from "../plan/prepared.ts";
 import {
   applyBatch,
@@ -130,7 +130,6 @@ import type { TileBackend } from "./tileRoutes.ts";
 import type { ComparisonSource } from "../userStore/comparison.ts";
 import { DeletedRunIdError } from "../userStore/schema.ts";
 import type {
-  DeletedRun,
   PurgedRuns,
   DeleteEntityResult,
   ExportSource,
@@ -244,25 +243,23 @@ export interface ApiBackend {
     runId: string,
     patch: StoredRunPatch,
   ) => Effect.Effect<StoredRun | null, PlanWriteError | InternalError>;
-  readonly deleteRun: (
+  readonly trashRun: (
     userId: string,
     runId: string,
-  ) => Effect.Effect<DeletedRun | null, InternalError>;
+    baseChangeSeq: number | null,
+  ) => Effect.Effect<DeleteEntityResult | null, PlanWriteError | InternalError>;
   /** What a delete of the run changes, or `null` for an unknown run. */
   readonly getDeleteEffect: (
     userId: string,
     runId: string,
     nowMs: number,
   ) => Effect.Effect<RunDeleteEffect | null, InternalError>;
-  readonly listTrashedRuns: (
-    userId: string,
-    nowMs: number,
-  ) => Effect.Effect<StoredList<TrashedRun>, InternalError>;
+  readonly getRunTrash: (userId: string) => Effect.Effect<StoredList<RunTrashItem>, InternalError>;
   /** Brings a deleted run back, or gives `null` when it is not in the trash. */
   readonly restoreDeletedRun: (
     userId: string,
     runId: string,
-    nowMs: number,
+    baseChangeSeq: number,
   ) => Effect.Effect<StoredRun | null, PlanWriteError | InternalError>;
   /** Removes the expired runs of the trash, and gives the files to remove. */
   readonly dropExpiredRuns: (
@@ -1281,10 +1278,12 @@ export const makeApiRoutes = (
           };
         }),
       )
-      .handle("remove", ({ params }) =>
+      .handle("remove", ({ params, query }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const deleted = yield* backend.deleteRun(session.userId, params.runId);
+          const deleted = yield* backend
+            .trashRun(session.userId, params.runId, query.baseChangeSeq ?? null)
+            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           if (deleted === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }
@@ -1292,7 +1291,6 @@ export const makeApiRoutes = (
             version: RUN_DOCUMENT_VERSION,
             deletedRunId: deleted.deletedId,
             changeSeq: deleted.changeSeq,
-            ...(deleted.purgeAfterMs === null ? {} : { purgeAfter: deleted.purgeAfterMs }),
           };
         }),
       )
@@ -1309,24 +1307,19 @@ export const makeApiRoutes = (
       .handle("trash", () =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const nowMs = yield* Clock.currentTimeMillis;
-          const { items, unreadableIds } = yield* backend.listTrashedRuns(session.userId, nowMs);
+          const { items, unreadableIds } = yield* backend.getRunTrash(session.userId);
           return {
             version: RUN_DOCUMENT_VERSION,
-            runs: Arr.map(items, (run) => ({
-              ...run,
-              daysLeft: Math.ceil((run.purgeAfter - nowMs) / DAY_MS),
-            })),
+            runs: items,
             ...idsKey("unreadableIds", unreadableIds),
           };
         }),
       )
-      .handle("restoreDeleted", ({ params }) =>
+      .handle("restoreDeleted", ({ params, query }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const nowMs = yield* Clock.currentTimeMillis;
           const restored = yield* backend
-            .restoreDeletedRun(session.userId, params.runId, nowMs)
+            .restoreDeletedRun(session.userId, params.runId, query.baseChangeSeq)
             .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           if (restored === null) {
             return yield* new NotFoundError({
@@ -2190,10 +2183,10 @@ const unauthenticatedBackend: ApiBackend = {
   getExportSource: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   updateRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
-  deleteRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  trashRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getDeleteEffect: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
-  listTrashedRuns: () =>
+  getRunTrash: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   restoreDeletedRun: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

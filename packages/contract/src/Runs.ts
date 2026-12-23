@@ -211,11 +211,6 @@ export const DeleteRunResponse = Schema.Struct({
   version: Version,
   deletedRunId: Schema.NonEmptyString,
   changeSeq: Schema.Int,
-  /**
-   * The moment of the permanent removal. A restore works until then. Absent
-   * when the run is already gone for good, and from an older server.
-   */
-  purgeAfter: Schema.optionalKey(EpochMillis),
 }).annotate({ identifier: "DeleteRunResponse" });
 
 export type DeleteRunResponse = typeof DeleteRunResponse.Type;
@@ -236,6 +231,8 @@ export const TrashedRun = Schema.Struct({
   timeZone: Schema.NonEmptyString,
   distanceM: Schema.Finite,
   durationSec: Schema.Int,
+  /** The change number of the delete. A restore names the delete that it takes back. */
+  changeSeq: Schema.Int,
   deletedAt: EpochMillis,
   /** The moment of the permanent removal. */
   purgeAfter: EpochMillis,
@@ -247,7 +244,7 @@ export type TrashedRun = typeof TrashedRun.Type;
 export const RunTrashItem = Schema.Struct({
   ...TrashedRun.fields,
   /** The days until the permanent removal, rounded up. */
-  daysLeft: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: RUN_TRASH_DAYS })),
+  daysLeft: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: RUN_TRASH_DAYS })),
 }).annotate({ identifier: "RunTrashItem" });
 
 export type RunTrashItem = typeof RunTrashItem.Type;
@@ -277,6 +274,12 @@ export const PurgeRunsResponse = Schema.Struct({
 
 export type PurgeRunsResponse = typeof PurgeRunsResponse.Type;
 
+/** A critical power in use, with the power source that it comes from. */
+const CriticalPowerInUse = Schema.Struct({
+  watts: Schema.Finite,
+  powerSource: RunPowerSource,
+}).annotate({ identifier: "CriticalPowerInUse" });
+
 /** What the delete of a run changes in the values of the runner. */
 export const RunDeleteEffect = Schema.Struct({
   version: Version,
@@ -293,10 +296,10 @@ export const RunDeleteEffect = Schema.Struct({
       identifier: "WeekLoadChange",
     }),
   ),
-  /** The critical power in use today. A value is absent when there is none. */
-  cpWatts: Schema.Struct({
-    before: Schema.optionalKey(Schema.Finite),
-    after: Schema.optionalKey(Schema.Finite),
+  /** The critical power in use today. A side is absent when no critical power is available. */
+  criticalPower: Schema.Struct({
+    before: Schema.optionalKey(CriticalPowerInUse),
+    after: Schema.optionalKey(CriticalPowerInUse),
   }).annotate({ identifier: "CriticalPowerChange" }),
   /** The scheduled run that is planned again. */
   scheduledRunId: Schema.optionalKey(EntityId),

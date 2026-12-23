@@ -324,8 +324,10 @@ export class RunsGroup extends HttpApiGroup.make("runs")
   .add(
     HttpApiEndpoint.delete("remove", "/runs/:runId", {
       params: { runId: Schema.NonEmptyString },
+      /** The number of the run that the runner saw. Another stored number conflicts. An older client sends none. */
+      query: { baseChangeSeq: Schema.optionalKey(ChangeSeqFromString) },
       success: DeleteRunResponse,
-      error: [ForbiddenError, NotFoundError, InternalError],
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .add(
@@ -343,11 +345,15 @@ export class RunsGroup extends HttpApiGroup.make("runs")
     }),
   )
   .add(
-    /** Brings a deleted run back. A repeat gives the same run. A run that was imported again conflicts. */
+    /**
+     * Brings a deleted run back. A repeat gives the same run. A run that was
+     * imported again conflicts, and so does the number of an earlier delete.
+     */
     HttpApiEndpoint.post("restoreDeleted", "/trash/runs/:runId/restore", {
       params: { runId: Schema.NonEmptyString },
+      query: { baseChangeSeq: ChangeSeqFromString },
       success: RestoreRunResponse,
-      error: [ForbiddenError, NotFoundError, ConflictError, InternalError],
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .add(

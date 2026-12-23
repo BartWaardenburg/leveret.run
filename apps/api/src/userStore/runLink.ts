@@ -19,21 +19,23 @@ const scheduledRunIdOf = (preparedRunId: string): string | null =>
 
 /**
  * Completes a scheduled run with a run. The first run keeps the link. A run
- * whose scheduled run is gone, or has another run, then names none.
+ * whose scheduled run is gone, or has another run, then names none. With a
+ * `revision`, a scheduled run that changed after it also stays as it is.
  */
 export const linkRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
   scheduledRunId: string,
   changeSeq: number,
+  revision: number | null = null,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
     yield* sql.exec(
       `UPDATE scheduled_runs
        SET status = 'done', run_id = ?, revision = revision + 1, updated_at = ?, change_seq = ?
-       WHERE id = ? AND run_id IS NULL`,
-      [runId, nowMs, changeSeq, scheduledRunId],
+       WHERE id = ? AND run_id IS NULL AND revision = COALESCE(?, revision)`,
+      [runId, nowMs, changeSeq, scheduledRunId, revision],
     );
     yield* sql.exec(
       `UPDATE runs SET scheduled_run_id = (

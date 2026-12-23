@@ -430,8 +430,18 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
   const props = { userId };
   return AppRoute.match(route, {
     Home: () => RunsPage(h, { key, props: { userId, shown, deleted: null } }),
-    Runs: ({ search }) =>
-      RunsPage(h, { key, props: { userId, shown, deleted: search.deleted ?? null } }),
+    Runs: ({ search: { deleted, change } }) =>
+      RunsPage(h, {
+        key,
+        props: {
+          userId,
+          shown,
+          deleted:
+            deleted === undefined || change === undefined
+              ? null
+              : { runId: deleted, changeSeq: change },
+        },
+      }),
     Trash: () => TrashPage(h, { key, props }),
     RunReview: ({ params }) =>
       RunReviewPage(h, { key, props: { userId, runId: params.runId, shown } }),
