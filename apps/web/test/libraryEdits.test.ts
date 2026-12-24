@@ -546,16 +546,70 @@ describe("the draft of a saved route", () => {
     expect(answer.routingSource).toBe("direct");
   });
 
-  it("does not turn on Out & back when the control points hold the way back", () => {
-    const line = directRoute([A, B, A]).points;
-    const { builder } = openedRoute({
-      ...drawn,
-      shape: "out_and_back",
-      controlPoints: [A, B, A],
-      polyline: encodePolyline(line),
-    });
-    expect(builder.draft.outAndBack).toBe(false);
-  });
+  /** A place 40 m beside the path at the start. The router starts there on the path. */
+  const besideA = { lat: A.lat, lon: A.lon + 0.0006 };
+  /** Places on a second path, 20 m beside the first one. The router can snap a leg of the way back to it. */
+  const nearA = { lat: A.lat, lon: A.lon + 0.0003 };
+  const nearB = { lat: B.lat, lon: B.lon + 0.0003 };
+
+  /** A turn 30 m from the start. */
+  const turnNearA = { lat: A.lat + 0.00027, lon: A.lon };
+
+  /** The points that the runner drew, the places on the paths that the line passes, and the option. */
+  const DRAWN = [
+    { name: "one way", points: [A, B, C], passed: [A, B, C], outAndBack: false },
+    { name: "a loop", points: [A, B, C, A], passed: [A, B, C, A], outAndBack: false },
+    { name: "a way back by hand", points: [A, B, A], passed: [A, B, A], outAndBack: false },
+    {
+      name: "a way back by hand over each point",
+      points: [A, B, C, B, A],
+      passed: [A, B, C, B, A],
+      outAndBack: false,
+    },
+    {
+      name: "a way back by hand to a place beside the start",
+      points: [A, B, besideA],
+      passed: [A, B, A],
+      outAndBack: false,
+    },
+    {
+      name: "a short way back by hand",
+      points: [A, turnNearA, A],
+      passed: [A, turnNearA, A],
+      outAndBack: false,
+    },
+    { name: "one way", points: [A, B, C], passed: [A, B, C, B, A], outAndBack: true },
+    { name: "a loop", points: [A, B, C, A], passed: [A, B, C, A, C, B, A], outAndBack: true },
+    { name: "a way back by hand", points: [A, B, A], passed: [A, B, A, B, A], outAndBack: true },
+    {
+      name: "a loop with the way back on a second path",
+      points: [A, B, C, A],
+      passed: [A, B, C, A, C, nearB, nearA],
+      outAndBack: true,
+    },
+    {
+      name: "a loop from a place beside the path",
+      points: [besideA, B, C, besideA],
+      passed: [A, B, C, A, C, B, A],
+      outAndBack: true,
+    },
+  ];
+
+  it.each(DRAWN)(
+    "opens with the Out & back option that the runner had: $name, $outAndBack",
+    ({ outAndBack, passed, points }) => {
+      for (const shape of ["out_and_back", "loop", "point_to_point"] as const) {
+        const { answer, builder } = openedRoute({
+          ...drawn,
+          shape,
+          controlPoints: points,
+          polyline: encodePolyline(directRoute(passed).points),
+        });
+        expect(builder.draft.outAndBack, shape).toBe(outAndBack);
+        expect(answer.legs).toHaveLength(passed.length - 1);
+      }
+    },
+  );
 });
 
 describe("the changes of a stretch", () => {

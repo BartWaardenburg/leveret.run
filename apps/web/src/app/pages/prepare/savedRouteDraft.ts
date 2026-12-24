@@ -18,6 +18,13 @@ import { type BuilderState, type Draft, initialBuilder, requestWaypoints } from 
 const STRAIGHT = { share: 1.001, marginM: 0.5 };
 
 /**
+ * The distance within which the router snaps an end of a leg to a path, in
+ * metres. It snaps each leg on its own, so two passes of one waypoint can be
+ * on two paths.
+ */
+const SNAP_RADIUS_M = 25;
+
+/**
  * The index of the line point of each waypoint. The first waypoint has the
  * first point and the last waypoint has the last point. The others are in
  * order along the line, with the smallest sum of squared distances. The order
@@ -78,22 +85,18 @@ const legsOf = (
 };
 
 /**
- * Tells if the runner drew the way back with the Out & back option. The line
- * then ends at the first control point. A route whose control points hold the
- * way back ends at the last one.
+ * Tells if a line passes each waypoint in order. A waypoint can lie beside the
+ * paths, so a pass can be `SNAP_RADIUS_M` farther from it than the nearest
+ * place of the line.
  */
-const drawnOutAndBack = (route: SavedRoute, line: ReadonlyArray<GeoPoint>): boolean => {
-  const end = line[line.length - 1];
-  const first = route.controlPoints[0];
-  const last = route.controlPoints[route.controlPoints.length - 1];
-  return (
-    route.shape === "out_and_back" &&
-    end !== undefined &&
-    first !== undefined &&
-    last !== undefined &&
-    haversineM(end, first) < haversineM(end, last)
-  );
-};
+const passesInOrder = (
+  waypoints: ReadonlyArray<GeoPoint>,
+  line: ReadonlyArray<GeoPoint>,
+): boolean =>
+  Arr.every(Arr.zip(waypoints, waypointIndexes(waypoints, line)), ([waypoint, index]) => {
+    const distancesM = Arr.map(line, (point) => haversineM(waypoint, point));
+    return (distancesM[index] ?? Infinity) <= Math.min(...distancesM) + SNAP_RADIUS_M;
+  });
 
 /** The descent of a profile that ends `last - first` metres higher than it starts. */
 const lossOf = (route: SavedRoute): number => {
@@ -107,15 +110,21 @@ export const openedRoute = (
   route: SavedRoute,
 ): { readonly builder: BuilderState; readonly answer: SnapRouteResponse } => {
   const line = decodePolyline(route.polyline);
-  const drawn: Draft = {
+  const outAndBack: Draft = {
     waypoints: Arr.map(route.controlPoints, ({ lat, lon }, index) => ({
       id: `w${index + 1}`,
       lat,
       lon,
     })),
-    outAndBack: drawnOutAndBack(route, line),
+    outAndBack: true,
     snapToPaths: true,
     preference: route.preference ?? "pedestrian",
+  };
+  // The shape of the route does not tell the option. A way back on other paths gives a loop, and
+  // a runner can draw the way back by hand.
+  const drawn: Draft = {
+    ...outAndBack,
+    outAndBack: passesInOrder(requestWaypoints(outAndBack), line),
   };
   const waypoints = requestWaypoints(drawn);
   const legs = legsOf(waypoints, line);
