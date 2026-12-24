@@ -18,6 +18,12 @@ import { type BuilderState, type Draft, initialBuilder, requestWaypoints } from 
 const STRAIGHT = { share: 1.001, marginM: 0.5 };
 
 /**
+ * How much farther a pass can be from its waypoint than the nearest place of
+ * the line, as a share of the distance between the waypoints.
+ */
+const PASS_SHARE = 0.25;
+
+/**
  * The index of the line point of each waypoint. The first waypoint has the
  * first point and the last waypoint has the last point. The others are in
  * order along the line, with the smallest sum of squared distances. The order
@@ -78,21 +84,31 @@ const legsOf = (
 };
 
 /**
- * Tells if the runner drew the way back with the Out & back option. The line
- * then ends at the first control point. A route whose control points hold the
- * way back ends at the last one.
+ * Tells if a line passes the waypoints of an out-and-back draft in order. The
+ * router snaps each leg on its own, so the two passes of a waypoint can be on
+ * two paths, and a straight leg ends at the waypoint itself.
  */
-const drawnOutAndBack = (route: SavedRoute, line: ReadonlyArray<GeoPoint>): boolean => {
-  const end = line[line.length - 1];
-  const first = route.controlPoints[0];
-  const last = route.controlPoints[route.controlPoints.length - 1];
-  return (
-    route.shape === "out_and_back" &&
-    end !== undefined &&
-    first !== undefined &&
-    last !== undefined &&
-    haversineM(end, first) < haversineM(end, last)
-  );
+const goesOutAndBack = (draft: Draft, line: ReadonlyArray<GeoPoint>): boolean => {
+  const passes = requestWaypoints(draft);
+  const turn = passes[draft.waypoints.length - 1];
+  if (turn === undefined) {
+    return false;
+  }
+  const apartM = Math.max(...Arr.map(passes, (waypoint) => haversineM(waypoint, turn)));
+  const isPassedAt = Arr.map(passes, (waypoint) => {
+    const nearestM = Arr.reduce(line, Infinity, (least, point) =>
+      Math.min(least, haversineM(waypoint, point)),
+    );
+    return (point: GeoPoint): boolean =>
+      haversineM(waypoint, point) <= nearestM + apartM * PASS_SHARE;
+  });
+  let passed = 0;
+  for (const point of line) {
+    while (isPassedAt[passed]?.(point) === true) {
+      passed += 1;
+    }
+  }
+  return passed === passes.length;
 };
 
 /** The descent of a profile that ends `last - first` metres higher than it starts. */
@@ -107,15 +123,21 @@ export const openedRoute = (
   route: SavedRoute,
 ): { readonly builder: BuilderState; readonly answer: SnapRouteResponse } => {
   const line = decodePolyline(route.polyline);
-  const drawn: Draft = {
+  const outAndBack: Draft = {
     waypoints: Arr.map(route.controlPoints, ({ lat, lon }, index) => ({
       id: `w${index + 1}`,
       lat,
       lon,
     })),
-    outAndBack: drawnOutAndBack(route, line),
+    outAndBack: true,
     snapToPaths: true,
     preference: route.preference ?? "pedestrian",
+  };
+  // The builder stores the shape `out_and_back` for each route with the option on. A way back that
+  // the runner drew by hand can have that shape too.
+  const drawn: Draft = {
+    ...outAndBack,
+    outAndBack: route.shape === "out_and_back" && goesOutAndBack(outAndBack, line),
   };
   const waypoints = requestWaypoints(drawn);
   const legs = legsOf(waypoints, line);

@@ -1,86 +1,36 @@
 /** The route builder while the answer for an earlier draft is on its way or still on the map. */
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect } from "@effect/vitest";
 import type { RouteCoordinate } from "@leveret/contract/Routing";
 import { SnapRouteRequest } from "@leveret/contract/Routing";
 import { decodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
-import { App } from "../src/app/App.ts";
 import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
 import { MapData } from "../src/app/map/mapData.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { type ApiFake, apiRoutes, sent, tilesAnswer } from "./apiFake.ts";
-import { type LibraryServer, libraryServer } from "./libraryFake.ts";
-import { A, B, C, drawnRoute, routedAnswer, type RouterFake, routerFake } from "./routeFake.ts";
+import { type ApiFake, sent } from "./apiFake.ts";
+import {
+  alert,
+  builderTest,
+  button,
+  clickMap,
+  EDIT,
+  NEW,
+  type Page,
+  passWait,
+  routeName,
+  status,
+} from "./builderPage.ts";
+import { A, B, C, drawnRoute, routedAnswer } from "./routeFake.ts";
 
-const button = (name: string) => HtmlLocator.role("button", { name });
-const alert = HtmlLocator.role("alert");
-const status = HtmlLocator.role("status");
-const routeName = HtmlLocator.label("Route name");
 const MAP = HtmlLocator.role("application", { name: "Route map" });
-
-/** Lets the 250 ms wait of the builder pass, and the answers arrive. */
-const passWait = Effect.andThen(TestClock.adjust("300 millis"), TestHost.settle);
-
-const open = Effect.gen(function* () {
-  const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-  yield* TestHost.settle;
-  return play;
-});
-
-type Play = Effect.Success<typeof open>;
-
-interface Page {
-  readonly play: Play;
-  readonly server: LibraryServer;
-  readonly router: RouterFake;
-  readonly api: ApiFake;
-}
-
-const EDIT = AppRoute.RouteEditor.href({ params: { routeId: drawnRoute.id } });
-const NEW = AppRoute.RouteBuilder.href();
-
-/** A test on the builder at `url`, with map tiles, one saved route, and a router. */
-const builderTest = <E>(
-  name: string,
-  url: string,
-  test: (page: Page) => Effect.Effect<void, E, TestHost.TestHost | Router.Router>,
-): void => {
-  const server = libraryServer();
-  server.routes = [drawnRoute];
-  const router = routerFake();
-  const api = apiRoutes({
-    ...server.answers,
-    "/map/manifest": tilesAnswer,
-    "GET /routes/router": { status: 200, body: { version: 1, configured: true, state: "ready" } },
-    "POST /routes/snap": router.answer,
-  });
-  const services = Layer.mergeAll(
-    Router.memory({ routes: AppRoute, url }),
-    AtomRegistry.layer,
-    api.layer,
-  ).pipe(Layer.provideMerge(TestHost.layer()));
-  layer(services, { buildPerTest: true })((it) => {
-    it.effect(name, () =>
-      Effect.gen(function* () {
-        yield* test({ play: yield* open, server, router, api });
-      }),
-    );
-  });
-};
-
-/** A click on the live map. */
-const clickMap = (play: Play, { lat, lon }: RouteCoordinate) =>
-  play.mounted(LeveretMapMount, { type: "clicked", lon, lat });
 
 /** A place on the straight way from one point to another. */
 const between = (from: RouteCoordinate, to: RouteCoordinate, share: number): RouteCoordinate => ({
