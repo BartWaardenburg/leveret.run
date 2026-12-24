@@ -7,21 +7,10 @@
  * 250 ms after the last change of a draft with two waypoints or more.
  * Save and Export read only the answer for the current draft.
  */
-import {
-  CreateRouteRequest,
-  type RouteDrawing,
-  type RouteListDocument,
-  SavedRoute,
-  UpdateRouteRequest,
-} from "@leveret/contract/Routes";
+import { CreateRouteRequest, type RouteListDocument, SavedRoute } from "@leveret/contract/Routes";
 import { SnapRouteRequest, SnapRouteResponse } from "@leveret/contract/Routing";
 import type { RunDetailDocument } from "@leveret/contract/Runs";
-import {
-  cumulativeDistancesM,
-  decodePolyline,
-  type GeoPoint,
-  routeShape,
-} from "@leveret/models/Route";
+import { cumulativeDistancesM, decodePolyline, type GeoPoint } from "@leveret/models/Route";
 import { distanceMarks } from "@leveret/ui/geometry/route";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
@@ -112,6 +101,16 @@ import { elevationStrip } from "./ElevationStrip.ts";
 import { builderRibbon } from "./PrepareRibbon.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
+import {
+  contentOf,
+  hasTerrain,
+  holdsContent,
+  RouteBase,
+  RouteContent,
+  routeName,
+  shapeOf,
+  versionToLoad,
+} from "./routeSave.ts";
 import { SHAPE_NAMES } from "./RoutesLibrary.ts";
 import { openedRoute } from "./savedRouteDraft.ts";
 
@@ -126,9 +125,6 @@ const PAN_PX = 100;
 /** The centre of a new map: the Vondelpark in Amsterdam. */
 const DEFAULT_CENTRE: GeoPoint = { lat: 52.358, lon: 4.868 };
 
-/** The name of a route that the runner did not name. */
-const DEFAULT_NAME = "New route";
-
 /** The toolbar Export GPX button, and the one of the router state. */
 const EXPORT_REFS = {
   toolbar: Html.ref("BuilderExportToolbar", "button"),
@@ -140,15 +136,6 @@ const MAP_HOST_REF = Html.ref("BuilderMapHost", "div");
 
 /** A save of the drawn route. */
 const RouteAttempt = attemptOf(CreateRouteRequest);
-
-/** The saved route that the builder changes, as it was when the builder opened it. */
-const RouteBase = Schema.Struct({
-  id: Schema.String,
-  changeSeq: Schema.Int,
-  name: Schema.String,
-  /** The stored line, which shows again when the draft comes back to the saved one. */
-  line: DrawnLine,
-});
 
 const BuilderModel = Schema.Struct({
   /** `null` for a new route. */
@@ -172,8 +159,10 @@ const BuilderModel = Schema.Struct({
   /** The waypoint whose Remove button took the focus last. */
   focusId: Schema.NullOr(Schema.String),
   save: SaveState,
-  /** The last save. The server can hold its route when the answer did not arrive. */
+  /** The last save of a new route. The server can hold it when the answer did not arrive. */
   attempt: Schema.NullOr(RouteAttempt),
+  /** The saves that the server can hold or still get, because they started from the version of `base`. */
+  sent: Schema.Array(RouteContent),
   /** The control that opened the export dialog, or `null` while it is closed. */
   exportFrom: Schema.NullOr(ExportOpener),
 });
@@ -183,14 +172,21 @@ type BuilderModel = typeof BuilderModel.Type;
 /** The answer that the map and the inspector show, or `null` without one. */
 const shownRoute = ({ line }: BuilderModel): SnapRouteResponse | null => line?.route ?? null;
 
-/** Tells if the runner drew or named a route that no save holds. */
-const isUnsaved = ({ base, builder: { draft }, name, save }: BuilderModel): boolean => {
+/**
+ * Tells if the server can hold another route than the page shows. After a save
+ * without an answer it can, also when the runner takes the change back. The
+ * router can also give another line for the saved draft.
+ */
+const isUnsaved = ({ base, builder: { draft }, line, name, save }: BuilderModel): boolean => {
   if (isSaving(save)) {
     return save._tag === "Sending";
   }
   return base === null
     ? draft.waypoints.length > 0 || Str.trim(name) !== ""
-    : !Equal.equals(draft, base.line.draft) || name !== base.name;
+    : save._tag === "Failed" ||
+        name !== base.name ||
+        !Equal.equals(draft, base.line.draft) ||
+        (line !== null && !Equal.equals(line.route, base.line.route));
 };
 
 /** The heading and the title of the page: a new route, or an edit of a saved route. */
@@ -213,6 +209,7 @@ const NEW_ROUTE: BuilderModel = {
   focusId: null,
   save: SaveState.Idle(),
   attempt: null,
+  sent: [],
   exportFrom: null,
 };
 
@@ -222,11 +219,11 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
     return NEW_ROUTE;
   }
   const { builder, answer: route } = openedRoute(saved);
-  const { id, changeSeq, name } = saved;
+  const { name } = saved;
   const line = { draft: builder.draft, route };
   return {
     ...NEW_ROUTE,
-    base: { id, changeSeq, name, line },
+    base: { route: saved, name, line },
     builder,
     request: RouteRequest.Ready({ route }),
     line,
@@ -289,24 +286,59 @@ class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDraw
 }
 
 /**
- * Saves the changes of a saved route with `PATCH /routes/:routeId`. A route
- * that another device changed first keeps the change of that device.
+ * Saves a saved route with `PATCH /routes/:routeId`, from the version that the
+ * builder started from. A save whose answer did not arrive can have made a
+ * newer version, so a conflict first reads the route again. The save then goes
+ * on top of a version that this builder sent. The version of another device
+ * stays.
  */
 class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/UpdateDrawnRoute", {
-  args: { writer: Writer, routeId: Schema.String, change: UpdateRouteRequest },
+  args: {
+    writer: Writer,
+    routeId: Schema.String,
+    baseChangeSeq: Schema.Int,
+    content: RouteContent,
+    /** The saves of the builder since that version, with this one. */
+    sent: Schema.Array(RouteContent),
+  },
   success: BuilderMessage,
   invalidates: () => [RoutesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, routeId, change }) =>
-        send(writer, client.routes.update({ params: { routeId }, payload: change }), {
-          stored: ({ route }) => BuilderMessage.Saved({ route }),
-          conflicted: () => BuilderMessage.SaveConflicted(),
-          missing: () => BuilderMessage.LostRoute(),
-          refused: (reason) => BuilderMessage.SaveFailed({ reason }),
+      return ({ writer, routeId, baseChangeSeq, content, sent }) => {
+        const saveFrom = (changeSeq: number) =>
+          Effect.map(
+            client.routes.update({
+              params: { routeId },
+              payload: { ...content, baseChangeSeq: changeSeq },
+            }),
+            ({ route }) => BuilderMessage.Saved({ route }),
+          );
+        const saveAgain = Effect.gen(function* () {
+          const { routes } = yield* client.routes.list();
+          const newer = Arr.findFirst(routes, ({ id }) => id === routeId);
+          if (Option.isNone(newer)) {
+            return BuilderMessage.LostRoute();
+          }
+          return Arr.some(sent, (own) => holdsContent(newer.value, own))
+            ? yield* saveFrom(newer.value.changeSeq)
+            : BuilderMessage.SaveConflicted({ newer: newer.value });
         });
+        return send(
+          writer,
+          saveFrom(baseChangeSeq).pipe(
+            Effect.catchTag("@leveret/contract/ConflictError", () => saveAgain),
+            Effect.catchTag("@leveret/contract/ConflictError", () => saveAgain),
+          ),
+          {
+            stored: (message) => message,
+            missing: () => BuilderMessage.LostRoute(),
+            refused: (reason) => BuilderMessage.SaveFailed({ reason }),
+          },
+        );
+      };
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -327,44 +359,6 @@ const snapRequest = (draft: Draft): SnapRouteRequest => ({
   waypoints: requestWaypoints(draft),
   preference: draft.preference,
   snapToPaths: draft.snapToPaths,
-});
-
-/** The name that the route saves under. */
-const routeName = (name: string): string => {
-  const trimmed = Str.trim(name);
-  return trimmed === "" ? DEFAULT_NAME : trimmed;
-};
-
-/** Tells if a profile holds terrain or file data, so its climb is a real number. */
-const hasTerrain = (route: SnapRouteResponse): boolean => route.elevation.source !== "synthetic";
-
-/** The shape of the drawn route: out and back with the toggle, else the shape of the line. */
-const shapeOf = (draft: Draft, route: SnapRouteResponse): CreateRouteRequest["shape"] =>
-  draft.outAndBack ? "out_and_back" : routeShape(decodePolyline(route.polyline), route.distanceM);
-
-/** The drawing that a save sends. A synthetic profile saves an unknown climb. */
-const drawingOf = (model: BuilderModel, route: SnapRouteResponse): RouteDrawing => ({
-  distanceM: Math.round(route.distanceM),
-  elevationGainM: hasTerrain(route) ? Math.round(route.elevationGainM) : null,
-  shape: shapeOf(model.builder.draft, route),
-  polyline: route.polyline,
-  controlPoints: Arr.map(model.builder.draft.waypoints, ({ lat, lon }) => ({ lat, lon })),
-  watchPolyline: route.watchPolyline,
-  elevation: route.elevation,
-  preference: model.builder.draft.preference,
-});
-
-/** The change of a saved route: its name, and its drawing when the runner changed it. */
-const changeOf = (
-  model: BuilderModel,
-  base: typeof RouteBase.Type,
-  route: SnapRouteResponse,
-): UpdateRouteRequest => ({
-  name: routeName(model.name),
-  ...(Equal.equals(model.builder.draft, base.line.draft)
-    ? {}
-    : { drawing: drawingOf(model, route) }),
-  baseChangeSeq: base.changeSeq,
 });
 
 /**
@@ -761,12 +755,13 @@ const routeExport = (model: BuilderModel): RouteExport | null => {
 
 /** The shape and the point count of the inspector, or `null` without a route. */
 const shapeText = (model: BuilderModel): string | null => {
-  const count = model.builder.draft.waypoints.length;
+  const { draft } = model.builder;
+  const count = draft.waypoints.length;
   const route = shownRoute(model);
   if (route === null) {
     return count === 0 ? null : `${count} ${count === 1 ? "point" : "points"}`;
   }
-  return `${SHAPE_NAMES[shapeOf(model.builder.draft, route)]}, ${count} points`;
+  return `${SHAPE_NAMES[shapeOf({ draft, route })]}, ${count} points`;
 };
 
 /**
@@ -897,20 +892,31 @@ const keptSave = (save: SaveState): SaveState => {
 /**
  * The model after the server stored the route. The builder now changes that
  * route. A change that the runner made after the save started is not stored,
- * so the guard asks before the page leaves.
+ * so the guard asks before the page leaves. An earlier save can still arrive
+ * while the route has the version that it started from.
  */
-const savedModel = (model: BuilderModel, { id, changeSeq }: SavedRoute): BuilderModel => {
+const savedModel = (model: BuilderModel, route: SavedRoute): BuilderModel => {
   if (model.save._tag !== "Sending") {
     return model;
   }
   const { line, name } = model.save;
-  const isStored = Equal.equals(line.draft, model.builder.draft) && name === model.name;
-  return {
+  const next = {
     ...model,
-    base: { id, changeSeq, name, line },
-    save: isStored ? SaveState.Finished() : SaveState.Idle(),
+    base: { route, name, line },
+    attempt: null,
+    sent: route.changeSeq === model.base?.route.changeSeq ? model.sent : [],
+    save: SaveState.Idle(),
   };
+  return isUnsaved(next) ? next : { ...next, save: SaveState.Finished() };
 };
+
+/** The model when another device deleted the saved route. A save now makes a new one. */
+const goneModel = (model: BuilderModel): BuilderModel => ({
+  ...model,
+  base: null,
+  sent: [],
+  save: SaveState.Gone(),
+});
 
 /**
  * The model that the history keeps when the runner leaves the page. No
@@ -1068,27 +1074,30 @@ export const RouteBuilder = Html.component({
         if (route === null || isSaving($.model.save)) {
           return $.evolve({});
         }
-        const { attempt, base } = $.model;
-        const { name } = $.model;
-        const { draft } = $.model.builder;
-        const next = $.evolve({
-          save: () => SaveState.Sending({ line: { draft, route }, name }),
-        });
+        const { attempt, base, name } = $.model;
+        const line = { draft: $.model.builder.draft, route };
+        const content = contentOf(base, line, name);
+        const save = () => SaveState.Sending({ line, name });
         if (base !== null) {
-          return next.run(
+          const sent = Arr.union($.model.sent, [content]);
+          return $.evolve({ save, sent: () => sent }).run(
             UpdateDrawnRoute.make({
               writer: writerOf($.props.userId),
-              routeId: base.id,
-              change: changeOf($.model, base, route),
+              routeId: base.route.id,
+              baseChangeSeq: base.route.changeSeq,
+              content,
+              sent,
             }),
           );
         }
-        const content = { name: routeName(name), ...drawingOf($.model, route) };
-        return isRepeat(attempt, content)
-          ? next.run(SaveDrawnRoute.make({ writer: writerOf($.props.userId), attempt }))
-          : next.run(
-              MakeId.make().pipe(Command.map((id) => BuilderMessage.NamedRoute({ id, content }))),
-            );
+        const created = { name: content.name, ...content.drawing };
+        return $.evolve({ save }).run(
+          isRepeat(attempt, created)
+            ? SaveDrawnRoute.make({ writer: writerOf($.props.userId), attempt })
+            : MakeId.make().pipe(
+                Command.map((id) => BuilderMessage.NamedRoute({ id, content: created })),
+              ),
+        );
       },
       NamedRoute: ($, attempt) => {
         const { id, content } = attempt;
@@ -1109,22 +1118,20 @@ export const RouteBuilder = Html.component({
           save: () => SaveState.Failed({ reason }),
           attempt: (attempt) => attemptAfter(attempt, reason),
         }).run(focusWhenLost(SAVE_ROUTE_REF)),
-      SaveConflicted: ($) =>
-        $.evolve({ save: () => SaveState.Conflicted() }).run(focusWhenLost(SAVE_ROUTE_REF)),
-      LostRoute: ($) =>
-        $.evolve({ base: () => null, save: () => SaveState.Gone() }).run(
+      SaveConflicted: ($, { newer }) =>
+        $.evolve({ save: () => SaveState.Conflicted({ newer }), sent: () => [] }).run(
           focusWhenLost(SAVE_ROUTE_REF),
         ),
+      LostRoute: ($) => $.set(goneModel($.model)).run(focusWhenLost(SAVE_ROUTE_REF)),
       Reloaded: ($) => {
-        const newer = Arr.findFirst(
-          shownValue($.queries.routes)?.routes ?? [],
-          ({ id }) => id === $.model.base?.id,
+        const { save } = $.model;
+        if (save._tag !== "Conflicted") {
+          return $.evolve({});
+        }
+        const version = versionToLoad(save.newer, $.queries.routes);
+        return $.set(version === null ? goneModel($.model) : reloadedModel($.model, version)).run(
+          focusWhenLost(SAVE_ROUTE_REF),
         );
-        return (
-          Option.isSome(newer)
-            ? $.set(reloadedModel($.model, newer.value))
-            : $.evolve({ base: () => null, save: () => SaveState.Gone() })
-        ).run(focusWhenLost(SAVE_ROUTE_REF));
       },
       OpenedExport: ($, { opener }) =>
         readyRoute($.model) === null ? $.evolve({}) : $.evolve({ exportFrom: opener }),

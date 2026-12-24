@@ -350,7 +350,7 @@ export type ExportOpener = typeof ExportOpener.Type;
  *
  * - `Sending`: what the page sent, to tell a later change from it.
  * - `Finished`: the server holds the route, and the page is about to leave.
- * - `Conflicted`: another device changed the saved route first.
+ * - `Conflicted`: another device changed the saved route first. `newer` is its version.
  * - `Gone`: another device deleted the saved route, so a save makes a new one.
  */
 export const SaveState = UiSchema.TaggedEnum({
@@ -358,7 +358,7 @@ export const SaveState = UiSchema.TaggedEnum({
   Sending: { line: DrawnLine, name: Schema.String },
   Finished: {},
   Failed: { reason: Schema.String },
-  Conflicted: {},
+  Conflicted: { newer: SavedRoute },
   Gone: {},
 });
 
@@ -410,8 +410,8 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   /** The identifier is for a route that the page did not send before. */
   NamedRoute: { id: Schema.String, content: CreateRouteRequest },
   SaveFailed: { reason: Schema.String },
-  /** Another device changed the route first. */
-  SaveConflicted: {},
+  /** Another device changed the route first, to `newer`. */
+  SaveConflicted: { newer: SavedRoute },
   /** Another device deleted the route. */
   LostRoute: {},
   /** Shows the saved route again as the other device left it. */
