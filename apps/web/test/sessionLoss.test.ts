@@ -77,6 +77,8 @@ interface Browser {
   holdsPlan: Deferred.Deferred<void> | null;
   /** Holds each read of the settings until it completes. */
   holdsSettings: Deferred.Deferred<void> | null;
+  /** Holds each change of the settings until it completes. */
+  holdsChange: Deferred.Deferred<void> | null;
   /** Holds each sign-out until it completes. */
   holdsSignOut: Deferred.Deferred<void> | null;
   /** The day of the scheduled deletion of the account. */
@@ -96,6 +98,7 @@ const freshBrowser: Browser = {
   checks: 0,
   holdsPlan: null,
   holdsSettings: null,
+  holdsChange: null,
   holdsSignOut: null,
   deletion: null,
 };
@@ -217,7 +220,10 @@ const holdOf = (method: string, path: string): Deferred.Deferred<void> | null =>
   if (method === "PUT") {
     return browser.holdsPlan;
   }
-  return method === "GET" && path === "/settings" ? browser.holdsSettings : null;
+  if (path !== "/settings") {
+    return null;
+  }
+  return method === "GET" ? browser.holdsSettings : browser.holdsChange;
 };
 
 /** The API behind the web Worker. */
@@ -1217,6 +1223,26 @@ describe("a session that ends while a page is open", () => {
         yield* Deferred.succeed(held, undefined);
         yield* TestHost.settle;
         expect(browser.writes).toStrictEqual([]);
+      }),
+    );
+  });
+
+  layer(appTest("/settings"), { buildPerTest: true })("a choice that waits", (it) => {
+    it.effect("goes nowhere after the session changed", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const held = yield* Deferred.make<void>();
+        browser.holdsChange = held;
+        yield* play.click(HtmlLocator.role("button", { name: "mi" }));
+        yield* play.click(HtmlLocator.role("button", { name: "°F" }));
+        yield* inOtherTab(null);
+        yield* inOtherTab("user-1");
+        yield* Deferred.succeed(held, undefined);
+        yield* TestHost.settle;
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Signed out.");
+        expect(Arr.map(browser.writes, ({ body }) => body)).toStrictEqual([
+          expect.stringContaining('"distanceUnit":"mi"'),
+        ]);
       }),
     );
   });

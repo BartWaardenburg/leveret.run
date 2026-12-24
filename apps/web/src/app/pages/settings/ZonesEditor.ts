@@ -25,6 +25,7 @@ import {
   afterStored,
   Choices,
   chosen,
+  nextTo,
   NO_CHOICES,
   saveSettings,
   SettingsChange,
@@ -86,7 +87,6 @@ type ZonesMessage = typeof ZonesMessage.Type;
 class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
   args: { writer: Writer, change: SettingsChange },
   success: ZonesMessage,
-  mode: "queue",
   invalidates: () => [SettingsTag],
   writes: (message, { writer: { userId } }) =>
     message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
@@ -462,12 +462,17 @@ interface CpProps {
   readonly fittedCp: number | null;
 }
 
-/** The change of the CP of the settings, and the choices of the CP with it. */
+/** The step of a new choice of the CP. */
 const chosenCp = (
-  { changeSeq, cpMode, manualCpWatts }: CpProps & { readonly changeSeq: number },
+  {
+    userId,
+    changeSeq,
+    cpMode,
+    manualCpWatts,
+  }: CpProps & { readonly userId: string; readonly changeSeq: number },
   choices: Choices,
   patch: UpdateSettingsRequest,
-) => chosen({ changeSeq, cpMode, manualCpWatts }, choices, patch);
+) => chosen({ changeSeq, cpMode, manualCpWatts }, choices, writerOf(userId), patch);
 
 /** The CP values that the editor shows ahead of their answer, or none when no choice is on its way. */
 const stillPending = (
@@ -690,12 +695,12 @@ export const ZonesEditor = Html.component({
   }),
   message: ZonesMessage,
   // After Back or Forward, no command waits for the answer of a save.
-  restore: (model) => ({
+  restore: (model, { changeSeq }) => ({
     ...model,
     zoneSave: model.zoneSave._tag === "Saving" ? IDLE : model.zoneSave,
     pendingMode: null,
     pendingCp: null,
-    cpChoices: abandoned(model.cpChoices),
+    cpChoices: abandoned(nextTo(model.cpChoices, changeSeq)),
   }),
 })
   .make({
@@ -766,9 +771,9 @@ export const ZonesEditor = Html.component({
       StoppedZones: ($) => $.evolve({ zoneSave: IDLE }),
       FailedZones: ($, { reason }) => $.evolve({ zoneSave: { _tag: "Failed" as const, reason } }),
       ChoseCpMode: ($, { mode }) => {
-        const { change, choices } = chosenCp($.props, $.model.cpChoices, { cpMode: mode });
+        const { choices, starts } = chosenCp($.props, $.model.cpChoices, { cpMode: mode });
         return $.evolve({ pendingMode: mode, cpFailure: null, cpChoices: choices }).run(
-          UpdateCp.make({ writer: writerOf($.props.userId), change }),
+          ...Arr.map(starts, (choice) => UpdateCp.make(choice)),
         );
       },
       UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
@@ -780,31 +785,31 @@ export const ZonesEditor = Html.component({
         if (patch === null) {
           return $.evolve({ cpFailure: "Manual CP must be a positive number of watts." });
         }
-        const { change, choices } = chosenCp($.props, $.model.cpChoices, patch);
+        const { choices, starts } = chosenCp($.props, $.model.cpChoices, patch);
         return $.evolve({
           cpFailure: null,
           cpChoices: choices,
           pendingCp: patch.manualCpWatts ?? null,
-        }).run(UpdateCp.make({ writer: writerOf($.props.userId), change }));
+        }).run(...Arr.map(starts, (choice) => UpdateCp.make(choice)));
       },
       SavedCp: ($, { document }) => {
-        const cpChoices = afterStored($.model.cpChoices);
+        const { choices, starts } = afterStored($.model.cpChoices);
         return $.evolve({
           cpFailure: null,
-          cpChoices,
-          ...stillPending(cpChoices, $.model),
+          cpChoices: choices,
+          ...stillPending(choices, $.model),
           manualCp: draftSaved($.model.manualCp, document.settings.manualCpWatts)
             ? null
             : $.model.manualCp,
-        });
+        }).run(...Arr.map(starts, (choice) => UpdateCp.make(choice)));
       },
       FailedCp: ($, { reason }) => {
-        const cpChoices = afterFailure($.model.cpChoices, $.props.changeSeq);
+        const { choices, starts } = afterFailure(nextTo($.model.cpChoices, $.props.changeSeq));
         return $.evolve({
           cpFailure: reason,
-          cpChoices,
-          ...stillPending(cpChoices, $.model),
-        });
+          cpChoices: choices,
+          ...stillPending(choices, $.model),
+        }).run(...Arr.map(starts, (choice) => UpdateCp.make(choice)));
       },
     },
     view: (h, model) => {

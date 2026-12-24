@@ -37,6 +37,7 @@ import {
   afterStored,
   Choices,
   chosen,
+  nextTo,
   NO_CHOICES,
   saveSettings,
   SettingsChange,
@@ -77,6 +78,7 @@ const PANEL_ID = "settings-panel";
 const SettingsMessage = UiSchema.TaggedEnum({
   ChoseTab: { tab: SettingsTab },
   MovedToTab: { tab: SettingsTab },
+  ReadSettings: {},
   ChoseSetting: { patch: UpdateSettingsRequest },
   SavedSettings: { document: SettingsDocument },
   FailedSettings: { reason: Schema.String },
@@ -88,7 +90,6 @@ type SettingsMessage = typeof SettingsMessage.Type;
 class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSettings", {
   args: { writer: Writer, change: SettingsChange },
   success: SettingsMessage,
-  mode: "queue",
   // Another power source gives each run and the fitness report other values.
   invalidates: ({ change }) =>
     change.patch.powerSourceMode === undefined ? [SettingsTag] : [SettingsTag, RunsTag],
@@ -409,7 +410,12 @@ export const SettingsPage = Html.component({
       ? model
       : { ...model, choices: abandoned(model.choices), pending: {}, failure: NO_ANSWER },
   queries: {
-    settings: { query: GetSettings, args: userQueryArgs },
+    settings: {
+      query: GetSettings,
+      args: userQueryArgs,
+      // `restore` has no query results, so the choices keep the number of the settings on the page.
+      onChange: () => SettingsMessage.ReadSettings(),
+    },
     fitness: { query: GetFitness, args: userQueryArgs },
   },
 })
@@ -424,34 +430,40 @@ export const SettingsPage = Html.component({
       ChoseTab: ($, { tab }) => $.evolve({ tab }),
       MovedToTab: ($, { tab }) =>
         $.evolve({ tab }).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
+      ReadSettings: ($) => {
+        const settings = shownSettings($.queries.settings);
+        return settings === null
+          ? $.evolve({})
+          : $.evolve({ choices: nextTo($.model.choices, settings.changeSeq) });
+      },
       ChoseSetting: ($, { patch }) => {
         const settings = shownSettings($.queries.settings);
         if (settings === null) {
           return $.evolve({});
         }
-        const { change, choices } = chosen(settings, $.model.choices, patch);
+        const writer = writerOf($.props.userId);
+        const { choices, starts } = chosen(settings, $.model.choices, writer, patch);
         return $.evolve({
           failure: null,
           pending: { ...$.model.pending, ...patch },
           choices,
-        }).run(UpdateSettings.make({ writer: writerOf($.props.userId), change }));
+        }).run(...Arr.map(starts, (choice) => UpdateSettings.make(choice)));
       },
       SavedSettings: ($) => {
-        const choices = afterStored($.model.choices);
+        const { choices, starts } = afterStored($.model.choices);
         return $.evolve({
           failure: null,
           choices,
           pending: stillPending(choices, $.model.pending),
-        });
+        }).run(...Arr.map(starts, (choice) => UpdateSettings.make(choice)));
       },
       FailedSettings: ($, { reason }) => {
-        const { changeSeq } = shownSettings($.queries.settings) ?? $.model.choices;
-        const choices = afterFailure($.model.choices, changeSeq);
+        const { choices, starts } = afterFailure($.model.choices);
         return $.evolve({
           failure: reason,
           choices,
           pending: stillPending(choices, $.model.pending),
-        });
+        }).run(...Arr.map(starts, (choice) => UpdateSettings.make(choice)));
       },
     },
     subscriptions: ({ model, props }) =>

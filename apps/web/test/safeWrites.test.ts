@@ -617,19 +617,35 @@ describe("a change of the settings", () => {
     }),
   );
 
-  libraryTest("keeps the order of quick choices", "/settings", (play, server) =>
+  /** Lets the answer arrive of a write that takes one second. */
+  const nextAnswer = Effect.andThen(TestClock.adjust("1 second"), TestHost.settle);
+
+  libraryTest("keeps the order of quick choices", "/settings", (play, server, api) =>
     Effect.gen(function* () {
+      server.writeDelay = 1000;
       yield* play.click(unit("mi"));
       yield* play.click(unit("km"));
       yield* play.click(unit("mi"));
-      yield* TestHost.settle;
+      // Each choice after the first one conflicts with the one before it, and goes again.
+      yield* Effect.repeat(nextAnswer, { times: 4 });
       yield* play.expect(alert).toBeAbsent();
       expect(server.settings.distanceUnit).toBe("mi");
+      const units = Arr.map(["mi", "km", "km", "mi", "mi"], (distanceUnit) => ({ distanceUnit }));
+      expect(yield* bodiesOf(sent(api, "PATCH"))).toMatchObject(units);
     }),
   );
 
-  /** Lets the answer arrive of a write that takes one second. */
-  const nextAnswer = Effect.andThen(TestClock.adjust("1 second"), TestHost.settle);
+  libraryTest("stores two quick choices of different settings", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      const smoothing = HtmlLocator.role("group", { name: "Power smoothing" });
+      server.writeDelay = 1000;
+      yield* play.click(unit("mi"));
+      yield* play.click(Locator.inside(smoothing, button("30s")));
+      yield* Effect.repeat(nextAnswer, { times: 2 });
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.settings).toMatchObject({ distanceUnit: "mi", powerSmoothingSec: 30 });
+    }),
+  );
 
   /** Reads the settings again, as a page does when the runner comes back to it. */
   const comeBack = Effect.gen(function* () {
@@ -768,6 +784,22 @@ describe("a change of the settings", () => {
         }),
       );
 
+      libraryTest("does not wait for an earlier choice after Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          server.readDelay = 60_000;
+          yield* choose(play, first);
+          yield* choose(play, second);
+          yield* leaveAndBack(play, question);
+          expect(server.settings).toMatchObject(patch(first));
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
       libraryTest("goes on from a lost choice after Back", "/settings", (play, server) =>
         Effect.gen(function* () {
           yield* openPlace(play, server);
@@ -786,7 +818,8 @@ describe("a change of the settings", () => {
         }),
       );
 
-      libraryTest("goes on when only the last answer was lost", "/settings", (play, server) =>
+      /** Stores two quick choices, and the second one waits for its answer. No read gets an answer. */
+      const storeTwo = (play: Play, server: LibraryServer) =>
         Effect.gen(function* () {
           yield* openPlace(play, server);
           server.writeDelay = 1000;
@@ -796,15 +829,71 @@ describe("a change of the settings", () => {
           // The write of the second choice conflicts with the first one, and goes again.
           server.next = "stores in silence";
           yield* nextAnswer;
+          expect(server.settings).toMatchObject(patch(first));
+          server.writeDelay = 0;
           server.readDelay = 60_000;
+        });
+
+      libraryTest("goes on when only the last answer was lost", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* storeTwo(play, server);
           yield* noTime;
           yield* play.expect(alert).toExist();
-          expect(server.settings).toMatchObject(patch(first));
           server.readDelay = 0;
-          server.writeDelay = 0;
           yield* choose(play, second);
           yield* play.expect(alert).toBeAbsent();
           expect(server.settings).toMatchObject(patch(second));
+        }),
+      );
+
+      libraryTest("goes on from the last of two choices after Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* storeTwo(play, server);
+          yield* leaveAndBack(play, question);
+          server.readDelay = 0;
+          yield* choose(play, second);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(second));
+        }),
+      );
+
+      libraryTest("goes on after a read during the write and Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          yield* TestClock.adjust("2 minutes");
+          elsewhere(server, { tempUnit: "f" });
+          server.writeDelay = 1000;
+          yield* choose(play, first);
+          yield* comeBack;
+          server.next = "stores in silence";
+          yield* nextAnswer;
+          expect(server.settings).toMatchObject(patch(first));
+          server.writeDelay = 0;
+          server.readDelay = 60_000;
+          yield* leaveAndBack(play, question);
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("goes on from the first of three quick choices", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          yield* choose(play, first);
+          yield* choose(play, second);
+          yield* choose(play, third);
+          server.next = "never arrives";
+          // The first choice fails, and the page reads its value. Then the second one fails.
+          yield* TestClock.adjust("20 seconds");
+          yield* TestHost.settle;
+          expect(server.settings).toMatchObject(patch(first));
+          yield* TestClock.adjust("20 seconds");
+          yield* TestHost.settle;
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
         }),
       );
 
@@ -896,6 +985,49 @@ describe("a change of the settings", () => {
             yield* nextAnswer;
             yield* play.expect(alert).toHaveText("Changed elsewhere");
             expect(server.settings).toMatchObject(patch(first));
+          }),
+      );
+
+      libraryTest(
+        "does not replace the value from before two quick choices",
+        "/settings",
+        (play, server) =>
+          Effect.gen(function* () {
+            yield* openPlace(play, server);
+            const { powerSmoothingSec, manualCpWatts } = server.settings;
+            server.writeDelay = 1000;
+            yield* choose(play, first);
+            yield* choose(play, third);
+            yield* nextAnswer;
+            expect(server.settings).toMatchObject(patch(first));
+            elsewhere(server, { powerSmoothingSec, manualCpWatts });
+            yield* nextAnswer;
+            yield* nextAnswer;
+            yield* play.expect(alert).toHaveText("Changed elsewhere");
+            expect(server.settings).toMatchObject({ powerSmoothingSec, manualCpWatts });
+          }),
+      );
+
+      libraryTest(
+        "does not replace the first value of three quick choices",
+        "/settings",
+        (play, server) =>
+          Effect.gen(function* () {
+            yield* openPlace(play, server);
+            server.writeDelay = 1000;
+            yield* choose(play, third);
+            yield* choose(play, first);
+            yield* choose(play, second);
+            // The write of the second choice conflicts with the first one, so it needs two answers.
+            yield* nextAnswer;
+            yield* nextAnswer;
+            yield* nextAnswer;
+            expect(server.settings).toMatchObject(patch(first));
+            elsewhere(server, patch(third));
+            yield* nextAnswer;
+            yield* nextAnswer;
+            yield* play.expect(alert).toHaveText("Changed elsewhere");
+            expect(server.settings).toMatchObject(patch(third));
           }),
       );
 
