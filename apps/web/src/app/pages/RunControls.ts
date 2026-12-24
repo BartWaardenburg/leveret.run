@@ -797,9 +797,13 @@ export const RunControls = Html.component({
               HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
             ),
       UpdatedField: ($, { field, text }) =>
-        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, [field]: text } }) }),
+        $.model.panel._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, [field]: text } }) }),
       ChoseRace: ($, { race }) =>
-        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, race } }) }),
+        $.model.panel._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, race } }) }),
       SubmittedEdit: ($) =>
         $.model.panel._tag === "Editing"
           ? saveEdit($, { userId: $.props.userId, runId: $.props.run.id }, $.model.edit)

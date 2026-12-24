@@ -84,7 +84,7 @@ export const RenameForm = Html.component({
         HtmlCommand.focus(NAME_FIELD, () => Component.noop),
       ),
     update: {
-      Typed: ($, { text }) => $.evolve({ text }),
+      Typed: ($, { text }) => ($.model.state._tag === "Saving" ? $.evolve({}) : $.evolve({ text })),
       Submitted: ($) => {
         const name = Str.trim($.model.text);
         if ($.model.state._tag === "Saving") {

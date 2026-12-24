@@ -576,6 +576,129 @@ describe("an add form after the runner cancelled a create that waits for its ans
   }
 });
 
+describe("a form that waits for the answer of its save", () => {
+  type Steps = ReturnType<Play["click"]>;
+
+  /** A form: how the runner opens it, its text field, its button, and the name that the server holds. */
+  interface SentForm {
+    readonly item: string;
+    readonly url: string;
+    readonly open: (play: Play) => Steps;
+    readonly field: Locator.Locator;
+    /** Makes a choice of the form, and checks that the form does not take it. */
+    readonly choose?: (play: Play) => Steps;
+    readonly save: string;
+    readonly stored: (server: LibraryServer) => string | null | undefined;
+  }
+  const tab = (name: string) => HtmlLocator.role("tab", { name });
+  const inForm = (name: string, label: string) =>
+    Locator.inside(HtmlLocator.role("form", { name }), HtmlLocator.label(label));
+  /** Clicks the button of a run family in the shoe form, and checks if it is on. */
+  const pressFamily = (play: Play, name: string, on: "true" | "false"): Steps => {
+    const family = Locator.inside(HtmlLocator.role("form", { name: "Add shoe" }), button(name));
+    return Effect.andThen(
+      play.click(family),
+      play.expect(family).toHaveAttribute("aria-pressed", on),
+    );
+  };
+  const forms: ReadonlyArray<SentForm> = [
+    {
+      item: "shoe",
+      url: "/settings",
+      open: (play) =>
+        Effect.gen(function* () {
+          yield* play.click(tab("Shoes"));
+          yield* play.click(button("Add shoe"));
+          yield* play.type(HtmlLocator.label("Model"), "Model");
+          yield* pressFamily(play, "Long", "true");
+        }),
+      field: inForm("Add shoe", "Brand"),
+      choose: (play) => pressFamily(play, "Easy", "false"),
+      save: "Add shoe",
+      stored: ({ shoes }) => shoes[0]?.brand,
+    },
+    {
+      item: "stretch",
+      url: "/prepare",
+      open: (play) =>
+        Effect.gen(function* () {
+          yield* play.click(tab("Stretches"));
+          yield* play.click(button("New stretch"));
+          yield* play.type(HtmlLocator.label("Distance (km)"), "0.65");
+          yield* play.type(HtmlLocator.label("Gain (m)"), "18");
+        }),
+      field: inForm("New stretch", "Name"),
+      save: "Save stretch",
+      stored: ({ stretches }) => stretches[0]?.name,
+    },
+    {
+      item: "token",
+      url: "/settings",
+      open: (play) => play.click(tab("Account")),
+      field: HtmlLocator.label("Token name"),
+      choose: (play) => {
+        const scope = HtmlLocator.role("switch", { name: "Write plan" });
+        return Effect.andThen(
+          play.change(scope, { checked: true }),
+          play.expect(scope).toBeChecked(false),
+        );
+      },
+      save: "Create token",
+      stored: ({ tokens }) => tokens[0]?.label,
+    },
+    {
+      item: "run title",
+      url: `/runs/${sampleRun.id}`,
+      open: (play) => play.click(button("Edit run")),
+      field: HtmlLocator.label("Title"),
+      choose: (play) => {
+        const race = HtmlLocator.label("Race");
+        const marked = Locator.inside(race, HtmlLocator.role("option", { name: "No" }));
+        // A browser puts the options back, the test host keeps the value of the event.
+        return Effect.andThen(
+          play.change(race, "yes"),
+          Effect.sync(() => expect(play.root.get(marked).props?.selected).toBe(true)),
+        );
+      },
+      save: "Save changes",
+      stored: ({ run }) => run.title,
+    },
+  ];
+
+  for (const { item, url, open: openForm, field, choose, save, stored } of forms) {
+    libraryTest(`keeps the ${item} as sent`, url, (play, server) =>
+      Effect.gen(function* () {
+        yield* openForm(play);
+        yield* play.type(field, "First");
+        server.writeDelay = 5000;
+        yield* play.click(button(save));
+        yield* play.type(field, "Second");
+        yield* play.expect(field).toHaveValue("First");
+        if (choose !== undefined) {
+          yield* choose(play);
+        }
+        yield* TestClock.adjust("6 seconds");
+        yield* TestHost.settle;
+        expect(stored(server)).toBe("First");
+      }),
+    );
+
+    libraryTest(`takes another ${item} after a failure`, url, (play, server) =>
+      Effect.gen(function* () {
+        yield* openForm(play);
+        yield* play.type(field, "First");
+        server.next = "never arrives";
+        yield* play.click(button(save));
+        yield* noTime;
+        yield* play.type(field, "Second");
+        yield* play.click(button(save));
+        yield* TestHost.settle;
+        expect(stored(server)).toBe("Second");
+      }),
+    );
+  }
+});
+
 describe("a change of the settings", () => {
   const unit = (name: string) =>
     Locator.inside(HtmlLocator.role("group", { name: "Distance" }), button(name));

@@ -184,6 +184,19 @@ describe("the rename of a route", () => {
       }),
   );
 
+  editTest("keeps the name as sent until its answer", "/prepare", (play, server) =>
+    Effect.gen(function* () {
+      server.writeDelay = 1000;
+      yield* play.click(button("Rename River loop"));
+      yield* play.type(nameField, "Canal loop");
+      yield* play.click(button("Save name"));
+      yield* play.type(nameField, "Lake loop");
+      yield* play.expect(nameField).toHaveValue("Canal loop");
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(heading("Canal loop", 2)).toExist();
+    }),
+  );
+
   editTest(
     "does not replace the name of another device without a second save",
     "/prepare",

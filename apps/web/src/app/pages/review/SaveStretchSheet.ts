@@ -178,7 +178,9 @@ export const SaveStretchSheet = Html.component({
       }).run(HtmlCommand.focus(NAME_FIELD, () => Component.noop)),
     update: {
       UpdatedField: ($, { field, text }) =>
-        $.evolve({ draft: (draft) => ({ ...draft, [field]: text }) }),
+        $.model.state._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({ draft: (draft) => ({ ...draft, [field]: text }) }),
       Submitted: ($) => {
         if ($.model.state._tag === "Saving") {
           return $.evolve({});

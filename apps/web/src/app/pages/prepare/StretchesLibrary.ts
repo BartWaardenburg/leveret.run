@@ -1388,7 +1388,9 @@ export const StretchesLibrary = Html.component({
           notice: null,
         }).run(HtmlCommand.focus(STRETCH_NAME_FIELD, () => Component.noop)),
       UpdatedField: ($, { field, text }) =>
-        $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
+        $.model.state._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
       ClosedForm: ($) =>
         $.evolve({ state: FormState.Closed() }).run(
           HtmlCommand.focus(NEW_STRETCH_BUTTON, () => Component.noop),
