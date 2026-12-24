@@ -528,7 +528,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 20;
+export const LATEST_SCHEMA_VERSION = 21;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -569,6 +569,9 @@ export const LATEST_SCHEMA_VERSION = 20;
  * Version 19 adds the trash to `deleted_runs`. A run that an older store deleted stays deleted.
  * Version 20 adds the elevation profile and the archive time to `stretches`. Each stretch waits for its
  * source run again, because the search takes the profile from the samples of that run.
+ * Version 21 puts each pair of a run and a stretch in `stretch_matches` again. An older search could
+ * count a pass two times, leave out a lap, or fail, when the runner had a long rest near an end of the
+ * stretch.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -1046,6 +1049,26 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         SELECT r.id, s.id, 'pending', 0
         FROM stretches s JOIN runs r ON r.id = s.source_run_id
         WHERE true
+        ON CONFLICT (run_id, stretch_id) DO UPDATE SET state = 'pending', tries = 0`,
+    ],
+  },
+  {
+    version: 21,
+    statements: [
+      // A run whose known ground is outside a stretch gets no pair, as in `stretchQueue.ts`.
+      `INSERT INTO stretch_matches (run_id, stretch_id, state, tries)
+        SELECT r.id, s.id, 'pending', 0
+        FROM stretches s CROSS JOIN runs r LEFT JOIN run_boxes b ON b.run_id = r.id
+        WHERE s.source_run_id = r.id OR (
+          s.line IS NOT NULL AND (
+            b.run_id IS NULL OR (
+              s.start_lat BETWEEN b.min_lat AND b.max_lat
+              AND s.start_lon BETWEEN b.min_lon AND b.max_lon
+              AND s.end_lat BETWEEN b.min_lat AND b.max_lat
+              AND s.end_lon BETWEEN b.min_lon AND b.max_lon
+            )
+          )
+        )
         ON CONFLICT (run_id, stretch_id) DO UPDATE SET state = 'pending', tries = 0`,
     ],
   },

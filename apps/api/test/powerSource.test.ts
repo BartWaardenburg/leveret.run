@@ -313,7 +313,7 @@ describe("the migration of the power source and the critical power of a run", ()
       ]);
       const old = yield* openVersion13(current);
       yield* old.exec("UPDATE runs SET change_seq = 0");
-      expect(yield* migrateStore(old)).toEqual({ previousVersion: 13, currentVersion: 20 });
+      expect(yield* migrateStore(old)).toEqual({ previousVersion: 13, currentVersion: 21 });
       const rows = (sql: UserStoreSql) => sql.exec("SELECT * FROM runs ORDER BY id");
       const withoutNumber = (sql: UserStoreSql) =>
         Effect.map(
@@ -347,7 +347,7 @@ describe("the migration of the power source and the critical power of a run", ()
   );
 
   it("is the last migration", () => {
-    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(20);
+    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(21);
   });
 });
 

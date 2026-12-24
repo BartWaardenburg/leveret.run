@@ -448,7 +448,18 @@ describe("stretchPasses", () => {
     const track = madeTrack({ path: TRACK });
     const passesFor = (laps: number): number =>
       passesOf(track, lineOf(TRACK, 0, laps * TRACK_LAP_M)).length;
-    expect([passesFor(1.05), passesFor(1.2)]).toEqual([6, 3]);
+    expect([passesFor(1.05), passesFor(1.12), passesFor(1.2)]).toEqual([6, 3, 3]);
+  });
+
+  it("gives each lap for a line just over one lap with a rest where two laps overlap", () => {
+    const path = circle(64, 6.5);
+    const line = lineOf(path, 0, 1.05 * TRACK_LAP_M);
+    const stops = Arr.map([1, 2, 3, 4], (lap) => ({ atM: lap * TRACK_LAP_M + 10, seconds: 300 }));
+    expect(passesOf(madeTrack({ path, stops }), line)).toHaveLength(6);
+    for (const seed of SEEDS) {
+      const track = madeTrack({ path, stops, noiseM: 3, noiseMemory: 0.95, seed });
+      expect(passesOf(track, line), `seed ${seed}`).toHaveLength(6);
+    }
   });
 
   it("gives no pass for a straight gap between the two ends of a line", () => {
@@ -619,6 +630,155 @@ describe("stretchEfforts", () => {
     expect(efforts).toHaveLength(5);
     expect(efforts[1]?.startSec).toBeCloseTo(source.startSec, 1);
     expect(efforts[1]?.elapsedSeconds).toBeCloseTo(source.endSec - source.startSec, 0);
+  });
+
+  /** A straight road with a rest at one place, and the range from 300 m to 600 m that the runner chose. */
+  const roadWithRest = (atM: number, seconds: number, signal: Partial<MadeRun> = {}) => {
+    const run = madeTrack({ path: ROAD, stops: [{ atM: 1000 + atM, seconds }], ...signal });
+    const source = { startSec: run.secondAt(1301), endSec: run.secondAt(1600) };
+    const full = stretchTrack(run);
+    return { source, efforts: stretchEfforts(run, full, stretchLine(full, source), source) };
+  };
+
+  it.each([
+    { place: "the end", atM: 600 },
+    { place: "2 m past the end", atM: 602 },
+    { place: "the start", atM: 300 },
+    { place: "2 m before the start", atM: 298 },
+  ])("counts one time over the road once with a long rest at $place", ({ atM }) => {
+    for (const seconds of [30, 120, 300, 900]) {
+      const { efforts, source } = roadWithRest(atM, seconds);
+      expect(efforts, `a rest of ${seconds} s`).toHaveLength(1);
+      expect(efforts[0]?.startSec).toBeCloseTo(source.startSec, 1);
+      expect(efforts[0]?.elapsedSeconds).toBeCloseTo(source.endSec - source.startSec, 1);
+    }
+  });
+
+  it("counts one time over the road once when the position drifts during the rest", () => {
+    for (const seed of SEEDS) {
+      for (const atM of [298, 300, 600, 602]) {
+        const drift = { noiseM: 5, noiseMemory: 0.95, seed };
+        expect(roadWithRest(atM, 900, drift).efforts, `${atM} m, seed ${seed}`).toHaveLength(1);
+      }
+    }
+  });
+
+  it("keeps the lap before a rest that is longer than a lap and in the range", () => {
+    const seconds = 300;
+    const laps = madeTrack({
+      path: TRACK,
+      stops: Arr.map([1, 2], (lap) => ({ atM: 60 + lap * TRACK_LAP_M, seconds })),
+    });
+    // The range starts with the rest before its lap.
+    const source = {
+      startSec: laps.secondAt(60 + TRACK_LAP_M),
+      endSec: laps.secondAt(60 + 2 * TRACK_LAP_M),
+    };
+    const efforts = stretchEfforts(laps, stretchTrack(laps), line, source);
+    expect(efforts).toHaveLength(5);
+    expect(efforts[0]?.startSec).toBeCloseTo(laps.secondAt(60), 0);
+    expect(efforts[1]?.startSec).toBeCloseTo(source.startSec, 1);
+  });
+
+  /** A rep between two rests, each longer than the rep, with 12 m of steps back before the second one. */
+  const repBetweenRests = (signal: Partial<MadeRun> = {}) => {
+    const run = madeTrack({
+      path: [
+        [0, 0],
+        [700, 0],
+        [688, 0],
+        [1000, 0],
+      ],
+      speedMps: 4.5,
+      stops: [
+        { atM: 300, seconds: 120 },
+        { atM: 712, seconds: 120 },
+      ],
+      ...signal,
+    });
+    // The range holds the first rest and ends with the rep.
+    const source = { startSec: run.secondAt(300), endSec: run.secondAt(700) };
+    const full = stretchTrack(run);
+    return { source, efforts: stretchEfforts(run, full, stretchLine(full, source), source) };
+  };
+
+  it("counts a rep once between two rests that are longer than the rep", () => {
+    const { efforts, source } = repBetweenRests();
+    expect(efforts).toHaveLength(1);
+    expect(efforts[0]?.startSec).toBeCloseTo(source.startSec, 1);
+    for (const seed of SEEDS) {
+      const drift = { noiseM: 5, noiseMemory: 0.95, seed };
+      expect(repBetweenRests(drift).efforts, `seed ${seed}`).toHaveLength(1);
+    }
+  });
+
+  /** Places of one long rest near the start line, at an end of the lap that the runner chose. */
+  const RESTS_NEAR_THE_LINE = [
+    { place: "12 m past the line, half of it in the range", offsetM: 12, part: 0.5 },
+    { place: "12 m past the line, all of it in the range", offsetM: 12, part: 1 },
+    { place: "12 m before the line, half of it in the range", offsetM: -12, part: 0.5 },
+    { place: "12 m before the line, all of it in the range", offsetM: -12, part: 1 },
+  ];
+
+  it.each(RESTS_NEAR_THE_LINE)("keeps each lap with a long rest $place", ({ offsetM, part }) => {
+    const seconds = 300;
+    const lineM = (lap: number): number => 60 + lap * TRACK_LAP_M;
+    // The range is the second lap. The rest is after it or before it.
+    const restM = lineM(offsetM > 0 ? 2 : 1) + offsetM;
+    const laps = madeTrack({ path: TRACK, stops: [{ atM: restM, seconds }] });
+    const restEndSec = laps.secondAt(restM + 0.2);
+    const source =
+      offsetM > 0
+        ? { startSec: laps.secondAt(lineM(1)), endSec: restEndSec - (1 - part) * seconds }
+        : { startSec: restEndSec - part * seconds, endSec: laps.secondAt(lineM(2)) };
+    const full = stretchTrack(laps);
+    const efforts = stretchEfforts(laps, full, stretchLine(full, source), source);
+    expect(efforts).toHaveLength(5);
+    expect(efforts[1]?.startSec).toBeCloseTo(source.startSec, 0);
+    expect(efforts[1]?.elapsedSeconds).toBeCloseTo(source.endSec - source.startSec, 0);
+  });
+
+  /** Twenty shuttles over one length, and the range of some of them that the runner chose. */
+  const shuttles = (longM: number, first: number, count: number, made: Partial<MadeRun> = {}) => {
+    const turns = Arr.map(Arr.range(0, 20), (at): PathPoint => [at % 2 === 0 ? 0 : longM, 0]);
+    const run = madeTrack({ path: [[-200, 0], ...turns, [longM + 300, 0]], ...made });
+    const source = {
+      startSec: run.secondAt(200 + first * longM),
+      endSec: run.secondAt(200 + (first + count) * longM),
+    };
+    const full = stretchTrack(run);
+    return { source, efforts: stretchEfforts(run, full, stretchLine(full, source), source) };
+  };
+
+  it("gives no attempt of a few seconds on a line that comes back to its start", () => {
+    for (const longM of [30, 60, 100]) {
+      for (const count of [2, 3, 4]) {
+        const { efforts, source } = shuttles(longM, 3, count);
+        const leastSec = (source.endSec - source.startSec) / 2;
+        for (const { elapsedSeconds } of efforts) {
+          expect(elapsedSeconds, `${count} times ${longM} m`).toBeGreaterThan(leastSec);
+        }
+      }
+    }
+  });
+
+  it("gives only the range on a loop that stays near its own start", () => {
+    const path = circle(16, 12);
+    const lapM = pathLengthM(circle(16));
+    const run = madeTrack({ path });
+    const source = { startSec: run.secondAt(4 * lapM), endSec: run.secondAt(7 * lapM) };
+    const full = stretchTrack(run);
+    const efforts = stretchEfforts(run, full, stretchLine(full, source), source);
+    expect(efforts).toHaveLength(1);
+    expect(efforts[0]?.startSec).toBeCloseTo(source.startSec, 0);
+  });
+
+  it("gives each attempt its own second of the start", () => {
+    // The drift in the rest of 15 minutes makes a second pass that starts with the range.
+    const stops = [{ atM: 200 + 5 * 30 - 3, seconds: 900 }];
+    const { efforts } = shuttles(30, 1, 4, { stops, noiseM: 3, noiseMemory: 0.95, seed: 134 });
+    const seconds = Arr.map(efforts, ({ startSec }) => Math.round(startSec));
+    expect(new Set(seconds).size).toBe(efforts.length);
   });
 
   it("knows whether a range lies in a trim", () => {
