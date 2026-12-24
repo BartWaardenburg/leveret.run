@@ -2,6 +2,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import type { RouteCoordinate } from "@leveret/contract/Routing";
 import { SnapRouteRequest } from "@leveret/contract/Routing";
+import { decodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -52,7 +53,7 @@ const NEW = AppRoute.RouteBuilder.href();
 const builderTest = <E>(
   name: string,
   url: string,
-  test: (page: Page) => Effect.Effect<void, E, TestHost.TestHost>,
+  test: (page: Page) => Effect.Effect<void, E, TestHost.TestHost | Router.Router>,
 ): void => {
   const server = libraryServer();
   server.routes = [drawnRoute];
@@ -81,9 +82,10 @@ const builderTest = <E>(
 const clickMap = (play: Play, { lat, lon }: RouteCoordinate) =>
   play.mounted(LeveretMapMount, { type: "clicked", lon, lat });
 
-const halfway = (from: RouteCoordinate, to: RouteCoordinate): RouteCoordinate => ({
-  lat: (from.lat + to.lat) / 2,
-  lon: (from.lon + to.lon) / 2,
+/** A place on the straight way from one point to another. */
+const between = (from: RouteCoordinate, to: RouteCoordinate, share: number): RouteCoordinate => ({
+  lat: Math.round((from.lat + (to.lat - from.lat) * share) * 1e6) / 1e6,
+  lon: Math.round((from.lon + (to.lon - from.lon) * share) * 1e6) / 1e6,
 });
 
 /** The waypoints of the last request to the router. */
@@ -114,14 +116,26 @@ const mapArgs = Effect.gen(function* () {
   );
 });
 
+/** The lines of one role on the live map. */
+const linesOf = (wanted: "line" | "selected") =>
+  Effect.gen(function* () {
+    const lines = Arr.flatMap(yield* mapArgs, ({ data }) => data.lines);
+    return Arr.map(
+      Arr.filter(lines, ({ role }) => role === wanted),
+      ({ coordinates }) => coordinates,
+    );
+  });
+
 /** The lines of the selected section on the live map. */
-const selectedSections = Effect.gen(function* () {
-  const lines = Arr.flatMap(yield* mapArgs, ({ data }) => data.lines);
-  return Arr.map(
-    Arr.filter(lines, ({ role }) => role === "selected"),
-    ({ coordinates }) => coordinates,
-  );
-});
+const selectedSections = linesOf("selected");
+
+/** The line of the route on the live map, or an empty list without one. */
+const routeLine = linesOf("line");
+
+/** The line of a polyline, as `routeLine` gives it. */
+const lineOf = ({ polyline }: { readonly polyline: string }) => [
+  Arr.map(decodePolyline(polyline), ({ lat, lon }) => [lon, lat]),
+];
 
 /** Another device changes the route, a save conflicts, and the runner loads the changed route. */
 const loadTheirs = ({ play, server }: Page) =>
@@ -145,6 +159,25 @@ describe("the line on the map", () => {
       expect(yield* lastWaypoints(api)).toStrictEqual([A, B, C, { lat: 52.368, lon: 4.868 }, end]);
     }),
   );
+
+  // The way there and the way back are on one road, so the rounding of the
+  // positions decides which of the two a click hits.
+  builderTest("takes a click on the road of an Out & back route", NEW, ({ play, api }) =>
+    Effect.gen(function* () {
+      const places = Arr.map([0.12, 0.23, 0.34, 0.45, 0.56, 0.67, 0.78, 0.89], (share) =>
+        between(A, B, share),
+      );
+      yield* clickMap(play, A);
+      yield* clickMap(play, B);
+      yield* play.click(button("Out & back"));
+      yield* passWait;
+      for (const place of places) {
+        yield* clickMap(play, place);
+        yield* passWait;
+      }
+      expect(yield* lastWaypoints(api)).toStrictEqual([A, ...places, B, ...Arr.reverse(places), A]);
+    }),
+  );
 });
 
 describe("the line of an earlier draft on the map", () => {
@@ -155,7 +188,7 @@ describe("the line of an earlier draft on the map", () => {
       yield* passWait;
       yield* play.expect(status).toHaveText("Updating route");
       // The point halfway B and the line point after it is on the leg from B to C.
-      yield* clickMap(play, halfway(B, { lat: 52.364, lon: 4.8705 }));
+      yield* clickMap(play, between(B, { lat: 52.364, lon: 4.8705 }, 0.5));
       yield* passWait;
       const added = { lat: 52.363, lon: 4.87025 };
       expect(yield* lastWaypoints(api)).toStrictEqual([C, added, B, A]);
@@ -168,13 +201,83 @@ describe("the line of an earlier draft on the map", () => {
       yield* clickMap(play, { lat: 52.36, lon: 4.868 });
       yield* clickMap(play, { lat: 52.366, lon: 4.868 });
       yield* passWait;
-      yield* play.expect(HtmlLocator.role("listitem", { name: "Waypoint 2, 0.22 km" })).toExist();
+      yield* play.expect(HtmlLocator.role("listitem", { name: "Waypoint 2, 0.33 km" })).toExist();
       router.delays = [5000];
       yield* play.click(button("Reverse"));
       yield* passWait;
       yield* play.expect(status).toHaveText("Updating route");
-      yield* play.expect(HtmlLocator.role("listitem", { name: "Waypoint 2, 0.67 km" })).toExist();
-      yield* play.expect(HtmlLocator.role("listitem", { name: "Waypoint 3, 0.89 km" })).toExist();
+      yield* play.expect(HtmlLocator.role("listitem", { name: "Waypoint 2, 1.00 km" })).toExist();
+      yield* play.expect(HtmlLocator.role("listitem", { name: "Waypoint 3, 1.33 km" })).toExist();
+    }),
+  );
+});
+
+describe("the end of the line of an earlier draft", () => {
+  builderTest("comes with an undo to the saved route", EDIT, ({ play }) =>
+    Effect.gen(function* () {
+      yield* play.click(button("Reverse"));
+      yield* passWait;
+      expect(yield* routeLine).toStrictEqual(lineOf(routedAnswer([C, B, A])));
+      yield* play.click(button("Undo"));
+      expect(yield* routeLine).toStrictEqual(lineOf(drawnRoute));
+    }),
+  );
+
+  builderTest("comes with a draft of one waypoint", NEW, ({ play }) =>
+    Effect.gen(function* () {
+      yield* clickMap(play, A);
+      yield* clickMap(play, B);
+      yield* passWait;
+      expect(yield* routeLine).toStrictEqual(lineOf(routedAnswer([A, B])));
+      yield* play.click(button("Remove waypoint 2"));
+      expect(yield* routeLine).toStrictEqual([]);
+    }),
+  );
+
+  builderTest("comes with a request that fails", EDIT, ({ play, router }) =>
+    Effect.gen(function* () {
+      router.fails = true;
+      yield* play.click(button("Reverse"));
+      expect(yield* routeLine).toStrictEqual(lineOf(drawnRoute));
+      yield* passWait;
+      yield* play.expect(button("Retry")).toExist();
+      expect(yield* routeLine).toStrictEqual([]);
+    }),
+  );
+
+  builderTest("comes with Back, which ends the request", EDIT, ({ play, router }) =>
+    Effect.gen(function* () {
+      router.delays = [5000];
+      yield* play.click(button("Reverse"));
+      yield* passWait;
+      const pages = yield* Router.Router;
+      yield* pages.navigate(AppRoute.Fitness.href());
+      yield* play.click(button("Leave"));
+      yield* pages.back;
+      yield* TestHost.settle;
+      yield* play.expect(button("Select waypoint 1")).toExist();
+      yield* play.expect(button("Retry")).toExist();
+      expect(yield* routeLine).toStrictEqual([]);
+    }),
+  );
+
+  // The runner reverses the route during the save, and the answer for that draft comes first.
+  builderTest("does not come with a save of an earlier line", EDIT, ({ play, server, api }) =>
+    Effect.gen(function* () {
+      yield* play.click(button("Remove waypoint 3"));
+      yield* passWait;
+      server.writeDelay = 1000;
+      yield* play.click(button("Save route"));
+      yield* play.click(button("Reverse"));
+      yield* passWait;
+      yield* TestClock.adjust("1 second");
+      yield* play.click(button("Stay"));
+      expect(yield* routeLine).toStrictEqual(lineOf(routedAnswer([B, A])));
+      yield* play.click(button("Undo"));
+      expect(yield* routeLine).toStrictEqual(lineOf(routedAnswer([A, B])));
+      const requests = api.requests.length;
+      yield* passWait;
+      expect(api.requests).toHaveLength(requests);
     }),
   );
 });

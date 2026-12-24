@@ -43,43 +43,36 @@ const withHalfway = (waypoints: ReadonlyArray<RouteCoordinate>): ReadonlyArray<R
       : [{ lat: (from.lat + to.lat) / 2, lon: (from.lon + to.lon) / 2 }, to];
   });
 
-/**
- * The answer of the router for waypoints. The line of a router that works has
- * a point halfway each leg. A router that is down gives straight legs without
- * terrain data.
- */
-export const routedAnswer = (
-  waypoints: ReadonlyArray<RouteCoordinate>,
-  isDown = false,
-): SnapRouteResponse => {
-  const { distanceM, legs, points } = directRoute(waypoints);
-  const polyline = encodePolyline(isDown ? points : withHalfway(waypoints));
+/** The way of the router is half longer than the straight one, so a test can tell the two. */
+const DETOUR = 1.5;
+
+/** The answer of the router for waypoints. The line has a point halfway each leg. */
+export const routedAnswer = (waypoints: ReadonlyArray<RouteCoordinate>): SnapRouteResponse => {
+  const { distanceM, legs } = directRoute(waypoints);
+  const polyline = encodePolyline(withHalfway(waypoints));
   return {
     version: 1,
-    routingSource: isDown ? "direct" : "valhalla",
-    fallbackReason: isDown ? "unavailable" : null,
+    routingSource: "valhalla",
+    fallbackReason: null,
     waypoints,
     polyline,
     watchPolyline: polyline,
-    legs: Arr.map(legs, (leg, index) =>
-      isDown
-        ? { ...leg, snapped: false }
-        : { ...leg, startIndex: 2 * index, endIndex: 2 * index + 2, snapped: true },
-    ),
-    distanceM,
+    legs: Arr.map(legs, (leg, index) => ({
+      distanceM: leg.distanceM * DETOUR,
+      startIndex: 2 * index,
+      endIndex: 2 * index + 2,
+      snapped: true,
+    })),
+    distanceM: distanceM * DETOUR,
     elevationGainM: 9,
     elevationLossM: 1,
-    elevation: {
-      source: isDown ? "synthetic" : "terrain",
-      distanceM: [0, distanceM],
-      elevationM: [2, 10],
-    },
+    elevation: { source: "terrain", distanceM: [0, distanceM * DETOUR], elevationM: [2, 10] },
   };
 };
 
-/** A router for `POST /routes/snap`. A test stops it, or holds its next answers back. */
+/** A router for `POST /routes/snap`. A test makes it fail, or holds its next answers back. */
 export interface RouterFake {
-  isDown: boolean;
+  fails: boolean;
   /** The milliseconds before each of the next answers. A later answer comes at once. */
   delays: ReadonlyArray<number>;
   readonly answer: (request: Received) => Answer;
@@ -89,13 +82,15 @@ const SnapBody = Schema.fromJsonString(SnapRouteRequest);
 
 export const routerFake = (): RouterFake => {
   const router: RouterFake = {
-    isDown: false,
+    fails: false,
     delays: [],
     answer: ({ body }) => {
       const { waypoints } = Effect.runSync(Effect.orDie(Schema.decodeEffect(SnapBody)(body)));
       const [delay = 0, ...later] = router.delays;
       router.delays = later;
-      return { status: 200, body: routedAnswer(waypoints, router.isDown), delay };
+      return router.fails
+        ? { status: 502, body: {}, delay }
+        : { status: 200, body: routedAnswer(waypoints), delay };
     },
   };
   return router;

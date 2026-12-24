@@ -161,17 +161,11 @@ const along = (from: GeoPoint, to: GeoPoint, share: number): GeoPoint => ({
   lon: from.lon + (to.lon - from.lon) * share + 0.0001,
 });
 
-/** The line of a router for the draft of a builder, with legs that are half longer than the straight ones. */
-const lineOf = ({ draft }: BuilderState): DrawnLine => {
-  const route = routedAnswer(requestWaypoints(draft));
-  return {
-    draft,
-    route: {
-      ...route,
-      legs: Arr.map(route.legs, (leg) => ({ ...leg, distanceM: leg.distanceM * 1.5 })),
-    },
-  };
-};
+/** The line of the router for the draft of a builder. Its legs are half longer than the straight ones. */
+const lineOf = ({ draft }: BuilderState): DrawnLine => ({
+  draft,
+  route: routedAnswer(requestWaypoints(draft)),
+});
 
 /** The answer of a router with one line for each leg. The last point of a leg is the first of the next one. */
 const lineThrough = (...legs: ReadonlyArray<ReadonlyArray<GeoPoint>>): DrawnLine["route"] => {
@@ -200,19 +194,19 @@ describe("a click on the map", () => {
     expect(ids(clickWaypoint(initialBuilder, A, null))).toStrictEqual(["w1"]);
   });
 
-  it("goes at the end when it hits the way back", () => {
-    const middle = along(B, D, 0.5);
-    const out = withPoints([A, B]);
+  it("goes between the same two waypoints when it hits the way back", () => {
+    const [besideTheEnd, besideTheStart] = [along(B, D, 0.4), along(A, D, 0.4)];
+    const out = toggleOutAndBack(drawn);
     const thereAndBack = {
-      draft: toggleOutAndBack(out).draft,
-      route: lineThrough([A, B], [B, middle, A]),
+      draft: out.draft,
+      route: lineThrough([A, B], [B, C], [C, besideTheEnd, B], [B, besideTheStart, A]),
     };
-    expect(ids(clickWaypoint(out, middle, thereAndBack))).toStrictEqual(["w1", "w2", "w3"]);
-    expect(ids(clickWaypoint(reverse(out), middle, thereAndBack))).toStrictEqual([
-      "w2",
-      "w1",
-      "w3",
-    ]);
+    const clicked = (state: BuilderState, point: GeoPoint) =>
+      ids(clickWaypoint(state, point, thereAndBack));
+    expect(clicked(out, besideTheEnd)).toStrictEqual(["w1", "w2", "w4", "w3"]);
+    expect(clicked(out, besideTheStart)).toStrictEqual(["w1", "w4", "w2", "w3"]);
+    expect(clicked(reverse(out), besideTheEnd)).toStrictEqual(["w3", "w4", "w2", "w1"]);
+    expect(clicked(toggleOutAndBack(out), besideTheStart)).toStrictEqual(["w1", "w4", "w2", "w3"]);
   });
 
   it("goes in the leg that it hits when another leg has a shorter detour", () => {
@@ -254,6 +248,12 @@ describe("a click on the map", () => {
       removeWaypoint(drawn, "w1"),
       along(A, B, 0.4),
       ["w4", "w2", "w3"],
+    ],
+    [
+      "without its last waypoint",
+      removeWaypoint(drawn, "w3"),
+      along(B, C, 0.9),
+      ["w1", "w2", "w4"],
     ],
     [
       "with a new waypoint before it in the leg",

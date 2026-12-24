@@ -46,7 +46,7 @@ const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
-/** A line, and the draft that it goes through. Its legs are in the order of the waypoints of that draft. */
+/** A line, and the draft that it goes through. Its legs are in the order of the passes of that draft. */
 export const DrawnLine = Schema.Struct({ draft: Draft, route: SnapRouteResponse });
 
 export type DrawnLine = typeof DrawnLine.Type;
@@ -86,13 +86,17 @@ export const initialBuilder: BuilderState = {
 };
 
 /**
- * The waypoints of the snap request. An out-and-back route adds the same
- * waypoints back to the start, without the last one twice.
+ * The waypoints in the order in which the route passes them. An out-and-back
+ * route adds the same waypoints back to the start, without the last one twice.
  */
-export const requestWaypoints = (draft: Draft): ReadonlyArray<RouteCoordinate> => {
-  const there = Arr.map(draft.waypoints, ({ lat, lon }) => ({ lat, lon }));
-  return draft.outAndBack && there.length >= 2 ? [...there, ...Arr.reverse(there).slice(1)] : there;
-};
+const passesOf = ({ outAndBack, waypoints }: Draft): ReadonlyArray<BuilderWaypoint> =>
+  outAndBack && waypoints.length >= 2
+    ? [...waypoints, ...Arr.reverse(waypoints).slice(1)]
+    : waypoints;
+
+/** The waypoints of the snap request: one for each pass. */
+export const requestWaypoints = (draft: Draft): ReadonlyArray<RouteCoordinate> =>
+  Arr.map(passesOf(draft), ({ lat, lon }) => ({ lat, lon }));
 
 /** Tells if the API accepts the waypoint count of a draft. */
 const withinLimit = (draft: Draft): boolean =>
@@ -261,18 +265,17 @@ export const redo = (state: BuilderState): BuilderState => {
 /** The distance in metres within which a click on the line inserts a waypoint. */
 const LINE_HIT_M = 20;
 
-/** The two waypoints of the leg that a click hits, or none for a click off the line or on the way back. */
-const hitLeg = (
-  point: GeoPoint,
-  { draft: { waypoints }, route }: DrawnLine,
-): ReadonlyArray<BuilderWaypoint> => {
+/**
+ * The two waypoints of the leg that a click hits, or none for a click off the
+ * line. A leg of the way back has the same two as the leg of the way there.
+ */
+const hitLeg = (point: GeoPoint, { draft, route }: DrawnLine): ReadonlyArray<BuilderWaypoint> => {
   const nearest = nearestSegment(point, decodePolyline(route.polyline));
   if (nearest === null || nearest.distanceM > LINE_HIT_M) {
     return [];
   }
   const leg = Arr.findFirstIndex(route.legs, ({ endIndex }) => nearest.index < endIndex);
-  const ends = Option.isNone(leg) ? [] : waypoints.slice(leg.value, leg.value + 2);
-  return ends.length === 2 ? ends : [];
+  return Option.isNone(leg) ? [] : passesOf(draft).slice(leg.value, leg.value + 2);
 };
 
 /** The straight distance between two points, or 0 without one of them. */
