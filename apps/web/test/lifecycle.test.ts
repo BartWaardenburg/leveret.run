@@ -28,7 +28,9 @@ import { chartHost, dragSlots, pointerAt, scrolls } from "./chartInput.ts";
 import {
   apiRoutes,
   bodiesOf,
+  pending,
   prepareRoutes,
+  type Received,
   sampleArchives,
   sampleDeletion,
   samplePlan,
@@ -303,12 +305,12 @@ describe("the trim, restore and export of a run review", () => {
   };
   const wanted = { startSec: 102, endSec: 400 };
   /** The run after a change of another device. */
-  const changed = (trim: RunDetailDocument["trim"]) => ({
+  const changed = (trim: RunDetailDocument["trim"], changeSeq = 9) => ({
     status: 200,
     body: {
       ...(trim === null ? workoutDetail : trimmedDetail),
       trim,
-      run: { ...workoutRun, changeSeq: 9 },
+      run: { ...workoutRun, changeSeq },
     },
   });
   const trims = [
@@ -381,6 +383,72 @@ describe("the trim, restore and export of a run review", () => {
       }),
     );
   });
+
+  const rangeWrites = [
+    {
+      name: "restores the run, although the page has not read it again",
+      action: "restore",
+      stored: { startSec: 100, endSec: 400 },
+      refused: false,
+    },
+    {
+      name: "does not restore over the range of another device",
+      action: "restore",
+      stored: { startSec: 50, endSec: 300 },
+      refused: true,
+    },
+    {
+      name: "does not trim over the range of another device",
+      action: "trim",
+      stored: { startSec: 50, endSec: 300 },
+      refused: true,
+    },
+  ];
+  for (const { action, name, refused, stored } of rangeWrites) {
+    /** Stores a range from the newest change number only. */
+    const storeRange = ({ body, query }: Received) =>
+      /baseChangeSeq\W+10\b/u.test(`${query}${body}`) ? changed(null, 11) : conflict;
+    const editApi = apiRoutes({
+      ...prepareRoutes,
+      ...workoutRoutes,
+      // The first read of the page, the read of the edit, the next read of the page, and the read of the range write.
+      [`GET ${detailPath}`]: [trimmedOk, changed(stored), pending, changed(stored, 10), pending],
+      [`PATCH ${detailPath}`]: [
+        conflict,
+        { status: 200, body: { version: 1, run: { ...workoutRun, changeSeq: 10 } } },
+      ],
+      [`POST ${detailPath}/restore`]: storeRange,
+      [`POST ${detailPath}/trim`]: storeRange,
+    });
+    layer(appTest(detailPath, editApi.layer), { buildPerTest: true })(
+      "an edit that is stored on top of a change of another device",
+      (it) => {
+        it.effect(name, () =>
+          Effect.gen(function* () {
+            const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+            yield* play.click(HtmlLocator.role("button", { name: "Edit run" }));
+            yield* play.type(HtmlLocator.label("Title"), "Canal reps");
+            yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
+            yield* play.expect(HtmlLocator.role("status")).toHaveText("Run saved.");
+            if (action === "trim") {
+              yield* dragSlots(play, 11, 159);
+              yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
+              yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
+            } else {
+              yield* play.click(HtmlLocator.role("button", { name: "Restore original" }));
+            }
+            if (refused) {
+              yield* play.expect(HtmlLocator.role("alert")).toHaveText("Changed elsewhere");
+              expect(sent(editApi, "POST")).toHaveLength(1);
+            } else {
+              yield* play.expect(Locator.className("rr-trim-badge")).toBeAbsent();
+              expect(sent(editApi, "POST")).toHaveLength(2);
+            }
+          }),
+        );
+      },
+    );
+  }
 
   it("moves a range on a trimmed run to the original timeline", () => {
     expect(trimRequest(trimmedDetail, { startSec: 20, endSec: 80 })).toStrictEqual({

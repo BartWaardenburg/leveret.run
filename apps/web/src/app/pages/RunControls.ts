@@ -4,7 +4,7 @@ import {
   RunPowerSource,
   RunSummary,
   RunSurface,
-  RunTrimRange,
+  type RunTrimRange,
   UpdateRunRequest,
 } from "@leveret/contract/Runs";
 import type { Shoe } from "@leveret/contract/Shoes";
@@ -214,7 +214,7 @@ const ControlsMessage = UiSchema.TaggedEnum({
   UpdatedField: { field: RunField, text: Schema.String },
   ChoseRace: { race: RaceChoice },
   SubmittedEdit: {},
-  SavedRun: {},
+  SavedRun: { run: RunSummary },
   ConflictedRun: { newer: RunSummary },
   TookNewer: {},
   KeptMine: {},
@@ -231,8 +231,11 @@ const ControlsMessage = UiSchema.TaggedEnum({
 
 type ControlsMessage = typeof ControlsMessage.Type;
 
-/** What the controls tell the review: the runner asked for the GPX file of the run. */
-const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {} });
+/**
+ * What the controls tell the review: the runner asked for the GPX file, or a
+ * save gave a newer run. That is the stored run, or the run of a conflict.
+ */
+const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {}, ReceivedRun: { run: RunSummary } });
 
 /**
  * Saves the edited fields of a run with `PATCH /runs/:runId`, from the
@@ -251,14 +254,14 @@ class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
       return ({ writer, runId, edit }) => {
         const patch = runPatch(edit.form, edit.opened);
         const save = (baseChangeSeq: number) =>
-          Effect.as(
+          Effect.map(
             client.runs.update({ params: { runId }, payload: { ...patch, baseChangeSeq } }),
-            ControlsMessage.SavedRun(),
+            ({ run }) => ControlsMessage.SavedRun({ run }),
           );
         const saveAgain = Effect.gen(function* () {
           const { run } = yield* client.runs.detail({ params: { runId } });
           if (missingFields(edit, run).length === 0) {
-            return ControlsMessage.SavedRun();
+            return ControlsMessage.SavedRun({ run });
           }
           return contestedFields(edit, run).length === 0
             ? yield* save(run.changeSeq)
@@ -766,7 +769,7 @@ export const RunControls = Html.component({
     old: Schema.Boolean,
     shown: Schema.Boolean,
     gpx: Schema.Boolean,
-    trim: Schema.NullOr(RunTrimRange),
+    range: RangeBase,
     canRestore: Schema.Boolean,
   }),
   model: ControlsModel,
@@ -811,10 +814,14 @@ export const RunControls = Html.component({
         $.model.panel._tag === "Editing"
           ? saveEdit($, { userId: $.props.userId, runId: $.props.run.id }, $.model.edit)
           : $.evolve({}),
-      SavedRun: ($) =>
-        $.evolve({ panel: Panel.Closed(), saved: true }).run(focusWhenLost(EDIT_RUN_REF)),
+      SavedRun: ($, { run }) =>
+        $.evolve({ panel: Panel.Closed(), saved: true })
+          .run(focusWhenLost(EDIT_RUN_REF))
+          .emit(ControlsEvents.ReceivedRun({ run })),
       ConflictedRun: ($, { newer }) =>
-        $.evolve({ panel: Panel.Conflicted({ newer }) }).run(focusWhenLost(VERSIONS_REF)),
+        $.evolve({ panel: Panel.Conflicted({ newer }) })
+          .run(focusWhenLost(VERSIONS_REF))
+          .emit(ControlsEvents.ReceivedRun({ run: newer })),
       TookNewer: ($) => {
         const { panel, edit } = $.model;
         if (panel._tag !== "Conflicted") {
@@ -871,7 +878,7 @@ export const RunControls = Html.component({
               RestoreRun.make({
                 writer: writerOf($.props.userId),
                 runId: $.props.run.id,
-                seen: { changeSeq: $.props.run.changeSeq, trim: $.props.trim },
+                seen: $.props.range,
               }),
             ),
       RestoredRun: ($) => $.evolve({ restoring: false }),
@@ -890,7 +897,7 @@ export const RunControls = Html.component({
             gpx: h.props.gpx,
           }),
           model.panel._tag === "Editing" ? oldBanner(h, [h.queries.shoes]) : null,
-          h.props.canRestore ? trimRow(h, h.props.trim, model.restoring, h.props.old) : null,
+          h.props.canRestore ? trimRow(h, h.props.range.trim, model.restoring, h.props.old) : null,
           panelBody(h, model, shoes, h.props),
           model.failure === null
             ? null

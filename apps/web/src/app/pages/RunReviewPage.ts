@@ -3,7 +3,7 @@ import {
   type RunComparisonDocument,
   type RunDetailDocument,
   type RunStepResult,
-  type RunSummary,
+  RunSummary,
   RunTrimRange,
 } from "@leveret/contract/Runs";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
@@ -693,7 +693,8 @@ const onTimeline = (model: ReviewModel, detail: RunDetailDocument): ReviewModel 
 
 /**
  * The model of the review: the selected range, what a swipe over the chart
- * does, whether the stretch sheet is open, the state of its trim, and the text of a failed trim.
+ * does, whether the stretch sheet is open, the state of its trim, the text of a failed trim,
+ * and the run that the controls received last.
  */
 const ReviewModel = Schema.Struct({
   selection: Schema.NullOr(Selection),
@@ -703,9 +704,17 @@ const ReviewModel = Schema.Struct({
   trimFailure: Schema.NullOr(Schema.String),
   /** The sets of the steps table that the runner opened or closed, by the first step of each one. */
   sets: Schema.Array(Schema.Finite),
+  received: Schema.NullOr(RunSummary),
 });
 
 type ReviewModel = typeof ReviewModel.Type;
+
+/**
+ * The newest version of the run that the page knows. The controls receive a
+ * newer version from a save before the page has read the run again.
+ */
+const newestVersion = (read: RunSummary, { received }: Pick<ReviewModel, "received">): RunSummary =>
+  received !== null && received.changeSeq > read.changeSeq ? received : read;
 
 /** The slot of the selected range, so an open sheet can scroll into view. */
 const INSPECTOR_SLOT = Html.ref("RangeInspectorSlot", "div");
@@ -951,7 +960,7 @@ const review = (
   unit: DistanceUnit,
   page: PageState,
 ) => {
-  const run = detail.run;
+  const run = newestVersion(detail.run, model);
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
   const steps = reviewSteps(detail);
   const readouts = reviewReadouts(detail, steps);
@@ -970,7 +979,7 @@ const review = (
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
       .children(
-        reviewTitle(h, detail, steps, plan, page.saved, unit, page.tempUnit),
+        reviewTitle(h, { ...detail, run }, steps, plan, page.saved, unit, page.tempUnit),
         RunControls(h, {
           key: `controls-${run.id}`,
           props: {
@@ -979,10 +988,13 @@ const review = (
             old: page.old,
             shown: page.shown,
             gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon),
-            trim: detail.trim ?? null,
+            range: { changeSeq: detail.run.changeSeq, trim: detail.trim ?? null },
             canRestore: detail.canRestore === true,
           },
-          onEmit: () => ReviewMessage.ExportedGpx(),
+          onEmit: (event) =>
+            event._tag === "ReceivedRun"
+              ? ReviewMessage.ReceivedRun({ run: event.run })
+              : ReviewMessage.ExportedGpx(),
         }),
       ),
     readoutsRow(h, readouts, before, unit, page.display, comparisonCard(h, detail, compared)),
@@ -1089,6 +1101,7 @@ export const RunReviewPage = Html.component({
       trim: "idle" as const,
       trimFailure: null,
       sets: [],
+      received: null,
     }),
     update: {
       ToggledSet: ($, { stepIndex }) =>
@@ -1152,12 +1165,13 @@ export const RunReviewPage = Html.component({
           }),
         ),
       ClosedSheet: ($) => $.evolve({ sheet: false }),
+      ReceivedRun: ($, { run }) => $.evolve({ received: () => run }),
       ExportedGpx: ($) => {
         const detail = shownValue($.queries.run);
         if (detail === null) {
           return $.evolve({});
         }
-        const name = runTitle(detail.run);
+        const name = runTitle(newestVersion(detail.run, $.model));
         const text = gpxFromRun({
           startedAt: detail.run.startedAt,
           cutStartSec: detail.trim?.startSec,
@@ -1176,9 +1190,9 @@ export const RunReviewPage = Html.component({
             );
       },
     },
-    head: ({ queries }) => {
+    head: ({ model, queries }) => {
       const detail = shownValue(queries.run);
-      return [Head.title(detail === null ? "Run" : runTitle(detail.run))];
+      return [Head.title(detail === null ? "Run" : runTitle(newestVersion(detail.run, model)))];
     },
     view: (h, model) =>
       AsyncResult.match(keptResult(h.queries.run), {

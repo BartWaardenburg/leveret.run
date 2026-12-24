@@ -287,6 +287,102 @@ describe("the edit of a run", () => {
     }),
   );
 
+  describe("before the page has read the saved run again", () => {
+    const heading = (name: string) => HtmlLocator.role("heading", { name, level: 1 });
+    const saveTitle = (play: Play, server: LibraryServer) =>
+      Effect.gen(function* () {
+        server.readDelay = 60_000;
+        yield* edit(play, "A");
+        yield* play.expect(saved).toHaveText("Run saved.");
+      });
+
+    libraryTest("starts the next edit from the saved run", url, (play, server, api) =>
+      Effect.gen(function* () {
+        const { changeSeq } = server.run;
+        yield* saveTitle(play, server);
+        yield* play.expect(heading("A")).toExist();
+        expect(play.root.head().title).toBe("Leveret: A");
+        yield* play.click(button("Edit run"));
+        yield* play.expect(title).toHaveValue("A");
+        yield* play.type(title, "B");
+        yield* play.click(button("Save changes"));
+        yield* play.expect(versions).toBeAbsent();
+        yield* play.expect(heading("B")).toExist();
+        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
+          { title: "A", baseChangeSeq: changeSeq },
+          { title: "B", baseChangeSeq: changeSeq + 1 },
+        ]);
+      }),
+    );
+
+    libraryTest("starts the next edit after a repeat of a lost save", url, (play, server, api) =>
+      Effect.gen(function* () {
+        const { changeSeq } = server.run;
+        server.next = "stores in silence";
+        server.readDelay = 60_000;
+        yield* edit(play, "A");
+        yield* noTime;
+        yield* play.expect(alert).toHaveText(NO_ANSWER);
+        // The read of the repeated save ends before each read of the page.
+        server.readDelay = 1000;
+        yield* play.click(button("Save changes"));
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(heading("A")).toExist();
+        yield* edit(play, "B");
+        yield* play.expect(heading("B")).toExist();
+        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
+          { title: "A", baseChangeSeq: changeSeq },
+          { title: "A", baseChangeSeq: changeSeq },
+          { title: "B", baseChangeSeq: changeSeq + 1 },
+        ]);
+      }),
+    );
+
+    libraryTest("starts the next edit from the newer run of a conflict", url, (play, server, api) =>
+      Effect.gen(function* () {
+        const { changeSeq } = server.run;
+        server.run = { ...server.run, title: "B", changeSeq: changeSeq + 1 };
+        server.readDelay = 1000;
+        yield* edit(play, "A");
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(versions).toHaveText(/TitleAB/u);
+        yield* play.click(button("Use newer values"));
+        yield* play.expect(heading("B")).toExist();
+        yield* edit(play, "C");
+        yield* play.expect(heading("C")).toExist();
+        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
+          { title: "A", baseChangeSeq: changeSeq },
+          { title: "C", baseChangeSeq: changeSeq + 1 },
+        ]);
+      }),
+    );
+
+    libraryTest("deletes the saved run", url, (play, server, api) =>
+      Effect.gen(function* () {
+        const { changeSeq } = server.run;
+        const question = HtmlLocator.role("group", { name: "Delete run" });
+        yield* saveTitle(play, server);
+        yield* play.click(button("Delete run"));
+        yield* play.click(Locator.inside(question, button("Delete run")));
+        expect(Arr.map(sent(api, "DELETE"), ({ query }) => query)).toStrictEqual([
+          `baseChangeSeq=${changeSeq + 1}`,
+        ]);
+      }),
+    );
+  });
+
+  libraryTest("shows a later change of another device after a save", url, (play, server) =>
+    Effect.gen(function* () {
+      server.writeDelay = 1000;
+      yield* edit(play, "A");
+      server.run = { ...server.run, title: "B", changeSeq: server.run.changeSeq + 1 };
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(HtmlLocator.role("heading", { name: "B", level: 1 })).toExist();
+      yield* play.click(button("Edit run"));
+      yield* play.expect(title).toHaveValue("B");
+    }),
+  );
+
   libraryTest("does not overwrite a newer title on a retry", url, (play, server) =>
     Effect.gen(function* () {
       server.next = "stores in silence";

@@ -49,7 +49,7 @@ import {
   writerOf,
 } from "../../write.ts";
 import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
-import { RenameForm } from "./RenameForm.ts";
+import { RenameForm, StoredName, withStoredNames } from "./RenameForm.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
@@ -94,7 +94,8 @@ const RoutesMessage = UiSchema.TaggedEnum({
   ClosedExport: {},
   DownloadedExport: {},
   AskedRename: { routeId: Schema.String },
-  ClosedRename: { routeId: Schema.String },
+  /** `stored` is the new name, or `null` when the route keeps its name. */
+  ClosedRename: { routeId: Schema.String, stored: Schema.NullOr(StoredName) },
 });
 
 type RoutesMessage = typeof RoutesMessage.Type;
@@ -767,21 +768,30 @@ const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice)
     ),
   );
 
+/** The route of the export dialog, and the names that the runner stored. */
+interface ExportView {
+  readonly exporting: string | null;
+  readonly names: ReadonlyArray<StoredName>;
+}
+
 /** The saved route with an open export dialog, or `null`. */
 const exportedRoute = (
   routes: AsyncResult.AsyncResult<{ readonly routes: ReadonlyArray<SavedRoute> }, unknown>,
-  routeId: string | null,
+  { exporting, names }: ExportView,
 ): SavedRoute | null =>
   Option.getOrNull(
-    Arr.findFirst(shownValue(routes)?.routes ?? [], (route) => route.id === routeId),
+    Arr.findFirst(
+      withStoredNames(shownValue(routes)?.routes ?? [], names),
+      (route) => route.id === exporting,
+    ),
   );
 
 /** The export of the route with an open export dialog, or `null`. */
 const exportOf = (
   routes: AsyncResult.AsyncResult<{ readonly routes: ReadonlyArray<SavedRoute> }, unknown>,
-  routeId: string | null,
+  view: ExportView,
 ): RouteExport | null => {
-  const route = exportedRoute(routes, routeId);
+  const route = exportedRoute(routes, view);
   return route === null ? null : savedRouteExport(route);
 };
 
@@ -839,6 +849,8 @@ export const RoutesLibrary = Html.component({
     exportOpener: Schema.NullOr(Schema.String),
     /** The routes with an open rename form. */
     renaming: Schema.Array(Schema.String),
+    /** The names that the runner stored on this page, the last one at the end. */
+    names: Schema.Array(StoredName),
   }),
   message: RoutesMessage,
   // After Back or Forward, no command waits for the answer of a write.
@@ -868,6 +880,7 @@ export const RoutesLibrary = Html.component({
       exporting: null,
       exportOpener: null,
       renaming: [],
+      names: [],
     }),
     update: {
       ChoseGpx: ($, { files }) => {
@@ -938,17 +951,18 @@ export const RoutesLibrary = Html.component({
           confirming: null,
           notice: Notice.None(),
         }),
-      ClosedRename: ($, { routeId }) =>
-        $.evolve({ renaming: (open) => Arr.filter(open, (id) => id !== routeId) }).run(
-          focusWhenLost(RENAME_ROUTE_BUTTON.at(routeId)),
-        ),
+      ClosedRename: ($, { routeId, stored }) =>
+        $.evolve({
+          renaming: (open) => Arr.filter(open, (id) => id !== routeId),
+          names: (names) => (stored === null ? names : [...names, stored]),
+        }).run(focusWhenLost(RENAME_ROUTE_BUTTON.at(routeId))),
       AskedExport: ($, { routeId }) => $.evolve({ exporting: routeId, exportOpener: routeId }),
       ClosedExport: ($) =>
         $.evolve({ exporting: null }).run(
           HtmlCommand.focus(EXPORT_ROUTE_BUTTON, () => Component.noop),
         ),
       DownloadedExport: ($) => {
-        const route = exportedRoute($.queries.routes, $.model.exporting);
+        const route = exportedRoute($.queries.routes, $.model);
         const step = $.evolve({ exporting: null });
         return route === null
           ? step
@@ -977,7 +991,7 @@ export const RoutesLibrary = Html.component({
               value.routes.length === 0
                 ? h.p.class("rr-muted").children("No saved routes.")
                 : h.div.class("rr-prep-route-grid").children(
-                    Arr.map(value.routes, (route) =>
+                    Arr.map(withStoredNames(value.routes, model.names), (route) =>
                       routeCard(
                         h,
                         route,
@@ -1000,7 +1014,8 @@ export const RoutesLibrary = Html.component({
                                 changeSeq: route.changeSeq,
                                 shown: h.props.shown,
                               },
-                              onEmit: () => RoutesMessage.ClosedRename({ routeId: route.id }),
+                              onEmit: ({ stored }) =>
+                                RoutesMessage.ClosedRename({ routeId: route.id, stored }),
                             })
                           : null,
                       ),
@@ -1009,7 +1024,7 @@ export const RoutesLibrary = Html.component({
           }),
           exportDialog(
             h,
-            h.props.shown ? exportOf(h.queries.routes, model.exporting) : null,
+            h.props.shown ? exportOf(h.queries.routes, model) : null,
             {
               cancel: RoutesMessage.ClosedExport(),
               download: RoutesMessage.DownloadedExport(),
