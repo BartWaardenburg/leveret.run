@@ -219,7 +219,7 @@ export const WatchPollRequest = Schema.Struct({
   pollSecret: Schema.NonEmptyString,
 }).annotate({ identifier: "WatchPollRequest" });
 
-/** Watch poll response while the pairing code has not yet been claimed. */
+/** Watch poll response while the pairing code waits for its claim or for the delivery of its token. */
 export const WatchPollPending = Schema.Struct({
   status: Schema.Literal("pending"),
 }).annotate({ identifier: "WatchPollPending" });

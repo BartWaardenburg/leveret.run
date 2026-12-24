@@ -103,8 +103,7 @@ const DeliveredWatchTokenRow = Schema.Struct({
   user_id: Schema.String,
 });
 
-const PendingWatchCodeRow = Schema.Struct({
-  status: Schema.String,
+const WaitingWatchCodeRow = Schema.Struct({
   expires_at: Schema.Finite,
 });
 
@@ -918,7 +917,9 @@ type WatchPollLookupResult =
 
 /**
  * Atomically delivers a claimed watch session token exactly once using
- * `DELETE ... RETURNING`, or reports `pending` while waiting for claim.
+ * `DELETE ... RETURNING`, or reports `pending` while the code waits for its
+ * claim or its delivery. A claim can land after the DELETE. The row then stays,
+ * and the next poll delivers the token.
  */
 export const pollWatchLinkCode = (
   sql: AccountsSql,
@@ -950,21 +951,18 @@ export const pollWatchLinkCode = (
       return { status: "claimed", sessionToken: row.handoff_token, userId: row.user_id };
     }
 
-    const pendingRows = yield* sql.query(
-      `SELECT status, expires_at
+    const waitingRows = yield* sql.query(
+      `SELECT expires_at
        FROM watch_link_codes
        WHERE code = ? AND poll_secret_hash = ?`,
       [input.code, input.pollSecretHash],
     );
-    const pending = Arr.head(pendingRows);
-    if (Option.isNone(pending)) {
+    const waiting = Arr.head(waitingRows);
+    if (Option.isNone(waiting)) {
       return null;
     }
-    const row = yield* decodeOne(PendingWatchCodeRow, "pollWatchLinkCode.pending", pending.value);
-    if (row.status === "pending" && row.expires_at > input.nowMs) {
-      return { status: "pending" };
-    }
-    return null;
+    const row = yield* decodeOne(WaitingWatchCodeRow, "pollWatchLinkCode.waiting", waiting.value);
+    return row.expires_at > input.nowMs ? { status: "pending" } : null;
   });
 
 const ActiveUserSessionRow = Schema.Struct({
