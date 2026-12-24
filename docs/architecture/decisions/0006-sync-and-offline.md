@@ -296,6 +296,7 @@ Rejected: a search in the request, because 3 000 reads of samples do not fit in 
 The recording header names the prepared run. The ingest reads the scheduled run identifier from it and ignores the revision, so an edit after the start of the run does not break the link.
 
 - The first recording links the scheduled run and makes it `done`. Another recording changes nothing.
+- A recording that takes the place of a file import ([0008](0008-integrations.md)) takes the scheduled run of that import. The run stays `done`, with the workout that the runner ran.
 - A done run accepts only a change of its link. The key `link` of the request sets or removes the link, and an absent key keeps it.
 - A recording that names a deleted scheduled run links nothing.
 - A delete of the recording makes the scheduled run `planned` again. A run of today or later then takes the current workout ([0011](0011-workouts-catalogue-and-generation.md)). A delete of the scheduled run keeps the recording.

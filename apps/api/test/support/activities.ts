@@ -11,7 +11,7 @@ const SECONDS = 90;
 const POWER_METER = 11;
 
 /** A FIT activity with one record per second at 260 W and 3.5 m/s, from a power meter or from the watch. */
-export const fitFile = (startMs: number, isFromPod = false): Uint8Array => {
+export const fitFile = (startMs: number, isFromPod = false, seconds = SECONDS): Uint8Array => {
   const encoder = new FitEncoder();
   const start = FitEncoder.toFitTimestamp(DateTime.toDateUtc(DateTime.makeUnsafe(startMs)));
   encoder.writeMessage(0, [
@@ -25,7 +25,7 @@ export const fitFile = (startMs: number, isFromPod = false): Uint8Array => {
       { number: 1, size: 1, baseType: FitBaseType.Uint8, value: POWER_METER },
     ]);
   }
-  for (const second of Arr.range(0, SECONDS)) {
+  for (const second of Arr.range(0, seconds)) {
     encoder.writeMessage(20, [
       { number: 253, size: 4, baseType: FitBaseType.Uint32, value: start + second },
       { number: 3, size: 1, baseType: FitBaseType.Uint8, value: 148 },

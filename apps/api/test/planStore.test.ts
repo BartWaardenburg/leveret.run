@@ -379,7 +379,7 @@ describe("an edit of a saved workout", () => {
 
 describe("the link of a recording to its scheduled run", () => {
   const recording = (id: string, preparedRunId: string | null, startedAt = `${TODAY}T07:00:00Z`) =>
-    runInput(id, startedAt, { preparedRunId });
+    runInput(id, startedAt, { sourceId: `watch:${id}`, preparedRunId });
 
   it.effect("links the first recording and nothing after it", () =>
     Effect.gen(function* () {

@@ -9,7 +9,7 @@ import {
   encodeSampleColumns,
   type RunSampleColumns,
 } from "../src/ColumnCodec.ts";
-import { isDuplicateRun } from "../src/Duplicate.ts";
+import { isDuplicateRun, takesPlaceOf, watchSourceId } from "../src/Duplicate.ts";
 import { parseFitBuffer, SIGNATURE_POINTS } from "../src/FitParser.ts";
 import { fitPowerSource, type PowerSourceMessages } from "../src/FitPowerSource.ts";
 
@@ -277,6 +277,40 @@ describe("duplicate run matching (ADR 0008)", () => {
         { sourceId: "fit:same", startedAtMs: base + 120_000, durationSec: 600 },
       ),
     ).toBe(true);
+  });
+});
+
+describe("a recording of the watch app that takes the place of a stored run", () => {
+  const START = 1_700_000_000_000;
+  const file = { sourceId: "fit:1", startedAtMs: START, durationSec: 3600, distanceM: 10_000 };
+  const recording = { ...file, sourceId: watchSourceId("run-1"), startedAtMs: START + 20_000 };
+
+  it("takes the place of a file import of the same activity", () => {
+    expect(takesPlaceOf(recording, file)).toBe(true);
+    expect(takesPlaceOf(recording, { ...file, sourceId: "gpx:1" })).toBe(true);
+  });
+
+  it("leaves another recording of the watch app and another activity", () => {
+    expect(takesPlaceOf(recording, { ...file, sourceId: watchSourceId("run-2") })).toBe(false);
+    expect(takesPlaceOf(recording, { ...file, startedAtMs: START - 41_000 })).toBe(false);
+  });
+
+  it("needs 90 percent of the distance or of the time of the import", () => {
+    const cases = [
+      { distanceM: 9000, durationSec: 600, takes: true },
+      { distanceM: 8999, durationSec: 3240, takes: true },
+      { distanceM: 8999, durationSec: 3239, takes: false },
+      { distanceM: 12_000, durationSec: 4000, takes: true },
+    ];
+    for (const { takes, ...extent } of cases) {
+      expect(takesPlaceOf({ ...recording, ...extent }, file), `${extent.distanceM} m`).toBe(takes);
+    }
+  });
+
+  it("compares only the time with an import without a distance", () => {
+    const indoor = { ...file, distanceM: 0 };
+    expect(takesPlaceOf({ ...recording, durationSec: 3300 }, indoor)).toBe(true);
+    expect(takesPlaceOf({ ...recording, durationSec: 600 }, indoor)).toBe(false);
   });
 });
 
