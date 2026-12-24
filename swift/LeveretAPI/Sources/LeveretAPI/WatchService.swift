@@ -17,7 +17,7 @@ public struct WatchPairingCode: Hashable, Sendable {
 
 /// The state of a pairing code on the server.
 public enum WatchPairingStatus: Hashable, Sendable {
-    /// Nobody claimed the code yet.
+    /// The code waits for its claim, or for the delivery of its token.
     case pending
     /// A runner claimed the code. The token is the watch-scoped bearer token. The server gives it one time.
     /// `userId` is the account of the runner.

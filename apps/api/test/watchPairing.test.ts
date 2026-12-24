@@ -36,6 +36,21 @@ describe("a watch poll", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("gives nothing to a client that knows the code and not the secret", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi();
+      yield* api.addSession("browser", "full", START_MS + 30 * DAY_MS);
+      const { code, pollSecret } = yield* api.auth.createWatchCode("Watch");
+      const guess = Effect.flip(api.auth.pollWatchCode({ code, pollSecret: "guess" }));
+      expect(yield* guess).toMatchObject({ _tag: "@leveret/contract/Unauthorized" });
+      yield* api.auth.claimWatchCode({ code, userId: "user-1", deviceLabel: undefined });
+      expect(yield* guess).toMatchObject({ _tag: "@leveret/contract/Unauthorized" });
+      expect(yield* api.auth.pollWatchCode({ code, pollSecret })).toMatchObject({
+        status: "claimed",
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.each([false, true])("gets a 401 at the end of its code (claimed: %s)", (isClaimed) =>
     Effect.gen(function* () {
       const api = yield* openSessionApi();
