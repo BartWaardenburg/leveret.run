@@ -104,7 +104,8 @@ import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 import {
   contentOf,
   hasTerrain,
-  holdsContent,
+  isEarlierSave,
+  isRename,
   newerVersion,
   RouteBase,
   RouteContent,
@@ -177,7 +178,7 @@ const isChanged = ({ base, builder: { draft }, line, name }: BuilderModel): bool
   if (base === null) {
     return draft.waypoints.length > 0 || Str.trim(name) !== "";
   }
-  if (name !== base.name || !Equal.equals(draft, base.line.draft)) {
+  if (name !== base.route.name || !Equal.equals(draft, base.line.draft)) {
     return true;
   }
   // The router can give another line for the same draft. The line of another draft is an old one.
@@ -236,7 +237,7 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
   const line = { draft: builder.draft, route };
   return {
     ...NEW_ROUTE,
-    base: { route: saved, name, line, unanswered: [] },
+    base: { route: saved, line, unanswered: [] },
     builder,
     request: RouteRequest.Ready({ route }),
     line,
@@ -302,14 +303,14 @@ class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDraw
  * Saves a saved route with `PATCH /routes/:routeId`, from the version that the
  * builder started from. An earlier save without an answer can have made a
  * newer version, so a conflict first reads the route again. The save then goes
- * on top of the version of an earlier save. The version of another device
- * stays.
+ * on top of the version of an earlier save, and on top of a rename, whose name
+ * it keeps. Another version of another device stays.
  */
 class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/UpdateDrawnRoute", {
   args: {
     writer: Writer,
-    routeId: Schema.String,
-    baseChangeSeq: Schema.Int,
+    /** The version that the builder started from. */
+    route: SavedRoute,
     content: RouteContent,
     /** The earlier saves without an answer. */
     unanswered: Schema.Array(RouteContent),
@@ -320,28 +321,32 @@ class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/Upda
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, routeId, baseChangeSeq, content, unanswered }) => {
-        const saveFrom = (changeSeq: number) =>
+      return ({ writer, route: base, content, unanswered }) => {
+        const saveFrom = ({ changeSeq }: SavedRoute, name = content.name) =>
           Effect.map(
             client.routes.update({
-              params: { routeId },
-              payload: { ...content, baseChangeSeq: changeSeq },
+              params: { routeId: base.id },
+              payload: { ...content, name, baseChangeSeq: changeSeq },
             }),
             ({ route }) => BuilderMessage.Saved({ route }),
           );
         const saveAgain = Effect.gen(function* () {
           const { routes } = yield* client.routes.list();
-          const newer = Arr.findFirst(routes, ({ id }) => id === routeId);
-          if (Option.isNone(newer)) {
+          const found = Arr.findFirst(routes, ({ id }) => id === base.id);
+          if (Option.isNone(found)) {
             return BuilderMessage.LostRoute();
           }
-          return Arr.some(unanswered, (save) => holdsContent(newer.value, save))
-            ? yield* saveFrom(newer.value.changeSeq)
-            : BuilderMessage.SaveConflicted({ newer: newer.value });
+          const newer = found.value;
+          if (isEarlierSave(newer, unanswered)) {
+            return yield* saveFrom(newer);
+          }
+          return isRename({ route: base, unanswered }, content.name, newer)
+            ? yield* saveFrom(newer, newer.name)
+            : BuilderMessage.SaveConflicted({ newer });
         });
         return send(
           writer,
-          saveFrom(baseChangeSeq).pipe(
+          saveFrom(base).pipe(
             Effect.catchTag("@leveret/contract/ConflictError", () => saveAgain),
             Effect.catchTag("@leveret/contract/ConflictError", () => saveAgain),
           ),
@@ -904,7 +909,9 @@ const savedModel = (model: BuilderModel, route: SavedRoute): BuilderModel => {
   const unanswered = base === null ? [] : savesAfter(base, route);
   const next = {
     ...model,
-    base: { route, name, line, unanswered },
+    // The save can go on top of a rename, so the server can hold another name than the save.
+    name: model.name === name ? route.name : model.name,
+    base: { route, line, unanswered },
     attempt: null,
     save: SaveState.Idle(),
   };
@@ -940,18 +947,29 @@ const goneModel = (model: BuilderModel): BuilderModel => ({
 /**
  * The model after a read of the saved routes. The runner can change the name in
  * the library and go back to the builder, and another device can change the
- * route. A page without a change of the runner then shows the newer version.
+ * route.
+ *
+ * - The version of an earlier save changes nothing. The next save goes on top of it.
+ * - A new name comes into the page, which keeps the drawing and the steps of Undo.
+ * - Another version shows only on a page without a change of the runner.
  */
 const readModel = (
   model: BuilderModel,
   routes: AsyncResult.AsyncResult<RouteListDocument, unknown>,
 ): BuilderModel => {
   const { base, save } = model;
-  if (base === null || save._tag !== "Idle" || isChanged(model)) {
+  if (base === null || save._tag !== "Idle") {
     return model;
   }
   const newer = newerVersion(base.route, routes);
-  return newer === null ? model : reloadedModel(model, newer);
+  if (newer === null || isEarlierSave(newer, base.unanswered)) {
+    return model;
+  }
+  // The line of the builder is the one of `base`, so the drawing of an earlier save does not count.
+  if (isRename({ ...base, unanswered: [] }, model.name, newer)) {
+    return { ...model, name: newer.name, base: { ...base, route: newer, unanswered: [] } };
+  }
+  return isChanged(model) ? model : reloadedModel(model, newer);
 };
 
 /** The model without a save that waits for its answer. */
@@ -1133,8 +1151,7 @@ export const RouteBuilder = Html.component({
           return $.evolve({ save }).run(
             UpdateDrawnRoute.make({
               writer: writerOf($.props.userId),
-              routeId: base.route.id,
-              baseChangeSeq: base.route.changeSeq,
+              route: base.route,
               content,
               unanswered: base.unanswered,
             }),

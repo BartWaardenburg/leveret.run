@@ -35,8 +35,6 @@ type RouteContent = typeof RouteContent.Type;
 /** The saved route that the builder changes, as the server gave it last. */
 export const RouteBase = Schema.Struct({
   route: SavedRoute,
-  /** The name as the runner typed it. */
-  name: Schema.String,
   /** The line of the stored drawing. It shows again when the draft comes back to it. */
   line: DrawnLine,
   /** The saves without an answer. The server can hold one of them on top of `route`, or still get it. */
@@ -74,6 +72,10 @@ const drawingOf = (line: DrawnLine): RouteDrawing => {
   };
 };
 
+/** The drawing of a saved route as the server holds it. */
+const storedDrawing = (route: SavedRoute): RouteDrawing =>
+  Struct.omit(route, ["id", "name", "changeSeq"]);
+
 /**
  * The content of a save. The line of the saved route sends its drawing as the
  * server holds it, so a save of only the name changes only the name.
@@ -81,14 +83,32 @@ const drawingOf = (line: DrawnLine): RouteDrawing => {
 export const contentOf = (base: RouteBase | null, line: DrawnLine, name: string): RouteContent => ({
   name: routeName(name),
   drawing:
-    base !== null && Equal.equals(line, base.line)
-      ? Struct.omit(base.route, ["id", "name", "changeSeq"])
-      : drawingOf(line),
+    base !== null && Equal.equals(line, base.line) ? storedDrawing(base.route) : drawingOf(line),
 });
 
 /** Tells if a version of a route has the content of a save. */
-export const holdsContent = (route: SavedRoute, { name, drawing }: RouteContent): boolean =>
+const holdsContent = (route: SavedRoute, { name, drawing }: RouteContent): boolean =>
   Equal.equals({ ...route, ...drawing, name }, route);
+
+/** Tells if a version of a route has the content of an earlier save without an answer. */
+export const isEarlierSave = (route: SavedRoute, unanswered: RouteBase["unanswered"]): boolean =>
+  Arr.some(unanswered, (save) => holdsContent(route, save));
+
+/**
+ * Tells if a newer version has only another name than `route`, or than an
+ * earlier save. The runner gave the route that name in the library or on
+ * another device. A name that the runner typed in the builder competes with it,
+ * unless the two are the same.
+ */
+export const isRename = (
+  { route, unanswered }: Pick<RouteBase, "route" | "unanswered">,
+  name: string,
+  newer: SavedRoute,
+): boolean =>
+  Arr.contains([route.name, newer.name], routeName(name)) &&
+  Arr.some([storedDrawing(route), ...Arr.map(unanswered, ({ drawing }) => drawing)], (drawing) =>
+    holdsContent(newer, { name: newer.name, drawing }),
+  );
 
 /**
  * The saves that the server can still get after it gave `route` for a save. It
@@ -100,9 +120,7 @@ export const savesAfter = (
   { route: { changeSeq }, unanswered }: RouteBase,
   route: SavedRoute,
 ): RouteBase["unanswered"] =>
-  route.changeSeq === changeSeq || Arr.some(unanswered, (save) => holdsContent(route, save))
-    ? unanswered
-    : [];
+  route.changeSeq === changeSeq || isEarlierSave(route, unanswered) ? unanswered : [];
 
 /** The version of a route in the list when it is newer than `route`, else `null`. */
 export const newerVersion = (
