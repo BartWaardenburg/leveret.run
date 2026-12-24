@@ -1739,7 +1739,7 @@ export const deleteRun = <R>(
       const deletedAtMs = yield* Clock.currentTimeMillis;
       const rowsJson = yield* readRunRows(sql, runId);
       const duplicateIds = yield* otherDuplicates(sql, runId);
-      yield* releaseRun(sql, runId, changeSeq);
+      yield* releaseRun(sql, runId, localDateOf(deletedAtMs, settingsZone), changeSeq);
       yield* forgetRunMatches(sql, runId);
       yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM run_best_powers WHERE run_id = ?", [runId]);
