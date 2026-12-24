@@ -214,7 +214,7 @@ const ControlsMessage = UiSchema.TaggedEnum({
   UpdatedField: { field: RunField, text: Schema.String },
   ChoseRace: { race: RaceChoice },
   SubmittedEdit: {},
-  SavedRun: {},
+  SavedRun: { run: RunSummary },
   ConflictedRun: { newer: RunSummary },
   TookNewer: {},
   KeptMine: {},
@@ -231,8 +231,8 @@ const ControlsMessage = UiSchema.TaggedEnum({
 
 type ControlsMessage = typeof ControlsMessage.Type;
 
-/** What the controls tell the review: the runner asked for the GPX file of the run. */
-const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {} });
+/** What the controls tell the review: the runner asked for the GPX file, or an edit is stored. */
+const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {}, SavedRun: { run: RunSummary } });
 
 /**
  * Saves the edited fields of a run with `PATCH /runs/:runId`, from the
@@ -251,14 +251,14 @@ class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
       return ({ writer, runId, edit }) => {
         const patch = runPatch(edit.form, edit.opened);
         const save = (baseChangeSeq: number) =>
-          Effect.as(
+          Effect.map(
             client.runs.update({ params: { runId }, payload: { ...patch, baseChangeSeq } }),
-            ControlsMessage.SavedRun(),
+            ({ run }) => ControlsMessage.SavedRun({ run }),
           );
         const saveAgain = Effect.gen(function* () {
           const { run } = yield* client.runs.detail({ params: { runId } });
           if (missingFields(edit, run).length === 0) {
-            return ControlsMessage.SavedRun();
+            return ControlsMessage.SavedRun({ run });
           }
           return contestedFields(edit, run).length === 0
             ? yield* save(run.changeSeq)
@@ -811,8 +811,10 @@ export const RunControls = Html.component({
         $.model.panel._tag === "Editing"
           ? saveEdit($, { userId: $.props.userId, runId: $.props.run.id }, $.model.edit)
           : $.evolve({}),
-      SavedRun: ($) =>
-        $.evolve({ panel: Panel.Closed(), saved: true }).run(focusWhenLost(EDIT_RUN_REF)),
+      SavedRun: ($, { run }) =>
+        $.evolve({ panel: Panel.Closed(), saved: true })
+          .run(focusWhenLost(EDIT_RUN_REF))
+          .emit(ControlsEvents.SavedRun({ run })),
       ConflictedRun: ($, { newer }) =>
         $.evolve({ panel: Panel.Conflicted({ newer }) }).run(focusWhenLost(VERSIONS_REF)),
       TookNewer: ($) => {

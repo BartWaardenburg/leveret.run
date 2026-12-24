@@ -198,6 +198,46 @@ describe("the rename of a route", () => {
   );
 
   editTest(
+    "starts the next rename from the saved name, before the list is read again",
+    "/prepare",
+    (play, server, api) =>
+      Effect.gen(function* () {
+        server.readDelay = 60_000;
+        yield* play.click(button("Rename River loop"));
+        yield* play.type(nameField, "Canal loop");
+        yield* play.click(button("Save name"));
+        yield* play.expect(heading("Canal loop", 2)).toExist();
+        yield* play.click(button("Rename Canal loop"));
+        yield* play.expect(nameField).toHaveValue("Canal loop");
+        yield* play.type(nameField, "Lake loop");
+        yield* play.click(button("Save name"));
+        yield* play.expect(alert).toBeAbsent();
+        yield* play.expect(heading("Lake loop", 2)).toExist();
+        yield* play.expect(heading("Dike route", 2)).toExist();
+        yield* play.click(button("Export GPX, Lake loop"));
+        yield* play.expect(Locator.text("lake-loop.gpx")).toExist();
+        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
+          { name: "Canal loop", baseChangeSeq: sampleRoute.changeSeq },
+          { name: "Lake loop", baseChangeSeq: drawn.changeSeq + 1 },
+        ]);
+      }),
+  );
+
+  editTest("shows a later name of another device after a save", "/prepare", (play, server) =>
+    Effect.gen(function* () {
+      server.writeDelay = 1000;
+      yield* play.click(button("Rename River loop"));
+      yield* play.type(nameField, "Canal loop");
+      yield* play.click(button("Save name"));
+      server.routes = [{ ...sampleRoute, name: "Theirs", changeSeq: 20 }, drawn];
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(heading("Theirs", 2)).toExist();
+      yield* play.click(button("Rename Theirs"));
+      yield* play.expect(nameField).toHaveValue("Theirs");
+    }),
+  );
+
+  editTest(
     "does not replace the name of another device without a second save",
     "/prepare",
     (play, server) =>
@@ -559,6 +599,26 @@ describe("the changes of a stretch", () => {
         { name: "Tower", baseChangeSeq: 4 },
       ]);
     }),
+  );
+
+  editTest(
+    "archives the renamed stretch, before the list is read again",
+    "/prepare",
+    (play, server, api) =>
+      Effect.gen(function* () {
+        yield* toStretches(play);
+        server.readDelay = 60_000;
+        yield* play.click(button(`Rename ${hill.name}`));
+        yield* play.type(nameField, "Tower");
+        yield* play.click(button("Save name"));
+        yield* play.expect(heading("Tower", 2)).toExist();
+        yield* play.click(button("Archive Tower"));
+        yield* play.expect(Locator.text("Stretch archived.")).toExist();
+        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
+          { name: "Tower", baseChangeSeq: hill.changeSeq },
+          { archived: true, baseChangeSeq: dike.changeSeq + 1 },
+        ]);
+      }),
   );
 
   editTest("deletes a stretch after the question", "/prepare", (play, server, api) =>

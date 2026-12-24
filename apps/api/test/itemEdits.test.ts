@@ -102,6 +102,8 @@ describe("the rename of a stretch", () => {
       expect(stretch).toEqual({ ...before, name: "Dyke", changeSeq: stretch.changeSeq });
       expect(stretch.changeSeq).toBeGreaterThan(before.changeSeq);
       expect(yield* listedStretches(api)).toEqual(["b: Name of b", "a: Dyke"]);
+      const { stretches } = yield* api.done(StretchListDocument, "GET", "/stretches");
+      expect(stretches[1]).toEqual(stretch);
     }).pipe(Effect.scoped),
   );
 
@@ -338,6 +340,7 @@ describe("the rename of a route", () => {
       expect(route).toEqual({ ...before, name: "Dyke loop", changeSeq: route.changeSeq });
       const { routes } = yield* api.done(RouteListDocument, "GET", "/routes");
       expect(Arr.map(routes, ({ name }) => name)).toEqual(["File", "Dyke loop"]);
+      expect(routes[1]).toEqual(route);
       expect(yield* revisions(api.sql)).toEqual(FIRST_REVISIONS);
       expect((yield* watchRuns(api)).lines).toMatchObject([{ name: "Dyke loop" }]);
     }).pipe(Effect.scoped),

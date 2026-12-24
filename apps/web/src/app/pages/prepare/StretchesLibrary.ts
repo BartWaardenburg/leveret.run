@@ -61,7 +61,7 @@ import {
   rowHead,
   unreadableNotice,
 } from "../../view.ts";
-import { RenameForm } from "./RenameForm.ts";
+import { RenameForm, StoredName, withStoredNames } from "./RenameForm.ts";
 import { gradeText, hasGround, stretchGround, terrainIcon } from "./StretchGround.ts";
 
 /** The text fields of the new stretch form, and the unit of the distance. */
@@ -112,7 +112,8 @@ const StretchesMessage = UiSchema.TaggedEnum({
   ChoseStretch: { stretchId: Schema.String },
   FailedStretch: { seq: Schema.Int, reason: Schema.String },
   AskedRename: { stretchId: Schema.String },
-  ClosedRename: { stretchId: Schema.String },
+  /** `stored` is the new name, or `null` when the stretch keeps its name. */
+  ClosedRename: { stretchId: Schema.String, stored: Schema.NullOr(StoredName) },
   AskedDelete: { stretchId: Schema.String },
   CancelledDelete: { stretchId: Schema.String },
   ConfirmedDelete: { stretchId: Schema.String, baseChangeSeq: Schema.Int },
@@ -740,7 +741,7 @@ const stretchRename = (
   RenameForm(h, {
     key: `rename-${id}`,
     props: { userId, kind: "stretch", id, name, changeSeq, shown },
-    onEmit: () => StretchesMessage.ClosedRename({ stretchId: id }),
+    onEmit: ({ stored }) => StretchesMessage.ClosedRename({ stretchId: id, stored }),
   });
 
 /** The actions of a stretch, or its rename form in their place. */
@@ -1354,6 +1355,8 @@ export const StretchesLibrary = Html.component({
     /** The number of the last create, and its stretch. */
     seq: Schema.Int,
     attempt: Schema.NullOr(StretchCreate),
+    /** The names that the runner stored on this page, the last one at the end. */
+    names: Schema.Array(StoredName),
   }),
   message: StretchesMessage,
   // After Back or Forward, no command waits for the answer of a write.
@@ -1379,6 +1382,7 @@ export const StretchesLibrary = Html.component({
       showsArchive: false,
       seq: 0,
       attempt: null,
+      names: [],
     }),
     update: {
       OpenedForm: ($) =>
@@ -1433,10 +1437,11 @@ export const StretchesLibrary = Html.component({
       ChoseStretch: ($, { stretchId }) => $.evolve({ chosen: stretchId }),
       AskedRename: ($, { stretchId }) =>
         $.evolve({ action: () => StretchAction.Renaming({ stretchId }), notice: null }),
-      ClosedRename: ($, { stretchId }) =>
-        $.evolve({ action: (action) => endedAction(action, stretchId) }).run(
-          focusWhenLost(RENAME_STRETCH_BUTTON),
-        ),
+      ClosedRename: ($, { stretchId, stored }) =>
+        $.evolve({
+          action: (action) => endedAction(action, stretchId),
+          names: (names) => (stored === null ? names : [...names, stored]),
+        }).run(focusWhenLost(RENAME_STRETCH_BUTTON)),
       AskedDelete: ($, { stretchId }) =>
         $.evolve({
           action: () => StretchAction.Confirming({ stretchId, failure: null }),
@@ -1524,7 +1529,7 @@ export const StretchesLibrary = Html.component({
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) => {
               const unit = unitOf(h.queries.settings);
-              const view = viewOf(value.stretches, model);
+              const view = viewOf(withStoredNames(value.stretches, model.names), model);
               const chosen = chosenStretch(listedStretches(view), model.chosen);
               return h.div
                 .class("rr-prep-stretch-body")

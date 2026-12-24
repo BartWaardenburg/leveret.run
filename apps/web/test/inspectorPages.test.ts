@@ -305,6 +305,31 @@ describe("the range inspector of a run review", () => {
   });
 });
 
+describe("the GPX file of an edited run", () => {
+  const edited = { ...gpsRun, title: "Evening run", changeSeq: gpsRun.changeSeq + 1 };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    ...gpsRoutes,
+    [`GET /runs/${gpsRun.id}`]: [{ status: 200, body: gpsDetail }, pending],
+    [`PATCH /runs/${gpsRun.id}`]: { status: 200, body: { version: 1, run: edited } },
+  });
+
+  layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("has the saved title before the page has read the run again", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Edit run" }));
+        yield* play.type(HtmlLocator.label("Title"), "Evening run");
+        yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Export GPX" }));
+        yield* TestHost.settle;
+        const files = yield* TestFiles.downloads;
+        expect(Arr.map(files, (file) => file.name)).toStrictEqual(["2026-10-15-evening-run.gpx"]);
+      }),
+    );
+  });
+});
+
 describe("the GPX file of a trimmed run", () => {
   const detail = { ...gpsDetail, trim: { startSec: 723, endSec: 1023 }, canRestore: true };
   const api = apiRoutes({

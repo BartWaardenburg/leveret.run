@@ -5,7 +5,7 @@
  */
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
 import { RouteListDocument, RouteResponse } from "@leveret/contract/Routes";
-import { UpdateRunResponse } from "@leveret/contract/Runs";
+import { RunDetailDocument, UpdateRunResponse } from "@leveret/contract/Runs";
 import { SettingsDocument } from "@leveret/contract/Settings";
 import { ShoeListDocument, ShoeResponse } from "@leveret/contract/Shoes";
 import { StretchListDocument, StretchResponse } from "@leveret/contract/Stretches";
@@ -14,8 +14,8 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { recordRun } from "../src/userStore/store.ts";
-import { openPlanApi } from "./support/plan.ts";
-import { runInput } from "./support/runs.ts";
+import { openPlanApi, openPlanApiWith } from "./support/plan.ts";
+import { recordingUpload, runInput } from "./support/runs.ts";
 
 const FULL = "full-token";
 const OTHER = "other-token";
@@ -173,6 +173,22 @@ describe("a shoe with an identifier of the client", () => {
 });
 
 describe("the edit of a run from a change number", () => {
+  it.effect("answers with the run that the next read gives", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApiWith({ objects: new Map() });
+      const startedAt = Date.parse("2026-12-21T07:00:00Z");
+      const upload = yield* recordingUpload("run-1", "sr.none.1", startedAt);
+      yield* call("watch-token", "PUT", "/runs/run-1/recording", upload);
+      for (const patch of [{ title: "A" }, { powerSource: "watch" }]) {
+        const edited = yield* call(FULL, "PATCH", "/runs/run-1", patch);
+        const read = yield* call(FULL, "GET", "/runs/run-1");
+        const { run } = yield* decode(UpdateRunResponse, edited.body);
+        expect(run).toMatchObject(patch);
+        expect((yield* decode(RunDetailDocument, read.body)).run).toEqual(run);
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("conflicts when the run changed after it, and writes nothing", () =>
     Effect.gen(function* () {
       const { call, sql } = yield* openPlanApi;

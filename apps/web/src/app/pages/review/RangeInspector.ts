@@ -3,7 +3,7 @@
  * the strip with the numbers of the selected range and the trim
  * confirmation.
  */
-import { RunDetailDocument } from "@leveret/contract/Runs";
+import { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
 import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
 import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
@@ -17,8 +17,8 @@ import type { RangeSummary } from "../../rangeInspector.ts";
 
 /**
  * The messages of the run review: the selected range, the stretch sheet,
- * the GPX export, the trim of the run to the selected range, and the sets of
- * the steps table.
+ * the GPX export, a stored edit of the run, the trim of the run to the
+ * selected range, and the sets of the steps table.
  */
 export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
@@ -28,6 +28,7 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   OpenedSheet: {},
   ClosedSheet: {},
   ExportedGpx: {},
+  SavedRun: { run: RunSummary },
   AskedTrim: {},
   CancelledTrim: {},
   ConfirmedTrim: {},

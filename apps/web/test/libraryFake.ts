@@ -44,7 +44,7 @@ export interface LibraryServer {
   run: RunSummary;
   /** Tells if the lists give what the server holds, or what it held at the start. */
   fresh: boolean;
-  /** The milliseconds before the list of routes arrives. */
+  /** The milliseconds before the routes, the stretches, the settings and the run arrive. */
   readDelay: number;
   /** The milliseconds before the answer of a write arrives. */
   writeDelay: number;
@@ -237,7 +237,10 @@ export const libraryServer = (): LibraryServer => {
           server.shoes = next.items;
           return ok({ shoe: next.item });
         }),
-      "GET /stretches": () => ok({ stretches: server.fresh ? server.stretches : [] }),
+      "GET /stretches": () => ({
+        ...ok({ stretches: server.fresh ? server.stretches : [] }),
+        delay: server.readDelay,
+      }),
       "POST /stretches": ({ body }) =>
         write(() => {
           const request = decode(CreateStretchRequest, body);
@@ -330,6 +333,7 @@ export const libraryServer = (): LibraryServer => {
       [`GET /runs/${sampleRun.id}`]: () => ({
         status: 200,
         body: { ...runDetail, run: server.run },
+        delay: server.readDelay,
       }),
       [`PATCH /runs/${sampleRun.id}`]: ({ body }) =>
         write(() => {
