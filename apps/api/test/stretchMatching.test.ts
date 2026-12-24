@@ -16,7 +16,11 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { Base64 } from "effect/encoding";
 import * as Schema from "effect/Schema";
-import { type MadeTrack, madeTrack } from "../../../packages/models/test/support/madeTracks.ts";
+import {
+  type MadeRun,
+  type MadeTrack,
+  madeTrack,
+} from "../../../packages/models/test/support/madeTracks.ts";
 import { type SqlRow, UserStoreError, type UserStoreSql } from "../src/userStore/schema.ts";
 import {
   applyRunMetricsUpdate,
@@ -544,14 +548,25 @@ describe("the search", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("runs again for the source runs of an older store", () =>
+  it.effect("runs again for each run and stretch of an older store", () =>
     Effect.gen(function* () {
       const api = yield* openApi;
-      const { sql } = api;
-      const created = yield* lapBeforeRest(api);
+      const { objects, sql } = api;
+      yield* lapBeforeRest(api);
+      const two = yield* addRun(sql, objects, "two", "2026-12-02T07:00:00Z", { path: LOOP });
+      yield* addRun(sql, objects, "far", "2026-12-03T07:00:00Z", { path: FAR_LOOP });
+      const half = request("two", two, 100, 100 + LAP_M / 2);
+      yield* create(api, { ...half, id: "stretch-2" });
       yield* api.search;
       const attempts = yield* attemptRows(sql);
-      // Version 20 counted the lap two times, or its search failed and stopped.
+      expect(Arr.map(attempts, (row) => [row["stretch_id"], row["run_id"]])).toEqual([
+        ["stretch-1", "one"],
+        ["stretch-1", "two"],
+        ["stretch-2", "one"],
+        ["stretch-2", "two"],
+      ]);
+      // Version 20 counted the lap two times and missed it in the other run. A failed search of the
+      // first run left its other stretch without an attempt.
       yield* Effect.orDie(
         sql.exec(
           `INSERT INTO stretch_attempts (id, stretch_id, run_id, date, elapsed_seconds, start_sec, change_seq)
@@ -559,17 +574,58 @@ describe("the search", () => {
         ),
       );
       yield* Effect.orDie(
-        sql.exec("INSERT INTO stretch_matches VALUES ('one', 'stretch-1', 'unreadable', 13)"),
+        sql.exec("DELETE FROM stretch_attempts WHERE id LIKE '%-1_two_%' OR id LIKE '%-2_one_%'"),
       );
+      yield* Effect.orDie(
+        sql.exec("INSERT INTO stretch_matches VALUES ('one', 'stretch-2', 'unreadable', 13)"),
+      );
+      yield* Effect.orDie(sql.exec("DELETE FROM run_boxes WHERE run_id = 'two'"));
       yield* Effect.orDie(
         sql.exec("UPDATE store_meta SET value = 20 WHERE key = 'schema_version'"),
       );
 
-      expect((yield* api.only).matching).toBe("pending");
+      expect((yield* api.stretches).stretches).toMatchObject([
+        { matching: "pending" },
+        { matching: "pending" },
+      ]);
+      const pairs = yield* rowsOf(sql, "stretch_matches");
+      expect(Arr.map(pairs, (row) => row["run_id"])).toEqual(["one", "one", "two", "two"]);
       yield* api.search;
       expect((yield* api.stretches).incompleteIds).toBeUndefined();
-      expect(yield* api.only).toMatchObject({ matching: "done", attempts: created.attempts });
       expect(yield* attemptRows(sql)).toEqual(attempts);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives a rep one attempt between two rests, and searches the other stretches", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const { objects, sql } = api;
+      const path: MadeRun["path"] = [
+        [0, 0],
+        [700, 0],
+        [688, 0],
+        [1000, 0],
+      ];
+      // Each rest is longer than the rep, and the runner takes 12 m of steps back before the second one.
+      const rests = [
+        { atM: 300, seconds: 120 },
+        { atM: 712, seconds: 120 },
+      ];
+      const one = yield* addRun(sql, objects, "one", "2026-12-01T07:00:00Z", {
+        path,
+        speedMps: 4.5,
+        stops: rests,
+      });
+      const two = yield* addRun(sql, objects, "two", "2026-12-02T07:00:00Z", { path });
+      yield* create(api, request("one", one, 300, 700));
+      yield* create(api, { ...request("two", two, 100, 600), id: "stretch-2" });
+      yield* api.search;
+      const { incompleteIds, stretches } = yield* api.stretches;
+      expect(incompleteIds).toBeUndefined();
+      expect(Arr.map(stretches, runIds)).toEqual([
+        ["two", "one"],
+        ["two", "one"],
+      ]);
     }).pipe(Effect.scoped),
   );
 

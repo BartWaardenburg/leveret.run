@@ -50,8 +50,20 @@ const VISIT_SLACK_STEPS = 2.5;
  */
 const STOP_MARGIN_M = 4;
 
-/** The part of a pass that can overlap the pass before it, as on a loop with a range just over one lap. */
+/** The part of the way of a pass that the next one can share, as on a loop with a range just over one lap. */
 const OVERLAP_SHARE = 0.1;
+
+/** The part of the range that the runner chose that another pass can share. */
+const SOURCE_OVERLAP_SHARE = 0.5;
+
+/** A runner who stays inside this distance rests or stands, also when the position drifts. In metres. */
+const REST_RADIUS_M = 25;
+
+/**
+ * The least way of a pass, as a part of the line. A line that comes back to
+ * its own start can seem to end a few seconds after it starts.
+ */
+const LEAST_WAY_SHARE = 0.5;
 
 /** The longest time from a bound of a range to a known position, in seconds. */
 const RANGE_FIX_SEC = 10;
@@ -712,20 +724,74 @@ interface Pass extends StretchRange {
   readonly core: StretchRange;
 }
 
+/**
+ * The way of a track in a time range, in metres. It counts from one place to
+ * the next one that is `REST_RADIUS_M` away, so a rest adds almost no way.
+ */
+const wayM = (places: ReadonlyArray<Place>, { endSec, startSec }: StretchRange): number => {
+  let countedM = 0;
+  let openM = 0;
+  let from: Place | null = null;
+  for (const place of places) {
+    if (place.sec >= startSec && place.sec <= endSec) {
+      from ??= place;
+      openM = Math.hypot(place.x - from.x, place.y - from.y);
+      if (openM >= REST_RADIUS_M) {
+        countedM += openM;
+        openM = 0;
+        from = place;
+      }
+    }
+  }
+  return countedM + openM;
+};
+
+/**
+ * Tells if a pass has less than `share` of the way of another range of its
+ * track. The times do not tell this, because a rest can be longer than a pass.
+ */
+const isApart = (
+  places: ReadonlyArray<Place>,
+  range: StretchRange,
+  pass: StretchRange,
+  share: number,
+): boolean => {
+  const sharedM = wayM(places, {
+    startSec: Math.max(range.startSec, pass.startSec),
+    endSec: Math.min(range.endSec, pass.endSec),
+  });
+  return sharedM < wayM(places, range) * share;
+};
+
+/**
+ * Tells if a pass is another attempt than the range that the runner chose. The
+ * store knows an attempt by the second of its start, so two attempts never
+ * start within one second.
+ */
+const isOtherAttempt = (
+  places: ReadonlyArray<Place>,
+  source: StretchRange,
+  pass: StretchRange,
+): boolean =>
+  Math.abs(pass.startSec - source.startSec) >= 1 &&
+  isApart(places, source, pass, SOURCE_OVERLAP_SHARE);
+
 const byEndThenLatestStart = ({ core: a }: Pass, { core: b }: Pass): number =>
   a.endSec - b.endSec || b.startSec - a.startSec;
 
 /**
- * The passes that do not cover the same time. For one end, the latest start
- * counts. A stop on the start of a loop can count in the lap before it and in
- * the lap after it, so it is no reason to leave one out.
+ * The passes that do not cover the same way at the same time. For one end, the
+ * latest start counts. A rest on the start of a loop can count in the lap
+ * before it and in the lap after it.
  */
-const separatePasses = (passes: ReadonlyArray<Pass>): ReadonlyArray<Pass> => {
+const separatePasses = (
+  places: ReadonlyArray<Place>,
+  passes: ReadonlyArray<Pass>,
+): ReadonlyArray<Pass> => {
   const kept: Array<Pass> = [];
   for (const pass of [...passes].sort(byEndThenLatestStart)) {
     const last = kept[kept.length - 1];
-    const overlapSec = last === undefined ? 0 : last.core.endSec - pass.core.startSec;
-    if (overlapSec <= (pass.core.endSec - pass.core.startSec) * OVERLAP_SHARE) {
+    if (last === undefined || isApart(places, last.core, pass.core, OVERLAP_SHARE)) {
       kept.push(pass);
     }
   }
@@ -812,41 +878,41 @@ const passFrom = (
   };
 };
 
-/** The passes of a track over an encoded line with their shortest times, in time order. */
-const passesOver = ({ fixes }: StretchTrack, encodedLine: string): ReadonlyArray<Pass> => {
+/**
+ * The passes of a track over an encoded line, in time order. A pass starts
+ * and ends at the places on the track nearest to the two ends of the line,
+ * and follows the line in order between them. A stop counts in its time.
+ * The pass over the way of `source` is left out.
+ */
+export const stretchPasses = (
+  { fixes }: StretchTrack,
+  encodedLine: string,
+  source: StretchRange | null = null,
+): ReadonlyArray<StretchRange> => {
   const points = decodePolyline(encodedLine);
   const origin = points[0];
-  if (origin === undefined || lengthM(points) < STRETCH_MIN_LINE_M || fixes.length < 2) {
+  const totalM = lengthM(points);
+  if (origin === undefined || totalM < STRETCH_MIN_LINE_M || fixes.length < 2) {
     return [];
   }
   const match = matchOf(fixes, points, origin);
   if (match === null) {
     return [];
   }
-  const { alignment, end } = match.forward;
+  const { alignment, end, places } = match.forward;
   const ends = visitsOf(alignment.track, end.end, alignment.stepM);
   const passes: Array<Pass> = [];
   for (const start of visitsOf(alignment.track, match.backward.end.end, alignment.stepM)) {
     const pass = passFrom(match, start, ends);
-    if (pass !== null) {
+    if (pass !== null && wayM(places, pass.core) >= totalM * LEAST_WAY_SHARE) {
       passes.push(pass);
     }
   }
-  return separatePasses(passes);
-};
-
-/**
- * The passes of a track over an encoded line, in time order. A pass starts
- * and ends at the places on the track nearest to the two ends of the line,
- * and follows the line in order between them. A stop counts in its time.
- */
-export const stretchPasses = (
-  track: StretchTrack,
-  encodedLine: string,
-): ReadonlyArray<StretchRange> => {
   const ranges: Array<StretchRange> = [];
-  for (const { endSec, startSec } of passesOver(track, encodedLine)) {
-    ranges.push({ startSec, endSec });
+  for (const pass of separatePasses(places, passes)) {
+    if (source === null || isOtherAttempt(places, source, pass)) {
+      ranges.push({ startSec: pass.startSec, endSec: pass.endSec });
+    }
   }
   return ranges;
 };
@@ -896,20 +962,9 @@ export const isInsideTrim = (range: StretchRange, trim: StretchRange | null): bo
   trim === null || (range.startSec >= trim.startSec && range.endSec <= trim.endSec);
 
 /**
- * Tells if a pass is the same time over the ground as the range that the
- * runner chose: the two share more than half of the shorter one. A rest on an
- * end of the pass can be longer than the range, so only its shortest time counts.
- */
-const isSourcePass = ({ core }: Pass, source: StretchRange): boolean => {
-  const sharedSec = Math.min(core.endSec, source.endSec) - Math.max(core.startSec, source.startSec);
-  const shorterSec = Math.min(core.endSec - core.startSec, source.endSec - source.startSec);
-  return sharedSec > shorterSec / 2;
-};
-
-/**
  * The efforts of a run on a stretch, in time order. `source` is the range
  * that made the stretch, when it comes from this run. That range is an effort
- * as the runner chose it, and a pass over the same time is not a second one.
+ * as the runner chose it, and the pass over the same way is not a second one.
  * A stretch without a line has no other effort.
  */
 export const stretchEfforts = (
@@ -919,10 +974,8 @@ export const stretchEfforts = (
   source: StretchRange | null,
 ): ReadonlyArray<StretchEffort> => {
   const ranges: Array<StretchRange> = source === null ? [] : [source];
-  for (const pass of line === null ? [] : passesOver(track, line)) {
-    if (source === null || !isSourcePass(pass, source)) {
-      ranges.push(pass);
-    }
+  if (line !== null) {
+    ranges.push(...stretchPasses(track, line, source));
   }
   const efforts: Array<StretchEffort> = [];
   for (const range of [...ranges].sort((a, b) => a.startSec - b.startSec)) {

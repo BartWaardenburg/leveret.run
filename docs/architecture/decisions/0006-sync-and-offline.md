@@ -278,7 +278,7 @@ An attempt is a pass of a run over the line of a stretch ([0010](0010-models.md)
 - A trim removes the attempts outside the new range at once, and then searches the run again. A delete of the run removes its attempts, its pairs and its box.
 - After 12 failed tries, or for a run whose samples are gone, the pair stays as `unreadable`. `GET /stretches` then names the stretch in `incompleteIds`.
 - The search of the source run also stores the elevation profile of the stretch ([0010](0010-models.md)). Migration 20 queues each source run again, so a stretch without a profile gets one. A stretch without a source run has no profile.
-- Migration 21 queues each source run again. An older search counted a pass with a long rest at its end two times, or failed.
+- Migration 21 puts each pair in `stretch_matches` again. With a long rest near an end of the stretch, an older search could count a pass two times, leave out a lap, or fail.
 - The search does not raise a `changeSeq`, so it never makes an edit of the runner conflict.
 - `matching` in the stretch tells the state: `pending` (a run waits), `none` (no line, and no run waits) or `done`. The web reads the list again every 5 seconds while a stretch is `pending`.
 

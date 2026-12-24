@@ -213,7 +213,10 @@ The server keeps the prediction in this way:
 - A loop that the runner does without a stop gives one attempt for each lap. A rest on the start of a loop counts in the lap before it and in the lap after it.
 - A line shorter than 50 m has no matching, because the circles around its two ends overlap.
 - For a trimmed run, the matcher reads only the kept range.
-- On the source run, the range that the runner chose is an attempt. A pass that shares more than half of the shorter of the two times with this range is the same attempt, so it does not count. The comparison leaves out a rest on an end of the pass, because such a rest can be longer than the range.
+- Two passes of one run can overlap up to 10%, as on a loop with a line just over one lap. Of two passes that overlap more, one counts.
+- On the source run, the range that the runner chose is an attempt. Another pass that overlaps more than half of it does not count.
+- The overlap is a part of the way, and not of the time. A rest can be longer than a pass, but it adds almost no way: the way counts from one place to the next one that is 25 m away.
+- A pass has at least half of the way of its line. A line that comes back to its own start can else seem to end a few seconds after it starts.
 
 Measured error of the elapsed time, on made tracks at 3 m/s with a clean line and 100 or 200 seeds for each case:
 
