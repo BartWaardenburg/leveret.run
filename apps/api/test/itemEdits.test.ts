@@ -12,6 +12,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import type { UserStoreSql } from "../src/userStore/schema.ts";
 import { readSnapshot, recordRun } from "../src/userStore/store.ts";
 import { openPlanApiAt, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
@@ -356,6 +357,33 @@ describe("the rename of a route", () => {
       expect(yield* api.done(RouteResponse, "PATCH", "/routes/built", rename("Dyke"))).toEqual(
         first,
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the drawing when the request sends it back", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      yield* withRoutes(api);
+      const drawing: RouteDrawing = {
+        ...DRAWING,
+        polyline: POLYLINE,
+        watchPolyline: NEW_POLYLINE,
+        elevation: { source: "terrain", distanceM: [0, 3000], elevationM: [1, 5] },
+        surfaceBreakdown: [{ label: "Gravel", pct: 100 }],
+        waytypeBreakdown: [{ label: "Path", pct: 100 }],
+      };
+      const { route: before } = yield* api.done(RouteResponse, "PATCH", "/routes/built", {
+        drawing,
+      });
+      expect(before).toMatchObject(drawing);
+      const runs = yield* revisions(api.sql);
+      const { route } = yield* api.done(RouteResponse, "PATCH", "/routes/built", {
+        name: "Dyke loop",
+        drawing: Struct.omit(before, ["id", "name", "changeSeq"]),
+        baseChangeSeq: before.changeSeq,
+      });
+      expect(route).toEqual({ ...before, name: "Dyke loop", changeSeq: route.changeSeq });
+      expect(yield* revisions(api.sql)).toEqual(runs);
     }).pipe(Effect.scoped),
   );
 

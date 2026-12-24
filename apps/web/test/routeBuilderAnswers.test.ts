@@ -186,7 +186,7 @@ describe("the end of the line of an earlier draft", () => {
 
   builderTest("comes with a request that fails", EDIT, ({ play, router }) =>
     Effect.gen(function* () {
-      router.fails = true;
+      router.state = "fails";
       yield* play.click(button("Reverse"));
       expect(yield* routeLine).toStrictEqual(lineOf(drawnRoute));
       yield* passWait;

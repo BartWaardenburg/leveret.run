@@ -6,7 +6,12 @@
  * gives 409. A test changes the items as another device does.
  */
 import { CreateMcpTokenRequest, type McpToken } from "@leveret/contract/Mcp";
-import { CreateRouteRequest, type SavedRoute, UpdateRouteRequest } from "@leveret/contract/Routes";
+import {
+  CreateRouteRequest,
+  type RouteDrawing,
+  type SavedRoute,
+  UpdateRouteRequest,
+} from "@leveret/contract/Routes";
 import { type RunSummary, UpdateRunRequest } from "@leveret/contract/Runs";
 import { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
 import { CreateShoeRequest, type Shoe } from "@leveret/contract/Shoes";
@@ -34,7 +39,10 @@ import {
   sampleShoe,
 } from "./apiFake.ts";
 
-/** `next` tells what happens to the next write: an answer, nothing, or a stored write without an answer. */
+/**
+ * `next` tells what happens to the next write: an answer, nothing, a stored write
+ * without an answer, or a write that waits on its way until `arrive`.
+ */
 export interface LibraryServer {
   routes: ReadonlyArray<SavedRoute>;
   shoes: ReadonlyArray<Shoe>;
@@ -46,9 +54,13 @@ export interface LibraryServer {
   fresh: boolean;
   /** The milliseconds before the routes, the stretches, the settings and the run arrive. */
   readDelay: number;
+  /** Tells if each read of the routes ends in an error of the server. */
+  routesFail: boolean;
   /** The milliseconds before the answer of a write arrives. */
   writeDelay: number;
-  next: "answers" | "never arrives" | "stores in silence";
+  next: "answers" | "never arrives" | "stores in silence" | "arrives late";
+  /** Lets the write that waits on its way arrive. Its answer does not reach the page. */
+  arrive: () => void;
   readonly answers: Readonly<Record<string, Answer | ReadonlyArray<Answer> | Handler>>;
 }
 
@@ -129,26 +141,42 @@ const created = <A extends { readonly id: string }>(
     },
   );
 
-/** The stored route of a create. `id` is for a request without one. */
-const newRoute = ({ preference, ...values }: CreateRouteRequest, id: string): SavedRoute => ({
-  ...sampleRoute,
-  ...values,
-  id: values.id ?? id,
-  controlPoints: values.controlPoints ?? [],
-  surfaceBreakdown: values.surfaceBreakdown ?? [],
-  waytypeBreakdown: values.waytypeBreakdown ?? [],
-  watchPolyline: values.watchPolyline ?? "",
-  elevationGainM: values.elevationGainM ?? null,
-  elevation: values.elevation ?? null,
+/** The values that the server stores for a drawing. */
+const storedDrawing = ({ preference, ...drawing }: RouteDrawing) => ({
+  ...drawing,
+  elevationGainM: drawing.elevationGainM ?? null,
+  surfaceBreakdown: drawing.surfaceBreakdown ?? [],
+  waytypeBreakdown: drawing.waytypeBreakdown ?? [],
+  watchPolyline: drawing.watchPolyline ?? "",
+  elevation: drawing.elevation ?? null,
   ...(preference === undefined ? {} : { preference }),
+});
+
+/** The stored route of a create. `made` is the identifier for a request without one. */
+const newRoute = (
+  { id, name, controlPoints = [], ...drawing }: CreateRouteRequest,
+  made: string,
+): SavedRoute => ({
+  ...sampleRoute,
+  ...storedDrawing({ ...drawing, controlPoints }),
+  id: id ?? made,
+  name,
 });
 
 export const libraryServer = (): LibraryServer => {
   let made = 0;
+  /** The identifiers of the routes that a create made. One of a deleted route stays closed. */
+  const routeIds = new Set<string>();
   const write = (store: () => Answer): Answer => {
     const { next } = server;
     server.next = "answers";
     if (next === "never arrives") {
+      return pending;
+    }
+    if (next === "arrives late") {
+      server.arrive = () => {
+        store();
+      };
       return pending;
     }
     const answer = store();
@@ -165,21 +193,29 @@ export const libraryServer = (): LibraryServer => {
     run: { ...sampleRun, title: "Morning run" },
     fresh: true,
     readDelay: 0,
+    routesFail: false,
     writeDelay: 0,
     next: "answers",
+    arrive: () => {},
     answers: {
       ...prepareRoutes,
       "GET /routes": () => ({
-        ...ok({ routes: server.fresh ? server.routes : [] }),
+        ...(server.routesFail
+          ? { status: 502, body: {} }
+          : ok({ routes: server.fresh ? server.routes : [] })),
         delay: server.readDelay,
       }),
       "POST /routes": ({ body }) =>
         write(() => {
           const request = decode(CreateRouteRequest, body);
-          const next = created(server.routes, newRoute(request, `server-${(made += 1)}`), request);
+          const route = newRoute(request, `server-${(made += 1)}`);
+          const isDeleted =
+            routeIds.has(route.id) && !Arr.some(server.routes, ({ id }) => id === route.id);
+          const next = isDeleted ? null : created(server.routes, route, request);
           if (next === null) {
             return conflict;
           }
+          routeIds.add(route.id);
           server.routes = next.items;
           return ok({ route: next.item });
         }),
@@ -191,18 +227,7 @@ export const libraryServer = (): LibraryServer => {
             itemId(received),
             {
               ...(name === undefined ? {} : { name }),
-              ...(drawing === undefined
-                ? {}
-                : {
-                    distanceM: drawing.distanceM,
-                    elevationGainM: drawing.elevationGainM ?? null,
-                    shape: drawing.shape,
-                    polyline: drawing.polyline,
-                    controlPoints: drawing.controlPoints,
-                    watchPolyline: drawing.watchPolyline ?? "",
-                    elevation: drawing.elevation ?? null,
-                    preference: drawing.preference ?? "pedestrian",
-                  }),
+              ...(drawing === undefined ? {} : storedDrawing(drawing)),
             },
             baseChangeSeq,
           );

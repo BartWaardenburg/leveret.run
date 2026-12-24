@@ -6,6 +6,7 @@ import { directRoute, encodePolyline, type GeoPoint, routeShape } from "@leveret
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Struct from "effect/Struct";
 import { AtomRegistry } from "effect/reactivity";
 import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
@@ -287,6 +288,8 @@ describe("the edit of a drawn route", () => {
   const status = HtmlLocator.role("status");
   const routeName = HtmlLocator.label("Route name");
   const EDIT = AppRoute.RouteEditor.href({ params: { routeId: drawn.id } });
+  /** The drawing as the server holds it. */
+  const DRAWING = Struct.omit(drawn, ["id", "name", "changeSeq"]);
 
   editTest("is on the card of a drawn route only", "/prepare", (play) =>
     Effect.gen(function* () {
@@ -343,7 +346,7 @@ describe("the edit of a drawn route", () => {
   );
 
   editTest(
-    "sends only the name after an undo, and shows the stored line again",
+    "sends the stored drawing after an undo, and shows the stored line again",
     EDIT,
     (play, _server, api) =>
       Effect.gen(function* () {
@@ -357,7 +360,7 @@ describe("the edit of a drawn route", () => {
         yield* play.click(button("Save route"));
         yield* play.expect(status).toHaveText("Route saved: Dike route north");
         expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
-          { name: "Dike route north", baseChangeSeq: 7 },
+          { name: "Dike route north", drawing: DRAWING, baseChangeSeq: 7 },
         ]);
       }),
   );
@@ -409,8 +412,8 @@ describe("the edit of a drawn route", () => {
       yield* TestClock.adjust("1 second");
       yield* play.expect(status).toHaveText("Route saved: Second");
       expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
-        { name: "First", baseChangeSeq: 7 },
-        { name: "Second", baseChangeSeq: 8 },
+        { name: "First", drawing: DRAWING, baseChangeSeq: 7 },
+        { name: "Second", drawing: DRAWING, baseChangeSeq: 8 },
       ]);
     }),
   );

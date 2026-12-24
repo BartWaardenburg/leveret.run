@@ -70,9 +70,29 @@ export const routedAnswer = (waypoints: ReadonlyArray<RouteCoordinate>): SnapRou
   };
 };
 
-/** A router for `POST /routes/snap`. A test makes it fail, or holds its next answers back. */
+/** The answer of the API while the router is down: straight legs without terrain data. */
+const straightAnswer = (waypoints: ReadonlyArray<RouteCoordinate>): SnapRouteResponse => {
+  const { distanceM, legs, points } = directRoute(waypoints);
+  const polyline = encodePolyline(points);
+  return {
+    version: 1,
+    routingSource: "direct",
+    fallbackReason: "unavailable",
+    waypoints,
+    polyline,
+    watchPolyline: polyline,
+    legs: Arr.map(legs, (leg) => ({ ...leg, snapped: false })),
+    distanceM,
+    elevationGainM: 0,
+    elevationLossM: 0,
+    elevation: { source: "synthetic", distanceM: [0, distanceM], elevationM: [0, 0] },
+  };
+};
+
+/** A router for `POST /routes/snap`. A test changes its state, or holds its next answers back. */
 export interface RouterFake {
-  fails: boolean;
+  /** With `down` the API answers with straight legs, and with `fails` the API has an error. */
+  state: "works" | "down" | "fails";
   /** The milliseconds before each of the next answers. A later answer comes at once. */
   delays: ReadonlyArray<number>;
   readonly answer: (request: Received) => Answer;
@@ -82,15 +102,17 @@ const SnapBody = Schema.fromJsonString(SnapRouteRequest);
 
 export const routerFake = (): RouterFake => {
   const router: RouterFake = {
-    fails: false,
+    state: "works",
     delays: [],
     answer: ({ body }) => {
       const { waypoints } = Effect.runSync(Effect.orDie(Schema.decodeEffect(SnapBody)(body)));
       const [delay = 0, ...later] = router.delays;
       router.delays = later;
-      return router.fails
-        ? { status: 502, body: {}, delay }
-        : { status: 200, body: routedAnswer(waypoints), delay };
+      if (router.state === "fails") {
+        return { status: 502, body: {}, delay };
+      }
+      const answer = router.state === "down" ? straightAnswer : routedAnswer;
+      return { status: 200, body: answer(waypoints), delay };
     },
   };
   return router;
