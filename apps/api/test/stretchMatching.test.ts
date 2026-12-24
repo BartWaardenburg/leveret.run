@@ -524,6 +524,55 @@ describe("the search", () => {
       }).pipe(Effect.scoped),
   );
 
+  /** A lap with a rest at its end that is longer than the lap. The runner chose the lap without the rest. */
+  const lapBeforeRest = (api: Api) =>
+    Effect.gen(function* () {
+      const one = yield* addRun(api.sql, api.objects, "one", "2026-12-01T07:00:00Z", {
+        path: LOOP,
+        stops: [{ atM: 100 + LAP_M, seconds: 600 }],
+      });
+      return yield* create(api, request("one", one));
+    });
+
+  it.effect("gives one attempt for a lap with a long rest at its end", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const created = yield* lapBeforeRest(api);
+      yield* api.search;
+      expect((yield* api.stretches).incompleteIds).toBeUndefined();
+      expect(yield* api.only).toMatchObject({ matching: "done", attempts: created.attempts });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("runs again for the source runs of an older store", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const { sql } = api;
+      const created = yield* lapBeforeRest(api);
+      yield* api.search;
+      const attempts = yield* attemptRows(sql);
+      // Version 20 counted the lap two times, or its search failed and stopped.
+      yield* Effect.orDie(
+        sql.exec(
+          `INSERT INTO stretch_attempts (id, stretch_id, run_id, date, elapsed_seconds, start_sec, change_seq)
+           VALUES ('stretch-1_one_1', 'stretch-1', 'one', '2026-12-01', 700, 1, 1)`,
+        ),
+      );
+      yield* Effect.orDie(
+        sql.exec("INSERT INTO stretch_matches VALUES ('one', 'stretch-1', 'unreadable', 13)"),
+      );
+      yield* Effect.orDie(
+        sql.exec("UPDATE store_meta SET value = 20 WHERE key = 'schema_version'"),
+      );
+
+      expect((yield* api.only).matching).toBe("pending");
+      yield* api.search;
+      expect((yield* api.stretches).incompleteIds).toBeUndefined();
+      expect(yield* api.only).toMatchObject({ matching: "done", attempts: created.attempts });
+      expect(yield* attemptRows(sql)).toEqual(attempts);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("reads no run on other ground, and an older run without a known ground one time", () =>
     Effect.gen(function* () {
       const api = yield* openApi;

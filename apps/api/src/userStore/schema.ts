@@ -528,7 +528,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 20;
+export const LATEST_SCHEMA_VERSION = 21;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -569,6 +569,8 @@ export const LATEST_SCHEMA_VERSION = 20;
  * Version 19 adds the trash to `deleted_runs`. A run that an older store deleted stays deleted.
  * Version 20 adds the elevation profile and the archive time to `stretches`. Each stretch waits for its
  * source run again, because the search takes the profile from the samples of that run.
+ * Version 21 queues the source run of each stretch again. A search of an older version counted a pass
+ * with a long rest at its end two times, or failed on the second one.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -1042,6 +1044,16 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
     statements: [
       `ALTER TABLE stretches ADD COLUMN elevation_profile TEXT`,
       `ALTER TABLE stretches ADD COLUMN archived_at INTEGER`,
+      `INSERT INTO stretch_matches (run_id, stretch_id, state, tries)
+        SELECT r.id, s.id, 'pending', 0
+        FROM stretches s JOIN runs r ON r.id = s.source_run_id
+        WHERE true
+        ON CONFLICT (run_id, stretch_id) DO UPDATE SET state = 'pending', tries = 0`,
+    ],
+  },
+  {
+    version: 21,
+    statements: [
       `INSERT INTO stretch_matches (run_id, stretch_id, state, tries)
         SELECT r.id, s.id, 'pending', 0
         FROM stretches s JOIN runs r ON r.id = s.source_run_id
