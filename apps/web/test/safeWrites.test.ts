@@ -257,6 +257,36 @@ describe("the edit of a run", () => {
       yield* play.click(button("Save changes"));
     });
 
+  libraryTest("stays open until the answer, because its save goes on", url, (play, server) =>
+    Effect.gen(function* () {
+      const others = Arr.map(["Cancel", "Edit run", "Delete run"], button);
+      server.writeDelay = 5000;
+      yield* edit(play, "A");
+      yield* Effect.forEach(others, (other) => play.expect(other).toBeDisabled());
+      yield* TestClock.adjust("6 seconds");
+      yield* play.expect(saved).toHaveText("Run saved.");
+      yield* play.expect(title).toBeAbsent();
+      yield* play.expect(button("Edit run")).toBeFocused();
+
+      server.writeDelay = 0;
+      yield* edit(play, "B");
+      yield* play.expect(title).toBeAbsent();
+      expect(server.run.title).toBe("B");
+    }),
+  );
+
+  libraryTest("closes on Cancel after a failure", url, (play, server) =>
+    Effect.gen(function* () {
+      server.next = "never arrives";
+      yield* edit(play, "A");
+      yield* noTime;
+      yield* play.expect(alert).toHaveText(NO_ANSWER);
+      yield* play.click(button("Cancel"));
+      yield* play.expect(title).toBeAbsent();
+      yield* play.expect(alert).toBeAbsent();
+    }),
+  );
+
   libraryTest("does not overwrite a newer title on a retry", url, (play, server) =>
     Effect.gen(function* () {
       server.next = "stores in silence";
