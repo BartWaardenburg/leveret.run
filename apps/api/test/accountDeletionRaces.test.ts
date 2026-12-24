@@ -342,6 +342,25 @@ describe("a scheduled deletion leaves no access", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "after a status read, through a token from before the write of a stopped schedule",
+    () =>
+      Effect.gen(function* () {
+        const { createToken, deletion, hooks, plaintextOf, verifyToken } = yield* setup;
+        const tokens: Array<string> = [];
+        hooks.set(
+          "before the write of a schedule",
+          Effect.orDie(
+            Effect.map(Effect.flatMap(createToken, plaintextOf), (token) => tokens.push(token)),
+          ),
+        );
+        hooks.set("after the write of a schedule", Effect.fail(stopped));
+        expect(yield* deletion("POST")).toBe(500);
+        expect(yield* deletion("GET")).toBe(200);
+        expect(yield* Effect.forEach(tokens, verifyToken)).toEqual([null]);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("when the schedule stops after its write in the user store", () =>
     Effect.gen(function* () {
       const { createToken, deletion, hooks, plaintextOf, signIn, storedAt, verifyToken } =

@@ -2052,6 +2052,8 @@ export const makeApiRoutes = (
             backend.auth.listSessions(session.userId, session.tokenHash),
           ]);
           if (state.scheduledForMs !== null) {
+            // A schedule can stop after its write in the store, before it revokes a token that came in between.
+            yield* backend.mcpTokens.revokeAll(session.userId);
             yield* restoreAccountDeletion(
               backend.accountsSql,
               session.userId,
