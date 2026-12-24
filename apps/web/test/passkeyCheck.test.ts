@@ -15,20 +15,7 @@ import { App } from "../src/app/App.ts";
 import { FocusProbe } from "../src/app/focus.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, type ApiFake, posted, prepareRoutes, sampleDeletion } from "./apiFake.ts";
-
-class FakeAssertion {
-  readonly clientDataJSON = new ArrayBuffer(1);
-  readonly authenticatorData = new ArrayBuffer(1);
-  readonly signature = new ArrayBuffer(1);
-  readonly userHandle = null;
-}
-
-class FakeCredential {
-  readonly id = "AAEC";
-  readonly rawId = new ArrayBuffer(3);
-  readonly authenticatorAttachment = "platform";
-  readonly response = new FakeAssertion();
-}
+import { FakeAssertion, FakeCredential } from "./passkeyFake.ts";
 
 /** The browser of the runner: what the passkey dialog does, and the downloads that started. */
 const browser = {

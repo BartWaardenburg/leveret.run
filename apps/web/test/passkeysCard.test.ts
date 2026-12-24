@@ -14,29 +14,7 @@ import { App } from "../src/app/App.ts";
 import { FocusProbe } from "../src/app/focus.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, type ApiFake, pending, prepareRoutes, samplePasskeys } from "./apiFake.ts";
-
-class FakeAssertion {
-  readonly clientDataJSON = new ArrayBuffer(1);
-  readonly authenticatorData = new ArrayBuffer(1);
-  readonly signature = new ArrayBuffer(1);
-  readonly userHandle = null;
-}
-
-class FakeAttestation {
-  readonly clientDataJSON = new ArrayBuffer(1);
-  readonly attestationObject = new ArrayBuffer(1);
-  readonly getTransports = () => ["usb"];
-}
-
-class FakeCredential {
-  readonly id = "AAEC";
-  readonly rawId = new ArrayBuffer(3);
-  readonly authenticatorAttachment = "platform";
-  readonly response: FakeAssertion | FakeAttestation;
-  constructor(response: FakeAssertion | FakeAttestation) {
-    this.response = response;
-  }
-}
+import { FakeAssertion, FakeAttestation, FakeCredential } from "./passkeyFake.ts";
 
 const confirmed = (): Promise<unknown> => Promise.resolve(new FakeCredential(new FakeAssertion()));
 const created = (): Promise<unknown> => Promise.resolve(new FakeCredential(new FakeAttestation()));
