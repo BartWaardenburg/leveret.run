@@ -418,6 +418,8 @@ describe("an add form after the runner cancelled a create that waits for its ans
     readonly label: string;
     /** The other fields that the form needs, with their labels. */
     readonly others: ReadonlyArray<readonly [label: string, text: string]>;
+    /** The texts that the page shows after the late answer of a stored "First". */
+    readonly says: ReadonlyArray<string>;
     readonly stored: (server: LibraryServer) => ReadonlyArray<string>;
   }
   const forms: ReadonlyArray<AddForm> = [
@@ -429,6 +431,7 @@ describe("an add form after the runner cancelled a create that waits for its ans
       name: "Add shoe",
       label: "Brand",
       others: [["Model", "Model"]],
+      says: [],
       stored: ({ shoes }) => Arr.map(shoes, ({ brand }) => brand),
     },
     {
@@ -442,11 +445,12 @@ describe("an add form after the runner cancelled a create that waits for its ans
         ["Distance (km)", "0.65"],
         ["Gain (m)", "18"],
       ],
+      says: ["Saved: First"],
       stored: ({ stretches }) => Arr.map(stretches, ({ name }) => name),
     },
   ];
 
-  for (const { item, url, tab, add, name, label, others, stored } of forms) {
+  for (const { item, url, tab, add, name, label, others, says, stored } of forms) {
     const form = HtmlLocator.role("form", { name });
     const store = Locator.inside(form, Locator.attr("type", "submit"));
     const failure = Locator.inside(form, alert);
@@ -497,6 +501,9 @@ describe("an add form after the runner cancelled a create that waits for its ans
           expect(stored(server)).toStrictEqual(["First"]);
           yield* play.expect(form).toBeAbsent();
           yield* play.expect(elsewhere).toBeFocused();
+          yield* Effect.forEach(says, (text) =>
+            play.expect(HtmlLocator.role("status")).toHaveText(text),
+          );
         }),
     );
 
@@ -562,6 +569,7 @@ describe("an add form after the runner cancelled a create that waits for its ans
         yield* fill(play, "First");
         yield* play.click(store);
         yield* play.expect(form).toBeAbsent();
+        yield* play.expect(button(add)).toBeFocused();
         expect(stored(server)).toStrictEqual(["First", "First"]);
       }),
     );
