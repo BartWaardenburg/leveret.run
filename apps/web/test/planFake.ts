@@ -66,6 +66,8 @@ export interface PlanServer {
   beforeWrite: () => void;
   /** Tells if a read of the scheduled runs gets no answer at all. */
   weekHangs: boolean;
+  /** Tells if a read of the saved workouts gets no answer at all. */
+  workoutsHang: boolean;
   readonly routes: Readonly<Record<string, (request: Received) => Answer>>;
 }
 
@@ -474,6 +476,7 @@ export const planServer = (
     reads: true,
     beforeWrite: () => undefined,
     weekHangs: false,
+    workoutsHang: false,
     routes: {
       "GET /plan": () => (server.reads ? planAnswer(server.plan) : down),
       "PUT /plan": ({ body }) => write(server, () => putPlan(server, body)),
@@ -506,7 +509,11 @@ export const planServer = (
               }
             : down,
       "/workouts": () =>
-        server.reads ? { status: 200, body: { version: 1, workouts: server.workouts } } : down,
+        server.workoutsHang
+          ? pending
+          : server.reads
+            ? { status: 200, body: { version: 1, workouts: server.workouts } }
+            : down,
       "POST /scheduled-runs/batch": ({ body }) => write(server, () => batch(server, body)),
       "PUT /workouts/*": ({ url, body }) =>
         write(server, () => putWorkout(server, Str.replace(/^.*\//u, "")(url), body)),

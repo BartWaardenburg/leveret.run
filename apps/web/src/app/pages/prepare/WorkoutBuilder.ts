@@ -111,6 +111,7 @@ import {
   openNew,
   openSaved,
   openTemplate,
+  overtaken,
   refreshed,
   reset,
   saveOf,
@@ -1350,8 +1351,7 @@ export const WorkoutBuilder = Html.component({
         }),
       ConflictedWorkout: ($, { submissionId }) =>
         $.evolve({
-          edit: (edit) =>
-            waitsFor(edit, submissionId) ? { ...edit, write: WorkoutWrite.Conflicted() } : edit,
+          edit: (edit) => (waitsFor(edit, submissionId) ? overtaken(edit, NO_ANSWER) : edit),
         }),
       FailedWorkout: ($, { submissionId, reason }) =>
         $.evolve({
