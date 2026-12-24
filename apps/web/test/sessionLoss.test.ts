@@ -938,9 +938,14 @@ describe("a session that ends while a page is open", () => {
       Effect.gen(function* () {
         const { play, fail } = yield* signOutThatWaits;
         yield* inOtherTab("user-2");
-        yield* play.expect(signOut).toBeDisabled(true);
+        // The answer of the sign-out also removes the page of this user, so the page takes no input.
+        yield* play.expect(signOut).toBeAbsent();
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Sign out", hidden: true }))
+          .toBeDisabled(true);
         yield* fail;
         yield* play.expect(signOut).toBeDisabled(false);
+        yield* play.expect(signOut).toBeFocused(false);
         yield* play.expect(failure).toBeAbsent();
       }),
     );

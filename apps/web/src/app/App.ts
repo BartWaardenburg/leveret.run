@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
+import { focusWhenLost } from "./focus.ts";
 import { afterGuard, leaveDialog, LeaveGuard, UnsavedForms, WaitForGuard } from "./leaveGuard.ts";
 import {
   askSession,
@@ -457,7 +458,11 @@ const hiddenPageNotice = (
         : null,
     );
 
-/** The page of a user at a route, or `null` for a public route. `shown` is `false` for a hidden page. */
+/**
+ * The page of a user at a route, or `null` for a public route. `shown` is
+ * `false` for a page that takes no input: a hidden page, or the page behind a
+ * running sign-out. It then has no open dialog, and no key of the document.
+ */
 const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boolean) => {
   const key = `${userId}${AppRoute.printPath(route)}`;
   const props = { userId };
@@ -541,6 +546,15 @@ const PageFrame = Html.component({
   view: (h) => h.div.attr("hidden", h.props.shown ? undefined : "").children(h.slots.page),
 });
 
+/** What the page area shows. `leaving` tells if a sign-out runs, so the page takes no input. */
+interface AreaView {
+  readonly owner: PageOwner;
+  readonly session: SessionResult;
+  readonly route: AppRoute;
+  readonly navigations: number;
+  readonly leaving: boolean;
+}
+
 /**
  * The mounted pages of one user. Only the page of the current route shows,
  * and only for the user of the active session. The other pages stay mounted
@@ -548,7 +562,7 @@ const PageFrame = Html.component({
  * again. Each user gets separate instances and separate cache entries, so no
  * page shows the data of a previous user.
  */
-const userPages = <M>(h: Html.H<M>, owner: PageOwner, shown: string | null, route: AppRoute) => {
+const userPages = <M>(h: Html.H<M>, { owner, route, leaving }: AreaView, shown: string | null) => {
   const mine = ownerId(owner);
   const userId = shown ?? mine;
   if (userId === null) {
@@ -560,19 +574,14 @@ const userPages = <M>(h: Html.H<M>, owner: PageOwner, shown: string | null, rout
     return PageFrame(h, {
       key: `${userId}${AppRoute.printPath(page)}`,
       props: { shown: visible },
-      slots: { page: userPage(h, userId, page, visible) },
+      slots: { page: userPage(h, userId, page, visible && !leaving) },
     });
   });
 };
 
 /** The page area: the current page or its notice, and the hidden pages. */
-const pageArea = (
-  h: Html.H<typeof AppMessage.Type>,
-  owner: PageOwner,
-  session: SessionResult,
-  route: AppRoute,
-  navigations: number,
-) => {
+const pageArea = (h: Html.H<typeof AppMessage.Type>, view: AreaView) => {
+  const { owner, session, route, navigations } = view;
   const shown = shownUser(owner, session);
   return h.div.onMount(PageFocus({ navigations })).children(
     route._tag === "NotFound"
@@ -585,37 +594,58 @@ const pageArea = (
           )
       : null,
     isProtected(route) && shown === null ? hiddenPageNotice(h, owner, session, route) : null,
-    userPages(h, owner, shown, route),
+    userPages(h, view, shown),
   );
 };
 
+/** The class of the sign-out button: an icon in the rail, or a text in the top bar of the onboarding. */
+type SignOutLook = "rr-rail-action" | "rr-onb-signout";
+
+/** The sign-out button. Behind the onboarding, the hidden rail of a kept page has one too. */
+const SIGN_OUT_BUTTON = Html.ref("SignOut", "button");
+
+/** The sign-out button that shows at a route. */
+const signOutButton = (route: AppRoute) => {
+  const look: SignOutLook = route._tag === "SignIn" ? "rr-onb-signout" : "rr-rail-action";
+  return SIGN_OUT_BUTTON.at(look);
+};
+
+/** The note beside the sign-out button: the request is on its way, or it failed. */
+const signOutNote = (h: Html.H<typeof AppMessage.Type>, signOut: typeof SignOutState.Type) => {
+  switch (signOut._tag) {
+    case "Working":
+      return h.p.class("rr-rail-alert", "rr-rail-busy").children("Signing out");
+    case "Failed":
+      return h.p
+        .attr("role", "alert")
+        .class("rr-rail-alert")
+        .children("Sign out failed. You are still signed in. Try again.");
+    default:
+      return null;
+  }
+};
+
 /**
- * The sign-out action: the button, and the alert of a failed sign-out. The
- * rail shows it as an icon with a tooltip, the onboarding top bar as text.
+ * The sign-out action: the button and its note. The rail shows the button as
+ * an icon with a tooltip, the onboarding top bar as text.
  */
 const signOutAction = (
   h: Html.H<typeof AppMessage.Type>,
   signOut: typeof SignOutState.Type,
-  variant: "rr-rail-action" | "rr-onb-signout",
+  look: SignOutLook,
 ) =>
   h.div.style({ position: "relative" }).children(
     h.button
+      .ref(SIGN_OUT_BUTTON.at(look))
       .attr("type", "button")
-      .class(variant)
+      .class(look)
       .disabled(signOut._tag === "Working")
       .on("click", AppMessage.ClickedSignOut())
       .children(
-        variant === "rr-rail-action" ? icon(h, "signOut", 18) : null,
-        variant === "rr-rail-action"
-          ? h.span.class("rr-rail-tip").children("Sign out")
-          : "Sign out",
+        look === "rr-rail-action" ? icon(h, "signOut", 18) : null,
+        look === "rr-rail-action" ? h.span.class("rr-rail-tip").children("Sign out") : "Sign out",
       ),
-    signOut._tag === "Failed"
-      ? h.p
-          .attr("role", "alert")
-          .class("rr-rail-alert")
-          .children("Sign out failed. You are still signed in. Try again.")
-      : null,
+    signOutNote(h, signOut),
   );
 
 /**
@@ -659,6 +689,59 @@ const onboardingBar = (
     );
 
 /**
+ * Tells if a sign-out runs whose answer removes the page of the shown user.
+ * The page then takes no input, because that input would go with it. The
+ * notice of a hidden page holds no text, so it stays usable.
+ */
+const isLeaving = (signOut: typeof SignOutState.Type, shown: string | null): boolean =>
+  shown !== null && signOut._tag === "Working";
+
+/** The `inert` attribute of a frame that takes no input. */
+const inertWhile = (leaving: boolean): "" | undefined => (leaving ? "" : undefined);
+
+/**
+ * The status of a running sign-out for assistive technology, which does not
+ * read the note beside the button in the inert page.
+ */
+const leavingStatus = (h: Html.H<typeof AppMessage.Type>, leaving: boolean) =>
+  leaving
+    ? h.p
+        .key("signing-out")
+        .attr("role", "status")
+        .class("rr-visually-hidden")
+        .children("Signing out")
+    : null;
+
+/** The onboarding at the sign-in route: the top bar and the sign-in page. */
+const onboarding = (
+  h: Html.H<typeof AppMessage.Type>,
+  view: {
+    readonly route: AppRoute;
+    readonly owner: PageOwner;
+    readonly navigations: number;
+    readonly leaving: boolean;
+    readonly action: View.Content<typeof AppMessage.Type> | null;
+  },
+) =>
+  h.div
+    .key("onboarding")
+    .class("rr-onb-frame")
+    .attr("inert", inertWhile(view.leaving))
+    .children(
+      onboardingBar(h, view.action),
+      h.main
+        .class("rr-onb-main")
+        .onMount(PageFocus({ navigations: view.navigations }))
+        .children(
+          view.owner._tag === "Checking" && view.owner.phase !== "waiting" ? checkBanner(h) : null,
+          SignInPage(h, {
+            key: AppRoute.printPath(view.route),
+            props: { checking: view.owner._tag === "Checking" },
+          }),
+        ),
+    );
+
+/**
  * The root of the web application: the icon rail shell around the page of
  * the current route, with the telemetry ribbon above a page of a signed-in
  * user. The entry module provides only the platform services: the Router,
@@ -680,6 +763,8 @@ export const App = Html.component({
     visible: Schema.Boolean,
   }),
   message: AppMessage,
+  // The request of a sign-out ends with its document. A page that waits for its answer takes no input.
+  restore: (model) => ({ ...model, signOut: SignOutState.Idle() }),
   queries: { session: { query: GetSession, args: () => ({}) } },
   reads: { forms: UnsavedForms },
 })
@@ -736,7 +821,13 @@ export const App = Html.component({
           afterGuard(() => AppMessage.ClosedPages()),
         ),
       ClosedPages: ($) => $.evolve({}).run(AppNavigation.SignIn.push().pipe(Command.asNoop)),
-      FailedSignOut: ($) => $.evolve({ signOut: signOutFailed($.model.signOut, $.model.owner) }),
+      FailedSignOut: ($) => {
+        const signOut = signOutFailed($.model.signOut, $.model.owner);
+        const next = $.evolve({ signOut });
+        return signOut._tag === "Failed"
+          ? next.run(focusWhenLost(signOutButton($.model.route)))
+          : next;
+      },
     },
     subscriptions: ({ model, queries }) => {
       const answer = lastAnswer(queries.session);
@@ -770,41 +861,30 @@ export const App = Html.component({
       const session = h.queries.session;
       const shown = shownUser(owner, session);
       const signingIn = route._tag === "SignIn";
+      const leaving = isLeaving(signOut, shown);
       return h.div.children(
         signingIn
-          ? h.div
-              .key("onboarding")
-              .class("rr-onb-frame")
-              .children(
-                onboardingBar(
-                  h,
-                  shown === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
-                ),
-                h.main
-                  .class("rr-onb-main")
-                  .onMount(PageFocus({ navigations }))
-                  .children(
-                    owner._tag === "Checking" && owner.phase !== "waiting" ? checkBanner(h) : null,
-                    SignInPage(h, {
-                      key: AppRoute.printPath(route),
-                      props: { checking: owner._tag === "Checking" },
-                    }),
-                  ),
-              )
+          ? onboarding(h, {
+              route,
+              owner,
+              navigations,
+              leaving,
+              action: shown === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
+            })
           : null,
         timeZoneSync(h, shown, route),
         signingIn && keptPages(owner).length === 0
           ? null
           : h.div
               .key("shell")
-              .attr("hidden", signingIn ? "" : undefined)
+              .attrs({ hidden: signingIn ? "" : undefined, inert: inertWhile(leaving) })
               .children(
                 AppShell(h, {
                   props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },
                   slots: {
                     actions: railAction(h, owner, session, signOut),
                     ribbon: ribbonFor(h, shown, route),
-                    content: pageArea(h, owner, session, route, navigations),
+                    content: pageArea(h, { owner, session, route, navigations, leaving }),
                   },
                 }),
               ),
@@ -814,6 +894,7 @@ export const App = Html.component({
           stay: AppMessage.StayedSignedIn(),
           leave: AppMessage.ConfirmedSignOut(),
         }),
+        leavingStatus(h, leaving),
       );
     },
   })
