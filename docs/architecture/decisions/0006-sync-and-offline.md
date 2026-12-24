@@ -63,6 +63,7 @@ A deleted run stays deleted, also when the watch or the phone sends its recordin
 - A restore names the `changeSeq` of the delete in `baseChangeSeq`. `GET /trash/runs` gives it. After a later delete, a late repeat of the first restore gives 409.
 - A delete can name the `changeSeq` of the run in `baseChangeSeq`. A restore gives the run a new number, so a late repeat of the delete gives 409. A delete without the number, from an older client, has no such check.
 - The scheduled run of a restored run is done again only when it did not change after the delete. Otherwise the run has no scheduled run.
+- A scheduled run that is done again gets the workout of before the delete, because that is the workout that the runner ran. The tombstone keeps it.
 - A run without a time zone gets the zone of the settings at the restore, unless that zone is UTC. Its load base stays.
 - The purge removes each object on its own. An object that R2 keeps waits for the next alarm.
 - After `purge_after` the alarm of the user store removes the rows and the objects. The tombstone stays without them.
@@ -297,7 +298,7 @@ The recording header names the prepared run. The ingest reads the scheduled run 
 - The first recording links the scheduled run and makes it `done`. Another recording changes nothing.
 - A done run accepts only a change of its link. The key `link` of the request sets or removes the link, and an absent key keeps it.
 - A recording that names a deleted scheduled run links nothing.
-- A delete of the recording makes the scheduled run `planned` again. A delete of the scheduled run keeps the recording.
+- A delete of the recording makes the scheduled run `planned` again. A run of today or later then takes the current workout ([0011](0011-workouts-catalogue-and-generation.md)). A delete of the scheduled run keeps the recording.
 - A delete of a route removes it from the scheduled runs and raises their revisions.
 
 ### The day of a run

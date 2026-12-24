@@ -7,6 +7,9 @@
  * store adds gets its default. A version that renames or drops a column of
  * these tables also has to change the stored text.
  *
+ * The text also has a copy of the scheduled run that the run completed. That
+ * row stays in its table, and a restore takes only the workout from the copy.
+ *
  * Each function runs inside the transaction of the write that it belongs to.
  */
 import * as Arr from "effect/Array";
@@ -33,6 +36,9 @@ export const RUN_TABLES = [
   { table: "stretch_attempts", idColumn: "run_id" },
 ] as const;
 
+/** The tables in the text of a tombstone. */
+const TRASH_TABLES = [...RUN_TABLES, { table: "scheduled_runs", idColumn: "run_id" }] as const;
+
 /** SQLite can hold an infinite number, and JSON cannot. */
 const Infinite = Schema.Struct({ infinite: Schema.Literals(["positive", "negative"]) });
 
@@ -41,13 +47,13 @@ const StoredCell = Schema.Union([Schema.String, Schema.Finite, Schema.Null, Infi
 type StoredCell = typeof StoredCell.Type;
 
 const StoredRows = Schema.Struct({
-  table: Schema.Literals(Arr.map(RUN_TABLES, ({ table }) => table)),
+  table: Schema.Literals(Arr.map(TRASH_TABLES, ({ table }) => table)),
   rows: Schema.Array(Schema.Record(Schema.String, StoredCell)),
 });
 
 const RunRowsJson = Schema.fromJsonString(Schema.Array(StoredRows));
 
-/** The rows of a run for each of `RUN_TABLES`. */
+/** The rows of a run for each of `TRASH_TABLES`. A text of an older version has no scheduled run. */
 type RunRows = typeof RunRowsJson.Type;
 
 const toCell = (value: SqlParam): Effect.Effect<StoredCell, UserStoreError> => {
@@ -76,7 +82,7 @@ export const readRunRows = <R>(
   runId: string,
 ): Effect.Effect<string, UserStoreError, R> =>
   Effect.gen(function* () {
-    const tables = yield* Effect.forEach(RUN_TABLES, ({ idColumn, table }) =>
+    const tables = yield* Effect.forEach(TRASH_TABLES, ({ idColumn, table }) =>
       Effect.gen(function* () {
         const rows = yield* sql.exec(`SELECT * FROM ${table} WHERE ${idColumn} = ?`, [runId]);
         return {
@@ -106,7 +112,7 @@ export const decodeRunRows = (text: unknown): Effect.Effect<RunRows, UserStoreEr
 /** The rows of one table as the store gave them. */
 export const rowsOf = (
   tables: RunRows,
-  name: (typeof RUN_TABLES)[number]["table"],
+  name: (typeof TRASH_TABLES)[number]["table"],
 ): ReadonlyArray<SqlRow> =>
   Arr.flatMap(tables, ({ rows, table }) =>
     table === name ? Arr.map(rows, Rec.map(fromCell)) : [],

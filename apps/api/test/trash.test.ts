@@ -23,6 +23,7 @@ import {
   textOf,
 } from "../src/userStore/store.ts";
 import { updateSettings } from "../src/userStore/entities.ts";
+import { listScheduledRuns } from "../src/userStore/scheduledRuns.ts";
 import { armAlarm, runAlarm, type StoreAlarm, withAlarm } from "../src/userStore/storeAlarm.ts";
 import type { UserStoreSql } from "../src/userStore/schema.ts";
 import { listTrashedRuns, purgeExpiredRuns } from "../src/userStore/trash.ts";
@@ -388,6 +389,67 @@ describe("a restore", () => {
         { id: "s", status: "planned", run_id: null },
       ]);
       expect(yield* revisionOf).toBe(revision);
+    }).pipe(Effect.scoped),
+  );
+
+  /**
+   * Links the run of today to `last`, edits its workout, and deletes `last`.
+   * Gives the scheduled run before the delete and a read of it.
+   */
+  const releaseToday = Effect.gen(function* () {
+    const api = yield* openTrash;
+    const { call, remove, sql } = api;
+    const link = { type: "run" as const, runId: "last" };
+    yield* call(FULL, "PUT", "/scheduled-runs/today", runRequest("2026-12-23", null));
+    yield* call(FULL, "PUT", "/scheduled-runs/today", runRequest("2026-12-23", 1, { link }));
+    yield* call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 6), 1));
+    const today = Effect.map(Effect.orDie(listScheduledRuns(sql, null)), ({ items }) =>
+      Arr.filter(items, ({ id }) => id === "today").at(0),
+    );
+    const done = yield* today;
+    expect(done).toMatchObject({ status: "done", runId: "last", workoutRevision: 1 });
+    yield* remove("last");
+    const planned = yield* today;
+    expect(planned).toMatchObject({ status: "planned", workoutRevision: 2 });
+    return { ...api, done, planned, today };
+  });
+
+  it.effect("gives the run of today the workout again that the runner ran", () =>
+    Effect.gen(function* () {
+      const { done, planned, restore, today } = yield* releaseToday;
+      expect((yield* restore("last")).status).toBe(200);
+      const again = yield* today;
+      expect(again).toMatchObject({ status: "done", runId: "last", workoutRevision: 1 });
+      expect(again?.workout).toEqual(done?.workout);
+      expect(again?.workout).not.toEqual(planned?.workout);
+      expect(again?.revision).toBe((planned?.revision ?? 0) + 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("leaves the workout of the run of today that changed after the delete", () =>
+    Effect.gen(function* () {
+      const { call, restore, today } = yield* releaseToday;
+      yield* call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 7), 2));
+      const planned = yield* today;
+      expect((yield* restore("last")).status).toBe(200);
+      expect(yield* today).toEqual(planned);
+      expect(planned).toMatchObject({ status: "planned", workoutRevision: 3 });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("links a run again that an older version deleted", () =>
+    Effect.gen(function* () {
+      const { planned, restore, sql, today } = yield* releaseToday;
+      yield* sql.exec(
+        `UPDATE deleted_runs SET rows_json = (
+           SELECT json_group_array(json(value)) FROM json_each(rows_json)
+           WHERE value ->> 'table' <> 'scheduled_runs'
+         )`,
+      );
+      expect((yield* restore("last")).status).toBe(200);
+      const again = yield* today;
+      expect(again).toMatchObject({ status: "done", runId: "last" });
+      expect(again?.workout).toEqual(planned?.workout);
     }).pipe(Effect.scoped),
   );
 

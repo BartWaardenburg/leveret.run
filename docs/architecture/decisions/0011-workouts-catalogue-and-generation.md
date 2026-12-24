@@ -43,6 +43,7 @@ Export formats come later, each as one function from this model: WorkoutKit (for
 - With `autoName`, the server stores the name that `structureName` gives the structure. Without it, the server keeps the name of the request.
 - A scheduled run puts a workout and an optional route on a calendar day. Its source is a saved workout or a template with values.
 - A scheduled run holds a snapshot of its workout. An edit of the saved workout changes the snapshot of each planned run of today and later. A done run, a skipped run and a run of the past keep their snapshot.
+- A run of today or later that becomes planned again takes the current workout. This applies when the runner plans a skipped run, removes the link to a recording, restores a scheduled run, or deletes the recording. A deleted workout leaves the snapshot as it is.
 - The server compiles the snapshot at each read, so a new critical power changes the targets of the runs to come.
 - The critical power is the manual value when the runner set one, and else the last fitted value.
 - A manual critical power is from 50 to 1 000 watts. Another value gives 400. The server ignores a stored value outside this range.

@@ -1,6 +1,7 @@
 import type { ScheduledRunOperation, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -22,7 +23,7 @@ import {
   recordWatchRecording,
 } from "../src/userStore/store.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "../src/userStore/workouts.ts";
-import { repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
+import { clockAt, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
 import { runInput } from "./support/runs.ts";
 import { openMemoryStore } from "./support/userStore.ts";
 
@@ -514,6 +515,79 @@ describe("a delete of something that a scheduled run uses", () => {
         runInput("run-2", "2026-12-21T09:00:00Z", { preparedRunId: "sr.s-1.3" }),
       );
       expect(yield* only(sql, "s-1")).toMatchObject({ status: "done", runId: "run-2" });
+    }),
+  );
+
+  /** Completes `s-1`, edits its workout to 6 repeats, makes the change, and deletes the recording. */
+  const releaseAfterEdit = <E = never>(
+    request: ReturnType<typeof runRequest>,
+    change: (sql: UserStoreSql) => Effect.Effect<unknown, E> = () => Effect.void,
+    nowMs = NOW,
+  ) =>
+    Effect.gen(function* () {
+      const sql = yield* openPlanStore;
+      yield* put(sql, "s-1", request);
+      yield* recordWatchRecording(
+        sql,
+        runInput("run-1", "2026-12-21T07:00:00Z", { preparedRunId: "sr.s-1.1" }),
+      );
+      yield* putWorkout(sql, "w-1", workoutRequest(repeatWorkout("w-1", 6), 1), NOW);
+      yield* change(sql);
+      const done = yield* only(sql, "s-1");
+      expect(done).toMatchObject({ status: "done", revision: 2 });
+      yield* deleteRun(sql, "run-1").pipe(Effect.provideService(Clock.Clock, clockAt(nowMs)));
+      const planned = yield* only(sql, "s-1");
+      expect(planned).toMatchObject({ status: "planned", revision: 3 });
+      return { done, planned };
+    });
+
+  it.effect("plans a run of today or later with the workout that changed after the recording", () =>
+    Effect.gen(function* () {
+      for (const date of [TODAY, TOMORROW]) {
+        const { done, planned } = yield* releaseAfterEdit(runRequest(date, null));
+        expect([countOf(done), done?.workoutRevision], date).toEqual([5, 1]);
+        expect([countOf(planned), planned?.workoutRevision], date).toEqual([6, 2]);
+      }
+    }),
+  );
+
+  it.effect("plans a run of an earlier day with its own copy, by the day of the runner", () =>
+    Effect.gen(function* () {
+      const inZone = (timeZone: string) => (sql: UserStoreSql) => updateSettings(sql, { timeZone });
+      const cases = [
+        { date: YESTERDAY, count: 5 },
+        // 23:30 UTC on Monday is 00:30 on Tuesday in Amsterdam and 15:30 on Monday in Los Angeles.
+        { date: TODAY, zone: "Europe/Amsterdam", count: 5 },
+        { date: TODAY, zone: "America/Los_Angeles", count: 6 },
+      ];
+      const nowMs = Date.parse("2026-12-21T23:30:00Z");
+      for (const { count, date, zone = "UTC" } of cases) {
+        const { planned } = yield* releaseAfterEdit(runRequest(date, null), inZone(zone), nowMs);
+        expect(countOf(planned), `${date} ${zone}`).toBe(count);
+      }
+    }),
+  );
+
+  it.effect("plans a run with its own copy when no current workout exists for it", () =>
+    Effect.gen(function* () {
+      const template = { type: "template", templateId: "tempo", values: { minutes: 25 } } as const;
+      const deleted = yield* releaseAfterEdit(runRequest(TODAY, null), (sql) =>
+        deleteWorkout(sql, "w-1", 2, NOW),
+      );
+      const damages = [
+        "UPDATE workouts SET document = '{}'",
+        // A step of 100 hours is above the limit of a scheduled run.
+        "UPDATE workouts SET document = replace(document, '240', '360000')",
+        "UPDATE workouts SET revision = 0",
+      ];
+      const unreadable = yield* Effect.forEach(damages, (statement) =>
+        releaseAfterEdit(runRequest(TODAY, null), (sql) => sql.exec(statement)),
+      );
+      const fromTemplate = yield* releaseAfterEdit(runRequest(TODAY, null, { source: template }));
+      for (const { done, planned } of [deleted, ...unreadable, fromTemplate]) {
+        expect(planned?.workout).toEqual(done?.workout);
+        expect(planned?.workoutRevision).toBe(done?.workoutRevision);
+      }
     }),
   );
 

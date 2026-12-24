@@ -23,7 +23,7 @@ import * as Schema from "effect/Schema";
 import { addDays, DAY_MS, StoredMoment } from "../time/localDate.ts";
 import { readActiveSource } from "./activeSource.ts";
 import { forgetFiles, postponeFiles, removeFiles, takeDueFiles } from "./runFiles.ts";
-import { linkRun } from "./runLink.ts";
+import { linkRun, restoreRunWorkout } from "./runLink.ts";
 import { getPlanContext } from "./scheduledRuns.ts";
 import {
   decodeRow,
@@ -199,7 +199,8 @@ const RunDayRow = Schema.Struct({ started_at: StoredMoment, local_date: Nullable
  * After a later delete the repeat names an old number and conflicts. A run
  * that came in again from the same activity also conflicts. Gives `null` for
  * an unknown run and after the time in the trash. The scheduled run gets its
- * link again when it did not change after the delete.
+ * link and its workout of before the delete again when it did not change after
+ * the delete.
  */
 export const restoreDeletedRun = <R>(
   sql: UserStoreSql<R>,
@@ -240,6 +241,9 @@ export const restoreDeletedRun = <R>(
         changeSeq,
         tombstone.scheduled_revision,
       );
+      for (const scheduledRun of rowsOf(tables, "scheduled_runs")) {
+        yield* restoreRunWorkout(sql, runId, scheduledRun);
+      }
       const [day] = yield* readableRows([runRow], (row) =>
         decodeRow(RunDayRow, "restoreDeletedRun.day", row),
       );

@@ -2,9 +2,13 @@
  * The link between a recorded run and its scheduled run. Each function runs
  * inside the transaction of the write that it belongs to.
  */
+import { Workout } from "@leveret/contract/Workout";
+import { Revision } from "@leveret/contract/Workouts";
+import { extentProblem } from "@leveret/workouts/Limits";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import type { UserStoreError, UserStoreSql } from "./schema.ts";
+import * as Schema from "effect/Schema";
+import { decodeRow, type SqlRow, type UserStoreError, type UserStoreSql } from "./schema.ts";
 
 /** `sr.<scheduledRunId>.<revision>`, the identifier of a prepared run. */
 const PREPARED_RUN_ID = /^sr\.(.+)\.(\d+)$/u;
@@ -64,21 +68,73 @@ export const linkRecording = <R>(
     }
   });
 
-/** Plans the scheduled run of a deleted recording again. */
+const FollowedWorkoutRow = Schema.Struct({
+  document: Schema.fromJsonString(Workout),
+  revision: Revision,
+});
+
+/**
+ * The saved workout that the scheduled run of a recording follows when it is
+ * planned again, or an empty row. A run of a day before `today`, a template
+ * and a deleted workout give an empty row. A workout that does not read or
+ * breaks a limit also gives one, because the scheduled run would not read.
+ */
+const readFollowedWorkout = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  today: string,
+): Effect.Effect<SqlRow, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const [row = {}] = yield* sql.exec(
+      `SELECT workouts.document, workouts.revision
+       FROM scheduled_runs JOIN workouts ON workouts.id = scheduled_runs.workout_id
+       WHERE scheduled_runs.run_id = ? AND scheduled_runs.date >= ?
+         AND workouts.deleted_at IS NULL`,
+      [runId, today],
+    );
+    return yield* Effect.match(decodeRow(FollowedWorkoutRow, "releaseRun.workout", row), {
+      onFailure: () => ({}),
+      onSuccess: ({ document }) => (extentProblem(document) === null ? row : {}),
+    });
+  });
+
+/**
+ * Plans the scheduled run of a deleted recording again. A run of today or
+ * later takes the current version of its saved workout, as after each other
+ * way back to `planned`.
+ */
 export const releaseRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
+  today: string,
   changeSeq: number,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
+    const workout = yield* readFollowedWorkout(sql, runId, today);
     yield* sql.exec(
       `UPDATE scheduled_runs
-       SET status = 'planned', run_id = NULL, revision = revision + 1, updated_at = ?, change_seq = ?
+       SET status = 'planned', run_id = NULL, workout_json = COALESCE(?, workout_json),
+           workout_revision = COALESCE(?, workout_revision),
+           revision = revision + 1, updated_at = ?, change_seq = ?
        WHERE run_id = ?`,
-      [nowMs, changeSeq, runId],
+      [workout["document"] ?? null, workout["revision"] ?? null, nowMs, changeSeq, runId],
     );
   });
+
+/** Gives the scheduled run of a restored recording the workout of before the delete. */
+export const restoreRunWorkout = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  scheduledRun: SqlRow,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec("UPDATE scheduled_runs SET workout_json = ?, workout_revision = ? WHERE run_id = ?", [
+      scheduledRun["workout_json"] ?? null,
+      scheduledRun["workout_revision"] ?? null,
+      runId,
+    ]),
+  );
 
 /**
  * Raises the revision of each planned run of today and later that uses a route
