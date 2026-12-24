@@ -293,6 +293,14 @@ const inOtherTab = (account: string | null) =>
     yield* TestHost.settle;
   });
 
+/** Lets the answers of the API reach the tab. The page draws them only at the next step of the test. */
+const receiveAnswers = Effect.repeat(
+  Effect.callback<void>((resume) => {
+    setImmediate(() => resume(Effect.void));
+  }),
+  { times: 10 },
+);
+
 /** A sign-in in another tab that finds a full `localStorage`: the marker comes only as a message. */
 const inOtherTabWithoutStorage = (account: string) =>
   Effect.gen(function* () {
@@ -872,6 +880,21 @@ describe("a session that ends while a page is open", () => {
       return play;
     });
 
+    const failure = Locator.text("Sign out failed. You are still signed in. Try again.");
+    /** Asks to sign out, and gives the way to let that request fail. */
+    const signOutThatWaits = Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+      const goOn = yield* Deferred.make<void>();
+      browser.holdsSignOut = goOn;
+      yield* play.click(signOut);
+      const fail = Effect.gen(function* () {
+        browser.broken = "/auth/logout";
+        yield* Deferred.succeed(goOn, undefined);
+        yield* TestHost.settle;
+      });
+      return { play, fail };
+    });
+
     it.effect("closes the question of the user before when another user signs in", () =>
       Effect.gen(function* () {
         const play = yield* askToSignOut;
@@ -907,36 +930,43 @@ describe("a session that ends while a page is open", () => {
       "shows the page again when only the check before a failed sign-out got no answer",
       () =>
         Effect.gen(function* () {
-          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          const goOn = yield* Deferred.make<void>();
-          browser.holdsSignOut = goOn;
-          yield* play.click(signOut);
+          const { play, fail } = yield* signOutThatWaits;
           browser.session = "fails";
           yield* inOtherTab("user-1");
           yield* play.expect(retry).toExist();
           browser.session = "answers";
-          browser.broken = "/auth/logout";
-          yield* TestClock.adjust("1 second");
-          yield* Deferred.succeed(goOn, undefined);
-          yield* TestHost.settle;
+          yield* fail;
           yield* play.expect(retry).toBeAbsent();
-          yield* play.expect(signOut).toBeDisabled(false);
+          yield* play.expect(failure).toExist();
         }),
     );
 
-    it.effect("keeps a sign-out on its way when another user signs in", () =>
+    it.effect("keeps a sign-out on its way for another user, who gets no failure of it", () =>
       Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        browser.holdsSignOut = yield* Deferred.make<void>();
-        yield* play.click(signOut);
+        const { play, fail } = yield* signOutThatWaits;
         yield* inOtherTab("user-2");
         yield* play.expect(signOut).toBeDisabled(true);
+        yield* fail;
+        yield* play.expect(signOut).toBeDisabled(false);
+        yield* play.expect(failure).toBeAbsent();
+      }),
+    );
+
+    it.effect("shows no failure after the session ended and the same user came back", () =>
+      Effect.gen(function* () {
+        const { play, fail } = yield* signOutThatWaits;
+        yield* inOtherTab(null);
+        browser.session = "fails";
+        yield* fail;
+        browser.session = "answers";
+        yield* inOtherTab("user-1");
+        yield* play.expect(signOut).toBeDisabled(false);
+        yield* play.expect(failure).toBeAbsent();
       }),
     );
 
     it.effect("shows no failure of the user before", () =>
       Effect.gen(function* () {
-        const failure = Locator.text("Sign out failed. You are still signed in. Try again.");
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         browser.broken = "/auth/logout";
         yield* play.click(signOut);
@@ -944,6 +974,24 @@ describe("a session that ends while a page is open", () => {
         yield* inOtherTab("user-2");
         yield* play.expect(signOut).toExist();
         yield* play.expect(failure).toBeAbsent();
+      }),
+    );
+  });
+
+  layer(appTest("/settings"), { buildPerTest: true })("a browser that loses its storage", (it) => {
+    it.effect("hides the page, also when the page did not handle the last answer yet", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(signOut).toExist();
+        storage.set(MARKER_KEY, "400.a");
+        yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
+        yield* receiveAnswers;
+        browser.account = "user-2";
+        browser.session = "hangs";
+        storage.clear();
+        yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
+        yield* TestHost.settle;
+        yield* play.expect(signOut).toBeAbsent();
       }),
     );
   });
