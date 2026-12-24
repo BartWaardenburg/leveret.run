@@ -210,6 +210,12 @@ The training plan is one row with a revision. `PUT /plan` and the MCP tool `upda
 - An archived stretch keeps its attempts, and the search still adds new ones.
 - A `PATCH` of an imported route takes only a name. A `drawing` for a route without control points gives a refusal.
 
+A save of the route builder sends the name and the whole drawing. After a 409 the builder reads the routes again and compares the name and the drawing:
+
+- When the version comes from an earlier save without an answer, the builder sends the save again with the new number.
+- When only the name changed, and the runner did not type another name in the builder, the builder sends the drawing with the new name and the new number.
+- For each other version, the builder shows `Changed elsewhere`, and the runner can load that version.
+
 A planned run holds the identifier of its route, not a copy. After a route change:
 
 - A new line or a new distance raises the revision of each planned run from today on that uses the route, as an edit of its workout does. The watch then gets a new prepared run and the new line, because the line has a new hash.

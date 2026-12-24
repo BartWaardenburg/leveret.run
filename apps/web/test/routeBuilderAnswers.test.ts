@@ -253,7 +253,8 @@ describe("the builder after Load saved route", () => {
     Effect.gen(function* () {
       yield* play.click(button("Remove waypoint 3"));
       yield* passWait;
-      server.routes = [{ ...drawnRoute, name: "Theirs", changeSeq: 9 }];
+      const { polyline } = routedAnswer([A, B, C]);
+      server.routes = [{ ...drawnRoute, name: "Theirs", polyline, changeSeq: 9 }];
       server.writeDelay = 1000;
       yield* play.click(button("Save route"));
       // This answer arrives after the conflict and after two edits of the loaded route.
