@@ -26,14 +26,14 @@ export const TrashNotice = UiSchema.TaggedEnum({
   Deleted: { run: DeletedRun },
   Restoring: { run: DeletedRun },
   Failed: { run: DeletedRun, reason: Schema.String },
-  Restored: { runId: Schema.String },
+  Restored: { run: DeletedRun },
 });
 
 export type TrashNotice = typeof TrashNotice.Type;
 
 /** The answer of a restore: `Failed` or `Restored`. */
 const RestoreAnswer = UiSchema.TaggedEnum({
-  Restored: { runId: Schema.String },
+  Restored: { run: DeletedRun },
   Failed: { run: DeletedRun, reason: Schema.String },
 });
 
@@ -61,7 +61,7 @@ class RestoreDeletedRun extends Command.Service<RestoreDeletedRun>()("leveret/Re
           writer,
           client.runs.restoreDeleted({ params: { runId }, query: { baseChangeSeq: changeSeq } }),
           {
-            stored: () => RestoreAnswer.Restored({ runId }),
+            stored: () => RestoreAnswer.Restored({ run }),
             missing: () => RestoreAnswer.Failed({ run, reason: "No longer in Trash." }),
             refused: (reason, error) =>
               RestoreAnswer.Failed({ run, reason: restoreRefusal(reason, error) }),
@@ -138,7 +138,7 @@ export const undoNotice = <M>(
     case "None":
       return null;
     case "Restored":
-      return restoredNotice(h, notice.runId);
+      return restoredNotice(h, notice.run.runId);
     case "Deleted":
     case "Restoring":
     case "Failed":

@@ -2,6 +2,7 @@ import type { RunTrashDocument, RunTrashItem } from "@leveret/contract/Runs";
 import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -53,18 +54,6 @@ interface RowUnits {
   readonly timeZone: string;
 }
 
-/** The run of a notice, or `null` without one. */
-const noticeRunId = (notice: TrashNotice): string | null => {
-  switch (notice._tag) {
-    case "None":
-      return null;
-    case "Restored":
-      return notice.runId;
-    default:
-      return notice.run.runId;
-  }
-};
-
 /** One deleted run with its Restore button. */
 const trashRow = (
   h: Html.H<TrashMessage>,
@@ -75,7 +64,8 @@ const trashRow = (
   const title = runTitle(run);
   const deleted = { runId: run.id, changeSeq: run.changeSeq };
   const day = shortDayText(runClock(run));
-  const mine = noticeRunId(notice) === run.id ? notice._tag : "None";
+  // Another device can delete a restored run again, and that delete has its own restore.
+  const mine = notice._tag !== "None" && Equal.equals(notice.run, deleted) ? notice._tag : "None";
   return h.tr.key(run.id).children(
     // A narrow screen has no room for a date column, so the day goes below the title.
     rowHead(h).children(title, h.small.attr("data-narrow", "true").children(day)),
@@ -172,7 +162,7 @@ export const TrashPage = Html.component({
       };
       return h.section.class("rr-page").children(
         pageHeading(h, "Trash"),
-        notice._tag === "Restored" ? restoredNotice(h, notice.runId) : null,
+        notice._tag === "Restored" ? restoredNotice(h, notice.run.runId) : null,
         notice._tag === "Failed"
           ? h.p
               .key("failed")

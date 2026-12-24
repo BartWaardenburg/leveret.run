@@ -330,6 +330,50 @@ describe("the Trash page", () => {
     );
   });
 
+  const again = apiRoutes({
+    ...prepareRoutes,
+    "/trash/runs": [
+      ok({ version: 1, runs: [item] }),
+      ok({ version: 1, runs: [{ ...item, changeSeq: 10 }] }),
+      ok({ version: 1, runs: [] }),
+    ],
+    [RESTORE_PATH]: ok({ version: 1, run: sampleRun }),
+  });
+  layer(appTest("/runs/trash", again.layer), { buildPerTest: true })("with a new delete", (it) => {
+    it.effect("restores a run that another device deleted again after the restore", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        const restore = button("Restore Tempo, 20 Dec 2026");
+        yield* play.click(restore);
+        yield* play.expect(Locator.text("Run restored.")).toExist();
+        yield* play.expect(restore).toBeDisabled(false);
+        yield* play.click(restore);
+        yield* play.expect(Locator.text("Trash is empty.")).toExist();
+        expect(Arr.map(sent(again, "POST"), ({ query }) => query)).toStrictEqual([
+          "baseChangeSeq=8",
+          "baseChangeSeq=10",
+        ]);
+      }),
+    );
+  });
+
+  const slow = apiRoutes({
+    ...prepareRoutes,
+    "/trash/runs": [ok({ version: 1, runs: [item] }), { ...ok({}), pending: true }],
+    [RESTORE_PATH]: ok({ version: 1, run: sampleRun }),
+  });
+  layer(appTest("/runs/trash", slow.layer), { buildPerTest: true })("before a new list", (it) => {
+    it.effect("cannot restore the same delete again", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        const restore = button("Restore Tempo, 20 Dec 2026");
+        yield* play.click(restore);
+        yield* play.expect(Locator.text("Run restored.")).toExist();
+        yield* play.expect(restore).toBeDisabled();
+      }),
+    );
+  });
+
   const runs = apiRoutes({ ...prepareRoutes, "/trash/runs": ok({ version: 1, runs: [] }) });
   layer(appTest("/runs", runs.layer), { buildPerTest: true })("from the runs page", (it) => {
     it.effect("opens with the Trash link", () =>
