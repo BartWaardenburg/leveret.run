@@ -19,8 +19,8 @@ const Marker = Schema.NullOr(Schema.String);
  * - `Open`: the page of the user shows. `kept` holds the hidden pages of the
  *   user besides the current one.
  * - `Checking`: the session can belong to another user, so no page of a user
- *   shows until an answer for `marker`. `userId` is `null` for a visitor.
- *   `phase` tells if the runner can try again.
+ *   shows until an answer for the marker of the browser. `userId` is `null`
+ *   for a visitor. `phase` tells if the runner can try again.
  * - `Ended`: the session of the user ended. No page shows until a sign-in.
  *
  * `kept` holds every page that stays mounted in `Checking` and `Ended`: the
@@ -57,6 +57,8 @@ export type PageOwner = typeof PageOwner.Type;
 export interface SessionSeen {
   readonly userId: string | null;
   readonly marker: string | null;
+  /** The marker of the browser at the time that the page gets the answer. */
+  readonly now: string | null;
 }
 
 /** The hidden pages that stay mounted. In `Open`, the current page can be one of them. */
@@ -102,13 +104,18 @@ const refusedFor = (owner: PageOwner, marker: string | null): ReadonlyArray<stri
   return owner._tag === "Open" ? owner.refused : Arr.union(owner.refused, owner.asking);
 };
 
-/** The owner after an answer about the session at a route. An answer for an older marker does not end a check. */
+/**
+ * The owner after an answer about the session at a route. Hidden pages wait for
+ * an answer for the marker that the browser has now. Any other answer can be
+ * from before the change of the session, and the time in a marker does not
+ * tell: it starts again at 0 in a browser that lost its storage.
+ */
 export const afterAnswer = (
   owner: PageOwner,
-  { userId, marker }: SessionSeen,
+  { userId, marker, now }: SessionSeen,
   route: AppRoute,
 ): PageOwner => {
-  if (owner._tag === "Checking" && owner.marker !== marker) {
+  if (isHidden(owner) && marker !== now) {
     return owner;
   }
   const mine = ownerId(owner);

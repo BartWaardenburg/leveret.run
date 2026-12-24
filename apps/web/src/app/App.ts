@@ -115,16 +115,45 @@ const SignOutState = UiSchema.TaggedEnum({
   Idle: {},
   /** The page has unsaved changes, so the runner decides first. */
   Asking: {},
-  Working: {},
+  /** The request of this user is on its way. */
+  Working: { userId: Schema.NullOr(Schema.String) },
   Failed: {},
 });
+
+/**
+ * The sign-out after an answer about the session. The question and the alert
+ * belong to the session in which the runner clicked, so they go away with it.
+ * A request on its way gives its own answer.
+ */
+const signOutAfter = (
+  signOut: typeof SignOutState.Type,
+  before: PageOwner,
+  after: PageOwner,
+): typeof SignOutState.Type =>
+  signOut._tag === "Working" || (after._tag !== "Ended" && ownerId(after) === ownerId(before))
+    ? signOut
+    : SignOutState.Idle();
+
+/** The sign-out while the request of the owner is on its way. */
+const signingOut = (owner: PageOwner): typeof SignOutState.Type =>
+  SignOutState.Working({ userId: ownerId(owner) });
+
+/** The sign-out after a failed request. Only the user who clicked gets the alert, while the session of that user goes on. */
+const signOutFailed = (
+  signOut: typeof SignOutState.Type,
+  owner: PageOwner,
+): typeof SignOutState.Type =>
+  signOut._tag === "Working" && owner._tag !== "Ended" && ownerId(owner) === signOut.userId
+    ? SignOutState.Failed()
+    : SignOutState.Idle();
 
 /** The session marker at the time of an event. */
 const Marker = Schema.NullOr(Schema.String);
 
 const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
-  AnsweredSession: { userId: Schema.NullOr(Schema.String), marker: Marker },
+  /** `now` is the marker of the browser at the time of the message. */
+  AnsweredSession: { userId: Schema.NullOr(Schema.String), marker: Marker, now: Marker },
   UnansweredSession: { phase: Schema.Literals(["late", "failed"]) },
   RefusedRequest: { path: Schema.String, marker: Marker },
   ReadPath: { path: Schema.String },
@@ -256,16 +285,16 @@ const returnsToPage = [
  */
 const heldSession = ([userId, marker]: readonly [string | null, string | null]) =>
   Stream.suspend(() => {
-    if (marker !== null) {
-      return Stream.succeed(AppMessage.AnsweredSession({ userId, marker }));
-    }
     const now = readMarker();
+    if (marker !== null) {
+      return Stream.succeed(AppMessage.AnsweredSession({ userId, marker, now }));
+    }
     return isNewerThanPage(now)
       ? Stream.make(
-          AppMessage.AnsweredSession({ userId, marker }),
+          AppMessage.AnsweredSession({ userId, marker, now }),
           AppMessage.ReturnedToPage({ marker: now }),
         )
-      : Stream.succeed(AppMessage.AnsweredSession({ userId, marker: now }));
+      : Stream.succeed(AppMessage.AnsweredSession({ userId, marker: now, now }));
   });
 
 /** The time that a hidden page waits for an answer before the runner can try again. */
@@ -353,10 +382,11 @@ type SessionResult = AsyncResult.AsyncResult<
 const lastAnswer = (session: SessionResult): SessionAnswer | null =>
   Option.getOrNull(AsyncResult.value(session));
 
-/** The user and the marker of an answer about the session. */
+/** The user and the marker of an answer about the session that arrives now. */
 const sessionSeen = (answer: SessionAnswer): SessionSeen => ({
   userId: sessionUserId(answer),
   marker: answer.marker,
+  now: readMarker(),
 });
 
 /**
@@ -670,7 +700,8 @@ export const App = Html.component({
       },
       AnsweredSession: ($, seen) => {
         const owner = afterAnswer($.model.owner, seen, $.model.route);
-        const next = $.evolve({ owner });
+        const signOut = signOutAfter($.model.signOut, $.model.owner, owner);
+        const next = $.evolve({ owner, signOut });
         return readsAgain($.model.owner, owner) ? next.run(readPageAgain($.model.route)) : next;
       },
       UnansweredSession: ($, { phase }) => $.evolve({ owner: withoutAnswer($.model.owner, phase) }),
@@ -694,15 +725,15 @@ export const App = Html.component({
       ClickedSignOut: ($) =>
         $.reads.forms > 0
           ? $.evolve({ signOut: SignOutState.Asking() })
-          : $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
+          : $.evolve({ signOut: signingOut($.model.owner) }).run(SignOut.make()),
       StayedSignedIn: ($) => $.evolve({ signOut: SignOutState.Idle() }),
-      ConfirmedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
+      ConfirmedSignOut: ($) => $.evolve({ signOut: signingOut($.model.owner) }).run(SignOut.make()),
       SignedOut: ($, { marker }) =>
         $.evolve({ signOut: SignOutState.Idle(), owner: PageOwner.Visitor({ marker }) }).run(
           afterGuard(() => AppMessage.ClosedPages()),
         ),
       ClosedPages: ($) => $.evolve({}).run(AppNavigation.SignIn.push().pipe(Command.asNoop)),
-      FailedSignOut: ($) => $.evolve({ signOut: SignOutState.Failed() }),
+      FailedSignOut: ($) => $.evolve({ signOut: signOutFailed($.model.signOut, $.model.owner) }),
     },
     subscriptions: ({ model, queries }) => {
       const answer = lastAnswer(queries.session);

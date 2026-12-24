@@ -77,6 +77,8 @@ interface Browser {
   holdsPlan: Deferred.Deferred<void> | null;
   /** Holds each read of the settings until it completes. */
   holdsSettings: Deferred.Deferred<void> | null;
+  /** Holds each sign-out until it completes. */
+  holdsSignOut: Deferred.Deferred<void> | null;
   /** The day of the scheduled deletion of the account. */
   deletion: string | null;
 }
@@ -94,6 +96,7 @@ const freshBrowser: Browser = {
   checks: 0,
   holdsPlan: null,
   holdsSettings: null,
+  holdsSignOut: null,
   deletion: null,
 };
 
@@ -206,6 +209,17 @@ const answerOf = (method: string, path: string, body: string) => {
 const bodyText = (request: HttpClientRequest.HttpClientRequest): string =>
   request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
 
+/** What holds a request now, or `null` for a request that goes on. */
+const holdOf = (method: string, path: string): Deferred.Deferred<void> | null => {
+  if (path === "/auth/logout") {
+    return browser.holdsSignOut;
+  }
+  if (method === "PUT") {
+    return browser.holdsPlan;
+  }
+  return method === "GET" && path === "/settings" ? browser.holdsSettings : null;
+};
+
 /** The API behind the web Worker. */
 const api = HttpClient.make((request, url) =>
   Effect.gen(function* () {
@@ -214,15 +228,9 @@ const api = HttpClient.make((request, url) =>
         ? yield* Effect.never
         : HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }));
     }
-    if (request.method === "PUT" && browser.holdsPlan !== null) {
-      yield* Deferred.await(browser.holdsPlan);
-    }
-    if (
-      url.pathname === "/settings" &&
-      request.method === "GET" &&
-      browser.holdsSettings !== null
-    ) {
-      yield* Deferred.await(browser.holdsSettings);
+    const held = holdOf(request.method, url.pathname);
+    if (held !== null) {
+      yield* Deferred.await(held);
     }
     const { status, body } = answerOf(request.method, url.pathname, bodyText(request));
     return HttpClientResponse.fromWeb(request, Response.json(body, { status }));
@@ -284,6 +292,14 @@ const inOtherTab = (account: string | null) =>
     yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
     yield* TestHost.settle;
   });
+
+/** Lets the answers of the API reach the tab. The page draws them only at the next step of the test. */
+const receiveAnswers = Effect.repeat(
+  Effect.callback<void>((resume) => {
+    setImmediate(() => resume(Effect.void));
+  }),
+  { times: 10 },
+);
 
 /** A sign-in in another tab that finds a full `localStorage`: the marker comes only as a message. */
 const inOtherTabWithoutStorage = (account: string) =>
@@ -847,6 +863,135 @@ describe("a session that ends while a page is open", () => {
         yield* play.expect(create).toBeAbsent();
         yield* inOtherTab(null);
         yield* play.expect(create).toExist();
+      }),
+    );
+  });
+
+  layer(appTest("/settings"), { buildPerTest: true })("a sign-out beside another tab", (it) => {
+    const question = HtmlLocator.role("dialog", { name: "Unsaved changes" });
+    const token = HtmlLocator.label("Token name");
+    /** Types a token name and asks to sign out, so the page asks about the changes. */
+    const askToSignOut = Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+      yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+      yield* play.type(token, "Laptop");
+      yield* play.click(signOut);
+      yield* play.expect(question).toExist();
+      return play;
+    });
+
+    const failure = Locator.text("Sign out failed. You are still signed in. Try again.");
+    /** Asks to sign out, and gives the way to let that request fail. */
+    const signOutThatWaits = Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+      const goOn = yield* Deferred.make<void>();
+      browser.holdsSignOut = goOn;
+      yield* play.click(signOut);
+      const fail = Effect.gen(function* () {
+        browser.broken = "/auth/logout";
+        yield* Deferred.succeed(goOn, undefined);
+        yield* TestHost.settle;
+      });
+      return { play, fail };
+    });
+
+    it.effect("closes the question of the user before when another user signs in", () =>
+      Effect.gen(function* () {
+        const play = yield* askToSignOut;
+        yield* inOtherTab("user-2");
+        yield* play.expect(question).toBeAbsent();
+        yield* play.expect(signOut).toBeDisabled(false);
+        expect(browser.account).toBe("user-2");
+      }),
+    );
+
+    it.effect("asks nothing after the session ended and the same user came back", () =>
+      Effect.gen(function* () {
+        const play = yield* askToSignOut;
+        yield* inOtherTab(null);
+        yield* play.expect(question).toBeAbsent();
+        yield* play.click(signIn);
+        yield* play.expect(token).toHaveValue("Laptop");
+        yield* play.expect(question).toBeAbsent();
+      }),
+    );
+
+    it.effect("keeps the question when the session of the same user goes on", () =>
+      Effect.gen(function* () {
+        const play = yield* askToSignOut;
+        yield* inOtherTab("user-1");
+        yield* play.expect(question).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Stay" }));
+        yield* play.expect(token).toHaveValue("Laptop");
+      }),
+    );
+
+    it.effect(
+      "shows the page again when only the check before a failed sign-out got no answer",
+      () =>
+        Effect.gen(function* () {
+          const { play, fail } = yield* signOutThatWaits;
+          browser.session = "fails";
+          yield* inOtherTab("user-1");
+          yield* play.expect(retry).toExist();
+          browser.session = "answers";
+          yield* fail;
+          yield* play.expect(retry).toBeAbsent();
+          yield* play.expect(failure).toExist();
+        }),
+    );
+
+    it.effect("keeps a sign-out on its way for another user, who gets no failure of it", () =>
+      Effect.gen(function* () {
+        const { play, fail } = yield* signOutThatWaits;
+        yield* inOtherTab("user-2");
+        yield* play.expect(signOut).toBeDisabled(true);
+        yield* fail;
+        yield* play.expect(signOut).toBeDisabled(false);
+        yield* play.expect(failure).toBeAbsent();
+      }),
+    );
+
+    it.effect("shows no failure after the session ended and the same user came back", () =>
+      Effect.gen(function* () {
+        const { play, fail } = yield* signOutThatWaits;
+        yield* inOtherTab(null);
+        browser.session = "fails";
+        yield* fail;
+        browser.session = "answers";
+        yield* inOtherTab("user-1");
+        yield* play.expect(signOut).toBeDisabled(false);
+        yield* play.expect(failure).toBeAbsent();
+      }),
+    );
+
+    it.effect("shows no failure of the user before", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        browser.broken = "/auth/logout";
+        yield* play.click(signOut);
+        yield* play.expect(failure).toExist();
+        yield* inOtherTab("user-2");
+        yield* play.expect(signOut).toExist();
+        yield* play.expect(failure).toBeAbsent();
+      }),
+    );
+  });
+
+  layer(appTest("/settings"), { buildPerTest: true })("a browser that loses its storage", (it) => {
+    it.effect("hides the page, also when the page did not handle the last answer yet", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(signOut).toExist();
+        storage.set(MARKER_KEY, "400.a");
+        yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
+        yield* receiveAnswers;
+        browser.account = "user-2";
+        browser.session = "hangs";
+        storage.clear();
+        yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
+        yield* TestHost.settle;
+        yield* play.expect(signOut).toBeAbsent();
       }),
     );
   });
