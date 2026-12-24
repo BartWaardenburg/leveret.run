@@ -1100,9 +1100,15 @@ const isUnplanned = ({ schedule, plan }: BuilderModel): boolean =>
 
 type ListResult = AsyncResult.AsyncResult<WorkoutListDocument, unknown>;
 
+/** The saved workouts of the last read, or `null` while a read runs or after a failed one. */
+const readWorkouts = (list: ListResult) =>
+  AsyncResult.isSuccess(list) && !list.waiting ? list.value.workouts : null;
+
 /** The edit after the last read of the saved workouts, or the same edit when that read changes nothing. */
-const editAfterRead = (edit: WorkoutEdit, list: ListResult): WorkoutEdit =>
-  AsyncResult.isSuccess(list) && !list.waiting ? refreshed(edit, list.value.workouts) : edit;
+const editAfterRead = (edit: WorkoutEdit, list: ListResult): WorkoutEdit => {
+  const workouts = readWorkouts(list);
+  return workouts === null ? edit : refreshed(edit, workouts);
+};
 
 /** The workout that the Schedule sheet plans, or `null` while the builder holds no current workout. */
 const planSource = (edit: WorkoutEdit, list: ListResult) =>
@@ -1351,7 +1357,8 @@ export const WorkoutBuilder = Html.component({
         }),
       ConflictedWorkout: ($, { submissionId }) =>
         $.evolve({
-          edit: (edit) => (waitsFor(edit, submissionId) ? overtaken(edit, NO_ANSWER) : edit),
+          edit: (edit) =>
+            waitsFor(edit, submissionId) ? overtaken(edit, readWorkouts($.queries.workouts)) : edit,
         }),
       FailedWorkout: ($, { submissionId, reason }) =>
         $.evolve({
