@@ -1,21 +1,25 @@
 /** The sign-in, a new account and the sign-out while the API or the runner takes long to answer. */
-import { afterEach, beforeEach, describe, expect, layer, vi } from "@effect/vitest";
+import { afterEach, beforeEach, describe, expect, it, layer, vi } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { AtomRegistry } from "effect/reactivity";
+import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { FocusProbe } from "../src/app/focus.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
+  type Answer,
   type ApiFake,
   apiRoutes,
   pending,
   posted,
+  prepareRoutes,
   sampleSettings,
   session,
   signedInRoutes,
@@ -57,10 +61,23 @@ const answers: Parameters<typeof apiRoutes>[0] = {
   [REGISTER_VERIFY]: session,
 };
 
-const appTest = (url: string, api: ApiFake) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api.layer).pipe(
-    Layer.provideMerge(TestHost.layer()),
-  );
+/** Reads the focus of the test host, which has no document. */
+const testProbe = Layer.effect(
+  FocusProbe,
+  Effect.map(TestHtmlHost.TestHtmlHost, (host) =>
+    Effect.sync(() => host.activeElement() === undefined),
+  ),
+);
+
+const appWith = (api: ApiFake, history: Router.History) =>
+  Layer.mergeAll(
+    Router.memory({ routes: AppRoute, history }),
+    AtomRegistry.layer,
+    api.layer,
+    testProbe,
+  ).pipe(Layer.provideMerge(TestHtmlHost.layer()), Layer.provideMerge(TestHost.layer()));
+
+const appTest = (url: string, api: ApiFake) => appWith(api, Router.memoryHistory(url));
 
 const openPage = HtmlPlay.make(App, Router.props(AppRoute));
 
@@ -236,9 +253,18 @@ describe("the sign-in page", () => {
 });
 
 describe("the sign-out", () => {
-  const silent = apiRoutes({
+  const pages: Parameters<typeof apiRoutes>[0] = {
     ...signedInRoutes,
+    ...prepareRoutes,
     "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
+    "/account/mcp-tokens": { status: 200, body: { version: 1, tokens: [], audit: [] } },
+  };
+  /** The sign-out button while the page takes no input. */
+  const blockedSignOut = HtmlLocator.role("button", { name: "Sign out", hidden: true });
+  const failure = "Sign out failed. You are still signed in. Try again.";
+
+  const silent = apiRoutes({
+    ...pages,
     "/auth/logout": [pending, { status: 200, body: { ok: true } }],
   });
   layer(appTest("/", silent), { buildPerTest: true })((it) => {
@@ -247,13 +273,105 @@ describe("the sign-out", () => {
         const play = yield* openPage;
         yield* play.click(signOut);
         yield* TestClock.adjust("19 seconds");
-        yield* play.expect(signOut).toBeDisabled();
+        yield* play.expect(blockedSignOut).toBeDisabled();
         yield* TestClock.adjust("2 seconds");
-        yield* play
-          .expect(alert)
-          .toHaveText("Sign out failed. You are still signed in. Try again.");
+        yield* play.expect(alert).toHaveText(failure);
         yield* play.click(signOut);
         yield* play.expect(signIn).toExist();
+      }),
+    );
+  });
+
+  /** The roles of the controls that take a click or a key. */
+  const CONTROLS = ["button", "link", "tab", "textbox", "spinbutton", "checkbox"] as const;
+  /** The number of controls that the runner can use now. */
+  const usable = (play: Effect.Success<typeof openPage>): number =>
+    Arr.reduce(CONTROLS, 0, (count, role) => count + play.root.all(HtmlLocator.role(role)).length);
+  const leaving = Locator.text("Signing out");
+  const late = (answer: Answer): Answer => ({ ...answer, delay: 5000 });
+
+  for (const url of ["/", "/settings", "/plan", "/prepare/new", "/signin"]) {
+    const slow = apiRoutes({ ...pages, "/auth/logout": late({ status: 200, body: { ok: true } }) });
+    layer(appTest(url, slow), { buildPerTest: true })((it) => {
+      it.effect(`takes no input at ${url} until the answer`, () =>
+        Effect.gen(function* () {
+          const play = yield* openPage;
+          expect(usable(play)).toBeGreaterThan(0);
+          yield* play.click(signOut);
+          expect(usable(play)).toBe(0);
+          yield* play.expect(HtmlLocator.role("status")).toHaveText("Signing out");
+          // The note beside the button and the status for assistive technology.
+          yield* play.expect(leaving).toHaveCount(2);
+          yield* TestClock.adjust("5 seconds");
+          yield* play.expect(signIn).toExist();
+          yield* play.expect(leaving).toBeAbsent();
+        }),
+      );
+    });
+
+    const broken = apiRoutes({ ...pages, "/auth/logout": late({ status: 503, body: {} }) });
+    layer(appTest(url, broken), { buildPerTest: true })((it) => {
+      it.effect(`gives the page at ${url} back after a failure, with the focus on the button`, () =>
+        Effect.gen(function* () {
+          const play = yield* openPage;
+          const before = usable(play);
+          yield* play.click(signOut);
+          yield* TestClock.adjust("5 seconds");
+          yield* play.expect(alert).toHaveText(failure);
+          yield* play.expect(signOut).toBeFocused();
+          expect(usable(play)).toBe(before);
+          yield* play.expect(leaving).toBeAbsent();
+        }),
+      );
+    });
+  }
+
+  it.effect("does not wait for the request of a document that is gone", () => {
+    const hanging = apiRoutes({ ...pages, "/auth/logout": pending });
+    const history = Router.memoryHistory("/settings");
+    const visit = <A, E>(
+      steps: Effect.Effect<A, E, Layer.Success<ReturnType<typeof appWith>> | Scope.Scope>,
+    ) => steps.pipe(Effect.provide(appWith(hanging, history)), Effect.scoped);
+    return Effect.gen(function* () {
+      yield* visit(
+        Effect.gen(function* () {
+          const play = yield* openPage;
+          yield* play.click(signOut);
+          const router = yield* Router.Router;
+          yield* router.navigate(AppRoute.Fitness.href());
+          yield* router.back;
+          yield* TestHost.settle;
+          expect(usable(play)).toBe(0);
+        }),
+      );
+      yield* visit(
+        Effect.gen(function* () {
+          const play = yield* openPage;
+          yield* play.expect(signOut).toBeDisabled(false);
+          yield* play.expect(leaving).toBeAbsent();
+        }),
+      );
+    });
+  });
+
+  const refused = apiRoutes({ ...pages, "/auth/logout": late({ status: 503, body: {} }) });
+  layer(appTest("/settings", refused), { buildPerTest: true })((it) => {
+    it.effect("keeps the text that the runner chose to leave, after a failure", () =>
+      Effect.gen(function* () {
+        const play = yield* openPage;
+        const token = HtmlLocator.label("Token name");
+        yield* play.type(token, "Desk");
+        yield* play.click(signOut);
+        yield* play.expect(leaving).toBeAbsent();
+        yield* play.click(
+          Locator.inside(HtmlLocator.role("dialog", { name: "Unsaved changes" }), button("Leave")),
+        );
+        expect(usable(play)).toBe(0);
+        yield* TestClock.adjust("5 seconds");
+        yield* play.expect(alert).toHaveText(failure);
+        yield* play.expect(token).toHaveValue("Desk");
+        yield* play.type(token, "Desktop");
+        yield* play.expect(token).toHaveValue("Desktop");
       }),
     );
   });

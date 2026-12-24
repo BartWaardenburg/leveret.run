@@ -262,7 +262,9 @@ const onboardingRules = `
 .rr-onb-lockup:focus-visible, .rr-onb-signout:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; border-radius: 4px; }
 .rr-onb-signout { padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; cursor: pointer; }
 .rr-onb-signout:disabled { opacity: 0.55; cursor: default; }
-.rr-onb-bar .rr-rail-alert { position: absolute; top: calc(100% + 8px); right: 0; left: auto; width: 260px; }
+.rr-onb-bar .rr-rail-alert { position: absolute; top: calc(100% + 8px); right: 0; bottom: auto; left: auto; width: 260px; }
+.rr-onb-bar .rr-rail-alert.rr-rail-busy { width: max-content; }
+[inert] > .rr-onb-main, [inert] .rr-onb-lockup { opacity: 0.5; transition: opacity 120ms ease 400ms; }
 .rr-onb-main { flex: 1 1 auto; }
 .rr-onb { gap: 40px; padding-top: 36px; }
 .rr-onb-main > .rr-onb { max-width: none; padding: 36px 48px 48px; }

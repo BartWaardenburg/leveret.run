@@ -123,6 +123,13 @@ th { font-weight: 500; }
 .rr-brand:hover .rr-rail-tip, .rr-brand:focus-visible .rr-rail-tip, .rr-nav a:hover .rr-rail-tip, .rr-nav a:focus-visible .rr-rail-tip, .rr-rail-action:hover .rr-rail-tip, .rr-rail-action:focus-visible .rr-rail-tip { opacity: 1; transform: translate(0, -50%); }
 .rr-rail-foot { display: grid; justify-items: center; gap: 6px; margin-top: auto; }
 .rr-rail-alert { position: absolute; left: calc(100% + 10px); bottom: 0; width: 220px; margin: 0; padding: 8px 10px; border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-card); font-size: 12px; color: var(--color-deep-heather); }
+.rr-rail-alert.rr-rail-busy { width: max-content; color: var(--color-muted); animation: rr-late 120ms ease 400ms backwards; }
+.rr-rail-action:has(+ .rr-rail-alert) .rr-rail-tip { opacity: 0; }
+
+/* A page that takes no input is dim, and none of its dialogs shows: an open modal would still take input. A short wait shows nothing of it. */
+[inert] :is(.rr-brand, .rr-nav, .rr-main) { opacity: 0.5; transition: opacity 120ms ease 400ms; }
+[inert] dialog { display: none; }
+@keyframes rr-late { from { opacity: 0; } }
 
 .rr-ribbon { position: sticky; top: 0; z-index: 5; display: flex; align-items: stretch; height: 36px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 .rr-ribbon::-webkit-scrollbar { display: none; }

@@ -63,6 +63,30 @@ describe("the runs list with a large text size", () => {
   });
 });
 
+describe("a page that takes no input", () => {
+  it("is dim after a moment, so a quick answer shows nothing of it", () => {
+    const rule = declarations("[inert] :is(.rr-brand, .rr-nav, .rr-main)");
+    expect(rule).toContain("opacity: 0.5");
+    expect(rule).toMatch(/transition: opacity \d+ms ease 400ms/u);
+    expect(declarations(".rr-rail-alert.rr-rail-busy")).toMatch(
+      /animation: rr-late \d+ms ease 400ms backwards/u,
+    );
+  });
+
+  it("shows no dialog, because an open modal takes input inside an inert page too", () => {
+    expect(declarations("[inert] dialog")).toContain("display: none");
+  });
+});
+
+describe("the note beside the sign-out button", () => {
+  it("is not under the tooltip of the button", () => {
+    // Both rules have the same specificity, so the later one counts.
+    expect(reedRhythmStyle).toMatch(
+      /\.rr-rail-action:hover \.rr-rail-tip[\s\S]*\.rr-rail-action:has\(\+ \.rr-rail-alert\) \.rr-rail-tip \{ opacity: 0; \}/u,
+    );
+  });
+});
+
 /**
  * The opaque `#RRGGBB` colour of a CSS colour value: a hex value or a
  * palette variable such as `var(--color-muted)`. `null` for any other
