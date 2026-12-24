@@ -11,7 +11,11 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { isConflict } from "./leveret.ts";
 
-/** The run that the runner saw: its change number, and its kept range or `null` without a trim. */
+/**
+ * The run that the runner saw: its change number, and its kept range or `null`
+ * without a trim. Both come from one read. The change number in the answer of
+ * an edit can belong to a range that another device chose.
+ */
 export const RangeBase = Schema.Struct({
   changeSeq: Schema.Int,
   trim: Schema.NullOr(RunTrimRange),

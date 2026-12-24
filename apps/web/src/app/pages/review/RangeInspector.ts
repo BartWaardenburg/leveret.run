@@ -28,7 +28,7 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   OpenedSheet: {},
   ClosedSheet: {},
   ExportedGpx: {},
-  SavedRun: { run: RunSummary },
+  ReceivedRun: { run: RunSummary },
   AskedTrim: {},
   CancelledTrim: {},
   ConfirmedTrim: {},
