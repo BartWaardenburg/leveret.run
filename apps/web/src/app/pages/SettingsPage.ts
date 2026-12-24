@@ -31,7 +31,16 @@ import { Writer } from "../pageUser.ts";
 import { closedPasskeyCheck, PasskeyCheck } from "../passkeyCheck.ts";
 import { NO_ANSWER, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
-import { saveSettings, SettingsChange } from "../settingsWrite.ts";
+import {
+  abandoned,
+  afterFailure,
+  afterStored,
+  Choices,
+  chosen,
+  NO_CHOICES,
+  saveSettings,
+  SettingsChange,
+} from "../settingsWrite.ts";
 import { ariaFlag, loading, oldBanner, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
 import { McpTokensCard } from "./settings/McpTokensCard.ts";
@@ -344,6 +353,12 @@ const withPending = (settings: UserSettings, pending: UpdateSettingsRequest): Us
   ...(pending.autoPauseEasy === undefined ? {} : { autoPauseEasy: pending.autoPauseEasy }),
 });
 
+/** The values that the page shows ahead of their answer, or none when no choice is on its way. */
+const stillPending = (
+  { sending }: Choices,
+  pending: UpdateSettingsRequest,
+): UpdateSettingsRequest => (sending.length === 0 ? {} : pending);
+
 /** The tabs that show each part of the panel. */
 const PART_TABS: Readonly<
   Record<"units" | "zones" | "shoes" | "sync" | "account", ReadonlyArray<SettingsTab>>
@@ -385,19 +400,26 @@ export const SettingsPage = Html.component({
     tab: SettingsTab,
     failure: Schema.NullOr(Schema.String),
     pending: UpdateSettingsRequest,
-    saving: Schema.Int,
+    choices: Choices,
   }),
   message: SettingsMessage,
   // No command waits for the answer after Back or Forward, so the page shows the stored settings.
   restore: (model) =>
-    model.saving === 0 ? model : { ...model, saving: 0, pending: {}, failure: NO_ANSWER },
+    model.choices.sending.length === 0
+      ? model
+      : { ...model, choices: abandoned(model.choices), pending: {}, failure: NO_ANSWER },
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
   },
 })
   .make({
-    init: () => ({ tab: "general" as const, failure: null, pending: {}, saving: 0 }),
+    init: () => ({
+      tab: "general" as const,
+      failure: null,
+      pending: {},
+      choices: NO_CHOICES,
+    }),
     update: {
       ChoseTab: ($, { tab }) => $.evolve({ tab }),
       MovedToTab: ($, { tab }) =>
@@ -407,24 +429,29 @@ export const SettingsPage = Html.component({
         if (settings === null) {
           return $.evolve({});
         }
-        const change = {
-          base: settings.changeSeq,
-          seen: { ...settings, ...$.model.pending },
-          patch,
-        };
+        const { change, choices } = chosen(settings, $.model.choices, patch);
         return $.evolve({
           failure: null,
           pending: { ...$.model.pending, ...patch },
-          saving: $.model.saving + 1,
+          choices,
         }).run(UpdateSettings.make({ writer: writerOf($.props.userId), change }));
       },
       SavedSettings: ($) => {
-        const saving = Math.max(0, $.model.saving - 1);
-        return $.evolve({ failure: null, saving, pending: saving === 0 ? {} : $.model.pending });
+        const choices = afterStored($.model.choices);
+        return $.evolve({
+          failure: null,
+          choices,
+          pending: stillPending(choices, $.model.pending),
+        });
       },
       FailedSettings: ($, { reason }) => {
-        const saving = Math.max(0, $.model.saving - 1);
-        return $.evolve({ failure: reason, saving, pending: saving === 0 ? {} : $.model.pending });
+        const { changeSeq } = shownSettings($.queries.settings) ?? $.model.choices;
+        const choices = afterFailure($.model.choices, changeSeq);
+        return $.evolve({
+          failure: reason,
+          choices,
+          pending: stillPending(choices, $.model.pending),
+        });
       },
     },
     subscriptions: ({ model, props }) =>

@@ -310,7 +310,7 @@ export const libraryServer = (): LibraryServer => {
           server.tokens = [...server.tokens, token];
           return ok({ token, plaintext: "lvr_mcp_0123456789abcdef0123456789abcdef" });
         }),
-      "GET /settings": () => ok({ settings: server.settings }),
+      "GET /settings": () => ({ ...ok({ settings: server.settings }), delay: server.readDelay }),
       "PATCH /settings": ({ body }) =>
         write(() => {
           const { baseChangeSeq, ...patch } = decode(UpdateSettingsRequest, body);

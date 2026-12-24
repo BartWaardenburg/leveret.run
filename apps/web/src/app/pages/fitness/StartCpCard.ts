@@ -326,7 +326,7 @@ export const StartCpCard = Html.component({
         }
         const change = {
           base: settings.changeSeq,
-          seen: settings,
+          seen: [settings],
           patch: { cpMode: "manual" as const, manualCpWatts, manualCpSource: source },
         };
         return $.evolve({ save: () => Save.Saving() }).run(

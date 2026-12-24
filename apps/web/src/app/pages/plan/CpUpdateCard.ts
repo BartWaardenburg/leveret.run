@@ -289,12 +289,7 @@ export const CpUpdateCard = Html.component({
                 writer: writerOf($.props.userId),
                 change: {
                   base: settings.changeSeq,
-                  seen: {
-                    manualCpWatts: settings.manualCpWatts,
-                    ...(settings.manualCpSource === undefined
-                      ? {}
-                      : { manualCpSource: settings.manualCpSource }),
-                  },
+                  seen: [settings],
                   patch: {
                     manualCpWatts: watts,
                     ...(source === undefined ? {} : { manualCpSource: source }),

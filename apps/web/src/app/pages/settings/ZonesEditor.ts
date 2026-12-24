@@ -19,7 +19,16 @@ import { GetSettings, LeveretClient, SettingsTag } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
 import { POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { CHANGED_ELSEWHERE, send, writerOf } from "../../write.ts";
-import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
+import {
+  abandoned,
+  afterFailure,
+  afterStored,
+  Choices,
+  chosen,
+  NO_CHOICES,
+  saveSettings,
+  SettingsChange,
+} from "../../settingsWrite.ts";
 import { ariaFlag, rowHead } from "../../view.ts";
 import {
   type BoundaryUnit,
@@ -453,22 +462,21 @@ interface CpProps {
   readonly fittedCp: number | null;
 }
 
-/** A change of the CP from the shown values and the ones that are still on their way to the API. */
-const cpChangeOf = (
+/** The change of the CP of the settings, and the choices of the CP with it. */
+const chosenCp = (
+  { changeSeq, cpMode, manualCpWatts }: CpProps & { readonly changeSeq: number },
+  choices: Choices,
+  patch: UpdateSettingsRequest,
+) => chosen({ changeSeq, cpMode, manualCpWatts }, choices, patch);
+
+/** The CP values that the editor shows ahead of their answer, or none when no choice is on its way. */
+const stillPending = (
+  { sending }: Choices,
   {
     pendingMode,
     pendingCp,
   }: { readonly pendingMode: CpMode | null; readonly pendingCp: number | null },
-  props: CpProps & { readonly changeSeq: number },
-  patch: UpdateSettingsRequest,
-): typeof SettingsChange.Type => ({
-  base: props.changeSeq,
-  seen: {
-    cpMode: pendingMode ?? props.cpMode,
-    manualCpWatts: pendingCp ?? props.manualCpWatts,
-  },
-  patch,
-});
+) => (sending.length === 0 ? { pendingMode: null, pendingCp: null } : { pendingMode, pendingCp });
 
 /** The CP that the zones use, with a CP mode that is still on its way to the API. */
 const currentCp = (pendingMode: CpMode | null, props: CpProps): number | null =>
@@ -678,7 +686,7 @@ export const ZonesEditor = Html.component({
     pendingCp: Schema.NullOr(Schema.Finite),
     manualCp: Schema.NullOr(Schema.String),
     cpFailure: Schema.NullOr(Schema.String),
-    cpSaving: Schema.Int,
+    cpChoices: Choices,
   }),
   message: ZonesMessage,
   // After Back or Forward, no command waits for the answer of a save.
@@ -687,7 +695,7 @@ export const ZonesEditor = Html.component({
     zoneSave: model.zoneSave._tag === "Saving" ? IDLE : model.zoneSave,
     pendingMode: null,
     pendingCp: null,
-    cpSaving: 0,
+    cpChoices: abandoned(model.cpChoices),
   }),
 })
   .make({
@@ -701,7 +709,7 @@ export const ZonesEditor = Html.component({
       pendingCp: null,
       manualCp: null,
       cpFailure: null,
-      cpSaving: 0,
+      cpChoices: NO_CHOICES,
     }),
     update: {
       ChoseUnit: ($, { unit }) => {
@@ -757,51 +765,45 @@ export const ZonesEditor = Html.component({
       },
       StoppedZones: ($) => $.evolve({ zoneSave: IDLE }),
       FailedZones: ($, { reason }) => $.evolve({ zoneSave: { _tag: "Failed" as const, reason } }),
-      ChoseCpMode: ($, { mode }) =>
-        $.evolve({ pendingMode: mode, cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
-          UpdateCp.make({
-            writer: writerOf($.props.userId),
-            change: cpChangeOf($.model, $.props, { cpMode: mode }),
-          }),
-        ),
+      ChoseCpMode: ($, { mode }) => {
+        const { change, choices } = chosenCp($.props, $.model.cpChoices, { cpMode: mode });
+        return $.evolve({ pendingMode: mode, cpFailure: null, cpChoices: choices }).run(
+          UpdateCp.make({ writer: writerOf($.props.userId), change }),
+        );
+      },
       UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
       SubmittedManualCp: ($) => {
         if ($.model.manualCp === null) {
           return $.evolve({});
         }
         const patch = manualCpPatch($.model.manualCp);
-        return patch === null
-          ? $.evolve({ cpFailure: "Manual CP must be a positive number of watts." })
-          : $.evolve({
-              cpFailure: null,
-              cpSaving: $.model.cpSaving + 1,
-              pendingCp: patch.manualCpWatts ?? null,
-            }).run(
-              UpdateCp.make({
-                writer: writerOf($.props.userId),
-                change: cpChangeOf($.model, $.props, patch),
-              }),
-            );
-      },
-      SavedCp: ($, { document }) => {
-        const saving = Math.max(0, $.model.cpSaving - 1);
+        if (patch === null) {
+          return $.evolve({ cpFailure: "Manual CP must be a positive number of watts." });
+        }
+        const { change, choices } = chosenCp($.props, $.model.cpChoices, patch);
         return $.evolve({
           cpFailure: null,
-          cpSaving: saving,
-          pendingMode: saving === 0 ? null : $.model.pendingMode,
-          pendingCp: saving === 0 ? null : $.model.pendingCp,
+          cpChoices: choices,
+          pendingCp: patch.manualCpWatts ?? null,
+        }).run(UpdateCp.make({ writer: writerOf($.props.userId), change }));
+      },
+      SavedCp: ($, { document }) => {
+        const cpChoices = afterStored($.model.cpChoices);
+        return $.evolve({
+          cpFailure: null,
+          cpChoices,
+          ...stillPending(cpChoices, $.model),
           manualCp: draftSaved($.model.manualCp, document.settings.manualCpWatts)
             ? null
             : $.model.manualCp,
         });
       },
       FailedCp: ($, { reason }) => {
-        const saving = Math.max(0, $.model.cpSaving - 1);
+        const cpChoices = afterFailure($.model.cpChoices, $.props.changeSeq);
         return $.evolve({
           cpFailure: reason,
-          cpSaving: saving,
-          pendingMode: saving === 0 ? null : $.model.pendingMode,
-          pendingCp: saving === 0 ? null : $.model.pendingCp,
+          cpChoices,
+          ...stillPending(cpChoices, $.model),
         });
       },
     },
