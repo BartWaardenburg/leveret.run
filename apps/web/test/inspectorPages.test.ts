@@ -72,6 +72,23 @@ describe("the range inspector of a run review", () => {
     );
   });
 
+  const slow = apiRoutes({ ...prepareRoutes, ...gpsRoutes, "POST /stretches": pending });
+
+  layer(appTest(`/runs/${gpsRun.id}`, slow.layer), { buildPerTest: true })("a slow save", (it) => {
+    it.effect("keeps the stretch as sent until its answer", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const name = HtmlLocator.label("Name");
+        yield* dragSlots(play, 10, 50);
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        yield* play.type(name, "Dike climb");
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        yield* play.type(name, "Dike");
+        yield* play.expect(name).toHaveValue("Dike climb");
+      }),
+    );
+  });
+
   const api = apiRoutes({ ...prepareRoutes, ...gpsRoutes });
 
   layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {

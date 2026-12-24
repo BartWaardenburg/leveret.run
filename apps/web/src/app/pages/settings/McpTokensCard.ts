@@ -325,17 +325,20 @@ export const McpTokensCard = Html.component({
       attempt: null,
     }),
     update: {
-      UpdatedLabel: ($, { text }) => $.evolve({ label: text }),
+      UpdatedLabel: ($, { text }) =>
+        $.model.busy._tag === "Creating" ? $.evolve({}) : $.evolve({ label: text }),
       ToggledScope: ($, { scope, on }) =>
-        $.evolve({
-          scopes: (scopes) =>
-            on
-              ? Arr.filter(
-                  McpScope.literals,
-                  (value) => value === scope || Arr.contains(scopes, value),
-                )
-              : Arr.filter(scopes, (value) => value !== scope),
-        }),
+        $.model.busy._tag === "Creating"
+          ? $.evolve({})
+          : $.evolve({
+              scopes: (scopes) =>
+                on
+                  ? Arr.filter(
+                      McpScope.literals,
+                      (value) => value === scope || Arr.contains(scopes, value),
+                    )
+                  : Arr.filter(scopes, (value) => value !== scope),
+            }),
       SubmittedToken: ($) => {
         const label = Str.trim($.model.label);
         if ($.model.busy._tag !== "Idle") {

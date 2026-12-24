@@ -615,16 +615,20 @@ export const ShoesCard = Html.component({
           HtmlCommand.focus(ADD_BUTTON, () => Component.noop),
         ),
       UpdatedField: ($, { field, text }) =>
-        $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
+        $.model.state._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
       ToggledFamily: ($, { family }) =>
-        $.evolve({
-          form: (form) => ({
-            ...form,
-            families: Arr.contains(form.families, family)
-              ? Arr.filter(form.families, (value) => value !== family)
-              : [...form.families, family],
-          }),
-        }),
+        $.model.state._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({
+              form: (form) => ({
+                ...form,
+                families: Arr.contains(form.families, family)
+                  ? Arr.filter(form.families, (value) => value !== family)
+                  : [...form.families, family],
+              }),
+            }),
       SubmittedForm: ($) =>
         submitForm($.model.state, shoeRequest($.model.form), {
           ignore: () => $.evolve({}),

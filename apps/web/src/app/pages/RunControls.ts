@@ -452,6 +452,7 @@ const editForm = (
         h.button
           .attr("type", "button")
           .class("rr-button", "rr-button-quiet")
+          .disabled(saving)
           .on("click", ControlsMessage.ClosedPanel())
           .children("Cancel"),
         h.button
@@ -510,6 +511,9 @@ type PanelTag = (typeof Panel.Type)["_tag"];
 const isEditing = (panel: PanelTag): boolean =>
   panel === "Editing" || panel === "Saving" || panel === "Conflicted";
 
+/** `true` while a save or a delete waits for its answer. It cannot stop, so its panel stays open. */
+const isWaiting = (panel: PanelTag): boolean => panel === "Saving" || panel === "Deleting";
+
 /** What the head of the controls shows besides the panel. */
 interface HeadView {
   readonly userId: string;
@@ -562,7 +566,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
         .ref(EDIT_RUN_REF)
         .attrs({ type: "button", "aria-expanded": ariaFlag(isEditing(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(panel === "Deleting")
+        .disabled(isWaiting(panel))
         .on(
           "click",
           panel === "Editing" ? ControlsMessage.ClosedPanel() : ControlsMessage.OpenedEditor(),
@@ -571,7 +575,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(panel === "Deleting")
+        .disabled(isWaiting(panel))
         .on("click", ControlsMessage.AskedDelete())
         .children(icon(h, "trash", 14), "Delete run"),
       view.gpx
@@ -780,9 +784,8 @@ export const RunControls = Html.component({
       restoring: false,
     }),
     update: {
-      // A delete that waits for its answer keeps its panel, because it cannot stop.
       OpenedEditor: ($) =>
-        $.model.panel._tag === "Deleting"
+        isWaiting($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({
               panel: Panel.Editing(),
@@ -791,15 +794,19 @@ export const RunControls = Html.component({
               saved: false,
             }),
       ClosedPanel: ($) =>
-        $.model.panel._tag === "Deleting"
+        isWaiting($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({ panel: Panel.Closed(), failure: null }).run(
               HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
             ),
       UpdatedField: ($, { field, text }) =>
-        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, [field]: text } }) }),
+        $.model.panel._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, [field]: text } }) }),
       ChoseRace: ($, { race }) =>
-        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, race } }) }),
+        $.model.panel._tag === "Saving"
+          ? $.evolve({})
+          : $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, race } }) }),
       SubmittedEdit: ($) =>
         $.model.panel._tag === "Editing"
           ? saveEdit($, { userId: $.props.userId, runId: $.props.run.id }, $.model.edit)
@@ -832,7 +839,7 @@ export const RunControls = Html.component({
           : $.evolve({});
       },
       AskedDelete: ($) =>
-        $.model.panel._tag === "Deleting"
+        isWaiting($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>
