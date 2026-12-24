@@ -139,6 +139,8 @@ export const WorkoutEdit = Schema.Struct({
   /** The runner pressed Save on a workout that is not complete. */
   checked: Schema.Boolean,
   write: WorkoutWrite,
+  /** The writes without a confirmation since the stored revision. The API can hold one of these saves. */
+  unconfirmed: Schema.Array(WorkoutSubmission),
 });
 
 export type WorkoutEdit = typeof WorkoutEdit.Type;
@@ -171,6 +173,7 @@ const unedited = (base: Workout, name: string | null) => ({
   refused: null,
   checked: false,
   write: WorkoutWrite.Idle(),
+  unconfirmed: [],
 });
 
 /** The edit of a template, or `null` for a template that does not exist. */
@@ -535,6 +538,7 @@ export const reset = (edit: WorkoutEdit): WorkoutEdit =>
     : {
         ...edit,
         ...unedited(edit.base, edit.baseName),
+        unconfirmed: edit.unconfirmed,
         ...(isNew(edit) ? { family: null } : {}),
       };
 
@@ -561,10 +565,41 @@ export const waitsFor = ({ write }: WorkoutEdit, submissionId: number): boolean 
   write._tag === "Saving" && write.submission.id === submissionId;
 
 /** The edit after an answer that did not store its submission. */
-export const notStored = (edit: WorkoutEdit, reason: string): WorkoutEdit =>
-  edit.write._tag === "Saving"
-    ? { ...edit, write: WorkoutWrite.Failed({ submission: edit.write.submission, reason }) }
-    : edit;
+export const notStored = (edit: WorkoutEdit, reason: string): WorkoutEdit => {
+  if (edit.write._tag !== "Saving") {
+    return edit;
+  }
+  const { submission } = edit.write;
+  return {
+    ...edit,
+    write: WorkoutWrite.Failed({ submission, reason }),
+    unconfirmed: [...Arr.filter(edit.unconfirmed, ({ id }) => id !== submission.id), submission],
+  };
+};
+
+/** The reason of a write that the API refused after one whose answer was lost. */
+const EARLIER_CHANGE = "No answer to an earlier change";
+
+/**
+ * The edit after the API refused a submission because it holds another
+ * revision. That can be an unconfirmed save of this edit. `workouts`, the list
+ * after the refusal, tells it apart from a change of another device. Without
+ * that list, the submission waits for a retry.
+ */
+export const overtaken = (
+  edit: WorkoutEdit,
+  workouts: ReadonlyArray<SavedWorkout> | null,
+): WorkoutEdit => {
+  if (edit.unconfirmed.length === 0) {
+    return conflicted(edit);
+  }
+  const waiting = notStored(edit, EARLIER_CHANGE);
+  if (workouts === null) {
+    return waiting;
+  }
+  const next = refreshed(waiting, workouts);
+  return next === waiting ? conflicted(edit) : next;
+};
 
 /** The edit after the API stored it. A change of the runner during the save stays. */
 export const stored = (
@@ -578,6 +613,7 @@ export const stored = (
   workoutId: saved.id,
   revision: saved.revision,
   write: WorkoutWrite.Saved({ updatedRuns }),
+  unconfirmed: [],
 });
 
 /** Where a scheduled run gets the workout of an edit from, or `null` while the edit is not saved. */
@@ -593,12 +629,29 @@ export const sourceOf = (edit: WorkoutEdit): WorkoutSource | null => {
     : { type: "template", templateId: edit.templateId, values: {} };
 };
 
-/** Tells if a saved workout is the result of a save: then only the answer of the save was lost. */
+/**
+ * Tells if a version of the workout is the result of a save: then only the
+ * answer of the save was lost. The API gives a save the revision after the one
+ * that it names, so the same content in a later revision is of another device.
+ */
 const isResultOf = (submission: WorkoutSubmission, saved: SavedWorkout): boolean =>
   submission._tag === "Save" &&
-  saved.revision !== submission.revision &&
+  saved.revision === (submission.revision ?? 0) + 1 &&
   saved.autoName === submission.autoName &&
   Equal.equals(saved.workout, submission.workout);
+
+/**
+ * The edit after a list that holds one of its unconfirmed saves. It goes on
+ * from that version, and a retry of a later write names its revision.
+ */
+const recovered = (edit: WorkoutEdit, saved: SavedWorkout): WorkoutEdit => {
+  const next = stored(edit, saved, 0);
+  if (edit.write._tag !== "Failed" || isResultOf(edit.write.submission, saved)) {
+    return next;
+  }
+  const submission = { ...edit.write.submission, revision: saved.revision };
+  return { ...next, write: WorkoutWrite.Failed({ submission, reason: edit.write.reason }) };
+};
 
 /** The edit that says that the workout changed elsewhere. */
 const conflicted = (edit: WorkoutEdit): WorkoutEdit =>
@@ -616,8 +669,10 @@ const withoutSaved = (edit: WorkoutEdit): WorkoutEdit => {
 
 /**
  * The edit after a fresh list of the saved workouts, or the same edit when
- * the list changes nothing. A builder without edits takes the fresh version.
- * Edits stay, and the builder says that the workout changed elsewhere.
+ * the list changes nothing. The builder keeps what it shows when an
+ * unconfirmed save made the fresh version. It takes a version of another
+ * device when it holds no edits. With edits, it says that the workout changed
+ * elsewhere.
  */
 export const refreshed = (
   edit: WorkoutEdit,
@@ -631,11 +686,11 @@ export const refreshed = (
   if (saved === null) {
     return withoutSaved(edit);
   }
-  if (write._tag === "Failed" && isResultOf(write.submission, saved)) {
-    return stored(edit, saved, 0);
-  }
   if (saved.revision <= (edit.revision ?? 0)) {
     return edit;
+  }
+  if (Arr.some(edit.unconfirmed, (submission) => isResultOf(submission, saved))) {
+    return recovered(edit, saved);
   }
   return isEdited(edit) || write._tag === "Failed" || write._tag === "Conflicted"
     ? conflicted(edit)

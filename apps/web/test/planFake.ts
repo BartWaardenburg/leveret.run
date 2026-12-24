@@ -46,6 +46,9 @@ interface DeletedRun {
   readonly dayRunIds: ReadonlyArray<string>;
 }
 
+/** A deleted workout. It keeps its identifier, so only a save that names its revision brings it back. */
+type DeletedWorkout = Pick<SavedWorkout, "id" | "revision">;
+
 export interface PlanServer {
   plan: TrainingPlan | null;
   /** The difference of the next generation. A change of its token is a change of the difference. */
@@ -59,6 +62,7 @@ export interface PlanServer {
   /** The deleted runs. A put to one of them conflicts, and a restore brings it back. */
   deleted: ReadonlyArray<DeletedRun>;
   workouts: ReadonlyArray<SavedWorkout>;
+  deletedWorkouts: ReadonlyArray<DeletedWorkout>;
   next: NextWrite;
   /** Tells if a read of the list gets an answer. */
   reads: boolean;
@@ -66,6 +70,8 @@ export interface PlanServer {
   beforeWrite: () => void;
   /** Tells if a read of the scheduled runs gets no answer at all. */
   weekHangs: boolean;
+  /** Tells if a read of the saved workouts gets no answer at all. */
+  workoutsHang: boolean;
   readonly routes: Readonly<Record<string, (request: Received) => Answer>>;
 }
 
@@ -285,25 +291,68 @@ const batch = (server: PlanServer, body: string): Answer => {
   return { status: 200, body: { version: 1, runs, deletedIds, changeSeq: 12 } };
 };
 
+const workoutAnswer = (workout: SavedWorkout): Answer => ({
+  status: 200,
+  body: { version: 1, workout, updatedScheduledRunIds: [] },
+});
+
+const contentOf = ({ workout, templateId, autoName }: Partial<SavedWorkout>) => ({
+  workout,
+  templateId,
+  autoName,
+});
+
+/** The template that a save without a template keeps. */
+const keptTemplate = (stored: SavedWorkout | null): Pick<SavedWorkout, "templateId"> =>
+  stored?.templateId === undefined ? {} : { templateId: stored.templateId };
+
+/** The revision that a save must name, also after a delete. It is absent for a new workout. */
+const workoutRevision = (server: PlanServer, id: string): number | undefined =>
+  Option.getOrUndefined(
+    Arr.findFirst([...server.workouts, ...server.deletedWorkouts], (item) => item.id === id),
+  )?.revision;
+
 const putWorkout = (server: PlanServer, id: string, body: string): Answer => {
-  const { workout, autoName, templateId, baseRevision } = decodeWorkout(body);
+  const { baseRevision, ...request } = decodeWorkout(body);
   const stored = withId(server.workouts, id);
-  const isRepeat = stored !== null && Equal.equals(stored.workout, workout);
-  if (!isRepeat && stored?.revision !== baseRevision) {
+  const content = { ...keptTemplate(stored), ...request };
+  // The API stores nothing for a repeat of the stored content.
+  if (stored !== null && Equal.equals(contentOf(stored), contentOf(content))) {
+    return workoutAnswer(stored);
+  }
+  if (workoutRevision(server, id) !== baseRevision) {
     return conflict;
   }
   const saved: SavedWorkout = {
     id,
-    workout,
-    autoName,
-    ...(templateId === undefined ? {} : { templateId }),
-    revision: isRepeat ? stored.revision : (stored?.revision ?? 0) + 1,
+    ...content,
+    revision: (baseRevision ?? 0) + 1,
     updatedAt: UPDATED_AT,
     deleted: false,
     changeSeq: 9,
   };
   server.workouts = [...Arr.filter(server.workouts, (item) => item.id !== id), saved];
-  return { status: 200, body: { version: 1, workout: saved, updatedScheduledRunIds: [] } };
+  server.deletedWorkouts = Arr.filter(server.deletedWorkouts, (item) => item.id !== id);
+  return workoutAnswer(saved);
+};
+
+/** Deletes a stored workout. */
+export const removeWorkout = (server: PlanServer, id: string): void => {
+  const stored = withId(server.workouts, id);
+  if (stored !== null) {
+    server.workouts = Arr.filter(server.workouts, (item) => item.id !== id);
+    server.deletedWorkouts = [...server.deletedWorkouts, { id, revision: stored.revision + 1 }];
+  }
+};
+
+const deleteWorkout = (server: PlanServer, id: string, query: string): Answer => {
+  const stored = withId(server.workouts, id);
+  const baseRevision = Number(new URLSearchParams(query).get("baseRevision"));
+  if (stored !== null && stored.revision !== baseRevision) {
+    return conflict;
+  }
+  removeWorkout(server, id);
+  return { status: 200, body: { version: 1, deletedWorkoutId: id, changeSeq: 12 } };
 };
 
 /** The answer of a read or a write of the plan. */
@@ -457,6 +506,9 @@ const listed = (server: PlanServer, query: string): ReadonlyArray<ScheduledRun> 
   );
 };
 
+/** The identifier at the end of a URL. */
+const idOf = Str.replace(/^.*\//u, "");
+
 export const planServer = (
   runs: ReadonlyArray<ScheduledRun>,
   workouts: ReadonlyArray<SavedWorkout> = [],
@@ -470,10 +522,12 @@ export const planServer = (
     runs,
     deleted: [],
     workouts,
+    deletedWorkouts: [],
     next: "answers",
     reads: true,
     beforeWrite: () => undefined,
     weekHangs: false,
+    workoutsHang: false,
     routes: {
       "GET /plan": () => (server.reads ? planAnswer(server.plan) : down),
       "PUT /plan": ({ body }) => write(server, () => putPlan(server, body)),
@@ -506,10 +560,16 @@ export const planServer = (
               }
             : down,
       "/workouts": () =>
-        server.reads ? { status: 200, body: { version: 1, workouts: server.workouts } } : down,
+        server.workoutsHang
+          ? pending
+          : server.reads
+            ? { status: 200, body: { version: 1, workouts: server.workouts } }
+            : down,
       "POST /scheduled-runs/batch": ({ body }) => write(server, () => batch(server, body)),
       "PUT /workouts/*": ({ url, body }) =>
-        write(server, () => putWorkout(server, Str.replace(/^.*\//u, "")(url), body)),
+        write(server, () => putWorkout(server, idOf(url), body)),
+      "DELETE /workouts/*": ({ url, query }) =>
+        write(server, () => deleteWorkout(server, idOf(url), query)),
     },
   };
   return server;

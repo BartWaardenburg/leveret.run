@@ -1,5 +1,5 @@
 /** The writes of the workout builder while one waits or fails, and while another device changes the workout. */
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect, it, layer } from "@effect/vitest";
 import type { ScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
 import * as Arr from "effect/Array";
@@ -13,9 +13,29 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
+import {
+  builtWorkout,
+  committed,
+  notStored,
+  openSaved,
+  overtaken,
+  refreshed,
+  saveOf,
+  sending,
+  stored,
+  type WorkoutEdit,
+  WorkoutSubmission,
+} from "../src/app/pages/prepare/workoutEdit.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { type ApiFake, apiRoutes, posted, prepareRoutes, sampleSettings, sent } from "./apiFake.ts";
-import { keepRuns, plannedRun, type PlanServer, planServer, workoutOf } from "./planFake.ts";
+import {
+  keepRuns,
+  plannedRun,
+  type PlanServer,
+  planServer,
+  removeWorkout,
+  workoutOf,
+} from "./planFake.ts";
 
 const repsOf = (count: number, revision: number): SavedWorkout => ({
   id: "workout-6",
@@ -41,6 +61,12 @@ const savedCard = Locator.inside(
 const status = Locator.inside(Locator.className("rr-prep-status"), HtmlLocator.role("status"));
 const sheet = HtmlLocator.role("dialog", { name: "Schedule" });
 const inSheet = (text: string) => Locator.inside(sheet, button(text));
+
+/** The edit with another number of repeats. */
+const withRepeats = (edit: WorkoutEdit, count: string): WorkoutEdit => {
+  const [repeat] = Arr.filter(edit.tree.nodes, ({ type }) => type === "repeat");
+  return committed(edit, { id: repeat?.id ?? 0, field: "count" }, count, "km");
+};
 
 const refresh = Effect.gen(function* () {
   yield* TestClock.adjust("2 minutes");
@@ -178,6 +204,258 @@ describe("a save on its way", () => {
       expect(server.workouts).toStrictEqual([ten]);
     }),
   );
+});
+
+describe("an edit after a save whose answer was lost", () => {
+  /** The repeats and the revision of the stored workout. */
+  const storedIn = ({ workouts: [saved] }: PlanServer) => {
+    const counts = Arr.flatMap(saved?.workout.elements ?? [], (element) =>
+      element.type === "repeat" ? [element.count] : [],
+    );
+    return [...counts, saved?.revision];
+  };
+  /** Saves 7 repeats without an answer and without a list, and then types 8. */
+  const saveAndEdit = (play: Play, server: PlanServer, next: PlanServer["next"]) =>
+    Effect.gen(function* () {
+      yield* play.change(repeats, "7");
+      server.next = next;
+      server.workoutsHang = true;
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("10 seconds");
+      yield* play.expect(status).toHaveText("Not saved");
+      yield* play.change(repeats, "8");
+      yield* play.expect(status).toHaveText("");
+      server.workoutsHang = false;
+    });
+
+  builderTest("goes on from that save when the list shows it", {}, (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(savedCard);
+      yield* saveAndEdit(play, server, "loses the answer");
+      yield* refresh;
+      yield* play.expect(savedCard).toHaveText(/7 x 4 min threshold/u);
+      yield* play.expect(repeats).toHaveValue("8");
+      yield* play.expect(status).toHaveText("");
+      yield* play.click(button("Save"));
+      yield* play.expect(status).toHaveText("Saved");
+      expect(storedIn(server)).toStrictEqual([8, 5]);
+    }),
+  );
+
+  builderTest("goes on from the first save of a new workout", { workouts: [] }, (play, server) =>
+    Effect.gen(function* () {
+      yield* saveAndEdit(play, server, "loses the answer");
+      yield* refresh;
+      yield* play.expect(status).toHaveText("");
+      yield* play.click(button("Save"));
+      yield* play.expect(status).toHaveText("Saved");
+      expect(server.workouts).toHaveLength(1);
+      expect(storedIn(server)).toStrictEqual([8, 2]);
+    }),
+  );
+
+  builderTest(
+    "is not saved when it comes before the list, and Retry saves it",
+    {},
+    (play, server) =>
+      Effect.gen(function* () {
+        yield* play.click(savedCard);
+        yield* saveAndEdit(play, server, "loses the answer");
+        yield* play.click(button("Save"));
+        yield* play.expect(status).toHaveText("Not saved");
+        expect(storedIn(server)).toStrictEqual([7, 4]);
+        yield* play.click(button("Retry"));
+        yield* play.expect(status).toHaveText("Saved");
+        expect(storedIn(server)).toStrictEqual([8, 5]);
+      }),
+  );
+
+  builderTest("is not saved while the list does not tell who was first", {}, (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(savedCard);
+      yield* saveAndEdit(play, server, "loses the answer");
+      server.workoutsHang = true;
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("10 seconds");
+      yield* play.expect(status).toHaveText("Not saved");
+      yield* play.expect(button("Reload")).toBeAbsent();
+      yield* play.expect(repeats).toHaveValue("8");
+    }),
+  );
+
+  builderTest("can be saved again after a second lost answer", {}, (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(savedCard);
+      yield* saveAndEdit(play, server, "loses the answer");
+      server.next = "loses the answer";
+      yield* play.click(button("Save"));
+      yield* play.expect(status).toHaveText("Not saved");
+      yield* play.click(button("Retry"));
+      yield* play.expect(status).toHaveText("Saved");
+      expect(storedIn(server)).toStrictEqual([8, 5]);
+    }),
+  );
+
+  builderTest("can be a delete, with the revision of that save", {}, (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(savedCard);
+      yield* saveAndEdit(play, server, "loses the answer");
+      yield* play.click(button("Delete"));
+      const question = HtmlLocator.role("dialog", { name: "Delete workout" });
+      yield* play.click(Locator.inside(question, button("Delete")));
+      yield* play.expect(status).toHaveText("Not deleted");
+      expect(server.workouts).toHaveLength(1);
+      yield* play.click(button("Retry"));
+      yield* play.expect(name).toHaveValue("5 x 4 min threshold");
+      expect(server.workouts).toHaveLength(0);
+    }),
+  );
+
+  /** Goes back to the 6 repeats of before the save, waits for the list, and saves them. */
+  const saveAfterBack =
+    <E>(back: (play: Play) => Effect.Effect<void, E, TestHost.TestHost>) =>
+    (play: Play, server: PlanServer) =>
+      Effect.gen(function* () {
+        yield* play.click(savedCard);
+        yield* saveAndEdit(play, server, "loses the answer");
+        yield* back(play);
+        yield* refresh;
+        yield* play.expect(savedCard).toHaveText(/7 x 4 min threshold/u);
+        yield* play.expect(repeats).toHaveValue("6");
+        yield* play.expect(status).toHaveText("");
+        yield* play.click(button("Save"));
+        yield* play.expect(status).toHaveText("Saved");
+        expect(storedIn(server)).toStrictEqual([6, 5]);
+      });
+
+  builderTest(
+    "keeps the value that the runner typed back",
+    {},
+    saveAfterBack((play) => play.change(repeats, "6")),
+  );
+
+  builderTest(
+    "keeps the workout after a reset",
+    {},
+    saveAfterBack((play) => play.click(button("Reset"))),
+  );
+
+  builderTest("conflicts after a delete on another device", { workouts: [] }, (play, server) =>
+    Effect.gen(function* () {
+      yield* saveAndEdit(play, server, "loses the answer");
+      removeWorkout(server, server.workouts[0]?.id ?? "");
+      yield* play.click(button("Save"));
+      yield* play.expect(status).toHaveText("Changed elsewhere");
+      yield* play.expect(repeats).toHaveValue("8");
+    }),
+  );
+
+  builderTest(
+    "conflicts at the first retry after the list shows that delete",
+    { workouts: [] },
+    (play, server) =>
+      Effect.gen(function* () {
+        yield* saveAndEdit(play, server, "loses the answer");
+        removeWorkout(server, server.workouts[0]?.id ?? "");
+        server.workoutsHang = true;
+        yield* play.click(button("Save"));
+        yield* TestClock.adjust("10 seconds");
+        yield* play.expect(status).toHaveText("Not saved");
+        server.workoutsHang = false;
+        yield* refresh;
+        yield* play.click(button("Retry"));
+        yield* play.expect(status).toHaveText("Changed elsewhere");
+        yield* play.expect(repeats).toHaveValue("8");
+      }),
+  );
+
+  /** Another device stores 10 repeats after the lost answer, and then the runner saves. */
+  const saveAfterOther = (next: PlanServer["next"]) => (play: Play, server: PlanServer) =>
+    Effect.gen(function* () {
+      yield* play.click(savedCard);
+      yield* saveAndEdit(play, server, next);
+      const other = repsOf(10, (server.workouts[0]?.revision ?? 0) + 1);
+      server.workouts = [other];
+      yield* play.click(button("Save"));
+      yield* play.expect(status).toHaveText("Changed elsewhere");
+      yield* play.expect(button("Save")).toHaveAttribute("disabled", "");
+      expect(server.workouts).toStrictEqual([other]);
+    });
+
+  builderTest("conflicts when another device was first", {}, saveAfterOther("fails"));
+
+  builderTest(
+    "conflicts when another device changed the workout after that save",
+    {},
+    saveAfterOther("loses the answer"),
+  );
+});
+
+describe("the edit after a list of the saved workouts", () => {
+  const NO_ANSWER = "No answer";
+  const saved = openSaved(six, 0);
+  const remove = WorkoutSubmission.Delete({ id: 2, workoutId: six.id, revision: six.revision });
+  const seven = withRepeats(saved, "7");
+  const lost = notStored(sending(seven, saveOf(seven, 1, six.id)), NO_ANSWER);
+  /** A stored version of the workout, with the content of an edit. */
+  const versionOf = (edit: WorkoutEdit, revision: number): SavedWorkout => ({
+    ...six,
+    workout: builtWorkout(edit),
+    revision,
+  });
+
+  it("names the revision of a lost save in the retry of a later delete", () => {
+    const reason = "No answer to an earlier change";
+    const refused = overtaken(sending(lost, remove), null);
+    expect(refused.write).toStrictEqual({ _tag: "Failed", submission: remove, reason });
+    expect(refreshed(refused, [versionOf(seven, 4)]).write).toStrictEqual({
+      _tag: "Failed",
+      submission: { ...remove, revision: 4 },
+      reason,
+    });
+    expect(refreshed(refused, [ten]).write._tag).toBe("Conflicted");
+  });
+
+  it("conflicts at a refusal when each write before it has its answer", () => {
+    const later = stored(lost, versionOf(seven, 4), 0);
+    for (const edit of [saved, later]) {
+      const removing = sending(edit, { ...remove, revision: edit.revision ?? 0 });
+      expect(overtaken(removing, null).write._tag).toBe("Conflicted");
+    }
+  });
+
+  it("does not take a version of another device for an unconfirmed save", () => {
+    const named = { ...versionOf(seven, 4), autoName: false };
+    expect(refreshed(lost, [named]).write._tag).toBe("Conflicted");
+    expect(refreshed(lost, [versionOf(seven, 5)]).write._tag).toBe("Conflicted");
+    const eight = withRepeats(lost, "8");
+    const both = notStored(sending(eight, saveOf(eight, 2, six.id)), NO_ANSWER);
+    expect(refreshed(withRepeats(both, "9"), [versionOf(seven, 5)]).write._tag).toBe("Conflicted");
+    const after = refreshed(eight, [repsOf(10, 5)]);
+    expect(after.write._tag).toBe("Conflicted");
+    expect(refreshed(after, [versionOf(seven, 6)]).write._tag).toBe("Conflicted");
+  });
+
+  it("does not take a version of another device for a save from before the stored one", () => {
+    const eight = withRepeats(lost, "8");
+    const later = withRepeats(stored(eight, versionOf(eight, 4), 0), "9");
+    expect(refreshed(later, [versionOf(seven, 5)]).write._tag).toBe("Conflicted");
+  });
+
+  it("holds a save one time after a retry", () => {
+    const again = notStored(sending(lost, saveOf(seven, 1, six.id)), NO_ANSWER);
+    expect(again.unconfirmed).toStrictEqual(lost.unconfirmed);
+  });
+
+  it.each([
+    ["failed", notStored(sending(saved, remove), NO_ANSWER)],
+    ["conflicted", overtaken(sending(saved, remove), null)],
+  ])("does not replace a workout whose delete %s", (_, edit) => {
+    expect(refreshed(edit, [ten])).toMatchObject({
+      revision: six.revision,
+      write: { _tag: "Conflicted" },
+    });
+  });
 });
 
 describe("a workout that changed elsewhere", () => {
