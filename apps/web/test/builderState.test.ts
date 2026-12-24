@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { haversineM } from "@leveret/models/Route";
+import { encodePolyline, type GeoPoint, haversineM, pathDistanceM } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import {
   addWaypoint,
@@ -7,6 +7,7 @@ import {
   type BuilderState,
   clear,
   clickWaypoint,
+  type DrawnLine,
   HISTORY_LIMIT,
   initialBuilder,
   insertWaypoint,
@@ -23,7 +24,9 @@ import {
   setSnap,
   toggleOutAndBack,
   undo,
+  waypointDistancesM,
 } from "../src/app/pages/prepare/builderState.ts";
+import { routedAnswer } from "./routeFake.ts";
 
 const A = { lat: 52.36, lon: 4.88 };
 const B = { lat: 52.37, lon: 4.88 };
@@ -143,25 +146,155 @@ describe("the route builder state", () => {
     expect(toggleOutAndBack(full)).toBe(full);
   });
 
-  it("inserts a click near a leg in that leg and adds another click at the end", () => {
-    const state = withPoints([A, B, C]);
-    const line = [A, B, C];
-    const nearFirstLeg = { lat: 52.365, lon: 4.8801 };
-    expect(ids(clickWaypoint(state, nearFirstLeg, line, [1, 2]))).toStrictEqual([
-      "w1",
-      "w4",
-      "w2",
-      "w3",
-    ]);
-    expect(ids(clickWaypoint(state, D, line, [1, 2]))).toStrictEqual(["w1", "w2", "w3", "w4"]);
-    expect(ids(clickWaypoint(initialBuilder, A, [], []))).toStrictEqual(["w1"]);
-  });
-
   it("drops an answer of an older request", () => {
     const pending = RouteRequest.Pending({ seq: 4 });
     const failed = RouteRequest.Failed({ reason: "Leveret does not answer." });
     expect(answered(pending, 3, failed)).toBe(pending);
     expect(answered(pending, 4, failed)).toBe(failed);
     expect(answered(RouteRequest.Idle(), 4, failed)._tag).toBe("Idle");
+  });
+});
+
+/** A point 11 m north and 7 m east of a place on the way from one point to another. */
+const along = (from: GeoPoint, to: GeoPoint, share: number): GeoPoint => ({
+  lat: from.lat + (to.lat - from.lat) * share + 0.0001,
+  lon: from.lon + (to.lon - from.lon) * share + 0.0001,
+});
+
+/** The line of the router for the draft of a builder. Its legs are half longer than the straight ones. */
+const lineOf = ({ draft }: BuilderState): DrawnLine => ({
+  draft,
+  route: routedAnswer(requestWaypoints(draft)),
+});
+
+/** The answer of a router with one line for each leg. The last point of a leg is the first of the next one. */
+const lineThrough = (...legs: ReadonlyArray<ReadonlyArray<GeoPoint>>): DrawnLine["route"] => {
+  const ends = Arr.scan(legs, 0, (end, leg) => end + leg.length - 1);
+  return {
+    ...routedAnswer([A, B]),
+    polyline: encodePolyline(Arr.flatMap(legs, (leg, index) => leg.slice(index === 0 ? 0 : 1))),
+    legs: Arr.map(legs, (leg, index) => ({
+      distanceM: pathDistanceM(leg),
+      startIndex: ends[index] ?? 0,
+      endIndex: ends[index + 1] ?? 0,
+      snapped: true,
+    })),
+  };
+};
+
+describe("a click on the map", () => {
+  const drawn = withPoints([A, B, C]);
+  const shown = lineOf(drawn);
+
+  it("goes in the leg that it hits, and else at the end", () => {
+    const next = clickWaypoint(drawn, along(A, B, 0.4), shown);
+    expect(ids(next)).toStrictEqual(["w1", "w4", "w2", "w3"]);
+    const besideTheLine = { lat: 52.365, lon: 4.8805 };
+    expect(ids(clickWaypoint(drawn, besideTheLine, shown))).toStrictEqual(["w1", "w2", "w3", "w4"]);
+    expect(ids(clickWaypoint(initialBuilder, A, null))).toStrictEqual(["w1"]);
+  });
+
+  it("goes between the same two waypoints when it hits the way back", () => {
+    const [besideTheEnd, besideTheStart] = [along(B, D, 0.4), along(A, D, 0.4)];
+    const out = toggleOutAndBack(drawn);
+    const thereAndBack = {
+      draft: out.draft,
+      route: lineThrough([A, B], [B, C], [C, besideTheEnd, B], [B, besideTheStart, A]),
+    };
+    const clicked = (state: BuilderState, point: GeoPoint) =>
+      ids(clickWaypoint(state, point, thereAndBack));
+    expect(clicked(out, besideTheEnd)).toStrictEqual(["w1", "w2", "w4", "w3"]);
+    expect(clicked(out, besideTheStart)).toStrictEqual(["w1", "w4", "w2", "w3"]);
+    expect(clicked(reverse(out), besideTheEnd)).toStrictEqual(["w3", "w4", "w2", "w1"]);
+    expect(clicked(toggleOutAndBack(out), besideTheStart)).toStrictEqual(["w1", "w4", "w2", "w3"]);
+  });
+
+  it("goes in the leg that it hits when another leg has a shorter detour", () => {
+    const nearTheNextLeg = along(B, C, 0.5);
+    const winding = {
+      draft: drawn.draft,
+      route: lineThrough([A, nearTheNextLeg, B], [B, { lat: 52.375, lon: 4.89 }, C]),
+    };
+    expect(ids(clickWaypoint(drawn, nearTheNextLeg, winding))).toStrictEqual([
+      "w1",
+      "w4",
+      "w2",
+      "w3",
+    ]);
+  });
+
+  it.each([
+    ["reversed", reverse(drawn), along(B, C, 0.4), ["w3", "w4", "w2", "w1"]],
+    [
+      "without its first waypoint",
+      removeWaypoint(drawn, "w1"),
+      along(B, C, 0.4),
+      ["w2", "w4", "w3"],
+    ],
+    [
+      "with a moved waypoint",
+      moveWaypoint(drawn, "w1", D),
+      along(A, B, 0.4),
+      ["w1", "w4", "w2", "w3"],
+    ],
+    [
+      "without an end of the leg",
+      removeWaypoint(drawn, "w2"),
+      along(A, B, 0.4),
+      ["w1", "w4", "w3"],
+    ],
+    [
+      "without the start of the leg",
+      removeWaypoint(drawn, "w1"),
+      along(A, B, 0.4),
+      ["w4", "w2", "w3"],
+    ],
+    [
+      "without its last waypoint",
+      removeWaypoint(drawn, "w3"),
+      along(B, C, 0.9),
+      ["w1", "w2", "w4"],
+    ],
+    [
+      "with a new waypoint before it in the leg",
+      insertWaypoint(drawn, 0, along(A, B, 0.4)),
+      along(A, B, 0.8),
+      ["w1", "w4", "w5", "w2", "w3"],
+    ],
+    [
+      "with a new waypoint after it in the leg",
+      insertWaypoint(drawn, 0, along(A, B, 0.8)),
+      along(A, B, 0.4),
+      ["w1", "w5", "w4", "w2", "w3"],
+    ],
+  ] as const)("goes in the leg of the shown line for a draft %s", (_name, newer, point, order) => {
+    expect(ids(clickWaypoint(newer, point, shown))).toStrictEqual(order);
+  });
+});
+
+describe("the distance of each waypoint", () => {
+  const drawn = withPoints([A, B, C]);
+  const shown = lineOf(drawn);
+  const [ab, bc] = [haversineM(A, B), haversineM(B, C)];
+  const rounded = (state: BuilderState, line: DrawnLine | null) =>
+    Arr.map(waypointDistancesM(state.draft, line), (distanceM) => Math.round(distanceM));
+  const sums = (...legs: ReadonlyArray<number>) =>
+    Arr.map(
+      Arr.scan(legs, 0, (total, legM) => total + legM),
+      (distanceM) => Math.round(distanceM),
+    );
+
+  it("is the sum of the legs of its line, and the straight way without a line", () => {
+    expect(rounded(drawn, shown)).toStrictEqual(sums(ab * 1.5, bc * 1.5));
+    expect(rounded(drawn, null)).toStrictEqual(sums(ab, bc));
+  });
+
+  it("uses only the legs that the line of an earlier draft has", () => {
+    expect(rounded(reverse(drawn), shown)).toStrictEqual(sums(bc * 1.5, ab * 1.5));
+    expect(rounded(removeWaypoint(drawn, "w1"), shown)).toStrictEqual(sums(bc * 1.5));
+    expect(rounded(removeWaypoint(drawn, "w2"), shown)).toStrictEqual(sums(haversineM(A, C)));
+    expect(rounded(moveWaypoint(drawn, "w3", D), shown)).toStrictEqual(
+      sums(ab * 1.5, haversineM(B, D)),
+    );
   });
 });

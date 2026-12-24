@@ -18,7 +18,15 @@ import { gpxFromRoute } from "../src/app/gpx.ts";
 import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
 import { builderStyle } from "../src/app/pages/prepare/builderStyle.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiRoutes, bodiesOf, gpsRoutes, prepareRoutes, sampleRoute, sent } from "./apiFake.ts";
+import {
+  apiRoutes,
+  bodiesOf,
+  gpsRoutes,
+  prepareRoutes,
+  sampleRoute,
+  sent,
+  tilesAnswer,
+} from "./apiFake.ts";
 import { type dragSlots, mouse } from "./chartInput.ts";
 
 /** What the entry module provides: the Router at `url` and the API client. */
@@ -412,21 +420,6 @@ describe("the route builder after a newer draft", () => {
     );
   });
 });
-
-/** A manifest of an API that serves tiles, so the builder mounts the live map. */
-const tilesAnswer = {
-  status: 200,
-  body: {
-    version: 1,
-    available: true,
-    labels: false,
-    tileUrlTemplate: null,
-    minZoom: 0,
-    maxZoom: 15,
-    bounds: { west: 3.2, south: 50.7, east: 7.3, north: 53.6 },
-    tilesetId: '"archive-1"',
-  },
-};
 
 const PanArgs = Schema.Struct({ panSeq: Schema.Int, panX: Schema.Finite, panY: Schema.Finite });
 

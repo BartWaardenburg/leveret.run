@@ -95,6 +95,21 @@ const noMapTiles: Answer = {
   },
 };
 
+/** The map manifest of an API that serves tiles, so a page mounts the live map. */
+export const tilesAnswer: Answer = {
+  status: 200,
+  body: {
+    version: 1,
+    available: true,
+    labels: false,
+    tileUrlTemplate: null,
+    minZoom: 0,
+    maxZoom: 15,
+    bounds: { west: 3.2, south: 50.7, east: 7.3, north: 53.6 },
+    tilesetId: '"archive-1"',
+  },
+};
+
 /** The answers of an API without saved workouts and without scheduled runs. */
 export const emptyWeek: Readonly<Record<string, Answer>> = {
   "/workouts": { status: 200, body: { version: 1, workouts: [] } },

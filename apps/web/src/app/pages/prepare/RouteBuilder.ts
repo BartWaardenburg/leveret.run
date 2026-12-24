@@ -87,7 +87,8 @@ import {
   BuilderState,
   clear,
   clickWaypoint,
-  Draft,
+  type Draft,
+  DrawnLine,
   ExportOpener,
   initialBuilder,
   moveWaypoint,
@@ -145,9 +146,8 @@ const RouteBase = Schema.Struct({
   id: Schema.String,
   changeSeq: Schema.Int,
   name: Schema.String,
-  draft: Draft,
   /** The stored line, which shows again when the draft comes back to the saved one. */
-  route: SnapRouteResponse,
+  line: DrawnLine,
 });
 
 const BuilderModel = Schema.Struct({
@@ -157,8 +157,8 @@ const BuilderModel = Schema.Struct({
   request: RouteRequest,
   /** The sequence number of the last snap request. */
   seq: Schema.Int,
-  /** The last answer, shown while a new request is in flight. A failure clears it. */
-  route: Schema.NullOr(SnapRouteResponse),
+  /** The line on the map: the last answer. It stays while a new request is in flight. A failure clears it. */
+  line: Schema.NullOr(DrawnLine),
   /** The centre of the live map camera, or `null` before the live map reports one. */
   camera: Schema.NullOr(Schema.Struct({ lat: Schema.Finite, lon: Schema.Finite })),
   /** The view of the sketch map after the runner used it, or `null` before that. */
@@ -180,6 +180,9 @@ const BuilderModel = Schema.Struct({
 
 type BuilderModel = typeof BuilderModel.Type;
 
+/** The answer that the map and the inspector show, or `null` without one. */
+const shownRoute = ({ line }: BuilderModel): SnapRouteResponse | null => line?.route ?? null;
+
 /** Tells if the runner drew or named a route that no save holds. */
 const isUnsaved = ({ base, builder: { draft }, name, save }: BuilderModel): boolean => {
   if (isSaving(save)) {
@@ -187,7 +190,7 @@ const isUnsaved = ({ base, builder: { draft }, name, save }: BuilderModel): bool
   }
   return base === null
     ? draft.waypoints.length > 0 || Str.trim(name) !== ""
-    : !Equal.equals(draft, base.draft) || name !== base.name;
+    : !Equal.equals(draft, base.line.draft) || name !== base.name;
 };
 
 /** The heading and the title of the page: a new route, or an edit of a saved route. */
@@ -200,7 +203,7 @@ const NEW_ROUTE: BuilderModel = {
   builder: initialBuilder,
   request: RouteRequest.Idle(),
   seq: 0,
-  route: null,
+  line: null,
   camera: null,
   sketch: null,
   mapFailed: false,
@@ -220,15 +223,26 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
   }
   const { builder, answer: route } = openedRoute(saved);
   const { id, changeSeq, name } = saved;
+  const line = { draft: builder.draft, route };
   return {
     ...NEW_ROUTE,
-    base: { id, changeSeq, name, draft: builder.draft, route },
+    base: { id, changeSeq, name, line },
     builder,
     request: RouteRequest.Ready({ route }),
-    route,
+    line,
     name,
   };
 };
+
+/**
+ * The model that shows a newer version of the saved route on the same map. The
+ * numbers of the requests and of the pans go on, so an answer from before the
+ * change never counts for a later draft.
+ */
+const reloadedModel = (
+  { seq, pan, camera, mapFailed }: BuilderModel,
+  saved: SavedRoute,
+): BuilderModel => ({ ...openedModel(saved), seq, pan, camera, mapFailed });
 
 /** Opens the library, which names the saved route. */
 const goToRoutes = (name: string) =>
@@ -347,7 +361,9 @@ const changeOf = (
   route: SnapRouteResponse,
 ): UpdateRouteRequest => ({
   name: routeName(model.name),
-  ...(Equal.equals(model.builder.draft, base.draft) ? {} : { drawing: drawingOf(model, route) }),
+  ...(Equal.equals(model.builder.draft, base.line.draft)
+    ? {}
+    : { drawing: drawingOf(model, route) }),
   baseChangeSeq: base.changeSeq,
 });
 
@@ -366,15 +382,13 @@ const afterEdit = (
   }
   const seq = model.seq + 1;
   const { base } = model;
-  if (base !== null && Equal.equals(builder.draft, base.draft)) {
-    const { route } = base;
-    return {
-      model: { ...model, builder, seq, request: RouteRequest.Ready({ route }), route },
-      due: null,
-    };
+  if (base !== null && Equal.equals(builder.draft, base.line.draft)) {
+    const { line } = base;
+    const request = RouteRequest.Ready({ route: line.route });
+    return { model: { ...model, builder, seq, request, line }, due: null };
   }
   return requestWaypoints(builder.draft).length < 2
-    ? { model: { ...model, builder, seq, request: RouteRequest.Idle(), route: null }, due: null }
+    ? { model: { ...model, builder, seq, request: RouteRequest.Idle(), line: null }, due: null }
     : { model: { ...model, builder, seq, request: RouteRequest.Pending({ seq }) }, due: seq };
 };
 
@@ -425,23 +439,23 @@ const boundsOf = (points: ReadonlyArray<GeoPoint>): MapData["bounds"] =>
         Math.max(...Arr.map(points, (point) => point.lat)),
       ];
 
-/** The legs next to the selected waypoint, as `selected` lines. */
+/** The legs of a line next to the selected waypoint, as `selected` lines. `points` are the points of the line. */
 const selectedLines = (
-  line: ReadonlyArray<GeoPoint>,
-  route: SnapRouteResponse | null,
-  selectedIndex: number,
+  points: ReadonlyArray<GeoPoint>,
+  { draft, route }: DrawnLine,
+  selectedId: string | null,
 ): MapData["lines"] => {
-  if (route === null || selectedIndex < 0) {
-    return [];
-  }
-  const legs = Arr.filter(
-    [route.legs[selectedIndex - 1], route.legs[selectedIndex]],
-    (leg) => leg !== undefined,
-  );
+  const index = Arr.findFirstIndex(draft.waypoints, ({ id }) => id === selectedId);
+  const legs = Option.isNone(index)
+    ? []
+    : Arr.filter(
+        [route.legs[index.value - 1], route.legs[index.value]],
+        (leg) => leg !== undefined,
+      );
   return Arr.map(legs, (leg) => ({
     role: "selected" as const,
     tone: "route" as const,
-    coordinates: positions(line.slice(leg.startIndex, leg.endIndex + 1)),
+    coordinates: positions(points.slice(leg.startIndex, leg.endIndex + 1)),
   }));
 };
 
@@ -450,21 +464,16 @@ const selectedLines = (
  * waypoint, the start, the finish, a pin at each whole kilometre or mile, and the waypoints.
  */
 const builderMapData = (
-  draft: Draft,
-  route: SnapRouteResponse | null,
-  line: ReadonlyArray<GeoPoint>,
-  selectedId: string | null,
+  { draft, selectedId }: BuilderState,
+  line: DrawnLine | null,
   unit: DistanceUnit,
 ): MapData => {
-  const base = routeMapData(line);
-  const selectedIndex = Option.getOrElse(
-    Arr.findFirstIndex(draft.waypoints, (waypoint) => waypoint.id === selectedId),
-    () => -1,
-  );
+  const points = line === null ? [] : decodePolyline(line.route.polyline);
+  const base = routeMapData(points);
   const pins = Arr.map(
     distanceMarks(
-      Arr.map(line, (point) => ({ x: point.lon, y: point.lat })),
-      cumulativeDistancesM(line),
+      Arr.map(points, (point) => ({ x: point.lon, y: point.lat })),
+      cumulativeDistancesM(points),
       unit,
     ),
     (mark) => ({
@@ -475,7 +484,7 @@ const builderMapData = (
     }),
   );
   return {
-    lines: [...base.lines, ...selectedLines(line, route, selectedIndex)],
+    lines: [...base.lines, ...(line === null ? [] : selectedLines(points, line, selectedId))],
     marks: [...pins, ...base.marks],
     waypoints: Arr.map(draft.waypoints, (waypoint) => ({
       id: waypoint.id,
@@ -521,7 +530,8 @@ const sketchView = (model: BuilderModel, home: HomeQueries): SketchView => {
   if (model.sketch !== null) {
     return model.sketch;
   }
-  const line = model.route === null ? [] : decodePolyline(model.route.polyline);
+  const route = shownRoute(model);
+  const line = route === null ? [] : decodePolyline(route.polyline);
   const bounds = boundsOf([...line, ...model.builder.draft.waypoints]) ?? homeBounds(home);
   return bounds === null ? sketchAt(DEFAULT_CENTRE) : fitSketch(bounds);
 };
@@ -752,10 +762,11 @@ const routeExport = (model: BuilderModel): RouteExport | null => {
 /** The shape and the point count of the inspector, or `null` without a route. */
 const shapeText = (model: BuilderModel): string | null => {
   const count = model.builder.draft.waypoints.length;
-  if (model.route === null) {
+  const route = shownRoute(model);
+  if (route === null) {
     return count === 0 ? null : `${count} ${count === 1 ? "point" : "points"}`;
   }
-  return `${SHAPE_NAMES[shapeOf(model.builder.draft, model.route)]}, ${count} points`;
+  return `${SHAPE_NAMES[shapeOf(model.builder.draft, route)]}, ${count} points`;
 };
 
 /**
@@ -800,9 +811,7 @@ const mapStage = (
   view: SketchView,
   mapDown: boolean,
 ) => {
-  const route = model.route;
-  const line = route === null ? [] : decodePolyline(route.polyline);
-  const data = builderMapData(model.builder.draft, route, line, model.builder.selectedId, unit);
+  const data = builderMapData(model.builder, model.line, unit);
   return h.div.class("rr-builder-stage").children(
     MapCanvas(h, {
       key: "builder-map",
@@ -846,9 +855,9 @@ const mapStage = (
 
 /** What the inspector shows for the model. */
 const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView => {
-  const route = model.route;
+  const route = shownRoute(model);
   const { draft } = model.builder;
-  const distances = waypointDistancesM(draft.waypoints, route);
+  const distances = waypointDistancesM(draft, model.line);
   return {
     name: model.name,
     unit,
@@ -894,11 +903,11 @@ const savedModel = (model: BuilderModel, { id, changeSeq }: SavedRoute): Builder
   if (model.save._tag !== "Sending") {
     return model;
   }
-  const { draft, name, route } = model.save;
-  const isStored = Equal.equals(draft, model.builder.draft) && name === model.name;
+  const { line, name } = model.save;
+  const isStored = Equal.equals(line.draft, model.builder.draft) && name === model.name;
   return {
     ...model,
-    base: { id, changeSeq, name, draft, route },
+    base: { id, changeSeq, name, line },
     save: isStored ? SaveState.Finished() : SaveState.Idle(),
   };
 };
@@ -911,7 +920,7 @@ const savedModel = (model: BuilderModel, { id, changeSeq }: SavedRoute): Builder
 const keptBuilder = (model: BuilderModel): BuilderModel => ({
   ...model,
   ...(model.request._tag === "Pending"
-    ? { request: RouteRequest.Failed({ reason: NO_ANSWER }), route: null }
+    ? { request: RouteRequest.Failed({ reason: NO_ANSWER }), line: null }
     : {}),
   save: keptSave(model.save),
 });
@@ -957,15 +966,11 @@ export const RouteBuilder = Html.component({
     head: ({ model }) => [Head.title(builderTitle(model.base))],
     update: {
       LostMap: ($) => $.evolve({ mapFailed: true, camera: null }),
-      ClickedMap: ($, { lat, lon, view }) => {
-        const line = $.model.route === null ? [] : decodePolyline($.model.route.polyline);
-        const legEnds =
-          $.model.route === null ? [] : Arr.map($.model.route.legs, (leg) => leg.endIndex);
-        return edit(
+      ClickedMap: ($, { lat, lon, view }) =>
+        edit(
           $.evolve({ sketch: (sketch) => view ?? sketch }),
-          clickWaypoint($.model.builder, { lat, lon }, line, legEnds),
-        );
-      },
+          clickWaypoint($.model.builder, { lat, lon }, $.model.line),
+        ),
       DraggedWaypoint: ($, { id, lon, lat, view }) =>
         edit(
           $.evolve({ sketch: (sketch) => view ?? sketch }),
@@ -1036,11 +1041,14 @@ export const RouteBuilder = Html.component({
           : $.evolve({}),
       Snapped: ($, { seq, route }) => {
         const request = answered($.model.request, seq, RouteRequest.Ready({ route }));
-        return request === $.model.request ? $.evolve({}) : $.evolve({ request, route });
+        const { draft } = $.model.builder;
+        return request === $.model.request
+          ? $.evolve({})
+          : $.evolve({ request, line: () => ({ draft, route }) });
       },
       SnapFailed: ($, { seq, reason }) => {
         const request = answered($.model.request, seq, RouteRequest.Failed({ reason }));
-        return request === $.model.request ? $.evolve({}) : $.evolve({ request, route: null });
+        return request === $.model.request ? $.evolve({}) : $.evolve({ request, line: null });
       },
       Retried: ($) => {
         if (requestWaypoints($.model.builder.draft).length < 2) {
@@ -1063,7 +1071,9 @@ export const RouteBuilder = Html.component({
         const { attempt, base } = $.model;
         const { name } = $.model;
         const { draft } = $.model.builder;
-        const next = $.evolve({ save: () => SaveState.Sending({ draft, name, route }) });
+        const next = $.evolve({
+          save: () => SaveState.Sending({ line: { draft, route }, name }),
+        });
         if (base !== null) {
           return next.run(
             UpdateDrawnRoute.make({
@@ -1112,7 +1122,7 @@ export const RouteBuilder = Html.component({
         );
         return (
           Option.isSome(newer)
-            ? $.set(openedModel(newer.value))
+            ? $.set(reloadedModel($.model, newer.value))
             : $.evolve({ base: () => null, save: () => SaveState.Gone() })
         ).run(focusWhenLost(SAVE_ROUTE_REF));
       },
@@ -1145,7 +1155,7 @@ export const RouteBuilder = Html.component({
         ]),
     ],
     view: (h, model) => {
-      const route = model.route;
+      const route = shownRoute(model);
       const unit = unitOf(h.queries.settings);
       const serviceDown = isServiceDown(route, h.queries.router);
       const share = route === null ? null : snappedShare(route);

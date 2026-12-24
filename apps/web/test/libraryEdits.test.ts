@@ -1,9 +1,8 @@
 /** The changes of a saved route and of a Personal Stretch: rename, edit and delete. */
 import { describe, expect, it, layer } from "@effect/vitest";
-import type { SavedRoute } from "@leveret/contract/Routes";
 import type { SnapRouteResponse } from "@leveret/contract/Routing";
 import type { PersonalStretch } from "@leveret/contract/Stretches";
-import { directRoute, encodePolyline, pathDistanceM } from "@leveret/models/Route";
+import { directRoute, encodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,34 +26,12 @@ import {
   urlsOf,
 } from "./apiFake.ts";
 import { type LibraryServer, libraryServer } from "./libraryFake.ts";
+import { A, B, C, drawnRoute as drawn, LINE } from "./routeFake.ts";
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const alert = HtmlLocator.role("alert");
 const nameField = HtmlLocator.label("Name");
 const heading = (name: string, level: number) => HtmlLocator.role("heading", { name, level });
-
-/** Three control points, and a line with a point between each two of them. */
-const A = { lat: 52.358, lon: 4.868 };
-const B = { lat: 52.362, lon: 4.87 };
-const C = { lat: 52.366, lon: 4.868 };
-const LINE = [A, { lat: 52.36, lon: 4.8705 }, B, { lat: 52.364, lon: 4.8705 }, C];
-
-const drawn: SavedRoute = {
-  ...sampleRoute,
-  id: "route_drawn",
-  name: "Dike route",
-  distanceM: Math.round(pathDistanceM(LINE)),
-  elevationGainM: 12,
-  shape: "point_to_point",
-  surfaceBreakdown: [],
-  waytypeBreakdown: [],
-  polyline: encodePolyline(LINE),
-  watchPolyline: encodePolyline(LINE),
-  controlPoints: [A, B, C],
-  elevation: { source: "terrain", distanceM: [0, 400, 900], elevationM: [2, 14, 10] },
-  preference: "trail",
-  changeSeq: 7,
-};
 
 /** The answer of the router for a changed draft. */
 const snapped: SnapRouteResponse = {

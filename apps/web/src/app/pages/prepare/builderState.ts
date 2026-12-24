@@ -10,8 +10,16 @@ import {
   RoutePreference,
   SnapRouteResponse,
 } from "@leveret/contract/Routing";
-import { type GeoPoint, haversineM, nearestSegment, offsetPoint } from "@leveret/models/Route";
+import {
+  decodePolyline,
+  type GeoPoint,
+  haversineM,
+  nearestSegment,
+  offsetPoint,
+} from "@leveret/models/Route";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import { SketchView } from "../../map/SketchMap.ts";
 import { UiSchema } from "effect/ui";
@@ -29,7 +37,7 @@ const BuilderWaypoint = Schema.Struct({
 type BuilderWaypoint = typeof BuilderWaypoint.Type;
 
 /** The route that the runner draws: the control waypoints and the routing options. */
-export const Draft = Schema.Struct({
+const Draft = Schema.Struct({
   waypoints: Schema.Array(BuilderWaypoint),
   outAndBack: Schema.Boolean,
   snapToPaths: Schema.Boolean,
@@ -37,6 +45,11 @@ export const Draft = Schema.Struct({
 });
 
 export type Draft = typeof Draft.Type;
+
+/** A line, and the draft that it goes through. Its legs are in the order of the passes of that draft. */
+export const DrawnLine = Schema.Struct({ draft: Draft, route: SnapRouteResponse });
+
+export type DrawnLine = typeof DrawnLine.Type;
 
 /** The draft, the drafts that undo and redo restore, and the selected waypoint. */
 export const BuilderState = Schema.Struct({
@@ -73,13 +86,17 @@ export const initialBuilder: BuilderState = {
 };
 
 /**
- * The waypoints of the snap request. An out-and-back route adds the same
- * waypoints back to the start, without the last one twice.
+ * The waypoints in the order in which the route passes them. An out-and-back
+ * route adds the same waypoints back to the start, without the last one twice.
  */
-export const requestWaypoints = (draft: Draft): ReadonlyArray<RouteCoordinate> => {
-  const there = Arr.map(draft.waypoints, ({ lat, lon }) => ({ lat, lon }));
-  return draft.outAndBack && there.length >= 2 ? [...there, ...Arr.reverse(there).slice(1)] : there;
-};
+const passesOf = ({ outAndBack, waypoints }: Draft): ReadonlyArray<BuilderWaypoint> =>
+  outAndBack && waypoints.length >= 2
+    ? [...waypoints, ...Arr.reverse(waypoints).slice(1)]
+    : waypoints;
+
+/** The waypoints of the snap request: one for each pass. */
+export const requestWaypoints = (draft: Draft): ReadonlyArray<RouteCoordinate> =>
+  Arr.map(passesOf(draft), ({ lat, lon }) => ({ lat, lon }));
 
 /** Tells if the API accepts the waypoint count of a draft. */
 const withinLimit = (draft: Draft): boolean =>
@@ -249,25 +266,71 @@ export const redo = (state: BuilderState): BuilderState => {
 const LINE_HIT_M = 20;
 
 /**
- * Adds a waypoint for a click on the map. A click within `LINE_HIT_M` of
- * a leg between two waypoints of the draft inserts the waypoint in that
- * leg. Another click adds it at the end. `line` is the drawn route and
- * `legEnds` the index of the last line point of each leg.
+ * The two waypoints of the leg that a click hits, or none for a click off the
+ * line. A leg of the way back has the same two as the leg of the way there.
+ */
+const hitLeg = (point: GeoPoint, { draft, route }: DrawnLine): ReadonlyArray<BuilderWaypoint> => {
+  const nearest = nearestSegment(point, decodePolyline(route.polyline));
+  if (nearest === null || nearest.distanceM > LINE_HIT_M) {
+    return [];
+  }
+  const leg = Arr.findFirstIndex(route.legs, ({ endIndex }) => nearest.index < endIndex);
+  return Option.isNone(leg) ? [] : passesOf(draft).slice(leg.value, leg.value + 2);
+};
+
+/** The straight distance between two points, or 0 without one of them. */
+const gapM = (from: GeoPoint | undefined, to: GeoPoint | undefined): number =>
+  from === undefined || to === undefined ? 0 : haversineM(from, to);
+
+/** The metres that the straight way through the waypoints gets longer with a point after `afterIndex`. */
+const detourM = (
+  waypoints: ReadonlyArray<GeoPoint>,
+  afterIndex: number,
+  point: GeoPoint,
+): number => {
+  const from = waypoints[afterIndex];
+  const to = waypoints[afterIndex + 1];
+  return gapM(from, point) + gapM(point, to) - gapM(from, to);
+};
+
+/**
+ * The index of the waypoint that a new one follows in a leg of a line. The
+ * new one goes between the two waypoints of the leg. The line can be of an
+ * earlier draft: when the draft has more waypoints between those two by now,
+ * or lost one of them, the shortest detour decides.
+ */
+const indexInLeg = (
+  { waypoints }: Draft,
+  leg: ReadonlyArray<BuilderWaypoint>,
+  point: GeoPoint,
+): number => {
+  const ends = Arr.getSomes(
+    Arr.map(leg, ({ id }) => Arr.findFirstIndex(waypoints, (waypoint) => waypoint.id === id)),
+  );
+  const places =
+    ends.length === leg.length
+      ? Arr.range(Math.min(...ends), Math.max(...ends) - 1)
+      : Arr.range(-1, waypoints.length - 1);
+  return Arr.min(
+    places,
+    Order.mapInput(Order.Number, (index: number) => detourM(waypoints, index, point)),
+  );
+};
+
+/**
+ * Adds a waypoint for a click on the map. A click within `LINE_HIT_M` of a
+ * leg of the line on the map puts it in that leg. Another click adds it at the
+ * end.
  */
 export const clickWaypoint = (
   state: BuilderState,
   point: GeoPoint,
-  line: ReadonlyArray<GeoPoint>,
-  legEnds: ReadonlyArray<number>,
+  line: DrawnLine | null,
 ): BuilderState => {
-  const nearest = nearestSegment(point, line);
-  if (nearest === null || nearest.distanceM > LINE_HIT_M) {
-    return addWaypoint(state, point);
-  }
-  const leg = Arr.findFirstIndex(legEnds, (end) => nearest.index < end);
-  return leg._tag === "Some" && leg.value < state.draft.waypoints.length - 1
-    ? insertWaypoint(state, leg.value, point)
-    : addWaypoint(state, point);
+  const leg = line === null ? [] : hitLeg(point, line);
+  return leg.length === 0
+    ? addWaypoint(state, point)
+    : insertWaypoint(state, indexInLeg(state.draft, leg, point), point);
 };
 
 /**
@@ -292,7 +355,7 @@ export type ExportOpener = typeof ExportOpener.Type;
  */
 export const SaveState = UiSchema.TaggedEnum({
   Idle: {},
-  Sending: { draft: Draft, name: Schema.String, route: SnapRouteResponse },
+  Sending: { line: DrawnLine, name: Schema.String },
   Finished: {},
   Failed: { reason: Schema.String },
   Conflicted: {},
@@ -382,22 +445,39 @@ export const nudgeFor = (id: string, key: string, shift: boolean): BuilderMessag
   }
 };
 
+const isSameWaypoint = (one: BuilderWaypoint, other: BuilderWaypoint | undefined): boolean =>
+  one.id === other?.id && one.lat === other.lat && one.lon === other.lon;
+
+/** The metres of the leg of a line between two waypoints, in one of its directions. */
+const legDistanceM = (
+  { draft: { waypoints }, route }: DrawnLine,
+  from: BuilderWaypoint,
+  to: BuilderWaypoint,
+): Option.Option<number> =>
+  Arr.findFirstIndex(waypoints, (waypoint, index) => {
+    const next = waypoints[index + 1];
+    return (
+      (isSameWaypoint(from, waypoint) && isSameWaypoint(to, next)) ||
+      (isSameWaypoint(to, waypoint) && isSameWaypoint(from, next))
+    );
+  }).pipe(Option.flatMapNullishOr((leg) => route.legs[leg]?.distanceM));
+
 /**
- * The distance from the start of each waypoint in metres. With an answer
- * for the same waypoints, the sum of the routed legs before it. Otherwise
- * the straight distance along the waypoints.
+ * The distance from the start of each waypoint in metres: the sum of the legs
+ * of the line between the same waypoints. The line can be of an earlier draft.
+ * Between two waypoints without a leg, the straight distance counts.
  */
 export const waypointDistancesM = (
-  waypoints: ReadonlyArray<GeoPoint>,
-  route: SnapRouteResponse | null,
+  { waypoints }: Draft,
+  line: DrawnLine | null,
 ): ReadonlyArray<number> => {
   const distances: Array<number> = [];
   let total = 0;
   for (const [index, waypoint] of waypoints.entries()) {
     const previous = waypoints[index - 1];
-    const leg = route === null ? undefined : route.legs[index - 1];
     if (previous !== undefined) {
-      total += leg === undefined ? haversineM(previous, waypoint) : leg.distanceM;
+      const routed = line === null ? Option.none() : legDistanceM(line, previous, waypoint);
+      total += Option.getOrElse(routed, () => haversineM(previous, waypoint));
     }
     distances[index] = total;
   }
