@@ -6,7 +6,7 @@ import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import { AppRoute } from "./routes.ts";
-import { sameMarker } from "./sessionMarker.ts";
+import { isLaterMarker, sameMarker } from "./sessionMarker.ts";
 
 /** The session marker of an answer or of a check. */
 const Marker = Schema.NullOr(Schema.String);
@@ -102,13 +102,20 @@ const refusedFor = (owner: PageOwner, marker: string | null): ReadonlyArray<stri
   return owner._tag === "Open" ? owner.refused : Arr.union(owner.refused, owner.asking);
 };
 
-/** The owner after an answer about the session at a route. An answer for an older marker does not end a check. */
+/**
+ * The owner after an answer about the session at a route. A check ends at an
+ * answer for its own marker or for a later one, and not for an older one.
+ */
 export const afterAnswer = (
   owner: PageOwner,
   { userId, marker }: SessionSeen,
   route: AppRoute,
 ): PageOwner => {
-  if (owner._tag === "Checking" && owner.marker !== marker) {
+  if (
+    owner._tag === "Checking" &&
+    owner.marker !== marker &&
+    !isLaterMarker(marker, owner.marker)
+  ) {
     return owner;
   }
   const mine = ownerId(owner);

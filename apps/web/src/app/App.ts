@@ -119,6 +119,20 @@ const SignOutState = UiSchema.TaggedEnum({
   Failed: {},
 });
 
+/**
+ * The sign-out after an answer about the session. The question and the alert
+ * belong to the session in which the runner clicked, so they go away with it.
+ * A request on its way gives its own answer.
+ */
+const signOutAfter = (
+  signOut: typeof SignOutState.Type,
+  before: PageOwner,
+  after: PageOwner,
+): typeof SignOutState.Type =>
+  signOut._tag === "Working" || (after._tag !== "Ended" && ownerId(after) === ownerId(before))
+    ? signOut
+    : SignOutState.Idle();
+
 /** The session marker at the time of an event. */
 const Marker = Schema.NullOr(Schema.String);
 
@@ -670,7 +684,8 @@ export const App = Html.component({
       },
       AnsweredSession: ($, seen) => {
         const owner = afterAnswer($.model.owner, seen, $.model.route);
-        const next = $.evolve({ owner });
+        const signOut = signOutAfter($.model.signOut, $.model.owner, owner);
+        const next = $.evolve({ owner, signOut });
         return readsAgain($.model.owner, owner) ? next.run(readPageAgain($.model.route)) : next;
       },
       UnansweredSession: ($, { phase }) => $.evolve({ owner: withoutAnswer($.model.owner, phase) }),

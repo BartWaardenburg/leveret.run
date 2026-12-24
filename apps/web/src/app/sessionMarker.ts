@@ -122,6 +122,10 @@ export const changesSession = <A, E, R>(request: Effect.Effect<A, E, R>): Effect
 export const sameMarker = (left: string | null, right: string | null): boolean =>
   left !== null && !Str.startsWith(UNSURE)(left) && left === right;
 
+/** Tells if a marker comes from a later session change than another marker. */
+export const isLaterMarker = (marker: string | null, other: string | null): boolean =>
+  marker !== null && other !== null && changeTime(marker) > changeTime(other);
+
 /**
  * Tells if the marker is newer than the document of the page. The server
  * then rendered the page for a session that can be over.
