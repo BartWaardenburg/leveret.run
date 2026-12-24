@@ -141,6 +141,7 @@ import type {
   RecordWatchRecordingResult,
   RunDocumentSource,
   StaleZoneFillError,
+  StoredAccountDeletionChange,
   StoredAccountDeletionState,
   StoredCreateRouteInput,
   StoredCreateShoeInput,
@@ -352,7 +353,7 @@ export interface ApiBackend {
     userId: string,
     scheduledForMs: number | null,
     nowMs: number,
-  ) => Effect.Effect<StoredAccountDeletionState, InternalError>;
+  ) => Effect.Effect<StoredAccountDeletionChange, InternalError>;
   readonly setRunWeather: (
     userId: string,
     runId: string,
@@ -1925,6 +1926,20 @@ export const makeApiRoutes = (
       ),
   );
 
+  /** An account that waits for its deletion gets no new MCP token. */
+  const refuseWhenDeletionScheduled = (
+    userId: string,
+  ): Effect.Effect<void, BadRequestError | InternalError> =>
+    Effect.flatMap(backend.getAccountDeletion(userId), ({ scheduledForMs }) =>
+      scheduledForMs === null
+        ? Effect.void
+        : Effect.fail(
+            new BadRequestError({
+              message: "An account with a scheduled deletion cannot create MCP tokens.",
+            }),
+          ),
+    );
+
   const accountHandlers = HttpApiBuilder.group(LeveretApi, "account", (group) =>
     group
       .handle("sessions", () =>
@@ -2053,11 +2068,16 @@ export const makeApiRoutes = (
           const nowMs = yield* Clock.currentTimeMillis;
           const scheduledForMs = nowMs + DELETION_GRACE_PERIOD_MS;
           yield* enqueueAccountDeletion(backend.accountsSql, session.userId, scheduledForMs, nowMs);
-          const state = yield* backend.setAccountDeletion(session.userId, scheduledForMs, nowMs);
+          // The clients read a deletion in the store as a complete schedule, so the access ends first.
           yield* backend.auth.revokeNonCurrentSessionsForDeletion(
             session.userId,
             session.tokenHash,
           );
+          yield* backend.mcpTokens.revokeAll(session.userId);
+          const state = yield* backend.setAccountDeletion(session.userId, scheduledForMs, nowMs);
+          // The schedules of two clients share one queue row, and a cancel of the other one can remove it.
+          yield* enqueueAccountDeletion(backend.accountsSql, session.userId, scheduledForMs, nowMs);
+          // The account can get a new token until the store holds the deletion.
           yield* backend.mcpTokens.revokeAll(session.userId);
           const sessions = yield* backend.auth.listSessions(session.userId, session.tokenHash);
           return deletionStatus(state, sessions.length);
@@ -2073,7 +2093,9 @@ export const makeApiRoutes = (
             });
           }
           const state = yield* backend.setAccountDeletion(session.userId, null, nowMs);
-          yield* dequeueAccountDeletion(backend.accountsSql, session.userId);
+          if (state.replacedForMs !== null) {
+            yield* dequeueAccountDeletion(backend.accountsSql, session.userId, state.replacedForMs);
+          }
           const sessions = yield* backend.auth.listSessions(session.userId, session.tokenHash);
           return deletionStatus(state, sessions.length);
         }),
@@ -2092,12 +2114,7 @@ export const makeApiRoutes = (
       .handle("createMcpToken", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const deletion = yield* backend.getAccountDeletion(session.userId);
-          if (deletion.scheduledForMs !== null) {
-            return yield* new BadRequestError({
-              message: "An account with a scheduled deletion cannot create MCP tokens.",
-            });
-          }
+          yield* refuseWhenDeletionScheduled(session.userId);
           const label = Str.trim(payload.label);
           if (label === "") {
             return yield* new BadRequestError({ message: "The token label cannot be empty." });
@@ -2108,6 +2125,10 @@ export const makeApiRoutes = (
             label,
             payload.scopes ?? DEFAULT_MCP_SCOPES,
             payload.id,
+          );
+          // A schedule after the first check revokes only the tokens that exist at that time.
+          yield* refuseWhenDeletionScheduled(session.userId).pipe(
+            Effect.tapError(() => backend.mcpTokens.revoke(session.userId, created.token.id)),
           );
           return {
             version: MCP_DOCUMENT_VERSION,

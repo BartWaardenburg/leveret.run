@@ -76,9 +76,9 @@ describe("account deletion routes and the purge queue", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a cancel with 409 when the claim lands during the cancel", () =>
+  it.effect("cancels when the claim lands before the write in the user store", () =>
     Effect.gen(function* () {
-      const { deletion, queue } = yield* setup((base, accountsSql) => ({
+      const { deletion, queue, storedDeletion } = yield* setup((base, accountsSql) => ({
         setAccountDeletion: (userId, scheduledForMs, nowMs) =>
           scheduledForMs === null
             ? Effect.andThen(
@@ -91,7 +91,9 @@ describe("account deletion routes and the purge queue", () => {
 
       const cancel = yield* deletion("DELETE");
 
-      expect(cancel.status).toBe(409);
+      expect(cancel.status).toBe(200);
+      expect(cancel.body).toMatchObject({ scheduledFor: null });
+      expect(yield* storedDeletion).toBeNull();
       expect(yield* queue).toMatchObject([{ user_id: "user-1", status: "purging" }]);
     }).pipe(Effect.scoped),
   );

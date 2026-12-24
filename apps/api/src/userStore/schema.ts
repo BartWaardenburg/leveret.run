@@ -305,6 +305,11 @@ export interface StoredAccountDeletionState {
   readonly counts: StoredAccountCounts;
 }
 
+/** The state after a schedule or a cancel, and the time that this write replaced. */
+export interface StoredAccountDeletionChange extends StoredAccountDeletionState {
+  readonly replacedForMs: number | null;
+}
+
 export interface DeleteEntityResult {
   readonly deletedId: string;
   readonly changeSeq: number;

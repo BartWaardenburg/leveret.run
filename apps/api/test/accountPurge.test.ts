@@ -62,10 +62,14 @@ const makeWorld = (sql: AccountsSql): PurgeWorld => {
             .pipe(Effect.mapError((error) => new InternalError({ message: String(error) })));
           return state;
         }),
-      closeUserStore: (userId, nowMs) =>
+      closeDueUserStore: (userId, nowMs) =>
         Effect.sync(() => {
-          const closedAt = closed.get(userId) ?? nowMs;
-          closed.set(userId, closedAt);
+          const scheduledForMs = deletion.get(userId) ?? null;
+          const isDue = scheduledForMs !== null && scheduledForMs <= nowMs;
+          const closedAt = closed.get(userId) ?? (isDue ? nowMs : null);
+          if (closedAt !== null) {
+            closed.set(userId, closedAt);
+          }
           return closedAt;
         }),
       purgeUserStore: (userId) =>
@@ -332,14 +336,32 @@ describe("the scheduled account purge", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps the time of a schedule that lands while a run moves the row", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      const latestMs = DUE_MS + 14 * DAY_MS;
+      world.deletion.set("user-1", DUE_MS + 5 * DAY_MS);
+      world.afterDeletionRead = (userId) =>
+        enqueueAccountDeletion(sql, userId, latestMs, DUE_MS).pipe(
+          Effect.mapError((error) => new InternalError({ message: error.message })),
+        );
+
+      yield* runAccountPurge(world.backend, DUE_MS);
+
+      expect(yield* queue(sql)).toEqual([
+        { user_id: "user-1", scheduled_for: latestMs, status: "scheduled" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("keeps the account when a cancel lands between the state read and the claim", () =>
     Effect.gen(function* () {
       const { sql, world } = yield* setup;
       world.afterDeletionRead = (userId) =>
         Effect.gen(function* () {
           world.deletion.set(userId, null);
-          yield* dequeueAccountDeletion(sql, userId);
-        }).pipe(Effect.mapError((error) => new InternalError({ message: error.message })));
+          yield* dequeueAccountDeletion(sql, userId, DUE_MS);
+        });
 
       const report = yield* runAccountPurge(world.backend, DUE_MS);
       world.afterDeletionRead = () => Effect.void;
@@ -376,6 +398,33 @@ describe("the scheduled account purge", () => {
         expect(world.objects.size).toBe(6);
         expect(yield* findActiveSession(sql, "user-1-session", DUE_MS)).not.toBeNull();
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("purges an account behind more failing accounts than one run handles", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      const broken = Arr.map(Arr.range(1, 30), (index) => `broken-${index}`);
+      yield* Effect.forEach(broken, (userId, index) =>
+        enqueueAccountDeletion(sql, userId, REQUESTED_MS + index, REQUESTED_MS),
+      );
+      const backend: AccountPurgeBackend = {
+        ...world.backend,
+        getAccountDeletion: (userId) =>
+          Arr.contains(broken, userId)
+            ? Effect.fail(new InternalError({ message: "The user store is unavailable." }))
+            : world.backend.getAccountDeletion(userId),
+      };
+
+      const reports = yield* Effect.forEach(Arr.range(0, 3), (hour) =>
+        runAccountPurge(backend, DUE_MS + hour * HOUR_MS),
+      );
+
+      expect(Arr.flatMap(reports, ({ claimed }) => claimed)).toEqual(["user-1"]);
+      expect(Arr.flatMap(reports, ({ purged }) => purged)).toEqual(["user-1"]);
+      const failures = Arr.map(reports, ({ failed }) => Arr.map(failed, ({ userId }) => userId));
+      expect(new Set(Arr.flatten(failures))).toEqual(new Set(broken));
+      expect(Math.max(...Arr.map(failures, ({ length }) => length))).toBeLessThanOrEqual(25);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("deletes an object that an upload adds after the first R2 list", () =>
@@ -513,7 +562,7 @@ describe("the scheduled account purge", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a cancel or a new schedule once the purge started", () =>
+  it.effect("refuses a new schedule once the purge started, and a cancel keeps the claim", () =>
     Effect.gen(function* () {
       const { sql, world } = yield* setup;
       yield* runAccountPurge(world.backend, DUE_MS);
@@ -521,9 +570,7 @@ describe("the scheduled account purge", () => {
         message: "The account purge already started. The deletion can no longer change.",
       });
 
-      expect(yield* Effect.result(dequeueAccountDeletion(sql, "user-1"))).toEqual(
-        Result.fail(started),
-      );
+      yield* dequeueAccountDeletion(sql, "user-1", DUE_MS);
       expect(
         yield* Effect.result(
           enqueueAccountDeletion(sql, "user-1", DUE_MS + 9 * DAY_MS, DUE_MS + 1),

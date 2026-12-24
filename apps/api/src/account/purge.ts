@@ -4,15 +4,19 @@
  * cron of the API Worker purges each account whose grace period ended in
  * two runs:
  *
- * 1. The first run claims the queue row with one conditional UPDATE. The
- *    claim fails when a cancel or a new schedule changed the row first.
- *    The run then revokes every session, Watch code, and MCP token, and
- *    `findActiveSession` refuses each session of a claimed account. It
- *    also closes the `UserStore` for good, so an upload that passed auth
- *    before the claim can no longer store a run.
+ * 1. The first run claims the queue row with one conditional UPDATE, and
+ *    `findActiveSession` refuses each session of a claimed account. The run
+ *    then closes the `UserStore` for good, so an upload that passed auth
+ *    before the claim can no longer store a run. After the close it revokes
+ *    every session, Watch code, and MCP token.
  * 2. A later run, at least `PURGE_SETTLE_MS` after the close, deletes the
  *    R2 run objects, the `UserStore` data, and all accounts database rows.
  *    An upload that started before the close no longer writes by then.
+ *
+ * The `UserStore` holds the deletion, and the queue row only says when to ask
+ * it. The close checks the deletion in its own transaction. So a cancel that
+ * wrote the store before the close always wins: the store stays open, and the
+ * run gives its claim back.
  *
  * The delete step lists R2 again until the list is empty, before and after
  * the `UserStore` purge. A row in `account_purges` records each completed
@@ -30,7 +34,7 @@ import { type AccountsSql, type AccountsStatement, passkeyCheckBucket } from "..
 import { orInternal } from "../errors/internalError.ts";
 import type { StoredAccountDeletionState } from "../userStore/schema.ts";
 
-/** The most accounts that one purge run handles. The next run takes the rest. */
+/** The most accounts that one purge run handles. More accounts share the hours. */
 const PURGE_BATCH_SIZE = 25;
 
 /** The most keys that one R2 delete call accepts. */
@@ -64,8 +68,14 @@ export interface AccountPurgeBackend {
   readonly getAccountDeletion: (
     userId: string,
   ) => Effect.Effect<StoredAccountDeletionState, InternalError>;
-  /** Closes the store for good, and gives the time of the first close. */
-  readonly closeUserStore: (userId: string, nowMs: number) => Effect.Effect<number, InternalError>;
+  /**
+   * Closes the store for good when its deletion is due, and gives the time of
+   * the first close. Gives `null` for a store that stays open.
+   */
+  readonly closeDueUserStore: (
+    userId: string,
+    nowMs: number,
+  ) => Effect.Effect<number | null, InternalError>;
   readonly purgeUserStore: (
     userId: string,
   ) => Effect.Effect<{ readonly runs: number }, InternalError>;
@@ -162,23 +172,22 @@ export const accountPurgeStarted = (
     );
 
 /**
- * Removes the account from the purge queue. A claimed row stays, and the
- * call fails with `ConflictError`, because the purge already started.
+ * Removes the queue row of the deletion that had the time `scheduledForMs`. A
+ * row with another time belongs to a later schedule and stays. A claimed row
+ * stays too, and the purge run that claimed it gives the claim back.
  */
 export const dequeueAccountDeletion = (
   sql: AccountsSql,
   userId: string,
-): Effect.Effect<void, InternalError | ConflictError> =>
-  Effect.gen(function* () {
-    yield* sql
-      .execute("DELETE FROM account_deletion_queue WHERE user_id = ? AND status = 'scheduled'", [
-        userId,
-      ])
-      .pipe(orInternal("purge.dequeueAccountDeletion"));
-    if (yield* accountPurgeStarted(sql, userId)) {
-      return yield* purgeStartedError();
-    }
-  });
+  scheduledForMs: number,
+): Effect.Effect<void, InternalError> =>
+  sql
+    .execute(
+      `DELETE FROM account_deletion_queue
+       WHERE user_id = ? AND scheduled_for = ? AND status = 'scheduled'`,
+      [userId, scheduledForMs],
+    )
+    .pipe(orInternal("purge.dequeueAccountDeletion"));
 
 const QueueRow = Schema.Struct({
   user_id: Schema.String,
@@ -188,24 +197,34 @@ const QueueRow = Schema.Struct({
 
 type QueueRow = typeof QueueRow.Type;
 
+const DueCount = Schema.Struct({ due: Schema.Finite });
+
+/**
+ * The due accounts to handle in the hour of `nowMs`. More accounts than one
+ * batch form pages, and each hour takes the next page. So accounts whose purge
+ * fails in each run do not keep the others out.
+ */
 const listDue = (
   sql: AccountsSql,
   nowMs: number,
 ): Effect.Effect<ReadonlyArray<QueueRow>, InternalError> =>
-  sql
-    .query(
+  Effect.gen(function* () {
+    const [total] = yield* sql.query(
+      "SELECT COUNT(*) AS due FROM account_deletion_queue WHERE scheduled_for <= ?",
+      [nowMs],
+    );
+    const { due } = yield* Schema.decodeUnknownEffect(DueCount)(total);
+    const pages = Math.max(1, Math.ceil(due / PURGE_BATCH_SIZE));
+    const page = Math.floor(nowMs / HOUR_MS) % pages;
+    const rows = yield* sql.query(
       `SELECT user_id, scheduled_for, status FROM account_deletion_queue
        WHERE scheduled_for <= ?
-       ORDER BY scheduled_for ASC
-       LIMIT ?`,
-      [nowMs, PURGE_BATCH_SIZE],
-    )
-    .pipe(
-      Effect.flatMap((rows) =>
-        Effect.forEach(rows, (row) => Schema.decodeUnknownEffect(QueueRow)(row)),
-      ),
-      orInternal("purge.listDue"),
+       ORDER BY scheduled_for ASC, user_id ASC
+       LIMIT ? OFFSET ?`,
+      [nowMs, PURGE_BATCH_SIZE, page * PURGE_BATCH_SIZE],
     );
+    return yield* Effect.forEach(rows, (row) => Schema.decodeUnknownEffect(QueueRow)(row));
+  }).pipe(orInternal("purge.listDue"));
 
 /**
  * Claims a due `scheduled` row in one conditional UPDATE. Gives `false`
@@ -228,7 +247,17 @@ const claim = (
       orInternal("purge.claim"),
     );
 
-/** Revokes every credential of the account, so no client can write after the claim. */
+/** Gives a claim back. The next run reads the user store and drops or moves the row. */
+const releaseClaim = (sql: AccountsSql, userId: string): Effect.Effect<void, InternalError> =>
+  sql
+    .execute(
+      `UPDATE account_deletion_queue SET status = 'scheduled', claimed_at = NULL
+       WHERE user_id = ? AND status = 'purging'`,
+      [userId],
+    )
+    .pipe(orInternal("purge.releaseClaim"));
+
+/** Revokes every credential of an account whose store is closed. */
 const lockAccount = (
   sql: AccountsSql,
   userId: string,
@@ -288,14 +317,13 @@ const accountRowDeletes = (userId: string): ReadonlyArray<AccountsStatement> => 
   { sql: "DELETE FROM users WHERE id = ?", params: [userId] },
 ];
 
-/** Deletes the data of a claimed account. Each step repeats safely after a failure. */
+/** Deletes the data of a closed and locked account. Each step repeats safely after a failure. */
 const purgeAccount = (
   backend: AccountPurgeBackend,
   row: QueueRow,
   nowMs: number,
 ): Effect.Effect<void, InternalError> =>
   Effect.gen(function* () {
-    yield* lockAccount(backend.sql, row.user_id, nowMs);
     const prefix = `${row.user_id}/`;
     const before = yield* drainObjects(backend, prefix);
     yield* backend.purgeUserStore(row.user_id);
@@ -317,6 +345,24 @@ const purgeAccount = (
 
 type Outcome = "purged" | "claimed" | "cancelled" | "deferred";
 
+/**
+ * Closes and locks a claimed account, and gives the time of the close. Gives
+ * `null` and drops the claim when a cancel or a new schedule won. The revokes
+ * come after the close, because a cancelled deletion ends no session.
+ */
+const closeClaimed = (
+  backend: AccountPurgeBackend,
+  userId: string,
+  nowMs: number,
+): Effect.Effect<number | null, InternalError> =>
+  Effect.gen(function* () {
+    const closedAt = yield* backend.closeDueUserStore(userId, nowMs);
+    yield* closedAt === null
+      ? releaseClaim(backend.sql, userId)
+      : lockAccount(backend.sql, userId, nowMs);
+    return closedAt;
+  });
+
 /** Handles one claimed row: delete its data once the settle time has passed. */
 const continueClaimed = (
   backend: AccountPurgeBackend,
@@ -324,16 +370,19 @@ const continueClaimed = (
   nowMs: number,
 ): Effect.Effect<Outcome, InternalError> =>
   Effect.gen(function* () {
-    const closedAt = yield* backend.closeUserStore(row.user_id, nowMs);
-    if (nowMs - closedAt < PURGE_SETTLE_MS) {
-      yield* lockAccount(backend.sql, row.user_id, nowMs);
+    const closedAt = yield* closeClaimed(backend, row.user_id, nowMs);
+    if (closedAt === null || nowMs - closedAt < PURGE_SETTLE_MS) {
       return "deferred";
     }
     yield* purgeAccount(backend, row, nowMs);
     return "purged";
   });
 
-/** Handles one due `scheduled` row: drop it, move it, or claim, lock and close the account. */
+/**
+ * Handles one due `scheduled` row: drop it, move it, or claim, close and lock
+ * the account. A drop and a move change only the row that the run listed. The
+ * row of a schedule that landed after the read of the store has a later time.
+ */
 const handleScheduled = (
   backend: AccountPurgeBackend,
   row: QueueRow,
@@ -342,19 +391,15 @@ const handleScheduled = (
   Effect.gen(function* () {
     const state = yield* backend.getAccountDeletion(row.user_id);
     if (state.scheduledForMs === null) {
-      yield* backend.sql
-        .execute("DELETE FROM account_deletion_queue WHERE user_id = ? AND status = 'scheduled'", [
-          row.user_id,
-        ])
-        .pipe(orInternal("purge.handleScheduled"));
+      yield* dequeueAccountDeletion(backend.sql, row.user_id, row.scheduled_for);
       return "cancelled";
     }
     if (state.scheduledForMs > nowMs) {
       yield* backend.sql
         .execute(
           `UPDATE account_deletion_queue SET scheduled_for = ?
-           WHERE user_id = ? AND status = 'scheduled'`,
-          [state.scheduledForMs, row.user_id],
+           WHERE user_id = ? AND scheduled_for = ? AND status = 'scheduled'`,
+          [state.scheduledForMs, row.user_id, row.scheduled_for],
         )
         .pipe(orInternal("purge.handleScheduled"));
       return "deferred";
@@ -362,9 +407,7 @@ const handleScheduled = (
     if (!(yield* claim(backend.sql, row.user_id, nowMs))) {
       return "deferred";
     }
-    yield* lockAccount(backend.sql, row.user_id, nowMs);
-    yield* backend.closeUserStore(row.user_id, nowMs);
-    return "claimed";
+    return (yield* closeClaimed(backend, row.user_id, nowMs)) === null ? "deferred" : "claimed";
   });
 
 const PurgedRow = Schema.Struct({ purge: Schema.Finite, user_id: Schema.String });
@@ -422,7 +465,7 @@ const sweepAccount = (
 /**
  * Handles each queued account whose `scheduled_for` is at or before `nowMs`.
  * The user store holds the deletion state, so a cancelled deletion leaves
- * the queue and a moved one waits. A due account is claimed and locked, and
+ * the queue and a moved one waits. A due account is claimed and closed, and
  * a later run deletes its data. A failure of one account leaves its queue
  * row for the next run and does not stop the others. The run then deletes the
  * late objects of the accounts that an earlier run purged.
