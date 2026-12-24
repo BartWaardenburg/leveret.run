@@ -458,7 +458,11 @@ const hiddenPageNotice = (
         : null,
     );
 
-/** The page of a user at a route, or `null` for a public route. `shown` is `false` for a hidden page. */
+/**
+ * The page of a user at a route, or `null` for a public route. `shown` is
+ * `false` for a page that takes no input: a hidden page, or the page behind a
+ * running sign-out. It then has no open dialog, and no key of the document.
+ */
 const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boolean) => {
   const key = `${userId}${AppRoute.printPath(route)}`;
   const props = { userId };
@@ -542,6 +546,15 @@ const PageFrame = Html.component({
   view: (h) => h.div.attr("hidden", h.props.shown ? undefined : "").children(h.slots.page),
 });
 
+/** What the page area shows. `leaving` tells if a sign-out runs, so the page takes no input. */
+interface AreaView {
+  readonly owner: PageOwner;
+  readonly session: SessionResult;
+  readonly route: AppRoute;
+  readonly navigations: number;
+  readonly leaving: boolean;
+}
+
 /**
  * The mounted pages of one user. Only the page of the current route shows,
  * and only for the user of the active session. The other pages stay mounted
@@ -549,7 +562,7 @@ const PageFrame = Html.component({
  * again. Each user gets separate instances and separate cache entries, so no
  * page shows the data of a previous user.
  */
-const userPages = <M>(h: Html.H<M>, owner: PageOwner, shown: string | null, route: AppRoute) => {
+const userPages = <M>(h: Html.H<M>, { owner, route, leaving }: AreaView, shown: string | null) => {
   const mine = ownerId(owner);
   const userId = shown ?? mine;
   if (userId === null) {
@@ -561,19 +574,14 @@ const userPages = <M>(h: Html.H<M>, owner: PageOwner, shown: string | null, rout
     return PageFrame(h, {
       key: `${userId}${AppRoute.printPath(page)}`,
       props: { shown: visible },
-      slots: { page: userPage(h, userId, page, visible) },
+      slots: { page: userPage(h, userId, page, visible && !leaving) },
     });
   });
 };
 
 /** The page area: the current page or its notice, and the hidden pages. */
-const pageArea = (
-  h: Html.H<typeof AppMessage.Type>,
-  owner: PageOwner,
-  session: SessionResult,
-  route: AppRoute,
-  navigations: number,
-) => {
+const pageArea = (h: Html.H<typeof AppMessage.Type>, view: AreaView) => {
+  const { owner, session, route, navigations } = view;
   const shown = shownUser(owner, session);
   return h.div.onMount(PageFocus({ navigations })).children(
     route._tag === "NotFound"
@@ -586,7 +594,7 @@ const pageArea = (
           )
       : null,
     isProtected(route) && shown === null ? hiddenPageNotice(h, owner, session, route) : null,
-    userPages(h, owner, shown, route),
+    userPages(h, view, shown),
   );
 };
 
@@ -876,7 +884,7 @@ export const App = Html.component({
                   slots: {
                     actions: railAction(h, owner, session, signOut),
                     ribbon: ribbonFor(h, shown, route),
-                    content: pageArea(h, owner, session, route, navigations),
+                    content: pageArea(h, { owner, session, route, navigations, leaving }),
                   },
                 }),
               ),

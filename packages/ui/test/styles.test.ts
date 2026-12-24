@@ -72,9 +72,18 @@ describe("a page that takes no input", () => {
       /animation: rr-late \d+ms ease 400ms backwards/u,
     );
   });
+});
 
-  it("shows no dialog, because an open modal takes input inside an inert page too", () => {
-    expect(declarations("[inert] dialog")).toContain("display: none");
+describe("the animations", () => {
+  it("have the keyframes that they name", () => {
+    const names = Arr.map(
+      [...Str.matchAll(/animation: (rr-[a-z-]+)/gu)(reedRhythmStyle)],
+      ([, name = ""]) => name,
+    );
+    expect(names).toContain("rr-late");
+    for (const name of names) {
+      expect(reedRhythmStyle).toContain(`@keyframes ${name} {`);
+    }
   });
 });
 

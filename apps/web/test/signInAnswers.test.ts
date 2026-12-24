@@ -13,6 +13,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { FocusProbe } from "../src/app/focus.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { setupStyle } from "../src/app/setupStyle.ts";
 import {
   type Answer,
   type ApiFake,
@@ -26,6 +27,7 @@ import {
   unauthorized,
 } from "./apiFake.ts";
 import { FakeAssertion, FakeAttestation, FakeCredential } from "./passkeyFake.ts";
+import { plannedRun, planServer } from "./planFake.ts";
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const signIn = button("Sign in with passkey");
@@ -256,6 +258,7 @@ describe("the sign-out", () => {
   const pages: Parameters<typeof apiRoutes>[0] = {
     ...signedInRoutes,
     ...prepareRoutes,
+    "/routes/router": { status: 200, body: { version: 1, configured: true, state: "ready" } },
     "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
     "/account/mcp-tokens": { status: 200, body: { version: 1, tokens: [], audit: [] } },
   };
@@ -290,13 +293,14 @@ describe("the sign-out", () => {
   const leaving = Locator.text("Signing out");
   const late = (answer: Answer): Answer => ({ ...answer, delay: 5000 });
 
-  for (const url of ["/", "/settings", "/plan", "/prepare/new", "/signin"]) {
+  for (const url of ["/", "/settings", "/plan", "/prepare/routes/new", "/signin"]) {
     const slow = apiRoutes({ ...pages, "/auth/logout": late({ status: 200, body: { ok: true } }) });
     layer(appTest(url, slow), { buildPerTest: true })((it) => {
       it.effect(`takes no input at ${url} until the answer`, () =>
         Effect.gen(function* () {
           const play = yield* openPage;
           expect(usable(play)).toBeGreaterThan(0);
+          yield* play.expect(Locator.text("Page not found.")).toBeAbsent();
           yield* play.click(signOut);
           expect(usable(play)).toBe(0);
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Signing out");
@@ -326,6 +330,12 @@ describe("the sign-out", () => {
     });
   }
 
+  it("dims the sign-in page after a moment, as the other pages", () => {
+    expect(setupStyle).toMatch(
+      /\[inert\] > \.rr-onb-main, \[inert\] \.rr-onb-lockup \{ opacity: 0\.5; transition: opacity \d+ms ease 400ms; \}/u,
+    );
+  });
+
   it.effect("does not wait for the request of a document that is gone", () => {
     const hanging = apiRoutes({ ...pages, "/auth/logout": pending });
     const history = Router.memoryHistory("/settings");
@@ -354,6 +364,85 @@ describe("the sign-out", () => {
     });
   });
 
+  const unsaved = HtmlLocator.role("dialog", { name: "Unsaved changes" });
+  const drawing = apiRoutes({
+    ...pages,
+    "POST /routes/snap": { status: 503, body: {} },
+    "/auth/logout": late({ status: 503, body: {} }),
+  });
+  layer(appTest("/prepare/routes/new", drawing), { buildPerTest: true })((it) => {
+    it.effect("takes no undo key of the route builder until the answer", () =>
+      Effect.gen(function* () {
+        const play = yield* openPage;
+        const map = HtmlLocator.role("application", { name: "Route map" });
+        const waypoint = HtmlLocator.role("button", { name: /^Remove waypoint/u, hidden: true });
+        yield* play.keydown(map, "Enter");
+        yield* play.keydown(map, "Enter");
+        yield* play.click(signOut);
+        yield* play.click(Locator.inside(unsaved, button("Leave")));
+        // The keys belong to the document, which `inert` does not stop. Without a listener, `press` fails.
+        yield* Effect.exit(play.press("z", { meta: true }));
+        yield* play.expect(waypoint).toHaveCount(2);
+        // The page stays on the screen.
+        yield* play.expect(Locator.inside(Locator.attr("hidden", ""), waypoint)).toBeAbsent();
+        yield* TestClock.adjust("5 seconds");
+        yield* play.expect(alert).toHaveText(failure);
+        yield* play.expect(waypoint).toHaveCount(2);
+        yield* play.press("z", { meta: true });
+        yield* play.expect(waypoint).toHaveCount(1);
+      }),
+    );
+
+    it.effect("keeps the draft for a runner who goes back during the request", () => {
+      const history = Router.memoryHistory("/runs");
+      return Effect.gen(function* () {
+        const play = yield* openPage;
+        const router = yield* Router.Router;
+        yield* router.navigate("/prepare/routes/new");
+        yield* TestHost.settle;
+        yield* play.keydown(HtmlLocator.role("application", { name: "Route map" }), "Enter");
+        yield* play.click(signOut);
+        yield* play.click(Locator.inside(unsaved, button("Leave")));
+        yield* router.back;
+        yield* TestHost.settle;
+        yield* play.expect(unsaved).toBeAbsent();
+        yield* TestClock.adjust("5 seconds");
+        yield* play.expect(alert).toHaveText(failure);
+        yield* router.forward;
+        yield* TestHost.settle;
+        yield* play.expect(button("Remove waypoint 1")).toExist();
+      }).pipe(Effect.provide(appWith(drawing, history)), Effect.scoped);
+    });
+  });
+
+  const week = planServer([plannedRun("a", "2026-12-22", "easy")]);
+  const linked = apiRoutes({
+    ...pages,
+    ...week.routes,
+    "/scheduled-runs": {
+      status: 200,
+      body: { version: 1, today: "2026-12-22", timeZone: "UTC", cpWatts: 288, runs: week.runs },
+      delay: 1000,
+    },
+    "/auth/logout": late({ status: 503, body: {} }),
+  });
+  layer(appTest("/plan?workout=cp-test", linked), { buildPerTest: true })((it) => {
+    it.effect("opens the sheet of a link after the answer, not during the request", () =>
+      Effect.gen(function* () {
+        const play = yield* openPage;
+        const add = (hidden: boolean) =>
+          HtmlLocator.role("button", { name: "Add to week", hidden });
+        yield* play.expect(add(true)).toBeAbsent();
+        yield* play.click(signOut);
+        yield* TestClock.adjust("2 seconds");
+        yield* play.expect(add(true)).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Signing out");
+        yield* TestClock.adjust("3 seconds");
+        yield* play.expect(add(false)).toExist();
+      }),
+    );
+  });
+
   const refused = apiRoutes({ ...pages, "/auth/logout": late({ status: 503, body: {} }) });
   layer(appTest("/settings", refused), { buildPerTest: true })((it) => {
     it.effect("keeps the text that the runner chose to leave, after a failure", () =>
@@ -363,9 +452,7 @@ describe("the sign-out", () => {
         yield* play.type(token, "Desk");
         yield* play.click(signOut);
         yield* play.expect(leaving).toBeAbsent();
-        yield* play.click(
-          Locator.inside(HtmlLocator.role("dialog", { name: "Unsaved changes" }), button("Leave")),
-        );
+        yield* play.click(Locator.inside(unsaved, button("Leave")));
         expect(usable(play)).toBe(0);
         yield* TestClock.adjust("5 seconds");
         yield* play.expect(alert).toHaveText(failure);

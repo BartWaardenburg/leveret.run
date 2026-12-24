@@ -126,9 +126,8 @@ th { font-weight: 500; }
 .rr-rail-alert.rr-rail-busy { width: max-content; color: var(--color-muted); animation: rr-late 120ms ease 400ms backwards; }
 .rr-rail-action:has(+ .rr-rail-alert) .rr-rail-tip { opacity: 0; }
 
-/* A page that takes no input is dim, and none of its dialogs shows: an open modal would still take input. A short wait shows nothing of it. */
+/* A page that takes no input is dim. A short wait shows nothing of it. */
 [inert] :is(.rr-brand, .rr-nav, .rr-main) { opacity: 0.5; transition: opacity 120ms ease 400ms; }
-[inert] dialog { display: none; }
 @keyframes rr-late { from { opacity: 0; } }
 
 .rr-ribbon { position: sticky; top: 0; z-index: 5; display: flex; align-items: stretch; height: 36px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
