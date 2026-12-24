@@ -32,6 +32,7 @@ import {
   unauthorized,
 } from "./apiFake.ts";
 import { chart, chartHost, chartKey } from "./chartInput.ts";
+import { FakeAssertion, FakeCredential } from "./passkeyFake.ts";
 
 /** A marathon plan whose goal time is `goalSec`. */
 const planWithGoal = (goalSec: number): TrainingPlan => ({
@@ -317,20 +318,6 @@ const inOtherTabWithoutStorage = (account: string) =>
     yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker", { detail: `${now}.7` });
     yield* TestHost.settle;
   });
-
-class FakeAssertion {
-  readonly clientDataJSON = new ArrayBuffer(1);
-  readonly authenticatorData = new ArrayBuffer(1);
-  readonly signature = new ArrayBuffer(1);
-  readonly userHandle = null;
-}
-
-class FakeCredential {
-  readonly id = "AAEC";
-  readonly rawId = new ArrayBuffer(3);
-  readonly authenticatorAttachment = "platform";
-  readonly response = new FakeAssertion();
-}
 
 const signIn = HtmlLocator.role("button", { name: "Sign in with passkey" });
 const signOut = HtmlLocator.role("button", { name: "Sign out" });
