@@ -49,7 +49,8 @@ const PasskeyAction = Schema.Literals(["register", "signIn"]);
  * browser, then the check by the API, which sets the session cookie. The
  * page reads no session token: the `/api` proxy keeps it from the browser. The
  * App reads the data of the pages again after the answer for the new session.
- * Each request has a time limit. The dialog has the limit of the browser only.
+ * Each request has a time limit. The dialog has none here: the browser applies
+ * the limit that is in the options of the API.
  */
 export class RunPasskeyCeremony extends Command.Service<RunPasskeyCeremony>()(
   "leveret/RunPasskeyCeremony",

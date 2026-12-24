@@ -172,7 +172,8 @@ const AppMessage = UiSchema.TaggedEnum({
  * Ends the session of the browser. A 401 means that the session already
  * ended. A success writes the signed-out session into the cache at once, so
  * no protected page shows the data of the user while the session refetches.
- * Any other failure, also no answer in time, keeps the session.
+ * After any other failure, also no answer in time, the page keeps the session
+ * until the next answer about it, because the server can still have it.
  */
 class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
   success: AppMessage,

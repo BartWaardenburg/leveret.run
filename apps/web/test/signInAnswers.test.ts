@@ -67,9 +67,10 @@ const openPage = HtmlPlay.make(App, Router.props(AppRoute));
 const pathsOf = (api: ApiFake): ReadonlyArray<string> =>
   Arr.map(posted(api), ({ url }) => new URL(url).pathname);
 
-/** The passkey dialog of the browser: what it gives for a sign-in. */
+/** The two passkey dialogs of the browser: what each one gives. */
 const browser = {
-  assertion: (): Promise<unknown> => Promise.resolve(new FakeCredential()),
+  get: (): Promise<unknown> => Promise.resolve(new FakeCredential()),
+  create: (): Promise<unknown> => Promise.resolve(new FakeCredential(new FakeAttestation())),
 };
 
 const NO_ANSWER = "Leveret does not answer.";
@@ -86,17 +87,38 @@ const REQUESTS = [
   },
 ];
 
+/** The two dialogs, each with the button that opens it and the status while it is open. */
+const DIALOGS: ReadonlyArray<{
+  readonly dialog: keyof typeof browser;
+  readonly start: typeof signIn;
+  readonly status: string;
+  readonly credential: FakeCredential;
+}> = [
+  { dialog: "get", start: signIn, status: "Signing in", credential: new FakeCredential() },
+  {
+    dialog: "create",
+    start: register,
+    status: "Creating account",
+    credential: new FakeCredential(new FakeAttestation()),
+  },
+];
+
+/** The page of a signed-in runner: the runs, with the sign-out in the rail. */
+const expectSignedIn = (play: Effect.Success<typeof openPage>) =>
+  Effect.gen(function* () {
+    yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
+    yield* play.expect(signOut).toExist();
+  });
+
 describe("the sign-in page", () => {
   beforeEach(() => {
-    browser.assertion = () => Promise.resolve(new FakeCredential());
+    browser.get = () => Promise.resolve(new FakeCredential());
+    browser.create = () => Promise.resolve(new FakeCredential(new FakeAttestation()));
     vi.stubGlobal("PublicKeyCredential", FakeCredential);
     vi.stubGlobal("AuthenticatorAssertionResponse", FakeAssertion);
     vi.stubGlobal("AuthenticatorAttestationResponse", FakeAttestation);
     vi.stubGlobal("navigator", {
-      credentials: {
-        get: () => browser.assertion(),
-        create: () => Promise.resolve(new FakeCredential(new FakeAttestation())),
-      },
+      credentials: { get: () => browser.get(), create: () => browser.create() },
     });
   });
   afterEach(() => {
@@ -157,7 +179,7 @@ describe("the sign-in page", () => {
         yield* TestClock.adjust("21 seconds");
         yield* play.expect(alert).toHaveText(NO_ANSWER);
         yield* play.click(signIn);
-        yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
+        yield* expectSignedIn(play);
         expect(pathsOf(signedIn)).toStrictEqual([
           LOGIN_OPTIONS,
           LOGIN_VERIFY,
@@ -168,23 +190,49 @@ describe("the sign-in page", () => {
     );
   });
 
-  const patient = apiRoutes({ ...answers, "/auth/session": [unauthorized, session] });
-  layer(appTest("/signin", patient), { buildPerTest: true })((it) => {
-    it.effect("waits for the runner in the passkey dialog", () =>
-      Effect.gen(function* () {
-        const confirmed = yield* Deferred.make<FakeCredential>();
-        const services = yield* Effect.context<never>();
-        browser.assertion = () => Effect.runPromiseWith(services)(Deferred.await(confirmed));
-        const play = yield* openPage;
-        yield* play.click(signIn);
-        yield* TestClock.adjust("4 minutes");
-        yield* play.expect(HtmlLocator.role("status")).toHaveText("Signing in");
-        yield* Deferred.succeed(confirmed, new FakeCredential());
-        yield* TestHost.settle;
-        yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
-      }),
-    );
-  });
+  for (const { dialog, start, status, credential } of DIALOGS) {
+    const patient = apiRoutes({ ...answers, "/auth/session": [unauthorized, session] });
+    layer(appTest("/signin", patient), { buildPerTest: true })((it) => {
+      it.effect(`waits for the runner in the passkey dialog with "${status}"`, () =>
+        Effect.gen(function* () {
+          const confirmed = yield* Deferred.make<FakeCredential>();
+          const services = yield* Effect.context<never>();
+          browser[dialog] = () => Effect.runPromiseWith(services)(Deferred.await(confirmed));
+          const play = yield* openPage;
+          yield* play.click(start);
+          yield* TestClock.adjust("4 minutes");
+          yield* play.expect(HtmlLocator.role("status")).toHaveText(status);
+          yield* Deferred.succeed(confirmed, credential);
+          yield* TestHost.settle;
+          yield* expectSignedIn(play);
+        }),
+      );
+    });
+  }
+
+  for (const { path, start } of [
+    { path: LOGIN_VERIFY, start: signIn },
+    { path: REGISTER_VERIFY, start: register },
+  ]) {
+    const cookieOnly = apiRoutes({
+      ...answers,
+      "/auth/session": [unauthorized, session],
+      [path]: pending,
+    });
+    layer(appTest("/signin", cookieOnly), { buildPerTest: true })((it) => {
+      it.effect(`shows the session when only the cookie of ${path} arrived`, () =>
+        Effect.gen(function* () {
+          const play = yield* openPage;
+          yield* play.click(start);
+          yield* TestClock.adjust("21 seconds");
+          yield* play.expect(HtmlLocator.role("link", { name: "Go to runs" })).toExist();
+          yield* play.expect(signOut).toExist();
+          yield* play.expect(alert).toHaveCount(0);
+          yield* play.expect(register).toHaveCount(0);
+        }),
+      );
+    });
+  }
 });
 
 describe("the sign-out", () => {

@@ -855,8 +855,9 @@ const ANSWER_LIMIT = "20 seconds";
 
 /**
  * Ends a request without an answer as a failure, so no page waits forever.
- * The server can still do the write: a write that uses this must be safe to
- * send again.
+ * The server can still do the write. So a write that uses this must be safe to
+ * send again, or its page must tell the runner what to check first, as after a
+ * new account.
  */
 export const withAnswerLimit =
   (limit: Duration.Input = ANSWER_LIMIT) =>
