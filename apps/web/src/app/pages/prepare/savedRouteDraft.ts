@@ -18,11 +18,10 @@ import { type BuilderState, type Draft, initialBuilder, requestWaypoints } from 
 const STRAIGHT = { share: 1.001, marginM: 0.5 };
 
 /**
- * The distance within which the router snaps an end of a leg to a path, in
- * metres. It snaps each leg on its own, so two passes of one waypoint can be
- * on two paths.
+ * How much farther a pass can be from its waypoint than the nearest place of
+ * the line, as a share of the distance between the waypoints.
  */
-const SNAP_RADIUS_M = 25;
+const PASS_SHARE = 0.25;
 
 /**
  * The index of the line point of each waypoint. The first waypoint has the
@@ -85,18 +84,32 @@ const legsOf = (
 };
 
 /**
- * Tells if a line passes each waypoint in order. A waypoint can lie beside the
- * paths, so a pass can be `SNAP_RADIUS_M` farther from it than the nearest
- * place of the line.
+ * Tells if a line passes the waypoints of an out-and-back draft in order. The
+ * router snaps each leg on its own, so the two passes of a waypoint can be on
+ * two paths, and a straight leg ends at the waypoint itself.
  */
-const passesInOrder = (
-  waypoints: ReadonlyArray<GeoPoint>,
-  line: ReadonlyArray<GeoPoint>,
-): boolean =>
-  Arr.every(Arr.zip(waypoints, waypointIndexes(waypoints, line)), ([waypoint, index]) => {
-    const distancesM = Arr.map(line, (point) => haversineM(waypoint, point));
-    return (distancesM[index] ?? Infinity) <= Math.min(...distancesM) + SNAP_RADIUS_M;
+const goesOutAndBack = (draft: Draft, line: ReadonlyArray<GeoPoint>): boolean => {
+  const passes = requestWaypoints(draft);
+  const turn = passes[draft.waypoints.length - 1];
+  if (turn === undefined) {
+    return false;
+  }
+  const apartM = Math.max(...Arr.map(passes, (waypoint) => haversineM(waypoint, turn)));
+  const isPassedAt = Arr.map(passes, (waypoint) => {
+    const nearestM = Arr.reduce(line, Infinity, (least, point) =>
+      Math.min(least, haversineM(waypoint, point)),
+    );
+    return (point: GeoPoint): boolean =>
+      haversineM(waypoint, point) <= nearestM + apartM * PASS_SHARE;
   });
+  let passed = 0;
+  for (const point of line) {
+    while (isPassedAt[passed]?.(point) === true) {
+      passed += 1;
+    }
+  }
+  return passed === passes.length;
+};
 
 /** The descent of a profile that ends `last - first` metres higher than it starts. */
 const lossOf = (route: SavedRoute): number => {
@@ -120,11 +133,11 @@ export const openedRoute = (
     snapToPaths: true,
     preference: route.preference ?? "pedestrian",
   };
-  // The shape of the route does not tell the option. A way back on other paths gives a loop, and
-  // a runner can draw the way back by hand.
+  // The builder stores the shape `out_and_back` for each route with the option on. A way back that
+  // the runner drew by hand can have that shape too.
   const drawn: Draft = {
     ...outAndBack,
-    outAndBack: passesInOrder(requestWaypoints(outAndBack), line),
+    outAndBack: route.shape === "out_and_back" && goesOutAndBack(outAndBack, line),
   };
   const waypoints = requestWaypoints(drawn);
   const legs = legsOf(waypoints, line);

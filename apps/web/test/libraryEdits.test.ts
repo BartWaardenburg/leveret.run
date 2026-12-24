@@ -2,7 +2,7 @@
 import { describe, expect, it, layer } from "@effect/vitest";
 import type { SnapRouteResponse } from "@leveret/contract/Routing";
 import type { PersonalStretch } from "@leveret/contract/Stretches";
-import { directRoute, encodePolyline } from "@leveret/models/Route";
+import { directRoute, encodePolyline, type GeoPoint, routeShape } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -546,14 +546,21 @@ describe("the draft of a saved route", () => {
     expect(answer.routingSource).toBe("direct");
   });
 
-  /** A place 40 m beside the path at the start. The router starts there on the path. */
-  const besideA = { lat: A.lat, lon: A.lon + 0.0006 };
-  /** Places on a second path, 20 m beside the first one. The router can snap a leg of the way back to it. */
-  const nearA = { lat: A.lat, lon: A.lon + 0.0003 };
-  const nearB = { lat: B.lat, lon: B.lon + 0.0003 };
-
-  /** A turn 30 m from the start. */
-  const turnNearA = { lat: A.lat + 0.00027, lon: A.lon };
+  /** The place `northM` and `eastM` metres from a point. */
+  const from = ({ lat, lon }: GeoPoint, northM: number, eastM: number): GeoPoint => ({
+    lat: lat + northM / 111_195,
+    lon: lon + eastM / 67_906,
+  });
+  /** A place beside the path. The router starts there on the path. */
+  const besideA = from(A, 0, 40);
+  /** A place so far beside the path that only a straight leg reaches it. */
+  const besideB = from(B, 0, 48);
+  /** Places on a second path. The router can snap a leg of the way back to it. */
+  const nearA = from(A, 0, 20);
+  const nearB = from(B, 0, 20);
+  /** The places on the two sides of a canal, with a bridge 400 m from the start. */
+  const side = Arr.map([0, 100, 200, 300, 400], (northM) => from(A, northM, 0));
+  const otherSide = Arr.map(side, (place) => from(place, 0, 25));
 
   /** The points that the runner drew, the places on the paths that the line passes, and the option. */
   const DRAWN = [
@@ -574,8 +581,25 @@ describe("the draft of a saved route", () => {
     },
     {
       name: "a short way back by hand",
-      points: [A, turnNearA, A],
-      passed: [A, turnNearA, A],
+      points: [A, from(A, 30, 0), A],
+      passed: [A, from(A, 15, 0), from(A, 30, 0), from(A, 15, 0), A],
+      outAndBack: false,
+    },
+    {
+      name: "two points on the two sides of a canal",
+      points: [A, besideA],
+      passed: [A, B, besideA],
+      outAndBack: false,
+    },
+    {
+      name: "three points on the two sides of a canal",
+      points: [A, from(A, 0, 25), from(A, 100, 0)],
+      passed: [
+        ...side,
+        ...Arr.reverse(otherSide),
+        ...otherSide.slice(1),
+        ...Arr.reverse(side).slice(0, -1),
+      ],
       outAndBack: false,
     },
     { name: "one way", points: [A, B, C], passed: [A, B, C, B, A], outAndBack: true },
@@ -593,21 +617,38 @@ describe("the draft of a saved route", () => {
       passed: [A, B, C, A, C, B, A],
       outAndBack: true,
     },
+    {
+      name: "one way with a straight leg on the way back",
+      points: [A, besideB, C],
+      passed: [A, B, C, besideB, A],
+      outAndBack: true,
+    },
+    {
+      name: "a loop with a straight leg on the way back",
+      points: [A, besideB, C, A],
+      passed: [A, B, C, A, C, besideB, A],
+      outAndBack: true,
+    },
+    {
+      name: "a short way with a straight leg on the way back",
+      points: [A, from(A, 100, 45), from(A, 200, 0)],
+      passed: [A, from(A, 100, 0), from(A, 200, 0), from(A, 100, 45), A],
+      outAndBack: true,
+    },
   ];
 
   it.each(DRAWN)(
     "opens with the Out & back option that the runner had: $name, $outAndBack",
     ({ outAndBack, passed, points }) => {
-      for (const shape of ["out_and_back", "loop", "point_to_point"] as const) {
-        const { answer, builder } = openedRoute({
-          ...drawn,
-          shape,
-          controlPoints: points,
-          polyline: encodePolyline(directRoute(passed).points),
-        });
-        expect(builder.draft.outAndBack, shape).toBe(outAndBack);
-        expect(answer.legs).toHaveLength(passed.length - 1);
-      }
+      const { distanceM, points: line } = directRoute(passed);
+      const { answer, builder } = openedRoute({
+        ...drawn,
+        shape: outAndBack ? "out_and_back" : routeShape(line, distanceM),
+        controlPoints: points,
+        polyline: encodePolyline(line),
+      });
+      expect(builder.draft.outAndBack).toBe(outAndBack);
+      expect(answer.legs).toHaveLength((outAndBack ? 2 : 1) * (points.length - 1));
     },
   );
 });
