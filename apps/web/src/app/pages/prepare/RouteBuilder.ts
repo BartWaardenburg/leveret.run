@@ -105,6 +105,7 @@ import {
   contentOf,
   hasTerrain,
   holdsContent,
+  newerVersion,
   RouteBase,
   RouteContent,
   routeName,
@@ -936,6 +937,23 @@ const goneModel = (model: BuilderModel): BuilderModel => ({
   save: SaveState.Gone(),
 });
 
+/**
+ * The model after a read of the saved routes. The runner can change the name in
+ * the library and go back to the builder, and another device can change the
+ * route. A page without a change of the runner then shows the newer version.
+ */
+const readModel = (
+  model: BuilderModel,
+  routes: AsyncResult.AsyncResult<RouteListDocument, unknown>,
+): BuilderModel => {
+  const { base, save } = model;
+  if (base === null || save._tag !== "Idle" || isChanged(model)) {
+    return model;
+  }
+  const newer = newerVersion(base.route, routes);
+  return newer === null ? model : reloadedModel(model, newer);
+};
+
 /** The model without a save that waits for its answer. */
 const withoutWait = (model: BuilderModel): BuilderModel => {
   switch (model.save._tag) {
@@ -980,7 +998,11 @@ export const RouteBuilder = Html.component({
     router: { query: GetRouterStatus, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
     manifest: { query: GetMapManifest, args: () => ({}) },
-    routes: { query: ListRoutes, args: userQueryArgs },
+    routes: {
+      query: ListRoutes,
+      args: userQueryArgs,
+      onChange: () => BuilderMessage.ReadRoutes(),
+    },
     /** The runs give the place of a runner without a saved route. */
     runs: {
       query: ListRuns,
@@ -1149,6 +1171,7 @@ export const RouteBuilder = Html.component({
           base: (base) => (base === null ? null : { ...base, unanswered: [] }),
         }).run(focusWhenLost(SAVE_ROUTE_REF)),
       LostRoute: ($) => $.set(goneModel($.model)).run(focusWhenLost(SAVE_ROUTE_REF)),
+      ReadRoutes: ($) => $.set(readModel($.model, $.queries.routes)),
       Reloaded: ($) => {
         const { save } = $.model;
         if (save._tag !== "Conflicted") {

@@ -14,12 +14,30 @@ import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { type ApiFake, apiRoutes, tilesAnswer } from "./apiFake.ts";
 import { type LibraryServer, libraryServer } from "./libraryFake.ts";
-import { drawnRoute, type RouterFake, routerFake } from "./routeFake.ts";
+import { A, C, drawnRoute, routedAnswer, type RouterFake, routerFake } from "./routeFake.ts";
 
 export const button = (name: string): Locator.Locator => HtmlLocator.role("button", { name });
 export const alert = HtmlLocator.role("alert");
 export const status = HtmlLocator.role("status");
 export const routeName = HtmlLocator.label("Route name");
+
+/** The route as another device left it, with another line. */
+export const theirs: SavedRoute = {
+  ...drawnRoute,
+  name: "Theirs",
+  controlPoints: [A, C],
+  polyline: routedAnswer([A, C]).polyline,
+  watchPolyline: routedAnswer([A, C]).watchPolyline,
+  changeSeq: 9,
+};
+
+/** The runner comes back to the page after a while, so it reads its lists again. */
+export const comeBack = Effect.gen(function* () {
+  yield* TestClock.adjust("2 minutes");
+  yield* TestHost.setVisible(false);
+  yield* TestHost.setVisible(true);
+  yield* TestHost.settle;
+});
 
 /** Lets the 250 ms wait of the builder pass, and the answers arrive. */
 export const passWait = Effect.andThen(TestClock.adjust("300 millis"), TestHost.settle);
@@ -71,6 +89,13 @@ export const builderTest = <E>(
     );
   });
 };
+
+/** Saves the route, and waits until the library names it. */
+export const saveAs = ({ play }: Page, name: string): ReturnType<Play["click"]> =>
+  Effect.gen(function* () {
+    yield* play.click(button("Save route"));
+    yield* play.expect(status).toHaveText(`Route saved: ${name}`);
+  });
 
 /** A click on the live map. */
 export const clickMap = (play: Play, { lat, lon }: RouteCoordinate): ReturnType<Play["mounted"]> =>

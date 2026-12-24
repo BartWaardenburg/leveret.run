@@ -414,6 +414,8 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   SaveConflicted: { newer: SavedRoute },
   /** Another device deleted the route. */
   LostRoute: {},
+  /** The page has a new list of the saved routes. */
+  ReadRoutes: {},
   /** Shows the saved route again as the other device left it. */
   Reloaded: {},
   OpenedExport: { opener: ExportOpener },

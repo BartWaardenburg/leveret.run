@@ -104,6 +104,18 @@ export const savesAfter = (
     ? unanswered
     : [];
 
+/** The version of a route in the list when it is newer than `route`, else `null`. */
+export const newerVersion = (
+  route: SavedRoute,
+  list: AsyncResult.AsyncResult<RouteListDocument, unknown>,
+): SavedRoute | null =>
+  Option.getOrNull(
+    Arr.findFirst(
+      shownValue(list)?.routes ?? [],
+      ({ id, changeSeq }) => id === route.id && changeSeq > route.changeSeq,
+    ),
+  );
+
 /**
  * The version of a route that shows after a conflict: `newer`, which the
  * conflict gave, or a later one of the list. The list can still be from before

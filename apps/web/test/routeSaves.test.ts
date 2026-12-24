@@ -14,26 +14,19 @@ import {
   builderTest,
   button,
   clickMap,
+  comeBack,
   EDIT,
   NEW,
   type Page,
   passWait,
   routeName,
+  saveAs,
   status,
+  theirs,
 } from "./builderPage.ts";
 import { A, B, C, drawnRoute, routedAnswer } from "./routeFake.ts";
 
 const question = HtmlLocator.role("dialog", { name: "Unsaved changes" });
-
-/** The route as another device left it, with another line. */
-const theirs: SavedRoute = {
-  ...drawnRoute,
-  name: "Theirs",
-  controlPoints: [A, C],
-  polyline: routedAnswer([A, C]).polyline,
-  watchPolyline: routedAnswer([A, C]).watchPolyline,
-  changeSeq: 9,
-};
 
 /** A save whose answer does not arrive. The server stores it, gets it later, or never gets it. */
 const saveWithoutAnswer = (
@@ -48,12 +41,6 @@ const saveWithoutAnswer = (
     yield* play.expect(alert).toHaveText("Leveret does not answer.");
   });
 
-const saveAs = ({ play }: Page, name: string) =>
-  Effect.gen(function* () {
-    yield* play.click(button("Save route"));
-    yield* play.expect(status).toHaveText(`Route saved: ${name}`);
-  });
-
 /** Lets time pass until the page shows an alert. */
 const untilAlert = (page: Page) =>
   Effect.gen(function* () {
@@ -63,14 +50,6 @@ const untilAlert = (page: Page) =>
     }
     yield* page.play.expect(alert).toExist();
   });
-
-/** The runner comes back to the page after a while, so it reads its lists again. */
-const comeBack = Effect.gen(function* () {
-  yield* TestClock.adjust("2 minutes");
-  yield* TestHost.setVisible(false);
-  yield* TestHost.setVisible(true);
-  yield* TestHost.settle;
-});
 
 describe("a save after one whose answer was lost", () => {
   for (const next of ["stores in silence", "never arrives"] as const) {
