@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { type Renderer, UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { NO_ANSWER } from "./write.ts";
+import { type Attempt, attemptAfter, NO_ANSWER } from "./write.ts";
 
 /** The state of an add form: closed, open, saving, or open with the reason of a failure. */
 export const FormState = UiSchema.TaggedEnum({
@@ -46,6 +46,37 @@ export const submitForm = <Request, Next>(
     return next.ignore();
   }
   return checked.ok ? next.send(checked.request) : next.fail(checked.reason);
+};
+
+/** The part of an add form that a create and its answer change. */
+interface CreateForm<A> {
+  readonly state: FormState;
+  /** The number of the last create. */
+  readonly seq: number;
+  /** The item of the last create. */
+  readonly attempt: Attempt<A> | null;
+}
+
+/**
+ * The form after the answer to the create `seq`, with the reason when the
+ * server did not store the item. The runner can cancel a form that saves and
+ * fill in another one, so an answer can come late. It then leaves the open
+ * form as it is, and after another create it changes nothing.
+ */
+export const answeredForm = <A>(
+  { state, seq, attempt }: CreateForm<A>,
+  answered: number,
+  failure: string | null,
+): CreateForm<A> => {
+  if (answered !== seq) {
+    return { state, seq, attempt };
+  }
+  const end = failure === null ? FormState.Closed() : FormState.Failed({ reason: failure });
+  return {
+    state: state._tag === "Saving" ? end : state,
+    seq,
+    attempt: failure === null ? null : attemptAfter(attempt, failure),
+  };
 };
 
 /**

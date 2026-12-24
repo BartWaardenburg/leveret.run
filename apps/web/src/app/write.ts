@@ -159,7 +159,7 @@ export const newId: Effect.Effect<string> = Effect.sync(() => SecureRandom.uuidV
 export const MakeId = Command.make("leveret/MakeId", {}, () => newId);
 
 /** A create that the runner sent: the identifier of the item and its content. */
-interface Attempt<A> {
+export interface Attempt<A> {
   readonly id: string;
   readonly content: A;
 }

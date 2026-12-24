@@ -407,6 +407,175 @@ describe("a new item of the library", () => {
   );
 });
 
+describe("an add form after the runner cancelled a create that waits for its answer", () => {
+  /** An add form: where it is, how the runner fills it in, and what the server holds. */
+  interface AddForm {
+    readonly item: string;
+    readonly url: string;
+    readonly tab: string;
+    readonly add: string;
+    readonly name: string;
+    readonly label: string;
+    /** The other fields that the form needs, with their labels. */
+    readonly others: ReadonlyArray<readonly [label: string, text: string]>;
+    /** The texts that the page shows after the late answer of a stored "First". */
+    readonly says: ReadonlyArray<string>;
+    readonly stored: (server: LibraryServer) => ReadonlyArray<string>;
+  }
+  const forms: ReadonlyArray<AddForm> = [
+    {
+      item: "shoe",
+      url: "/settings",
+      tab: "Shoes",
+      add: "Add shoe",
+      name: "Add shoe",
+      label: "Brand",
+      others: [["Model", "Model"]],
+      says: [],
+      stored: ({ shoes }) => Arr.map(shoes, ({ brand }) => brand),
+    },
+    {
+      item: "stretch",
+      url: "/prepare",
+      tab: "Stretches",
+      add: "New stretch",
+      name: "New stretch",
+      label: "Name",
+      others: [
+        ["Distance (km)", "0.65"],
+        ["Gain (m)", "18"],
+      ],
+      says: ["Saved: First"],
+      stored: ({ stretches }) => Arr.map(stretches, ({ name }) => name),
+    },
+  ];
+
+  for (const { item, url, tab, add, name, label, others, says, stored } of forms) {
+    const form = HtmlLocator.role("form", { name });
+    const store = Locator.inside(form, Locator.attr("type", "submit"));
+    const failure = Locator.inside(form, alert);
+    const pass = (seconds: number) =>
+      Effect.andThen(TestClock.adjust(`${seconds} seconds`), TestHost.settle);
+    const fill = (play: Play, text: string) =>
+      Effect.gen(function* () {
+        yield* play.click(button(add));
+        yield* play.type(HtmlLocator.label(label), text);
+        yield* Effect.forEach(others, ([other, value]) =>
+          play.type(HtmlLocator.label(other), value),
+        );
+      });
+    /** Sends "First" with an answer after 5 seconds, and cancels the form at once. */
+    const cancelFirst = (play: Play, server: LibraryServer) =>
+      Effect.gen(function* () {
+        yield* play.click(HtmlLocator.role("tab", { name: tab }));
+        yield* fill(play, "First");
+        server.writeDelay = 5000;
+        yield* play.click(store);
+        server.writeDelay = 0;
+        yield* play.click(Locator.inside(form, button("Cancel")));
+        yield* play.expect(form).toBeAbsent();
+      });
+
+    libraryTest(
+      `keeps the ${item} that the runner types when the answer comes`,
+      url,
+      (play, server) =>
+        Effect.gen(function* () {
+          yield* cancelFirst(play, server);
+          yield* fill(play, "Second");
+          yield* pass(6);
+          yield* play.expect(HtmlLocator.label(label)).toHaveValue("Second");
+          expect(stored(server)).toStrictEqual(["First"]);
+        }),
+    );
+
+    libraryTest(
+      `leaves the closed form and the focus when the ${item} is stored`,
+      url,
+      (play, server) =>
+        Effect.gen(function* () {
+          yield* cancelFirst(play, server);
+          const elsewhere = HtmlLocator.role("tab", { name: tab });
+          yield* play.focus(elsewhere);
+          yield* pass(6);
+          expect(stored(server)).toStrictEqual(["First"]);
+          yield* play.expect(form).toBeAbsent();
+          yield* play.expect(elsewhere).toBeFocused();
+          yield* Effect.forEach(says, (text) =>
+            play.expect(HtmlLocator.role("status")).toHaveText(text),
+          );
+        }),
+    );
+
+    libraryTest(`shows no failure of the ${item} in the next form`, url, (play, server) =>
+      Effect.gen(function* () {
+        server.next = "never arrives";
+        yield* cancelFirst(play, server);
+        yield* fill(play, "Second");
+        const held = Locator.inside(form, button("Cancel"));
+        yield* play.focus(held);
+        yield* noTime;
+        yield* play.expect(failure).toBeAbsent();
+        yield* play.expect(held).toBeFocused();
+      }),
+    );
+
+    libraryTest(`stays closed and empty when the ${item} gets no answer`, url, (play, server) =>
+      Effect.gen(function* () {
+        server.next = "never arrives";
+        yield* cancelFirst(play, server);
+        yield* noTime;
+        yield* play.expect(form).toBeAbsent();
+        yield* play.click(button(add));
+        yield* play.expect(failure).toBeAbsent();
+      }),
+    );
+
+    libraryTest(`stores the next ${item} one time after a lost answer`, url, (play, server) =>
+      Effect.gen(function* () {
+        yield* cancelFirst(play, server);
+        yield* fill(play, "Second");
+        server.next = "stores in silence";
+        yield* play.click(store);
+        yield* noTime;
+        yield* play.expect(failure).toHaveText(NO_ANSWER);
+        yield* play.click(store);
+        yield* play.expect(form).toBeAbsent();
+        expect(stored(server)).toStrictEqual(["First", "Second"]);
+      }),
+    );
+
+    libraryTest(
+      `stores the same ${item} one time when the runner sends it again`,
+      url,
+      (play, server) =>
+        Effect.gen(function* () {
+          yield* cancelFirst(play, server);
+          yield* fill(play, "First");
+          server.next = "stores in silence";
+          yield* play.click(store);
+          yield* noTime;
+          yield* play.expect(failure).toHaveText(NO_ANSWER);
+          yield* play.click(store);
+          yield* play.expect(form).toBeAbsent();
+          expect(stored(server)).toStrictEqual(["First"]);
+        }),
+    );
+
+    libraryTest(`stores an equal ${item} after the answer`, url, (play, server) =>
+      Effect.gen(function* () {
+        yield* cancelFirst(play, server);
+        yield* pass(6);
+        yield* fill(play, "First");
+        yield* play.click(store);
+        yield* play.expect(form).toBeAbsent();
+        yield* play.expect(button(add)).toBeFocused();
+        expect(stored(server)).toStrictEqual(["First", "First"]);
+      }),
+    );
+  }
+});
+
 describe("a change of the settings", () => {
   const unit = (name: string) =>
     Locator.inside(HtmlLocator.role("group", { name: "Distance" }), button(name));
