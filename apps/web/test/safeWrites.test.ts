@@ -617,14 +617,483 @@ describe("a change of the settings", () => {
     }),
   );
 
-  libraryTest("keeps the order of quick choices", "/settings", (play, server) =>
+  /** Lets the answer arrive of a write that takes one second. */
+  const nextAnswer = Effect.andThen(TestClock.adjust("1 second"), TestHost.settle);
+
+  libraryTest("keeps the order of quick choices", "/settings", (play, server, api) =>
     Effect.gen(function* () {
+      server.writeDelay = 1000;
       yield* play.click(unit("mi"));
       yield* play.click(unit("km"));
       yield* play.click(unit("mi"));
-      yield* TestHost.settle;
+      // Each choice after the first one conflicts with the one before it, and goes again.
+      yield* Effect.repeat(nextAnswer, { times: 4 });
       yield* play.expect(alert).toBeAbsent();
       expect(server.settings.distanceUnit).toBe("mi");
+      const units = Arr.map(["mi", "km", "km", "mi", "mi"], (distanceUnit) => ({ distanceUnit }));
+      expect(yield* bodiesOf(sent(api, "PATCH"))).toMatchObject(units);
+    }),
+  );
+
+  libraryTest("stores two quick choices of different settings", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      const smoothing = HtmlLocator.role("group", { name: "Power smoothing" });
+      server.writeDelay = 1000;
+      yield* play.click(unit("mi"));
+      yield* play.click(Locator.inside(smoothing, button("30s")));
+      yield* Effect.repeat(nextAnswer, { times: 2 });
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.settings).toMatchObject({ distanceUnit: "mi", powerSmoothingSec: 30 });
+    }),
+  );
+
+  /** Reads the settings again, as a page does when the runner comes back to it. */
+  const comeBack = Effect.gen(function* () {
+    yield* TestHost.setVisible(false);
+    yield* TestHost.setVisible(true);
+    yield* TestHost.settle;
+  });
+
+  const smoothingGroup = HtmlLocator.role("group", { name: "Power smoothing" });
+
+  /** Leaves the page during a write and comes back with the history. A typed CP asks a question first. */
+  const leaveAndBack = (play: Play, question: "a question" | "no question") =>
+    Effect.gen(function* () {
+      const router = yield* Router.Router;
+      yield* router.navigate(AppRoute.Fitness.href());
+      yield* TestHost.settle;
+      if (question === "a question") {
+        yield* play.click(button("Leave"));
+      }
+      yield* play.expect(smoothingGroup).toBeAbsent();
+      yield* router.back;
+      yield* TestHost.settle;
+      yield* play.expect(smoothingGroup).toExist();
+    });
+
+  const smoothing = {
+    values: { first: 3, second: 10, third: 30 },
+    question: "no question" as const,
+    open: () => Effect.void,
+    choose: (play: Play, value: number) =>
+      play.click(Locator.inside(smoothingGroup, button(`${value}s`))),
+    patch: (value: number) => ({
+      powerSmoothingSec: value === 3 ? (3 as const) : value === 10 ? (10 as const) : (30 as const),
+    }),
+  };
+
+  const cpField = HtmlLocator.label("Manual CP (W)");
+  const manualCp = {
+    values: { first: 300, second: 305, third: 310 },
+    question: "a question" as const,
+    open: (play: Play, server: LibraryServer) =>
+      Effect.gen(function* () {
+        elsewhere(server, { cpMode: "manual", manualCpWatts: 280 });
+        yield* TestClock.adjust("2 minutes");
+        yield* comeBack;
+        yield* play.expect(cpField).toHaveValue("280");
+      }),
+    choose: (play: Play, value: number) =>
+      Effect.andThen(play.type(cpField, String(value)), play.click(button("Save CP"))),
+    patch: (value: number) => ({ manualCpWatts: value }),
+  };
+
+  describe.each([
+    ["the smoothing", smoothing],
+    ["the manual CP", manualCp],
+  ])(
+    "of %s after a choice without a confirmation",
+    (_, { values, question, open: openPlace, choose, patch }) => {
+      const { first, second, third } = values;
+
+      libraryTest("goes on top of a change of another value", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "never arrives";
+          yield* choose(play, first);
+          yield* choose(play, third);
+          elsewhere(server, { tempUnit: "f" });
+          yield* noTime;
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject({ ...patch(third), tempUnit: "f" });
+        }),
+      );
+
+      libraryTest("goes on from an earlier choice that is stored", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.writeDelay = 1000;
+          yield* choose(play, first);
+          server.writeDelay = 0;
+          server.next = "never arrives";
+          yield* choose(play, second);
+          yield* choose(play, third);
+          yield* TestClock.adjust("1 second");
+          yield* noTime;
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("goes on from a choice whose answer was lost", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          server.readDelay = 60_000;
+          yield* choose(play, first);
+          yield* noTime;
+          yield* play.expect(alert).toExist();
+          expect(server.settings).toMatchObject(patch(first));
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("goes on from the first of two lost choices", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          server.readDelay = 60_000;
+          yield* choose(play, first);
+          yield* noTime;
+          server.next = "never arrives";
+          yield* choose(play, second);
+          yield* noTime;
+          expect(server.settings).toMatchObject(patch(first));
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("goes on from a choice on its way after Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          server.readDelay = 60_000;
+          yield* choose(play, first);
+          yield* leaveAndBack(play, question);
+          expect(server.settings).toMatchObject(patch(first));
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("does not wait for an earlier choice after Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          server.readDelay = 60_000;
+          yield* choose(play, first);
+          yield* choose(play, second);
+          yield* leaveAndBack(play, question);
+          expect(server.settings).toMatchObject(patch(first));
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("goes on from a lost choice after Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          server.readDelay = 60_000;
+          yield* choose(play, first);
+          yield* noTime;
+          server.next = "never arrives";
+          yield* choose(play, second);
+          yield* leaveAndBack(play, question);
+          expect(server.settings).toMatchObject(patch(first));
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      /** Stores two quick choices, and the second one waits for its answer. No read gets an answer. */
+      const storeTwo = (play: Play, server: LibraryServer) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.writeDelay = 1000;
+          yield* choose(play, third);
+          yield* choose(play, first);
+          yield* nextAnswer;
+          // The write of the second choice conflicts with the first one, and goes again.
+          server.next = "stores in silence";
+          yield* nextAnswer;
+          expect(server.settings).toMatchObject(patch(first));
+          server.writeDelay = 0;
+          server.readDelay = 60_000;
+        });
+
+      libraryTest("goes on when only the last answer was lost", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* storeTwo(play, server);
+          yield* noTime;
+          yield* play.expect(alert).toExist();
+          server.readDelay = 0;
+          yield* choose(play, second);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(second));
+        }),
+      );
+
+      libraryTest("goes on from the last of two choices after Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* storeTwo(play, server);
+          yield* leaveAndBack(play, question);
+          server.readDelay = 0;
+          yield* choose(play, second);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(second));
+        }),
+      );
+
+      libraryTest("goes on after a read during the write and Back", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          yield* TestClock.adjust("2 minutes");
+          elsewhere(server, { tempUnit: "f" });
+          server.writeDelay = 1000;
+          yield* choose(play, first);
+          yield* comeBack;
+          server.next = "stores in silence";
+          yield* nextAnswer;
+          expect(server.settings).toMatchObject(patch(first));
+          server.writeDelay = 0;
+          server.readDelay = 60_000;
+          yield* leaveAndBack(play, question);
+          server.readDelay = 0;
+          yield* choose(play, third);
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("goes on from the first of three quick choices", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          server.next = "stores in silence";
+          yield* choose(play, first);
+          yield* choose(play, second);
+          yield* choose(play, third);
+          server.next = "never arrives";
+          // The first choice fails, and the page reads its value. Then the second one fails.
+          yield* TestClock.adjust("20 seconds");
+          yield* TestHost.settle;
+          expect(server.settings).toMatchObject(patch(first));
+          yield* TestClock.adjust("20 seconds");
+          yield* TestHost.settle;
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject(patch(third));
+        }),
+      );
+
+      libraryTest("goes on after a read during the first write", "/settings", (play, server) =>
+        Effect.gen(function* () {
+          yield* openPlace(play, server);
+          yield* TestClock.adjust("2 minutes");
+          elsewhere(server, { tempUnit: "f" });
+          server.writeDelay = 1000;
+          yield* choose(play, first);
+          yield* comeBack;
+          yield* choose(play, third);
+          // Each write conflicts one time, so it needs two answers.
+          yield* nextAnswer;
+          expect(server.settings).toMatchObject(patch(first));
+          yield* nextAnswer;
+          yield* nextAnswer;
+          yield* nextAnswer;
+          yield* play.expect(alert).toBeAbsent();
+          expect(server.settings).toMatchObject({ ...patch(third), tempUnit: "f" });
+        }),
+      );
+
+      libraryTest(
+        "does not count a failed choice after newer settings",
+        "/settings",
+        (play, server) =>
+          Effect.gen(function* () {
+            yield* openPlace(play, server);
+            elsewhere(server, patch(third));
+            server.next = "never arrives";
+            yield* choose(play, first);
+            yield* noTime;
+            elsewhere(server, patch(first));
+            yield* choose(play, second);
+            yield* play.expect(alert).toHaveText("Changed elsewhere");
+            expect(server.settings).toMatchObject(patch(first));
+          }),
+      );
+
+      describe.each(["before", "after"] as const)(
+        "with a second one %s newer settings",
+        (moment) => {
+          libraryTest("does not count the first failed choice", "/settings", (play, server) =>
+            Effect.gen(function* () {
+              yield* openPlace(play, server);
+              elsewhere(server, { tempUnit: "f" });
+              server.next = "never arrives";
+              yield* choose(play, first);
+              if (moment === "before") {
+                yield* choose(play, second);
+              }
+              yield* TestClock.adjust("10 seconds");
+              server.next = "never arrives";
+              // The first choice fails, so the page reads the settings.
+              yield* TestClock.adjust("10 seconds");
+              yield* TestHost.settle;
+              if (moment === "after") {
+                yield* choose(play, second);
+              }
+              yield* TestClock.adjust("20 seconds");
+              yield* play.expect(alert).toHaveText(NO_ANSWER);
+              elsewhere(server, patch(first));
+              yield* choose(play, third);
+              yield* play.expect(alert).toHaveText("Changed elsewhere");
+              expect(server.settings).toMatchObject(patch(first));
+            }),
+          );
+        },
+      );
+
+      libraryTest(
+        "does not count a failed choice next to a later one on its way",
+        "/settings",
+        (play, server) =>
+          Effect.gen(function* () {
+            yield* openPlace(play, server);
+            server.next = "never arrives";
+            server.writeDelay = 1000;
+            yield* choose(play, first);
+            yield* choose(play, third);
+            // The first choice fails, and the page reads the third one before its answer arrives.
+            yield* TestClock.adjust("20 seconds");
+            yield* TestHost.settle;
+            expect(server.settings).toMatchObject(patch(third));
+            yield* choose(play, second);
+            elsewhere(server, patch(first));
+            yield* nextAnswer;
+            yield* nextAnswer;
+            yield* play.expect(alert).toHaveText("Changed elsewhere");
+            expect(server.settings).toMatchObject(patch(first));
+          }),
+      );
+
+      libraryTest(
+        "does not replace the value from before two quick choices",
+        "/settings",
+        (play, server) =>
+          Effect.gen(function* () {
+            yield* openPlace(play, server);
+            const { powerSmoothingSec, manualCpWatts } = server.settings;
+            server.writeDelay = 1000;
+            yield* choose(play, first);
+            yield* choose(play, third);
+            yield* nextAnswer;
+            expect(server.settings).toMatchObject(patch(first));
+            elsewhere(server, { powerSmoothingSec, manualCpWatts });
+            yield* nextAnswer;
+            yield* nextAnswer;
+            yield* play.expect(alert).toHaveText("Changed elsewhere");
+            expect(server.settings).toMatchObject({ powerSmoothingSec, manualCpWatts });
+          }),
+      );
+
+      libraryTest(
+        "does not replace the first value of three quick choices",
+        "/settings",
+        (play, server) =>
+          Effect.gen(function* () {
+            yield* openPlace(play, server);
+            server.writeDelay = 1000;
+            yield* choose(play, third);
+            yield* choose(play, first);
+            yield* choose(play, second);
+            // The write of the second choice conflicts with the first one, so it needs two answers.
+            yield* nextAnswer;
+            yield* nextAnswer;
+            yield* nextAnswer;
+            expect(server.settings).toMatchObject(patch(first));
+            elsewhere(server, patch(third));
+            yield* nextAnswer;
+            yield* nextAnswer;
+            yield* play.expect(alert).toHaveText("Changed elsewhere");
+            expect(server.settings).toMatchObject(patch(third));
+          }),
+      );
+
+      libraryTest(
+        "does not replace a newer choice of an older value",
+        "/settings",
+        (play, server) =>
+          Effect.gen(function* () {
+            yield* openPlace(play, server);
+            yield* choose(play, first);
+            yield* choose(play, second);
+            yield* TestHost.settle;
+            elsewhere(server, patch(first));
+            yield* choose(play, third);
+            yield* play.expect(alert).toHaveText("Changed elsewhere");
+            expect(server.settings).toMatchObject(patch(first));
+          }),
+      );
+    },
+  );
+
+  libraryTest(
+    "stores a start CP when another device chose the same CP mode",
+    "/fitness",
+    (play, server) =>
+      Effect.gen(function* () {
+        const inCard = (locator: Locator.Locator) => Locator.inside(region("Start CP"), locator);
+        elsewhere(server, { cpMode: "manual" });
+        yield* play.type(inCard(HtmlLocator.label("Critical power W")), "280");
+        yield* play.click(inCard(button("Pod")));
+        yield* play.click(inCard(button("Save start CP")));
+        yield* play.expect(inCard(Locator.text("Saved"))).toExist();
+        expect(server.settings).toMatchObject({ cpMode: "manual", manualCpWatts: 280 });
+      }),
+    {
+      "/fitness": {
+        status: 200,
+        body: { version: 1, latestCpWatts: null, series: [], cpHistory: [] },
+      },
+    },
+  );
+
+  libraryTest("goes back to the automatic CP after a lost answer", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      server.next = "stores in silence";
+      server.readDelay = 60_000;
+      yield* play.click(button("Manual lock"));
+      yield* noTime;
+      expect(server.settings.cpMode).toBe("manual");
+      server.readDelay = 0;
+      yield* play.click(button("Auto-fit from CP"));
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.settings.cpMode).toBe("auto");
+    }),
+  );
+
+  libraryTest("does not replace a newer CP after a failed one", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      yield* manualCp.open(play, server);
+      server.next = "never arrives";
+      yield* manualCp.choose(play, 300);
+      yield* manualCp.choose(play, 310);
+      elsewhere(server, { manualCpWatts: 305 });
+      yield* noTime;
+      yield* play.expect(alert).toHaveText("Changed elsewhere");
+      expect(server.settings.manualCpWatts).toBe(305);
     }),
   );
 
