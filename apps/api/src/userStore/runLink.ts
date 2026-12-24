@@ -3,6 +3,8 @@
  * inside the transaction of the write that it belongs to.
  */
 import { Workout } from "@leveret/contract/Workout";
+import { Revision } from "@leveret/contract/Workouts";
+import { extentProblem } from "@leveret/workouts/Limits";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -68,14 +70,14 @@ export const linkRecording = <R>(
 
 const FollowedWorkoutRow = Schema.Struct({
   document: Schema.fromJsonString(Workout),
-  revision: Schema.Finite,
+  revision: Revision,
 });
 
 /**
  * The saved workout that the scheduled run of a recording follows when it is
  * planned again, or an empty row. A run of a day before `today`, a template
- * and a deleted workout give an empty row. A workout that does not read also
- * gives one, and the list of workouts names it.
+ * and a deleted workout give an empty row. A workout that does not read or
+ * breaks a limit also gives one, because the scheduled run would not read.
  */
 const readFollowedWorkout = <R>(
   sql: UserStoreSql<R>,
@@ -90,10 +92,10 @@ const readFollowedWorkout = <R>(
          AND workouts.deleted_at IS NULL`,
       [runId, today],
     );
-    const isReadable = yield* Effect.isSuccess(
-      decodeRow(FollowedWorkoutRow, "releaseRun.workout", row),
-    );
-    return isReadable ? row : {};
+    return yield* Effect.match(decodeRow(FollowedWorkoutRow, "releaseRun.workout", row), {
+      onFailure: () => ({}),
+      onSuccess: ({ document }) => (extentProblem(document) === null ? row : {}),
+    });
   });
 
 /**

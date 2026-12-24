@@ -574,11 +574,17 @@ describe("a delete of something that a scheduled run uses", () => {
       const deleted = yield* releaseAfterEdit(runRequest(TODAY, null), (sql) =>
         deleteWorkout(sql, "w-1", 2, NOW),
       );
-      const unreadable = yield* releaseAfterEdit(runRequest(TODAY, null), (sql) =>
-        sql.exec("UPDATE workouts SET document = '{}'"),
+      const damages = [
+        "UPDATE workouts SET document = '{}'",
+        // A step of 100 hours is above the limit of a scheduled run.
+        "UPDATE workouts SET document = replace(document, '240', '360000')",
+        "UPDATE workouts SET revision = 0",
+      ];
+      const unreadable = yield* Effect.forEach(damages, (statement) =>
+        releaseAfterEdit(runRequest(TODAY, null), (sql) => sql.exec(statement)),
       );
       const fromTemplate = yield* releaseAfterEdit(runRequest(TODAY, null, { source: template }));
-      for (const { done, planned } of [deleted, unreadable, fromTemplate]) {
+      for (const { done, planned } of [deleted, ...unreadable, fromTemplate]) {
         expect(planned?.workout).toEqual(done?.workout);
         expect(planned?.workoutRevision).toBe(done?.workoutRevision);
       }
