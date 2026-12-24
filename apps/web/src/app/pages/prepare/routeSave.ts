@@ -39,6 +39,8 @@ export const RouteBase = Schema.Struct({
   name: Schema.String,
   /** The line of the stored drawing. It shows again when the draft comes back to it. */
   line: DrawnLine,
+  /** The saves without an answer. The server can hold one of them on top of `route`, or still get it. */
+  unanswered: Schema.Array(RouteContent),
 });
 
 type RouteBase = typeof RouteBase.Type;
@@ -87,6 +89,20 @@ export const contentOf = (base: RouteBase | null, line: DrawnLine, name: string)
 /** Tells if a version of a route has the content of a save. */
 export const holdsContent = (route: SavedRoute, { name, drawing }: RouteContent): boolean =>
   Equal.equals({ ...route, ...drawing, name }, route);
+
+/**
+ * The saves that the server can still get after it gave `route` for a save. It
+ * takes a save only on the version that the save started from, so a new version
+ * ends all earlier saves. The version is not new when `base` has it, or when an
+ * earlier save has its content.
+ */
+export const savesAfter = (
+  { route: { changeSeq }, unanswered }: RouteBase,
+  route: SavedRoute,
+): RouteBase["unanswered"] =>
+  route.changeSeq === changeSeq || Arr.some(unanswered, (save) => holdsContent(route, save))
+    ? unanswered
+    : [];
 
 /**
  * The version of a route that shows after a conflict: `newer`, which the

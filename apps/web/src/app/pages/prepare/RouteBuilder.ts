@@ -108,6 +108,7 @@ import {
   RouteBase,
   RouteContent,
   routeName,
+  savesAfter,
   shapeOf,
   versionToLoad,
 } from "./routeSave.ts";
@@ -159,10 +160,8 @@ const BuilderModel = Schema.Struct({
   /** The waypoint whose Remove button took the focus last. */
   focusId: Schema.NullOr(Schema.String),
   save: SaveState,
-  /** The last save of a new route. The server can hold it when the answer did not arrive. */
+  /** The last save of a new route, until its answer. The server can hold it when no answer arrived. */
   attempt: Schema.NullOr(RouteAttempt),
-  /** The saves that the server can hold or still get, because they started from the version of `base`. */
-  sent: Schema.Array(RouteContent),
   /** The control that opened the export dialog, or `null` while it is closed. */
   exportFrom: Schema.NullOr(ExportOpener),
 });
@@ -172,21 +171,35 @@ type BuilderModel = typeof BuilderModel.Type;
 /** The answer that the map and the inspector show, or `null` without one. */
 const shownRoute = ({ line }: BuilderModel): SnapRouteResponse | null => line?.route ?? null;
 
-/**
- * Tells if the server can hold another route than the page shows. After a save
- * without an answer it can, also when the runner takes the change back. The
- * router can also give another line for the saved draft.
- */
-const isUnsaved = ({ base, builder: { draft }, line, name, save }: BuilderModel): boolean => {
-  if (isSaving(save)) {
-    return save._tag === "Sending";
+/** Tells if the page shows another route than the one that it opened with or saved last. */
+const isChanged = ({ base, builder: { draft }, line, name }: BuilderModel): boolean => {
+  if (base === null) {
+    return draft.waypoints.length > 0 || Str.trim(name) !== "";
   }
-  return base === null
-    ? draft.waypoints.length > 0 || Str.trim(name) !== ""
-    : save._tag === "Failed" ||
-        name !== base.name ||
-        !Equal.equals(draft, base.line.draft) ||
-        (line !== null && !Equal.equals(line.route, base.line.route));
+  if (name !== base.name || !Equal.equals(draft, base.line.draft)) {
+    return true;
+  }
+  // The router can give another line for the same draft. The line of another draft is an old one.
+  return (
+    line !== null && Equal.equals(line.draft, draft) && !Equal.equals(line.route, base.line.route)
+  );
+};
+
+/**
+ * Tells if the page asks before the runner leaves it. The server can hold a
+ * save without an answer, so the page also asks when the runner took the
+ * change back.
+ */
+const isUnsaved = (model: BuilderModel): boolean => {
+  switch (model.save._tag) {
+    case "Sending":
+    case "Failed":
+      return true;
+    case "Finished":
+      return false;
+    default:
+      return isChanged(model);
+  }
 };
 
 /** The heading and the title of the page: a new route, or an edit of a saved route. */
@@ -209,7 +222,6 @@ const NEW_ROUTE: BuilderModel = {
   focusId: null,
   save: SaveState.Idle(),
   attempt: null,
-  sent: [],
   exportFrom: null,
 };
 
@@ -223,7 +235,7 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
   const line = { draft: builder.draft, route };
   return {
     ...NEW_ROUTE,
-    base: { route: saved, name, line },
+    base: { route: saved, name, line, unanswered: [] },
     builder,
     request: RouteRequest.Ready({ route }),
     line,
@@ -287,9 +299,9 @@ class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDraw
 
 /**
  * Saves a saved route with `PATCH /routes/:routeId`, from the version that the
- * builder started from. A save whose answer did not arrive can have made a
+ * builder started from. An earlier save without an answer can have made a
  * newer version, so a conflict first reads the route again. The save then goes
- * on top of a version that this builder sent. The version of another device
+ * on top of the version of an earlier save. The version of another device
  * stays.
  */
 class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/UpdateDrawnRoute", {
@@ -298,8 +310,8 @@ class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/Upda
     routeId: Schema.String,
     baseChangeSeq: Schema.Int,
     content: RouteContent,
-    /** The saves of the builder since that version, with this one. */
-    sent: Schema.Array(RouteContent),
+    /** The earlier saves without an answer. */
+    unanswered: Schema.Array(RouteContent),
   },
   success: BuilderMessage,
   invalidates: () => [RoutesTag],
@@ -307,7 +319,7 @@ class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/Upda
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, routeId, baseChangeSeq, content, sent }) => {
+      return ({ writer, routeId, baseChangeSeq, content, unanswered }) => {
         const saveFrom = (changeSeq: number) =>
           Effect.map(
             client.routes.update({
@@ -322,7 +334,7 @@ class UpdateDrawnRoute extends Command.Service<UpdateDrawnRoute>()("leveret/Upda
           if (Option.isNone(newer)) {
             return BuilderMessage.LostRoute();
           }
-          return Arr.some(sent, (own) => holdsContent(newer.value, own))
+          return Arr.some(unanswered, (save) => holdsContent(newer.value, save))
             ? yield* saveFrom(newer.value.changeSeq)
             : BuilderMessage.SaveConflicted({ newer: newer.value });
         });
@@ -877,46 +889,64 @@ const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView =
   };
 };
 
-/** The save that the history keeps: no command waits for its answer. */
-const keptSave = (save: SaveState): SaveState => {
-  switch (save._tag) {
-    case "Sending":
-      return SaveState.Failed({ reason: NO_ANSWER });
-    case "Finished":
-      return SaveState.Idle();
-    default:
-      return save;
-  }
-};
-
 /**
  * The model after the server stored the route. The builder now changes that
  * route. A change that the runner made after the save started is not stored,
- * so the guard asks before the page leaves. An earlier save can still arrive
- * while the route has the version that it started from.
+ * so the guard asks before the page leaves.
  */
 const savedModel = (model: BuilderModel, route: SavedRoute): BuilderModel => {
-  if (model.save._tag !== "Sending") {
+  const { base, save } = model;
+  if (save._tag !== "Sending") {
     return model;
   }
-  const { line, name } = model.save;
+  const { line, name } = save;
+  const unanswered = base === null ? [] : savesAfter(base, route);
   const next = {
     ...model,
-    base: { route, name, line },
+    base: { route, name, line, unanswered },
     attempt: null,
-    sent: route.changeSeq === model.base?.route.changeSeq ? model.sent : [],
     save: SaveState.Idle(),
   };
   return isUnsaved(next) ? next : { ...next, save: SaveState.Finished() };
+};
+
+/**
+ * The model after a save without a good answer. The server can hold the save, or
+ * still get it, so the builder remembers it: a new route with `attempt`, and a
+ * change of a saved route with `base`.
+ */
+const failedModel = (model: BuilderModel, reason: string): BuilderModel => {
+  const { base, save } = model;
+  const next = {
+    ...model,
+    attempt: attemptAfter(model.attempt, reason),
+    save: SaveState.Failed({ reason }),
+  };
+  if (base === null || save._tag !== "Sending") {
+    return next;
+  }
+  const unanswered = Arr.union(base.unanswered, [contentOf(base, save.line, save.name)]);
+  return { ...next, base: { ...base, unanswered } };
 };
 
 /** The model when another device deleted the saved route. A save now makes a new one. */
 const goneModel = (model: BuilderModel): BuilderModel => ({
   ...model,
   base: null,
-  sent: [],
   save: SaveState.Gone(),
 });
+
+/** The model without a save that waits for its answer. */
+const withoutWait = (model: BuilderModel): BuilderModel => {
+  switch (model.save._tag) {
+    case "Sending":
+      return failedModel(model, NO_ANSWER);
+    case "Finished":
+      return { ...model, save: SaveState.Idle() };
+    default:
+      return model;
+  }
+};
 
 /**
  * The model that the history keeps when the runner leaves the page. No
@@ -924,11 +954,10 @@ const goneModel = (model: BuilderModel): BuilderModel => ({
  * failure that the runner can send again.
  */
 const keptBuilder = (model: BuilderModel): BuilderModel => ({
-  ...model,
+  ...withoutWait(model),
   ...(model.request._tag === "Pending"
     ? { request: RouteRequest.Failed({ reason: NO_ANSWER }), line: null }
     : {}),
-  save: keptSave(model.save),
 });
 
 /**
@@ -1079,14 +1108,13 @@ export const RouteBuilder = Html.component({
         const content = contentOf(base, line, name);
         const save = () => SaveState.Sending({ line, name });
         if (base !== null) {
-          const sent = Arr.union($.model.sent, [content]);
-          return $.evolve({ save, sent: () => sent }).run(
+          return $.evolve({ save }).run(
             UpdateDrawnRoute.make({
               writer: writerOf($.props.userId),
               routeId: base.route.id,
               baseChangeSeq: base.route.changeSeq,
               content,
-              sent,
+              unanswered: base.unanswered,
             }),
           );
         }
@@ -1114,14 +1142,12 @@ export const RouteBuilder = Html.component({
       },
       Finished: ($, { name }) => $.evolve({}).run(goToRoutes(name)),
       SaveFailed: ($, { reason }) =>
-        $.evolve({
-          save: () => SaveState.Failed({ reason }),
-          attempt: (attempt) => attemptAfter(attempt, reason),
-        }).run(focusWhenLost(SAVE_ROUTE_REF)),
+        $.set(failedModel($.model, reason)).run(focusWhenLost(SAVE_ROUTE_REF)),
       SaveConflicted: ($, { newer }) =>
-        $.evolve({ save: () => SaveState.Conflicted({ newer }), sent: () => [] }).run(
-          focusWhenLost(SAVE_ROUTE_REF),
-        ),
+        $.evolve({
+          save: () => SaveState.Conflicted({ newer }),
+          base: (base) => (base === null ? null : { ...base, unanswered: [] }),
+        }).run(focusWhenLost(SAVE_ROUTE_REF)),
       LostRoute: ($) => $.set(goneModel($.model)).run(focusWhenLost(SAVE_ROUTE_REF)),
       Reloaded: ($) => {
         const { save } = $.model;

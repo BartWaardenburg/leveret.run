@@ -165,16 +165,89 @@ describe("a save after one whose answer was lost", () => {
     }),
   );
 
-  builderTest("keeps the version that another device stored after it", EDIT, (page) =>
+  builderTest("goes on from a save on top of it that arrives after a repeat of it", EDIT, (page) =>
     Effect.gen(function* () {
       const { play, server } = page;
+      const pages = yield* Router.Router;
       yield* play.type(routeName, "First");
       yield* saveWithoutAnswer(page, "stores in silence");
-      server.routes = [theirs];
+      server.readDelay = 1000;
       yield* play.type(routeName, "Second");
       yield* play.click(button("Save route"));
-      yield* play.expect(alert).toHaveText("Changed elsewhere");
-      expect(server.routes).toStrictEqual([theirs]);
+      yield* TestHost.settle;
+      server.next = "arrives late";
+      yield* untilAlert(page);
+      yield* play.expect(alert).toHaveText("Leveret does not answer.");
+      yield* play.type(routeName, "First");
+      yield* saveAs(page, "First");
+      yield* pages.back;
+      yield* TestHost.settle;
+      server.arrive();
+      expect(server.routes[0]).toMatchObject({ name: "Second", changeSeq: 9 });
+      yield* play.type(routeName, "Third");
+      yield* play.click(button("Save route"));
+      yield* TestClock.adjust("1 second");
+      yield* TestHost.settle;
+      yield* play.expect(status).toHaveText("Route saved: Third");
+      expect(server.routes[0]).toMatchObject({ name: "Third", changeSeq: 10 });
+    }),
+  );
+
+  builderTest("comes with a question when the runner clears the new route", NEW, (page) =>
+    Effect.gen(function* () {
+      const { play, server } = page;
+      const pages = yield* Router.Router;
+      yield* clickMap(play, A);
+      yield* clickMap(play, B);
+      yield* passWait;
+      yield* play.type(routeName, "Canal");
+      yield* saveWithoutAnswer(page, "stores in silence");
+      expect(server.routes).toHaveLength(2);
+      yield* play.click(button("Clear"));
+      yield* play.type(routeName, "");
+      yield* pages.navigate(AppRoute.Fitness.href());
+      yield* play.expect(question).toExist();
+    }),
+  );
+
+  for (const [version, other] of [
+    ["another name and drawing", theirs],
+    ["the same name", { ...theirs, name: "First" }],
+    ["the same drawing", { ...drawnRoute, name: "Theirs", changeSeq: 9 }],
+  ] as const) {
+    builderTest(`keeps a later version of another device with ${version}`, EDIT, (page) =>
+      Effect.gen(function* () {
+        const { play, server } = page;
+        yield* play.type(routeName, "First");
+        yield* saveWithoutAnswer(page, "stores in silence");
+        server.routes = [other];
+        yield* play.type(routeName, "Second");
+        yield* play.click(button("Save route"));
+        yield* play.expect(alert).toHaveText("Changed elsewhere");
+        expect(server.routes).toStrictEqual([other]);
+      }),
+    );
+  }
+});
+
+describe("a save whose answer comes after an undo", () => {
+  builderTest("leaves the page before the line of the undo arrives", NEW, (page) =>
+    Effect.gen(function* () {
+      const { play, router, server } = page;
+      yield* clickMap(play, A);
+      yield* clickMap(play, B);
+      yield* passWait;
+      yield* play.type(routeName, "Canal");
+      server.writeDelay = 1000;
+      yield* play.click(button("Save route"));
+      yield* clickMap(play, C);
+      yield* passWait;
+      router.delays = [2000];
+      yield* play.click(button("Undo"));
+      yield* TestClock.adjust("1 second");
+      yield* TestHost.settle;
+      yield* play.expect(status).toHaveText("Route saved: Canal");
+      yield* play.expect(question).toBeAbsent();
     }),
   );
 });
@@ -269,12 +342,12 @@ describe("a save of a route that another device changed", () => {
     Effect.gen(function* () {
       const { play, server } = page;
       const pages = yield* Router.Router;
-      for (const name of ["First", "Second"]) {
-        yield* play.type(routeName, name);
-        yield* saveAs(page, name);
-        yield* pages.back;
-        yield* TestHost.settle;
-      }
+      yield* play.type(routeName, "First");
+      yield* saveWithoutAnswer(page, "stores in silence");
+      yield* play.type(routeName, "Second");
+      yield* saveAs(page, "Second");
+      yield* pages.back;
+      yield* TestHost.settle;
       const changedBack = { ...drawnRoute, name: "First", changeSeq: 10 };
       server.routes = [changedBack];
       yield* play.type(routeName, "Third");
@@ -437,6 +510,26 @@ describe("a save of a route that another device changed", () => {
 });
 
 describe("a save of a route that another device deleted", () => {
+  builderTest(
+    "makes a new route at the second click after a create without an answer",
+    NEW,
+    (page) =>
+      Effect.gen(function* () {
+        const { play, server } = page;
+        yield* clickMap(play, A);
+        yield* clickMap(play, B);
+        yield* passWait;
+        yield* play.type(routeName, "Canal");
+        yield* saveWithoutAnswer(page, "stores in silence");
+        server.routes = [drawnRoute];
+        yield* play.click(button("Save route"));
+        yield* play.expect(alert).toExist();
+        expect(server.routes).toStrictEqual([drawnRoute]);
+        yield* saveAs(page, "Canal");
+        expect(server.routes).toHaveLength(2);
+      }),
+  );
+
   builderTest("makes a new route at the first click", NEW, (page) =>
     Effect.gen(function* () {
       const { play, server } = page;
