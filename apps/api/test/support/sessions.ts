@@ -17,7 +17,8 @@ import { sha256HexString } from "../../src/auth/crypto.ts";
 import { makePasskeyAuthService, type PasskeyAuthService } from "../../src/auth/service.ts";
 import type { AccountsSql } from "../../src/auth/store.ts";
 import { API_ROUTER_CONFIG } from "../../src/http/router.ts";
-import { makeApiRoutes } from "../../src/http/routes.ts";
+import { type ApiBackend, makeApiRoutes } from "../../src/http/routes.ts";
+import type { UserStoreSql } from "../../src/userStore/schema.ts";
 import type { TestPasskey } from "./passkey.ts";
 import { accountBackendParts, insertPasskey, makeAccountsSql, openAccountsDb } from "./accounts.ts";
 import { makeMemorySql, makeSqliteBackend } from "./userStore.ts";
@@ -46,6 +47,8 @@ interface SessionApiOptions {
   /** Changes the database of the auth service, for example to make a write fail. */
   readonly sql?: (sql: AccountsSql) => AccountsSql;
   readonly auth?: (auth: PasskeyAuthService) => PasskeyAuthService;
+  /** Changes the backend, for example to run a request between two steps of another one. */
+  readonly backend?: (backend: ApiBackend) => ApiBackend;
   /** `true` as in production. The default is `false`, as for a local origin. */
   readonly secureCookie?: boolean;
 }
@@ -60,6 +63,8 @@ interface SessionParts {
 
 export interface SessionApi {
   readonly sql: AccountsSql;
+  /** The store that each user of the test shares. */
+  readonly userSql: UserStoreSql;
   readonly auth: PasskeyAuthService;
   /** Stores a session that starts now and ends at `expiresAt`. */
   readonly addSession: (
@@ -113,11 +118,15 @@ export const openSessionApi = (
         }),
     );
     const auth = options.auth?.(service) ?? service;
+    const userSql = makeMemorySql(userDb);
+    const backend: ApiBackend = {
+      ...makeSqliteBackend(userSql, undefined, accountBackendParts(sql)),
+      auth,
+    };
     const app = HttpRouter.toWebHandler(
-      makeApiRoutes({
-        ...makeSqliteBackend(makeMemorySql(userDb), undefined, accountBackendParts(sql)),
-        auth,
-      }).pipe(Layer.provide(HttpServer.layerServices)),
+      makeApiRoutes(options.backend?.(backend) ?? backend).pipe(
+        Layer.provide(HttpServer.layerServices),
+      ),
       {
         disableLogger: true,
         routerConfig: API_ROUTER_CONFIG,
@@ -128,6 +137,7 @@ export const openSessionApi = (
 
     return {
       sql,
+      userSql,
       auth,
       addSession: (token, scope, expiresAt, parts = {}) =>
         Effect.gen(function* () {

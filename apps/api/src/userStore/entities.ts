@@ -28,12 +28,14 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import { usableCpWatts } from "../plan/effectiveCp.ts";
+import { closeUserStore, isStoreClosed } from "./closed.ts";
 import {
   decodeRow,
   type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
   PlanWriteError,
   type StoredAccountCounts,
+  type StoredAccountDeletionChange,
   type StoredAccountDeletionState,
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
@@ -996,36 +998,65 @@ const readAccountCounts = <R>(
     return { runs, routes, stretches, shoes, workouts, scheduledRuns };
   });
 
+/** The time of the scheduled deletion, or `null` without one. The store must be migrated. */
+const readDeletionTime = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<number | null, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(
+      yield* sql.exec("SELECT scheduled_for FROM account_deletion WHERE id = 1"),
+    );
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const row = yield* decodeRow(RawAccountDeletionRow, "readDeletionTime.row", first.value);
+    return row.scheduled_for;
+  });
+
 /** Reads the user's scheduled account deletion timestamp and stored item counts. */
 export const getAccountDeletion = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredAccountDeletionState, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const rows = yield* sql.exec("SELECT scheduled_for FROM account_deletion WHERE id = 1");
-    const first = Arr.head(rows);
-    let scheduledForMs: number | null = null;
-    if (Option.isSome(first)) {
-      const decoded = yield* decodeRow(
-        RawAccountDeletionRow,
-        "getAccountDeletion.row",
-        first.value,
-      );
-      scheduledForMs = decoded.scheduled_for;
-    }
+    const scheduledForMs = yield* readDeletionTime(sql);
     const counts = yield* readAccountCounts(sql);
     return { scheduledForMs, counts };
   });
+
+/**
+ * Closes the store when its deletion is due, and gives the time of the first
+ * close. Gives `null` and leaves the store open when no deletion is due. The
+ * check and the close share one transaction, so no cancel lands between them.
+ * It needs the store without `refuseWhenClosed`.
+ */
+export const closeDueUserStore = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<number | null, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      if (!(yield* isStoreClosed(sql))) {
+        yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+        const scheduledForMs = yield* readDeletionTime(sql);
+        if (scheduledForMs === null || scheduledForMs > nowMs) {
+          return null;
+        }
+      }
+      return yield* closeUserStore(sql, nowMs);
+    }),
+  );
 
 /** Sets or clears the scheduled account deletion timestamp and returns updated state. */
 export const setAccountDeletion = <R>(
   sql: UserStoreSql<R>,
   scheduledForMs: number | null,
   nowMs: number,
-): Effect.Effect<StoredAccountDeletionState, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredAccountDeletionChange, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const replacedForMs = yield* readDeletionTime(sql);
       const changeSeq = yield* incrementChangeSeq(sql);
       yield* sql.exec(
         `INSERT INTO account_deletion (id, scheduled_for, updated_at, change_seq)
@@ -1037,6 +1068,6 @@ export const setAccountDeletion = <R>(
         [scheduledForMs, nowMs, changeSeq],
       );
       const counts = yield* readAccountCounts(sql);
-      return { scheduledForMs, counts };
+      return { scheduledForMs, counts, replacedForMs };
     }),
   );

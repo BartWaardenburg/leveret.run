@@ -75,6 +75,7 @@ A deleted run stays deleted, also when the watch or the phone sends its recordin
 - The Worker asks the store for this identifier before it writes the objects. When a delete closes the identifier before the store write, the store refuses the run. The Worker then removes its objects and asks again, 3 attempts at most.
 - The purge of the account removes the tombstones.
 - Before the purge removes files, it closes the user store for good. A late upload then gets an error, and only the time of the close stays.
+- The close checks the deletion in the same transaction. A cancel that reaches the store first keeps the store open, and the account stays.
 - For 48 hours after the purge, the hourly cron lists the files of the account again and removes a late one. One run lists at most 100 accounts.
 
 The ingest workflow has these steps:

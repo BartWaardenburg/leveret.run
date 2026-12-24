@@ -20,7 +20,11 @@ import {
 import type { ApiBackend } from "../src/http/routes.ts";
 import { uploadRun } from "../src/http/runUpload.ts";
 import { closeUserStore, refuseWhenClosed } from "../src/userStore/closed.ts";
-import { getAccountDeletion, setAccountDeletion } from "../src/userStore/entities.ts";
+import {
+  closeDueUserStore,
+  getAccountDeletion,
+  setAccountDeletion,
+} from "../src/userStore/entities.ts";
 import { releaseUpload } from "../src/userStore/runFiles.ts";
 import type { UserStoreSql } from "../src/userStore/schema.ts";
 import { getRun, listRuns, purgeUserStoreData, recordRun } from "../src/userStore/store.ts";
@@ -342,7 +346,7 @@ const openPurge = (sql: UserStoreSql, objects: Map<string, Uint8Array>) =>
     const backend: AccountPurgeBackend = {
       sql: accounts,
       getAccountDeletion: () => mapFailure(getAccountDeletion(sql)),
-      closeUserStore: (_userId, nowMs) => mapFailure(closeUserStore(sql, nowMs)),
+      closeDueUserStore: (_userId, nowMs) => mapFailure(closeDueUserStore(sql, nowMs)),
       purgeUserStore: () => mapFailure(purgeUserStoreData(sql)),
       listObjectKeys: (prefix) =>
         Effect.sync(() => Arr.filter([...objects.keys()], Str.startsWith(prefix))),

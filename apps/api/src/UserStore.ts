@@ -12,6 +12,7 @@ import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
 import { type ComparisonSource, getRunComparison } from "./userStore/comparison.ts";
 import { getExportSource, getRunDocument, updateRunMetrics } from "./userStore/documents.ts";
 import {
+  closeDueUserStore,
   createRoute,
   createShoe,
   deleteRoute,
@@ -67,6 +68,7 @@ import {
   DeletedRunIdError,
   type SqlParam,
   StaleZoneFillError,
+  type StoredAccountDeletionChange,
   type StoredAccountDeletionState,
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
@@ -107,7 +109,7 @@ import {
   setRunWeather,
   updateRun,
 } from "./userStore/store.ts";
-import { closeUserStore, isStoreClosed, refuseWhenClosed } from "./userStore/closed.ts";
+import { isStoreClosed, refuseWhenClosed } from "./userStore/closed.ts";
 import {
   commitRun,
   commitWatchRecording,
@@ -388,7 +390,7 @@ interface UserStoreShape {
     scheduledForMs: number | null,
     nowMs: number,
   ) => Effect.Effect<
-    StoredAccountDeletionState,
+    StoredAccountDeletionChange,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -442,8 +444,10 @@ interface UserStoreShape {
   readonly getPreparedSource: (
     nowMs: number,
   ) => Effect.Effect<PreparedSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  /** Closes the store for good, and gives the time of the first close. */
-  readonly close: (nowMs: number) => Effect.Effect<number, UserStoreError, RuntimeContext>;
+  /** Closes the store for good when its deletion is due. See `closeDueUserStore`. */
+  readonly closeWhenDue: (
+    nowMs: number,
+  ) => Effect.Effect<number | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly purgeData: () => Effect.Effect<
     { readonly runs: number },
     UserStoreError,
@@ -578,7 +582,7 @@ export const UserStoreLive = UserStore.make(
         applyScheduledRuns: (operations, nowMs) => applyScheduledRuns(sql, operations, nowMs),
         getPlanContext: (nowMs) => getPlanContext(sql, nowMs),
         getPreparedSource: (nowMs) => getPreparedSource(sql, nowMs),
-        close: (nowMs) => closeUserStore(store, nowMs),
+        closeWhenDue: (nowMs) => closeDueUserStore(store, nowMs),
         purgeData: () => Effect.tap(purgeUserStoreData(store), () => state.storage.deleteAlarm()),
         alarm: () =>
           Effect.gen(function* () {

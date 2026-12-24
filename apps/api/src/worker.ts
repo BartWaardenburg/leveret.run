@@ -169,11 +169,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .getByName(userId)
           .getAccountDeletion()
           .pipe(orInternal("userStore.getAccountDeletion"), Effect.provideContext(context)),
-      closeUserStore: (userId, nowMs) =>
+      closeDueUserStore: (userId, nowMs) =>
         userStores
           .getByName(userId)
-          .close(nowMs)
-          .pipe(orInternal("userStore.close"), Effect.provideContext(context)),
+          .closeWhenDue(nowMs)
+          .pipe(orInternal("userStore.closeWhenDue"), Effect.provideContext(context)),
       purgeUserStore: (userId) =>
         userStores
           .getByName(userId)
