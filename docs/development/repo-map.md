@@ -35,11 +35,12 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 `.fallowrc.json` and `tooling/fallow/architecture.jsonc` enforce the import graph:
 
 ```text
-alchemy.run.ts -> app-entry -> app-code -> packages -> (models | contract)
+alchemy.run.ts -> app-entry -> (api-code | web-code) -> packages -> (models | contract)
 ```
 
 - `models` imports nothing.
 - `contract` imports no internal workspace package and does no I/O.
 - `packages` may import `models` and `contract`, never `apps/*`, Alchemy, or Workers runtime APIs.
-- `app-code` (subfolders of `apps/*/src`) never imports Alchemy.
+- `api-code` and `web-code` (subfolders of `apps/api/` and `apps/web/`) never import Alchemy.
+- `api-code` and `web-code` do not import each other. Only `apps/web/src/server.ts` imports the API Worker for the service binding.
 - `tooling` stays isolated from application code.
