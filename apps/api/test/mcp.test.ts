@@ -1,3 +1,4 @@
+import { maxBodyBytes } from "@leveret/contract/BodyLimit";
 import { McpScope } from "@leveret/contract/Mcp";
 import { describe, expect, it } from "@effect/vitest";
 import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
@@ -721,6 +722,18 @@ describe("the MCP endpoint", () => {
           expect(Str.split(text, '"$ref"').length - 1).toBe(references.length);
           expect(definitions).toEqual(expect.arrayContaining(references));
         }
+      }),
+    ),
+  );
+
+  it.effect("rejects oversized POST /mcp bodies with 413 instead of 400", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { rpc, createToken } = yield* setup;
+        const { plaintext } = yield* createToken({ label: "Limit", scopes: ["read_runs"] });
+        const oversized = Str.repeat(maxBodyBytes("/mcp") + 1)("a");
+        const reply = yield* rpc(plaintext, oversized);
+        expect(reply.status).toBe(413);
       }),
     ),
   );
