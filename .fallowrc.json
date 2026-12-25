@@ -15,6 +15,10 @@
   ],
   "rulePacks": ["tooling/fallow/architecture.jsonc"],
   "boundaries": {
+    "coverage": {
+      "requireAllFiles": true,
+      "allowUnmatched": ["commitlint.config.mjs"]
+    },
     "zones": [
       {
         "name": "config",
@@ -45,6 +49,10 @@
         "patterns": ["tooling/**"]
       },
       {
+        "name": "scripts",
+        "patterns": ["scripts/**"]
+      },
+      {
         "name": "app-entry",
         "patterns": ["apps/*/src/*.ts"]
       },
@@ -72,6 +80,10 @@
       },
       {
         "from": "tooling",
+        "allow": []
+      },
+      {
+        "from": "scripts",
         "allow": []
       },
       {
@@ -105,6 +117,7 @@
     "duplicate-export": "error",
     "dynamic-segment-name-conflict": "error",
     "high-cognitive-complexity": "error",
+    "high-crap-score": "warn",
     "high-cyclomatic-complexity": "error",
     "long-file": "error",
     "misconfigured-dependency-override": "error",

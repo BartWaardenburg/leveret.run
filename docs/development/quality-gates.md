@@ -116,6 +116,10 @@ The `iOS` and `LeveretDevice` CI jobs run the phone app tests and the `LeveretDe
 - The duplication limit is 1.0 % of the lines.
 - Do not raise a ceiling. Split the file.
 
+## Boundary coverage
+
+`boundaries.coverage.requireAllFiles: true` in `.fallowrc.json` requires every analyzed source file to match a zone in `boundaries.zones`. `commitlint.config.mjs` is the only entry in `boundaries.coverage.allowUnmatched`.
+
 ## TypeScript and Effect conventions
 
 - `tsrs` through `pnpm check` is the type gate. `tsc` is not a gate.
