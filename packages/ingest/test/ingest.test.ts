@@ -282,7 +282,14 @@ describe("duplicate run matching (ADR 0008)", () => {
 
 describe("a recording of the watch app that takes the place of a stored run", () => {
   const START = 1_700_000_000_000;
-  const file = { sourceId: "fit:1", startedAtMs: START, durationSec: 3600, distanceM: 10_000 };
+  const file = {
+    sourceId: "fit:1",
+    startedAtMs: START,
+    durationSec: 3600,
+    distanceM: 10_000,
+    trimStartSec: null,
+    trimEndSec: null,
+  };
   const recording = { ...file, sourceId: watchSourceId("run-1"), startedAtMs: START + 20_000 };
 
   it("takes the place of a file import of the same activity", () => {
@@ -311,6 +318,26 @@ describe("a recording of the watch app that takes the place of a stored run", ()
     const indoor = { ...file, distanceM: 0 };
     expect(takesPlaceOf({ ...recording, durationSec: 3300 }, indoor)).toBe(true);
     expect(takesPlaceOf({ ...recording, durationSec: 600 }, indoor)).toBe(false);
+  });
+
+  it("needs 90 percent of the time that the runner kept of a trimmed import", () => {
+    const cases = [
+      { kept: "all after the warm-up", trimStartSec: 600, trimEndSec: 3600, durationSec: 3280 },
+      { kept: "all before the walk home", trimStartSec: 0, trimEndSec: 2400, durationSec: 2160 },
+      { kept: "the last half", trimStartSec: 1800, trimEndSec: 3600, durationSec: 3400 },
+    ];
+    for (const { durationSec, kept, trimEndSec, trimStartSec } of cases) {
+      const length = trimEndSec - trimStartSec;
+      const distanceM = (length / 3600) * 10_000;
+      const trimmed = { ...file, durationSec: length, distanceM, trimStartSec, trimEndSec };
+      const takes = (seconds: number) =>
+        takesPlaceOf({ ...recording, durationSec: seconds }, trimmed);
+      expect(takes(durationSec), kept).toBe(true);
+      expect(takes(durationSec - 1), kept).toBe(false);
+    }
+    // The recording starts 20 seconds after the file, so it misses a fifth of this part.
+    const start = { ...file, durationSec: 100, trimStartSec: 0, trimEndSec: 100 };
+    expect(takesPlaceOf(recording, start)).toBe(false);
   });
 });
 

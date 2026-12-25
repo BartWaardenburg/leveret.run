@@ -15,6 +15,7 @@ import { commitWatchRecording } from "../src/userStore/runFiles.ts";
 import { applyScheduledRuns, listScheduledRuns } from "../src/userStore/scheduledRuns.ts";
 import type { RecordRunInput, UserStoreSql } from "../src/userStore/schema.ts";
 import {
+  applyRunMetricsUpdate,
   deleteRun,
   getRun,
   listRuns,
@@ -25,8 +26,15 @@ import {
 import { listTrashedRuns, restoreDeletedRun } from "../src/userStore/trash.ts";
 import { putWorkout } from "../src/userStore/workouts.ts";
 import { fitFile } from "./support/activities.ts";
-import { openPlanApi, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
+import {
+  openPlanApi,
+  openPlanApiWith,
+  repeatWorkout,
+  runRequest,
+  workoutRequest,
+} from "./support/plan.ts";
 import { recordingUpload, runInput } from "./support/runs.ts";
+import { LAP_M, LOOP, prepareRun, searchAll } from "./support/stretches.ts";
 import { openMemoryStore } from "./support/userStore.ts";
 
 const [FULL, WATCH] = ["full-token", "watch-token"];
@@ -61,7 +69,11 @@ const valuesOf = (sql: UserStoreSql) =>
     fits: sql.exec("SELECT run_id, leveret_cp_watts, w_prime_joules FROM cp_history"),
     powers: sql.exec("SELECT * FROM run_best_powers ORDER BY duration_sec"),
     efforts: sql.exec("SELECT * FROM best_efforts ORDER BY distance_m"),
+    boxes: sql.exec("SELECT * FROM run_boxes ORDER BY run_id"),
     pairs: sql.exec("SELECT run_id, stretch_id, state FROM stretch_matches"),
+    attempts: sql.exec(
+      "SELECT run_id, start_sec, elapsed_seconds FROM stretch_attempts ORDER BY id",
+    ),
   });
 
 /** A store with the workout `w-1` of 5 repeats, planned as `s-1` and `s-2` for the day of the run. */
@@ -113,19 +125,40 @@ describe("a recording of the watch after a file import of the same activity", ()
     }).pipe(Effect.scoped),
   );
 
-  it.effect("gives the values of the other order", () =>
+  it.effect("gives the values of the other order, also to a stretch of an older run", () =>
     Effect.gen(function* () {
-      const before = runInput("before", "2026-12-14T07:00:00Z", { sourceId: "fit:0" });
-      const importFirst = yield* openMemoryStore;
-      yield* recordRun(importFirst, before);
-      yield* recordRun(importFirst, imported({ strydCpWatts: 290 }));
-      yield* recordWatchRecording(importFirst, recorded());
-      const uploadFirst = yield* openMemoryStore;
-      yield* recordRun(uploadFirst, before);
-      yield* recordWatchRecording(uploadFirst, recorded());
-      const { deduplicated } = yield* recordRun(uploadFirst, imported({ strydCpWatts: 290 }));
-      expect(deduplicated).toBe(true);
-      expect(yield* valuesOf(importFirst)).toEqual(yield* valuesOf(uploadFirst));
+      const objects = new Map<string, Uint8Array>();
+      const lap = (seed: number) => ({ path: LOOP, noiseM: 3, seed });
+      const before = yield* prepareRun(objects, "before", "2026-12-14T07:00:00Z", lap(3));
+      const file = { sourceId: "fit:1", strydCpWatts: 290 };
+      const { input: fromFile } = yield* prepareRun(objects, "import", STARTED_AT, lap(7), file);
+      const watch = { sourceId: "watch:watch-1" };
+      const start = "2026-12-21T07:00:05Z";
+      const { input: fromWatch } = yield* prepareRun(objects, "watch-1", start, lap(21), watch);
+      const { secondAt } = before.track;
+      const source = { runId: "before", startSec: secondAt(100), endSec: secondAt(100 + LAP_M) };
+      const extent = { distanceM: 1000, elevationGainM: 0, avgGradePct: 0 };
+      const open = Effect.gen(function* () {
+        const { call, sql } = yield* openPlanApiWith({ objects });
+        yield* recordRun(sql, before.input);
+        const stretch = { id: "stretch-1", name: "Park lap", ...extent, source };
+        expect((yield* call(FULL, "POST", "/stretches", stretch)).status).toBe(200);
+        return sql;
+      });
+
+      const importFirst = yield* open;
+      yield* recordRun(importFirst, fromFile);
+      yield* searchAll(importFirst, objects);
+      yield* recordWatchRecording(importFirst, fromWatch);
+      yield* searchAll(importFirst, objects);
+      const uploadFirst = yield* open;
+      yield* recordWatchRecording(uploadFirst, fromWatch);
+      expect((yield* recordRun(uploadFirst, fromFile)).deduplicated).toBe(true);
+      yield* searchAll(uploadFirst, objects);
+
+      const values = yield* valuesOf(importFirst);
+      expect(values.attempts).toMatchObject([{ run_id: "before" }, { run_id: "watch-1" }]);
+      expect(values).toEqual(yield* valuesOf(uploadFirst));
     }).pipe(Effect.scoped),
   );
 
@@ -245,11 +278,41 @@ describe("a recording of the watch after a file import of the same activity", ()
     }).pipe(Effect.scoped),
   );
 
-  it.effect("leaves an import that does not read, and takes no damaged value", () =>
+  it.effect("compares only the part that the runner kept of a trimmed import", () =>
+    Effect.gen(function* () {
+      // The runner cut the first 10 of the 30 minutes.
+      const open = Effect.gen(function* () {
+        const sql = yield* openMemoryStore;
+        yield* recordRun(sql, imported());
+        const run = yield* Effect.fromNullishOr(yield* getRun(sql, "import"));
+        const kept = { durationSec: 1200, distanceM: 4000, trimStartSec: 600, trimEndSec: 1800 };
+        const update = { ...run, ...kept, bestEfforts: [], powerW: [270] };
+        yield* applyRunMetricsUpdate(sql, "import", { ...update, originalDurationSec: 1800 });
+        return sql;
+      });
+      const [stopped, whole] = [yield* open, yield* open];
+      // The watch stopped after 20 minutes, so it holds only a half of the 20 minutes.
+      const part = { durationSec: 1200, distanceM: 4000 };
+      yield* recordWatchRecording(stopped, recorded("watch-1", part));
+      expect(yield* idsOf(stopped)).toEqual(["watch-1", "import"]);
+      expect(yield* trashOf(stopped)).toEqual([]);
+      yield* recordWatchRecording(whole, recorded());
+      expect(yield* idsOf(whole)).toEqual(["watch-1"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    "effort = 99, note = 'Cold wind'",
+    "power_source = 'broken'",
+    "load_basis = 'broken'",
+    "signature_64 = 'broken'",
+    "weather_json = 'broken'",
+    "original_summary_json = 'broken'",
+  ])("leaves an import that does not read, and takes no value of it: %s", (damage) =>
     Effect.gen(function* () {
       const { call, sql } = yield* openPlanApi;
       yield* recordRun(sql, imported({ durationSec: 60, distanceM: 180 }));
-      yield* sql.exec("UPDATE runs SET effort = 99, note = 'Cold wind'");
+      yield* sql.exec(`UPDATE runs SET ${damage}`);
       const upload = yield* recordingUpload("watch-1", "sr.none.1", START_MS);
       expect((yield* call(WATCH, "PUT", "/runs/watch-1/recording", upload)).status).toBe(200);
       expect((yield* call(FULL, "GET", "/runs")).body).toMatchObject({

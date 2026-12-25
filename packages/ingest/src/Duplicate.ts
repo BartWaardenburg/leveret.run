@@ -25,6 +25,16 @@ export interface SourceRun extends RunTimeWindow {
   readonly distanceM: number;
 }
 
+/**
+ * A stored run with its extent. A trim gives the extent of the part that the
+ * runner kept, and the start stays the start of the file.
+ */
+export interface StoredSourceRun extends SourceRun {
+  /** The start and the end of the kept part, in seconds from the start of the file. */
+  readonly trimStartSec: number | null;
+  readonly trimEndSec: number | null;
+}
+
 /** The source identifier of a recording of the watch app. */
 export const watchSourceId = (runId: string): string => `${WATCH_SOURCE}${runId}`;
 
@@ -54,6 +64,21 @@ export const isDuplicateRun = (a: RunTimeWindow, b: RunTimeWindow): boolean => {
 const holdsMost = (part: number, whole: number): boolean =>
   whole > 0 && part >= REPLACEMENT_SHARE * whole;
 
+/** Returns `true` when a recording holds most of a stored run, or of the part that the runner kept of it. */
+const holdsMostOf = (recording: SourceRun, stored: StoredSourceRun): boolean => {
+  const { trimEndSec, trimStartSec } = stored;
+  if (trimStartSec === null || trimEndSec === null) {
+    return (
+      holdsMost(recording.distanceM, stored.distanceM) ||
+      holdsMost(recording.durationSec, stored.durationSec)
+    );
+  }
+  const startSec = (recording.startedAtMs - stored.startedAtMs) / 1000;
+  const endSec = startSec + recording.durationSec;
+  const heldSec = Math.min(endSec, trimEndSec) - Math.max(startSec, trimStartSec);
+  return holdsMost(heldSec, trimEndSec - trimStartSec);
+};
+
 /**
  * Returns `true` when a new recording of the watch app takes the place of a
  * stored run. That run is an import of the same activity, because the samples
@@ -61,8 +86,7 @@ const holdsMost = (part: number, whole: number): boolean =>
  * with an empty battery, does not have most of the distance or of the time of
  * the import. It takes no place, so the import with the full run stays.
  */
-export const takesPlaceOf = (recording: SourceRun, stored: SourceRun): boolean =>
+export const takesPlaceOf = (recording: SourceRun, stored: StoredSourceRun): boolean =>
   !Str.startsWith(WATCH_SOURCE)(stored.sourceId) &&
   isDuplicateRun(recording, stored) &&
-  (holdsMost(recording.distanceM, stored.distanceM) ||
-    holdsMost(recording.durationSec, stored.durationSec));
+  holdsMostOf(recording, stored);

@@ -168,6 +168,8 @@ const RUNNER_COLUMNS = Struct.keys(RUNNER_VALUES);
 const RawImportRow = Schema.Struct({
   ...RawRunCandidateRow.fields,
   distance_m: Schema.Finite,
+  trim_start_sec: NullableFinite,
+  trim_end_sec: NullableFinite,
   ...RUNNER_VALUES,
 });
 
@@ -1039,17 +1041,34 @@ export const getRecordingHash = <R>(
     return (yield* findRecording(sql, runId))?.sha256 ?? null;
   });
 
-/** The imports whose place a recording takes. An import that does not read keeps its place. */
+/**
+ * The imports whose place a recording takes. An import that does not read keeps
+ * its place, because the trash cannot give it back.
+ */
 const findReplacedImports = <R>(
   sql: UserStoreSql<R>,
   recording: SourceRun,
-): Effect.Effect<ReadonlyArray<typeof RawImportRow.Type>, UserStoreError, R> =>
-  Effect.map(
-    Effect.flatMap(sql.exec(`SELECT ${IMPORT_COLUMNS} FROM runs`), (rows) =>
-      readableRows(rows, (raw) => decodeRow(RawImportRow, "findReplacedImports", raw)),
-    ),
-    Arr.filter((row) => takesPlaceOf(recording, { ...windowOf(row), distanceM: row.distance_m })),
-  );
+): Effect.Effect<
+  ReadonlyArray<typeof RawImportRow.Type>,
+  UserStoreError | UserStoreMigrationError,
+  R
+> =>
+  Effect.gen(function* () {
+    const rows = yield* readableRows(yield* sql.exec(`SELECT ${IMPORT_COLUMNS} FROM runs`), (raw) =>
+      decodeRow(RawImportRow, "findReplacedImports", raw),
+    );
+    const replaced = Arr.filter(rows, (row) =>
+      takesPlaceOf(recording, {
+        ...windowOf(row),
+        distanceM: row.distance_m,
+        trimStartSec: row.trim_start_sec,
+        trimEndSec: row.trim_end_sec,
+      }),
+    );
+    return yield* Effect.filter(replaced, ({ id }) =>
+      Effect.map(orLogged(getRun(sql, id)), Option.isSome),
+    );
+  });
 
 /** Gives a run each value of the runner that is not null. */
 const SET_RUNNER_VALUES = `UPDATE runs SET ${Arr.join(
