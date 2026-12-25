@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { type InternalError, PlanRefusedError } from "@leveret/contract/Errors";
+import type { InternalError } from "@leveret/contract/Errors";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -12,7 +12,6 @@ import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { type AccountPurgeBackend, runAccountPurge } from "./account/purge.ts";
 import { bindAccountsDatabase } from "./AccountsDatabase.ts";
 import { webAuthnConfig } from "./auth/config.ts";
@@ -25,41 +24,29 @@ import {
   pruneExpiredRows,
 } from "./auth/store.ts";
 import { userStoreTestHooksConfig } from "./config/testLane.ts";
-import { describeError, orInternal, orInternalExcept } from "./errors/internalError.ts";
+import { describeError, orInternal } from "./errors/internalError.ts";
 import { API_ROUTER_CONFIG } from "./http/router.ts";
 import { type ApiBackend, makeApiRoutes } from "./http/routes.ts";
-import { tileRoutes } from "./http/tileRoutes.ts";
+import { makeStoreBackend } from "./http/storeBackend.ts";
 import {
   accountPurgeTestRoute,
   type UserStoreTestBackend,
   userStoreTestRoutes,
 } from "./http/testRoutes.ts";
+import { tileRoutes } from "./http/tileRoutes.ts";
 import { makeTileBackend, type MapTilesStore } from "./maps/backend.ts";
 import { mapTilesConfig } from "./maps/config.ts";
 import { TileArchiveError } from "./maps/TileArchive.ts";
 import { bindMapTilesBucket } from "./MapTilesBucket.ts";
 import { mcpRoutes } from "./mcp/server.ts";
 import { makeMcpTokenService } from "./mcp/tokens.ts";
-import type { PlanBackend } from "./plan/service.ts";
 import { routingConfig } from "./routing/config.ts";
 import { makeRouteService } from "./routing/service.ts";
 import { fetchValhallaSend, makeValhallaClient } from "./routing/valhalla.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
-import {
-  DeletedRunIdError,
-  PlanWriteError,
-  StaleZoneFillError,
-  UserStoreError,
-} from "./userStore/schema.ts";
+import { UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
 import { makeWeatherKit, noWeather, weatherKitConfig } from "./weather/WeatherKit.ts";
-
-const isPlanWriteError = Schema.is(PlanWriteError);
-
-/** The reason why a race has no plan, or a refused plan write. */
-const isGenerationError = Schema.is(Schema.Union([PlanRefusedError, PlanWriteError]));
-
-const isSettingsError = Schema.is(Schema.Union([StaleZoneFillError, PlanWriteError]));
 
 /** Names the D1 call of a failure or a defect. The caller turns it into an internal error. */
 const orStoreError =
@@ -113,6 +100,8 @@ export default class Api extends Cloudflare.Worker<Api>()(
           : makeValhallaClient(fetchValhallaSend(valhallaUrl, httpClient)),
     });
 
+    const storeOf = (userId: string) => userStores.getByName(userId);
+
     const accountsSqlFor = (context: Context.Context<RuntimeContext>): AccountsSql => ({
       query: (sql: string, params: ReadonlyArray<AccountsParam> = []) =>
         accountsDb
@@ -165,18 +154,15 @@ export default class Api extends Cloudflare.Worker<Api>()(
     const purgeBackendFor = (context: Context.Context<RuntimeContext>): AccountPurgeBackend => ({
       sql: accountsSqlFor(context),
       getAccountDeletion: (userId) =>
-        userStores
-          .getByName(userId)
+        storeOf(userId)
           .getAccountDeletion()
           .pipe(orInternal("userStore.getAccountDeletion"), Effect.provideContext(context)),
       closeDueUserStore: (userId, nowMs) =>
-        userStores
-          .getByName(userId)
+        storeOf(userId)
           .closeWhenDue(nowMs)
           .pipe(orInternal("userStore.closeWhenDue"), Effect.provideContext(context)),
       purgeUserStore: (userId) =>
-        userStores
-          .getByName(userId)
+        storeOf(userId)
           .purgeData()
           .pipe(orInternal("userStore.purgeData"), Effect.provideContext(context)),
       listObjectKeys: (prefix) =>
@@ -221,81 +207,16 @@ export default class Api extends Cloudflare.Worker<Api>()(
         ),
     });
 
-    const planBackendFor = (context: Context.Context<RuntimeContext>): PlanBackend => ({
-      listWorkouts: (userId, includeDeleted) =>
-        userStores
-          .getByName(userId)
-          .listWorkouts(includeDeleted)
-          .pipe(orInternal("userStore.listWorkouts"), Effect.provideContext(context)),
-      putWorkout: (userId, workoutId, request, nowMs) =>
-        userStores
-          .getByName(userId)
-          .putWorkout(workoutId, request, nowMs)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.putWorkout"),
-            Effect.provideContext(context),
-          ),
-      deleteWorkout: (userId, workoutId, baseRevision, nowMs) =>
-        userStores
-          .getByName(userId)
-          .deleteWorkout(workoutId, baseRevision, nowMs)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.deleteWorkout"),
-            Effect.provideContext(context),
-          ),
-      listScheduledRuns: (userId, range) =>
-        userStores
-          .getByName(userId)
-          .listScheduledRuns(range)
-          .pipe(orInternal("userStore.listScheduledRuns"), Effect.provideContext(context)),
-      applyScheduledRuns: (userId, operations, nowMs) =>
-        userStores
-          .getByName(userId)
-          .applyScheduledRuns(operations, nowMs)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.applyScheduledRuns"),
-            Effect.provideContext(context),
-          ),
-      getPlanContext: (userId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .getPlanContext(nowMs)
-          .pipe(orInternal("userStore.getPlanContext"), Effect.provideContext(context)),
-      getPreparedSource: (userId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .getPreparedSource(nowMs)
-          .pipe(orInternal("userStore.getPreparedSource"), Effect.provideContext(context)),
-      generatePlan: (userId, applyToken, nowMs) =>
-        userStores
-          .getByName(userId)
-          .generatePlan(applyToken, nowMs)
-          .pipe(
-            orInternalExcept(isGenerationError, "userStore.generatePlan"),
-            Effect.provideContext(context),
-          ),
-      suggestForDay: (userId, date, nowMs) =>
-        userStores
-          .getByName(userId)
-          .suggestForDay(date, nowMs)
-          .pipe(orInternal("userStore.suggestForDay"), Effect.provideContext(context)),
-    });
-
     const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
+      ...makeStoreBackend(storeOf, Effect.provideContext(context)),
       tiles: makeTileBackend(mapTilesStoreFor(context), tilesConfig),
       routing,
-      plan: planBackendFor(context),
       auth: makePasskeyAuthService(accountsSqlFor(context), authConfig, (work) =>
         Cloudflare.waitUntil(work).pipe(Effect.provideContext(context)),
       ),
       accountsSql: accountsSqlFor(context),
       mcpTokens: makeMcpTokenService(accountsSqlFor(context)),
       weather,
-      setRunWeather: (userId, runId, runWeather) =>
-        userStores
-          .getByName(userId)
-          .setRunWeather(runId, runWeather)
-          .pipe(orInternal("userStore.setRunWeather"), Effect.provideContext(context)),
       putRunObjectCreateOnly: (key, bytes, contentType) =>
         runSamples
           .put(key, bytes, {
@@ -313,255 +234,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
         runSamples
           .delete(key)
           .pipe(orInternal("runSamples.delete"), Effect.provideContext(context)),
-      openUpload: (userId, files) =>
-        userStores
-          .getByName(userId)
-          .openUpload(files)
-          .pipe(orInternal("userStore.openUpload"), Effect.provideContext(context)),
-      releaseUpload: (userId, keys) =>
-        userStores
-          .getByName(userId)
-          .releaseUpload(keys)
-          .pipe(orInternal("userStore.releaseUpload"), Effect.provideContext(context)),
-      forgetFiles: (userId, keys) =>
-        userStores
-          .getByName(userId)
-          .forgetFiles(keys)
-          .pipe(orInternal("userStore.forgetFiles"), Effect.provideContext(context)),
-      getImportRunId: (userId, baseId) =>
-        userStores
-          .getByName(userId)
-          .getImportRunId(baseId)
-          .pipe(orInternal("userStore.getImportRunId"), Effect.provideContext(context)),
-      recordRun: (userId, input) =>
-        userStores
-          .getByName(userId)
-          .recordRun(input)
-          .pipe(
-            orInternalExcept(Schema.is(DeletedRunIdError), "userStore.recordRun"),
-            Effect.provideContext(context),
-          ),
-      recordWatchRecording: (userId, input) =>
-        userStores
-          .getByName(userId)
-          .recordWatchRecording(input)
-          .pipe(orInternal("userStore.recordWatchRecording"), Effect.provideContext(context)),
-      listRuns: (userId) =>
-        userStores
-          .getByName(userId)
-          .listRuns()
-          .pipe(orInternal("userStore.listRuns"), Effect.provideContext(context)),
-      getRun: (userId, runId) =>
-        userStores
-          .getByName(userId)
-          .getRun(runId)
-          .pipe(orInternal("userStore.getRun"), Effect.provideContext(context)),
-      getRecordingHash: (userId, runId) =>
-        userStores
-          .getByName(userId)
-          .getRecordingHash(runId)
-          .pipe(orInternal("userStore.getRecordingHash"), Effect.provideContext(context)),
-      getRunDocument: (userId, runId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .getRunDocument(runId, nowMs)
-          .pipe(orInternal("userStore.getRunDocument"), Effect.provideContext(context)),
-      getRunComparison: (userId, runId) =>
-        userStores
-          .getByName(userId)
-          .getRunComparison(runId)
-          .pipe(orInternal("userStore.getRunComparison"), Effect.provideContext(context)),
       listRunObjectSizes: (userId) =>
         listRunObjectsUnder(`${userId}/runs/`).pipe(
           Effect.map((objects) => new Map(Arr.map(objects, ({ key, size }) => [key, size]))),
           Effect.provideContext(context),
         ),
-      listRunObjects: (userId) =>
-        userStores
-          .getByName(userId)
-          .listRunObjects()
-          .pipe(orInternal("userStore.listRunObjects"), Effect.provideContext(context)),
-      getExportSource: (userId) =>
-        userStores
-          .getByName(userId)
-          .getExportSource()
-          .pipe(orInternal("userStore.getExportSource"), Effect.provideContext(context)),
-      updateRun: (userId, runId, patch) =>
-        userStores
-          .getByName(userId)
-          .updateRun(runId, patch)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.updateRun"),
-            Effect.provideContext(context),
-          ),
-      trashRun: (userId, runId, baseChangeSeq) =>
-        userStores
-          .getByName(userId)
-          .trashRun(runId, baseChangeSeq)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.trashRun"),
-            Effect.provideContext(context),
-          ),
-      getDeleteEffect: (userId, runId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .getDeleteEffect(runId, nowMs)
-          .pipe(orInternal("userStore.getDeleteEffect"), Effect.provideContext(context)),
-      getRunTrash: (userId) =>
-        userStores
-          .getByName(userId)
-          .getRunTrash()
-          .pipe(orInternal("userStore.getRunTrash"), Effect.provideContext(context)),
-      restoreDeletedRun: (userId, runId, baseChangeSeq) =>
-        userStores
-          .getByName(userId)
-          .restoreDeletedRun(runId, baseChangeSeq)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.restoreDeletedRun"),
-            Effect.provideContext(context),
-          ),
-      dropExpiredRuns: (userId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .dropExpiredRuns(nowMs)
-          .pipe(orInternal("userStore.dropExpiredRuns"), Effect.provideContext(context)),
-      getFitnessReport: (userId) =>
-        userStores
-          .getByName(userId)
-          .getFitnessReport()
-          .pipe(orInternal("userStore.getFitnessReport"), Effect.provideContext(context)),
-      getPrediction: (userId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .getPrediction(nowMs)
-          .pipe(orInternal("userStore.getPrediction"), Effect.provideContext(context)),
-      getRecords: (userId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .getRecords(nowMs)
-          .pipe(orInternal("userStore.getRecords"), Effect.provideContext(context)),
-      listShoes: (userId) =>
-        userStores
-          .getByName(userId)
-          .listShoes()
-          .pipe(orInternal("userStore.listShoes"), Effect.provideContext(context)),
-      createShoe: (userId, id, input) =>
-        userStores
-          .getByName(userId)
-          .createShoe(id, input)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.createShoe"),
-            Effect.provideContext(context),
-          ),
-      updateShoe: (userId, shoeId, patch) =>
-        userStores
-          .getByName(userId)
-          .updateShoe(shoeId, patch)
-          .pipe(orInternal("userStore.updateShoe"), Effect.provideContext(context)),
-      listRoutes: (userId) =>
-        userStores
-          .getByName(userId)
-          .listRoutes()
-          .pipe(orInternal("userStore.listRoutes"), Effect.provideContext(context)),
-      createRoute: (userId, id, input) =>
-        userStores
-          .getByName(userId)
-          .createRoute(id, input)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.createRoute"),
-            Effect.provideContext(context),
-          ),
-      updateRoute: (userId, routeId, input) =>
-        userStores
-          .getByName(userId)
-          .updateRoute(routeId, input)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.updateRoute"),
-            Effect.provideContext(context),
-          ),
-      deleteRoute: (userId, routeId) =>
-        userStores
-          .getByName(userId)
-          .deleteRoute(routeId)
-          .pipe(orInternal("userStore.deleteRoute"), Effect.provideContext(context)),
-      listStretches: (userId) =>
-        userStores
-          .getByName(userId)
-          .listStretches()
-          .pipe(orInternal("userStore.listStretches"), Effect.provideContext(context)),
-      createStretch: (userId, id, input, measured) =>
-        userStores
-          .getByName(userId)
-          .createStretch(id, input, measured)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.createStretch"),
-            Effect.provideContext(context),
-          ),
-      updateStretch: (userId, stretchId, input) =>
-        userStores
-          .getByName(userId)
-          .updateStretch(stretchId, input)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.updateStretch"),
-            Effect.provideContext(context),
-          ),
-      deleteStretch: (userId, stretchId, baseChangeSeq) =>
-        userStores
-          .getByName(userId)
-          .deleteStretch(stretchId, baseChangeSeq)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.deleteStretch"),
-            Effect.provideContext(context),
-          ),
-      getSettings: (userId) =>
-        userStores
-          .getByName(userId)
-          .getSettings()
-          .pipe(orInternal("userStore.getSettings"), Effect.provideContext(context)),
-      listZoneFillRuns: (userId, timeZone) =>
-        userStores
-          .getByName(userId)
-          .listZoneFillRuns(timeZone)
-          .pipe(orInternal("userStore.listZoneFillRuns"), Effect.provideContext(context)),
-      updateSettings: (userId, patch, fill) =>
-        userStores
-          .getByName(userId)
-          .updateSettings(patch, fill)
-          .pipe(
-            orInternalExcept(isSettingsError, "userStore.updateSettings"),
-            Effect.provideContext(context),
-          ),
-      updateRunMetrics: (userId, runId, update, baseChangeSeq, nowMs) =>
-        userStores
-          .getByName(userId)
-          .updateRunMetrics(runId, update, baseChangeSeq, nowMs)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.updateRunMetrics"),
-            Effect.provideContext(context),
-          ),
-      getPlan: (userId) =>
-        userStores
-          .getByName(userId)
-          .getPlan()
-          .pipe(orInternal("userStore.getPlan"), Effect.provideContext(context)),
-      putPlan: (userId, input, nowMs) =>
-        userStores
-          .getByName(userId)
-          .putPlan(input, nowMs)
-          .pipe(
-            orInternalExcept(isPlanWriteError, "userStore.putPlan"),
-            Effect.provideContext(context),
-          ),
-      getAccountDeletion: (userId) =>
-        userStores
-          .getByName(userId)
-          .getAccountDeletion()
-          .pipe(orInternal("userStore.getAccountDeletion"), Effect.provideContext(context)),
-      setAccountDeletion: (userId, scheduledForMs, nowMs) =>
-        userStores
-          .getByName(userId)
-          .setAccountDeletion(scheduledForMs, nowMs)
-          .pipe(orInternal("userStore.setAccountDeletion"), Effect.provideContext(context)),
     });
 
     const testBackendFor = (context: Context.Context<RuntimeContext>): UserStoreTestBackend => ({
@@ -581,9 +258,9 @@ export default class Api extends Cloudflare.Worker<Api>()(
           Effect.provideContext(context),
         ),
       migrate: (userId, targetVersion) =>
-        userStores.getByName(userId).migrate(targetVersion).pipe(Effect.provideContext(context)),
+        storeOf(userId).migrate(targetVersion).pipe(Effect.provideContext(context)),
       snapshot: (userId, targetVersion) =>
-        userStores.getByName(userId).snapshot(targetVersion).pipe(Effect.provideContext(context)),
+        storeOf(userId).snapshot(targetVersion).pipe(Effect.provideContext(context)),
     });
 
     return {
