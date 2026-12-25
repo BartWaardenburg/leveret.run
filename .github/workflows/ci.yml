@@ -240,7 +240,7 @@ jobs:
             echo "ios=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # The tests of the phone app in a simulator, and the LeveretDevice tests, which need macOS.
+  # The tests of the phone app in a simulator, which need macOS.
   # `xcode-27` is a standard runner, so it is free for a public repository.
   ios:
     name: iOS
@@ -255,25 +255,71 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore SwiftPM packages
+        id: ios_spm_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ios/SourcePackages
+          key: ios-spm-xcode27-${{ hashFiles('apps/ios/Leveret.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'swift/**/Package.resolved') }}
+
       # The first resolve downloads the MapLibre framework, so it gets 3 attempts.
       - name: Resolve the Swift packages
         run: |
           for attempt in 1 2 3; do
-            if xcodebuild -resolvePackageDependencies -project apps/ios/Leveret.xcodeproj -scheme Leveret -derivedDataPath "$RUNNER_TEMP/ios"; then
+            if xcodebuild -resolvePackageDependencies -project apps/ios/Leveret.xcodeproj -scheme Leveret \
+              -derivedDataPath "$RUNNER_TEMP/ios" -clonedSourcePackagesDirPath "$RUNNER_TEMP/ios/SourcePackages"; then
               exit 0
             fi
             echo "Attempt ${attempt} failed"
           done
           exit 1
 
+      - name: Save SwiftPM packages
+        if: steps.ios_spm_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ios/SourcePackages
+          key: ${{ steps.ios_spm_cache.outputs.cache-primary-key }}
+
       - name: Phone app tests
         run: |
           xcodebuild test -quiet -project apps/ios/Leveret.xcodeproj -scheme Leveret \
-            -destination 'platform=iOS Simulator,name=iPhone 17e,OS=27.2' -derivedDataPath "$RUNNER_TEMP/ios" \
+            -destination 'platform=iOS Simulator,name=iPhone 17e,OS=27.2' \
+            -derivedDataPath "$RUNNER_TEMP/ios" -clonedSourcePackagesDirPath "$RUNNER_TEMP/ios/SourcePackages" \
             -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+
+  # Runs in parallel with the phone app simulator tests on a separate macOS runner.
+  ios-device:
+    name: LeveretDevice
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore LeveretDevice build cache
+        id: device_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretDevice/.build
+          key: swift-device-xcode27-${{ hashFiles('swift/LeveretDevice/Package.swift', 'swift/LeveretDevice/Sources/**', 'swift/LeveretDevice/Tests/**', 'swift/LeveretCore/Package.swift', 'swift/LeveretCore/Sources/**') }}
+          restore-keys: |
+            swift-device-xcode27-
 
       - name: LeveretDevice tests
         run: swift test --package-path swift/LeveretDevice
+
+      - name: Save LeveretDevice build cache
+        if: steps.device_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretDevice/.build
+          key: ${{ steps.device_cache.outputs.cache-primary-key }}
 
   hygiene:
     name: Repo hygiene
@@ -342,7 +388,7 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [check, test, fallow, contract, swift, changes, ios, hygiene, stack]
+    needs: [check, test, fallow, contract, swift, changes, ios, ios-device, hygiene, stack]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -350,13 +396,15 @@ jobs:
         env:
           RESULTS: ${{ needs.check.result }} ${{ needs.test.result }} ${{ needs.fallow.result }} ${{ needs.contract.result }} ${{ needs.swift.result }} ${{ needs.changes.result }} ${{ needs.hygiene.result }} ${{ needs.stack.result }}
           IOS_CHANGED: ${{ needs.changes.outputs.ios }}
-          IOS_RESULT: ${{ needs.ios.result }}
+          IOS_RESULTS: ${{ needs.ios.result }} ${{ needs.ios-device.result }}
         run: |
-          echo "Results: ${RESULTS}, iOS: ${IOS_RESULT} (changed: ${IOS_CHANGED})"
-          if [ "${IOS_RESULT}" != "success" ] && ! { [ "${IOS_CHANGED}" = "false" ] && [ "${IOS_RESULT}" = "skipped" ]; }; then
-            echo "The iOS job did not pass: ${IOS_RESULT}"
-            exit 1
-          fi
+          echo "Results: ${RESULTS}, iOS: ${IOS_RESULTS} (changed: ${IOS_CHANGED})"
+          for ios_result in ${IOS_RESULTS}; do
+            if [ "${ios_result}" != "success" ] && ! { [ "${IOS_CHANGED}" = "false" ] && [ "${ios_result}" = "skipped" ]; }; then
+              echo "An iOS job did not pass: ${ios_result}"
+              exit 1
+            fi
+          done
           for result in ${RESULTS}; do
             if [ "${result}" != "success" ]; then
               echo "A required job did not pass: ${result}"
