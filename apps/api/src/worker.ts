@@ -3,15 +3,18 @@ import type { InternalError } from "@leveret/contract/Errors";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
-import type * as Context from "effect/Context";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Etag from "effect/http/Etag";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import { type AccountPurgeBackend, runAccountPurge } from "./account/purge.ts";
 import { bindAccountsDatabase } from "./AccountsDatabase.ts";
 import { webAuthnConfig } from "./auth/config.ts";
@@ -69,6 +72,53 @@ const tileReadError = (error: unknown): TileArchiveError =>
  */
 const ACCOUNT_PURGE_CRON = "17 * * * *";
 
+/** Runs a binding effect inside an event's Alchemy `RuntimeContext`. */
+type RunInRuntimeContext = <A, E>(
+  effect: Effect.Effect<A, E, RuntimeContext>,
+) => Effect.Effect<A, E>;
+
+/** Per-request Alchemy runtime context, provided on each HTTP fetch. */
+const CurrentRequestContext = Context.Reference<Context.Context<RuntimeContext> | null>(
+  "@leveret/api/CurrentRequestContext",
+  { defaultValue: () => null },
+);
+
+const provideRuntimeContext =
+  (context: Context.Context<RuntimeContext>): RunInRuntimeContext =>
+  (effect) =>
+    Effect.provideContext(effect, context);
+
+/**
+ * Attaches the request context to a streamed response body so lazy pulls after
+ * `fetch` returns still resolve bindings.
+ */
+const withStreamRequestContext = (
+  response: HttpServerResponse.HttpServerResponse,
+  context: Context.Context<RuntimeContext>,
+): HttpServerResponse.HttpServerResponse =>
+  response.body._tag === "Stream"
+    ? HttpServerResponse.setBody(
+        response,
+        HttpBody.stream(
+          Stream.provideService(response.body.stream, CurrentRequestContext, context),
+          response.body.contentType,
+          response.body.contentLength,
+        ),
+      )
+    : response;
+
+/**
+ * Runs a binding effect with the active HTTP request's `RuntimeContext`.
+ * Keeps `CurrentRequestContext` in the provided context so `Cloudflare.waitUntil`
+ * background work also reads the same request context.
+ */
+const runInRequestContext: RunInRuntimeContext = (effect) =>
+  Effect.flatMap(CurrentRequestContext, (context) =>
+    context === null
+      ? Effect.die("Missing request context.")
+      : Effect.provideContext(effect, Context.add(context, CurrentRequestContext, context)),
+  );
+
 /**
  * The API Worker. It serves the `LeveretApi` of `@leveret/contract` and owns
  * the accounts D1 binding, the `RunSamples` and `MapTiles` R2 buckets, and
@@ -102,7 +152,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
 
     const storeOf = (userId: string) => userStores.getByName(userId);
 
-    const accountsSqlFor = (context: Context.Context<RuntimeContext>): AccountsSql => ({
+    const accountsSqlFor = (run: RunInRuntimeContext): AccountsSql => ({
       query: (sql: string, params: ReadonlyArray<AccountsParam> = []) =>
         accountsDb
           .prepare(sql)
@@ -111,14 +161,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .pipe(
             Effect.map((result) => result.results),
             orStoreError("d1.query"),
-            Effect.provideContext(context),
+            run,
           ),
       execute: (sql: string, params: ReadonlyArray<AccountsParam> = []) =>
         accountsDb
           .prepare(sql)
           .bind(...params)
           .run()
-          .pipe(Effect.asVoid, orStoreError("d1.execute"), Effect.provideContext(context)),
+          .pipe(Effect.asVoid, orStoreError("d1.execute"), run),
       batch: (statements: ReadonlyArray<AccountsStatement>) =>
         accountsDb
           .batch<Readonly<Record<string, unknown>>>(
@@ -126,11 +176,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
               accountsDb.prepare(statement.sql).bind(...(statement.params ?? [])),
             ),
           )
-          .pipe(
-            Effect.map(Arr.map((result) => result.results)),
-            orStoreError("d1.batch"),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.map(Arr.map((result) => result.results)), orStoreError("d1.batch"), run),
     });
 
     const listRunObjectsUnder = (
@@ -151,49 +197,39 @@ export default class Api extends Cloudflare.Worker<Api>()(
         }),
       );
 
-    const purgeBackendFor = (context: Context.Context<RuntimeContext>): AccountPurgeBackend => ({
-      sql: accountsSqlFor(context),
+    const purgeBackendFor = (run: RunInRuntimeContext): AccountPurgeBackend => ({
+      sql: accountsSqlFor(run),
       getAccountDeletion: (userId) =>
-        storeOf(userId)
-          .getAccountDeletion()
-          .pipe(orInternal("userStore.getAccountDeletion"), Effect.provideContext(context)),
+        storeOf(userId).getAccountDeletion().pipe(orInternal("userStore.getAccountDeletion"), run),
       closeDueUserStore: (userId, nowMs) =>
-        storeOf(userId)
-          .closeWhenDue(nowMs)
-          .pipe(orInternal("userStore.closeWhenDue"), Effect.provideContext(context)),
+        storeOf(userId).closeWhenDue(nowMs).pipe(orInternal("userStore.closeWhenDue"), run),
       purgeUserStore: (userId) =>
-        storeOf(userId)
-          .purgeData()
-          .pipe(orInternal("userStore.purgeData"), Effect.provideContext(context)),
+        storeOf(userId).purgeData().pipe(orInternal("userStore.purgeData"), run),
       listObjectKeys: (prefix) =>
-        listRunObjectsUnder(prefix).pipe(
-          Effect.map(Arr.map(({ key }) => key)),
-          Effect.provideContext(context),
-        ),
+        listRunObjectsUnder(prefix).pipe(Effect.map(Arr.map(({ key }) => key)), run),
       deleteObjects: (keys) =>
-        runSamples
-          .delete(Arr.fromIterable(keys))
-          .pipe(orInternal("runSamples.delete"), Effect.provideContext(context)),
+        runSamples.delete(Arr.fromIterable(keys)).pipe(orInternal("runSamples.delete"), run),
     });
 
     yield* Cloudflare.Workers.cron(ACCOUNT_PURGE_CRON, (controller) =>
-      Effect.flatMap(Effect.context<RuntimeContext>(), (context) =>
-        pruneExpiredRows(accountsSqlFor(context), controller.scheduledTime).pipe(
+      Effect.flatMap(Effect.context<RuntimeContext>(), (context) => {
+        const run = provideRuntimeContext(context);
+        return pruneExpiredRows(accountsSqlFor(run), controller.scheduledTime).pipe(
           Effect.catch((error) => Effect.logError("Expired rows stay for now", error)),
-          Effect.andThen(runAccountPurge(purgeBackendFor(context), controller.scheduledTime)),
-        ),
-      ).pipe(
+          Effect.andThen(runAccountPurge(purgeBackendFor(run), controller.scheduledTime)),
+        );
+      }).pipe(
         Effect.tap((report) => Effect.logInfo("Account purge finished", report)),
         Effect.tapError((error) => Effect.logError("Account purge failed", error)),
       ),
     );
 
-    const mapTilesStoreFor = (context: Context.Context<RuntimeContext>): MapTilesStore => ({
+    const mapTilesStore: MapTilesStore = {
       head: (key) =>
         mapTiles.head(key).pipe(
           Effect.map((object) => (object === null ? null : { etag: object.etag })),
           Effect.mapError(tileReadError),
-          Effect.provideContext(context),
+          runInRequestContext,
         ),
       get: (key, range) =>
         mapTiles.get(key, range === null ? undefined : { range }).pipe(
@@ -203,19 +239,20 @@ export default class Api extends Cloudflare.Worker<Api>()(
               : Effect.map(object.bytes(), (bytes) => ({ bytes, etag: object.etag })),
           ),
           Effect.mapError(tileReadError),
-          Effect.provideContext(context),
+          runInRequestContext,
         ),
-    });
+    };
 
-    const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
-      ...makeStoreBackend(storeOf, Effect.provideContext(context)),
-      tiles: makeTileBackend(mapTilesStoreFor(context), tilesConfig),
+    const accountsSql = accountsSqlFor(runInRequestContext);
+    const backend: ApiBackend = {
+      ...makeStoreBackend(storeOf, runInRequestContext),
+      tiles: makeTileBackend(mapTilesStore, tilesConfig),
       routing,
-      auth: makePasskeyAuthService(accountsSqlFor(context), authConfig, (work) =>
-        Cloudflare.waitUntil(work).pipe(Effect.provideContext(context)),
+      auth: makePasskeyAuthService(accountsSql, authConfig, (work) =>
+        runInRequestContext(Cloudflare.waitUntil(work)),
       ),
-      accountsSql: accountsSqlFor(context),
-      mcpTokens: makeMcpTokenService(accountsSqlFor(context)),
+      accountsSql,
+      mcpTokens: makeMcpTokenService(accountsSql),
       weather,
       putRunObjectCreateOnly: (key, bytes, contentType) =>
         runSamples
@@ -223,25 +260,23 @@ export default class Api extends Cloudflare.Worker<Api>()(
             onlyIf: { etagDoesNotMatch: "*" },
             httpMetadata: { contentType },
           })
-          .pipe(Effect.asVoid, orInternal("runSamples.put"), Effect.provideContext(context)),
+          .pipe(Effect.asVoid, orInternal("runSamples.put"), runInRequestContext),
       getRunObject: (key) =>
         runSamples.get(key).pipe(
           Effect.flatMap((object) => (object === null ? Effect.succeed(null) : object.bytes())),
           orInternal("runSamples.get"),
-          Effect.provideContext(context),
+          runInRequestContext,
         ),
       deleteRunObject: (key) =>
-        runSamples
-          .delete(key)
-          .pipe(orInternal("runSamples.delete"), Effect.provideContext(context)),
+        runSamples.delete(key).pipe(orInternal("runSamples.delete"), runInRequestContext),
       listRunObjectSizes: (userId) =>
         listRunObjectsUnder(`${userId}/runs/`).pipe(
           Effect.map((objects) => new Map(Arr.map(objects, ({ key, size }) => [key, size]))),
-          Effect.provideContext(context),
+          runInRequestContext,
         ),
-    });
+    };
 
-    const testBackendFor = (context: Context.Context<RuntimeContext>): UserStoreTestBackend => ({
+    const testBackend: UserStoreTestBackend = {
       pingAccountsDb: accountsDb
         .prepare("SELECT count(*) AS count FROM users")
         .first<{ readonly count: number }>()
@@ -255,36 +290,43 @@ export default class Api extends Cloudflare.Worker<Api>()(
               }),
             ),
           ),
-          Effect.provideContext(context),
+          runInRequestContext,
         ),
       migrate: (userId, targetVersion) =>
-        storeOf(userId).migrate(targetVersion).pipe(Effect.provideContext(context)),
+        storeOf(userId).migrate(targetVersion).pipe(runInRequestContext),
       snapshot: (userId, targetVersion) =>
-        storeOf(userId).snapshot(targetVersion).pipe(Effect.provideContext(context)),
-    });
+        storeOf(userId).snapshot(targetVersion).pipe(runInRequestContext),
+    };
+
+    const liveApiRoutes = Layer.mergeAll(
+      makeApiRoutes(backend),
+      mcpRoutes(backend),
+      tileRoutes(backend.tiles),
+    );
+    const routes = enableTestHooks
+      ? Layer.mergeAll(
+          liveApiRoutes,
+          userStoreTestRoutes(testBackend),
+          accountPurgeTestRoute((nowMs) =>
+            runAccountPurge(purgeBackendFor(runInRequestContext), nowMs),
+          ),
+        )
+      : liveApiRoutes;
+
+    // Build the HTTP router once per isolate; each fetch provides its own request context.
+    const httpHandler = yield* routes.pipe(
+      Layer.provide([HttpPlatform.layer, Etag.layer]),
+      HttpRouter.toHttpEffect,
+      Effect.provideService(HttpRouter.RouterConfig, API_ROUTER_CONFIG),
+    );
 
     return {
-      fetch: Effect.flatMap(Effect.context<RuntimeContext>(), (context) => {
-        const backend = apiBackendFor(context);
-        const liveApiRoutes = Layer.mergeAll(
-          makeApiRoutes(backend),
-          mcpRoutes(backend),
-          tileRoutes(backend.tiles),
-        );
-        const routes = enableTestHooks
-          ? Layer.mergeAll(
-              liveApiRoutes,
-              userStoreTestRoutes(testBackendFor(context)),
-              accountPurgeTestRoute((nowMs) => runAccountPurge(purgeBackendFor(context), nowMs)),
-            )
-          : liveApiRoutes;
-        return routes.pipe(
-          Layer.provide([HttpPlatform.layer, Etag.layer]),
-          HttpRouter.toHttpEffect,
-          Effect.provideService(HttpRouter.RouterConfig, API_ROUTER_CONFIG),
-          Effect.flatten,
-        );
-      }),
+      fetch: Effect.flatMap(Effect.context<RuntimeContext>(), (context) =>
+        httpHandler.pipe(
+          Effect.provideService(CurrentRequestContext, context),
+          Effect.map((response) => withStreamRequestContext(response, context)),
+        ),
+      ),
     };
   }).pipe(
     Effect.provide(
