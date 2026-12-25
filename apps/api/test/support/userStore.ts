@@ -2,93 +2,34 @@
  * A `UserStore` on an in-memory `node:sqlite` database, and an API backend
  * on it for route tests. `TOKENS` holds the bearer tokens of the test users.
  */
-import {
-  commitRun,
-  commitWatchRecording,
-  forgetFiles,
-  openUpload,
-  releaseUpload,
-} from "../../src/userStore/runFiles.ts";
-import { refuseWhenClosed } from "../../src/userStore/closed.ts";
-import { listRunObjects } from "../../src/userStore/runObjects.ts";
-import { InternalError, PlanRefusedError, Unauthorized } from "@leveret/contract/Errors";
+import { InternalError, Unauthorized } from "@leveret/contract/Errors";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import type * as Scope from "effect/Scope";
+import * as Str from "effect/String";
 import { DatabaseSync } from "node:sqlite";
-import { orInternal, orInternalExcept } from "../../src/errors/internalError.ts";
-import type { ApiBackend } from "../../src/http/routes.ts";
+import type { ApiBackend } from "../../src/http/backend.ts";
+import { makeStoreBackend } from "../../src/http/storeBackend.ts";
 import { noMapTiles } from "../../src/maps/backend.ts";
-import type { PlanBackend } from "../../src/plan/service.ts";
 import { makeRouteService } from "../../src/routing/service.ts";
-import { getRunComparison } from "../../src/userStore/comparison.ts";
+import { refuseWhenClosed } from "../../src/userStore/closed.ts";
+import { updateSettings } from "../../src/userStore/entities.ts";
+import { makeUserStoreOperations } from "../../src/userStore/operations.ts";
 import {
-  getExportSource,
-  getRunDocument,
-  updateRunMetrics,
-} from "../../src/userStore/documents.ts";
-import {
-  createRoute,
-  createShoe,
-  deleteRoute,
-  getAccountDeletion,
-  getRecords,
-  getSettings,
-  listRoutes,
-  listShoes,
-  setAccountDeletion,
-  updateSettings,
-  updateRoute,
-  updateShoe,
-} from "../../src/userStore/entities.ts";
-import {
-  createStretch,
-  deleteStretch,
-  listStretches,
-  updateStretch,
-} from "../../src/userStore/stretches.ts";
-import { generatePlan, suggestForDay } from "../../src/userStore/generation.ts";
-import { getPlan, putPlan } from "../../src/userStore/plan.ts";
-import { getPrediction } from "../../src/userStore/predictions.ts";
-import {
-  applyScheduledRuns,
-  getPlanContext,
-  getPreparedSource,
-  listScheduledRuns,
-} from "../../src/userStore/scheduledRuns.ts";
-import {
-  DeletedRunIdError,
-  PlanWriteError,
+  type PlanWriteError,
   type SqlParam,
   type SqlRow,
-  StaleZoneFillError,
+  type StaleZoneFillError,
   type StoredSettings,
   UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "../../src/userStore/schema.ts";
-import {
-  getFitnessReport,
-  getImportRunId,
-  getRecordingHash,
-  getRun,
-  listRuns,
-  setRunWeather,
-  updateRun,
-} from "../../src/userStore/store.ts";
-import {
-  dropExpiredRuns,
-  getDeleteEffect,
-  getRunTrash,
-  restoreDeletedRun,
-  trashRun,
-} from "../../src/userStore/trash.ts";
-import { deleteWorkout, listWorkouts, putWorkout } from "../../src/userStore/workouts.ts";
+import type { StoreAlarm } from "../../src/userStore/storeAlarm.ts";
 import { listZoneFillRuns } from "../../src/userStore/zoneFill.ts";
 import { unusedAccountBackendParts } from "./accounts.ts";
 
@@ -226,22 +167,6 @@ export const openMemoryStore: Effect.Effect<UserStoreSql, never, Scope.Scope> = 
   makeMemorySql,
 );
 
-const mapStoreError = orInternal("userStore");
-
-const orPlanFailure = orInternalExcept(Schema.is(PlanWriteError), "userStore");
-
-const orSettingsFailure = orInternalExcept(
-  Schema.is(Schema.Union([StaleZoneFillError, PlanWriteError])),
-  "userStore",
-);
-
-const orRecordFailure = orInternalExcept(Schema.is(DeletedRunIdError), "userStore");
-
-const orGenerationFailure = orInternalExcept(
-  Schema.is(Schema.Union([PlanRefusedError, PlanWriteError])),
-  "userStore",
-);
-
 /** Sets the time zone and fills the runs without one. Their loads are scaled, not computed. */
 export const setTimeZone = (
   sql: UserStoreSql,
@@ -255,24 +180,16 @@ export const setTimeZone = (
     return yield* updateSettings(sql, { timeZone }, { changeSeq, loads: [] });
   });
 
-/** The plan storage on in-memory stores. */
-export const makeMemoryPlan = (storeOf: (userId: string) => UserStoreSql): PlanBackend => ({
-  listWorkouts: (userId, includeDeleted) =>
-    mapStoreError(listWorkouts(storeOf(userId), includeDeleted)),
-  putWorkout: (userId, id, request, nowMs) =>
-    putWorkout(storeOf(userId), id, request, nowMs).pipe(orPlanFailure),
-  deleteWorkout: (userId, id, baseRevision, nowMs) =>
-    deleteWorkout(storeOf(userId), id, baseRevision, nowMs).pipe(orPlanFailure),
-  listScheduledRuns: (userId, range) => mapStoreError(listScheduledRuns(storeOf(userId), range)),
-  applyScheduledRuns: (userId, operations, nowMs) =>
-    applyScheduledRuns(storeOf(userId), operations, nowMs).pipe(orPlanFailure),
-  getPlanContext: (userId, nowMs) => mapStoreError(getPlanContext(storeOf(userId), nowMs)),
-  getPreparedSource: (userId, nowMs) => mapStoreError(getPreparedSource(storeOf(userId), nowMs)),
-  generatePlan: (userId, applyToken, nowMs) =>
-    generatePlan(storeOf(userId), applyToken, nowMs).pipe(orGenerationFailure),
-  suggestForDay: (userId, date, nowMs) =>
-    mapStoreError(suggestForDay(storeOf(userId), date, nowMs)),
-});
+const memoryAlarm = (): StoreAlarm<never> => {
+  let atMs: number | null = null;
+  return {
+    get: Effect.sync(() => atMs),
+    set: (nextMs) =>
+      Effect.sync(() => {
+        atMs = nextMs;
+      }),
+  };
+};
 
 type TestSession = Effect.Success<ReturnType<ApiBackend["auth"]["verifySessionToken"]>>;
 
@@ -305,14 +222,39 @@ export const makeSqliteBackend = (
 ): ApiBackend => {
   const openStoreOf = (userId: string): UserStoreSql =>
     typeof store === "function" ? store(userId) : store;
-  const storeOf = (userId: string): UserStoreSql => refuseWhenClosed(openStoreOf(userId));
+  const alarms = new Map<string, StoreAlarm<never>>();
+  const alarmOf = (userId: string): StoreAlarm<never> => {
+    const existing = alarms.get(userId);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = memoryAlarm();
+    alarms.set(userId, created);
+    return created;
+  };
   return {
     ...accountParts,
-    plan: makeMemoryPlan(storeOf),
+    ...makeStoreBackend(
+      (userId) => {
+        const raw = openStoreOf(userId);
+        return makeUserStoreOperations({
+          store: raw,
+          sql: refuseWhenClosed(raw),
+          alarm: alarmOf(userId),
+          deleteAlarm: Effect.void,
+          readObject: (key) => Effect.sync(() => objects.get(key) ?? null),
+          removeObject: (key) =>
+            Effect.sync(() => {
+              objects.delete(key);
+              deletedKeys?.push(key);
+            }),
+          model,
+        });
+      },
+      (effect) => effect,
+    ),
     tiles: noMapTiles,
     routing: makeRouteService({ valhalla: null }),
-    setRunWeather: (userId, runId, weather) =>
-      mapStoreError(setRunWeather(storeOf(userId), runId, weather)),
     auth: {
       secureCookie: false,
       limitSignIn: () => Effect.void,
@@ -350,57 +292,6 @@ export const makeSqliteBackend = (
         objects.delete(key);
         deletedKeys?.push(key);
       }),
-    openUpload: (userId, files) => mapStoreError(openUpload(storeOf(userId), files)),
-    releaseUpload: (userId, keys) => mapStoreError(releaseUpload(openStoreOf(userId), keys)),
-    forgetFiles: (userId, keys) => mapStoreError(forgetFiles(storeOf(userId), keys)),
-    getImportRunId: (userId, baseId) => mapStoreError(getImportRunId(storeOf(userId), baseId)),
-    recordRun: (userId, input) => commitRun(storeOf(userId), input).pipe(orRecordFailure),
-    recordWatchRecording: (userId, input) =>
-      mapStoreError(commitWatchRecording(storeOf(userId), input)),
-    listRuns: (userId) => mapStoreError(listRuns(storeOf(userId))),
-    getRun: (userId, runId) => mapStoreError(getRun(storeOf(userId), runId)),
-    updateRun: (userId, runId, patch) =>
-      updateRun(storeOf(userId), runId, patch).pipe(orPlanFailure),
-    trashRun: (userId, runId, baseChangeSeq) =>
-      trashRun(storeOf(userId), runId, baseChangeSeq).pipe(orPlanFailure),
-    getDeleteEffect: (userId, runId, nowMs) =>
-      mapStoreError(getDeleteEffect(storeOf(userId), runId, nowMs)),
-    getRunTrash: (userId) => mapStoreError(getRunTrash(storeOf(userId))),
-    restoreDeletedRun: (userId, runId, baseChangeSeq) =>
-      restoreDeletedRun(storeOf(userId), runId, baseChangeSeq).pipe(orPlanFailure),
-    dropExpiredRuns: (userId, nowMs) => mapStoreError(dropExpiredRuns(storeOf(userId), nowMs)),
-    getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
-    getPrediction: (userId, nowMs) => mapStoreError(getPrediction(storeOf(userId), nowMs, model)),
-    getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),
-    listShoes: (userId) => mapStoreError(listShoes(storeOf(userId))),
-    createShoe: (userId, id, input) => createShoe(storeOf(userId), id, input).pipe(orPlanFailure),
-    updateShoe: (userId, shoeId, patch) =>
-      mapStoreError(updateShoe(storeOf(userId), shoeId, patch)),
-    listRoutes: (userId) => mapStoreError(listRoutes(storeOf(userId))),
-    createRoute: (userId, id, input) => createRoute(storeOf(userId), id, input).pipe(orPlanFailure),
-    updateRoute: (userId, routeId, input) =>
-      updateRoute(storeOf(userId), routeId, input).pipe(orPlanFailure),
-    deleteRoute: (userId, routeId) => mapStoreError(deleteRoute(storeOf(userId), routeId)),
-    listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
-    createStretch: (userId, id, input, measured) =>
-      createStretch(storeOf(userId), id, input, measured).pipe(orPlanFailure),
-    updateStretch: (userId, stretchId, input) =>
-      updateStretch(storeOf(userId), stretchId, input).pipe(orPlanFailure),
-    deleteStretch: (userId, stretchId, baseChangeSeq) =>
-      deleteStretch(storeOf(userId), stretchId, baseChangeSeq).pipe(orPlanFailure),
-    getSettings: (userId) => mapStoreError(getSettings(storeOf(userId))),
-    listZoneFillRuns: (userId, timeZone) =>
-      mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),
-    updateSettings: (userId, patch, fill) =>
-      updateSettings(storeOf(userId), patch, fill).pipe(orSettingsFailure),
-    updateRunMetrics: (userId, runId, update, baseChangeSeq, nowMs) =>
-      updateRunMetrics(storeOf(userId), runId, update, baseChangeSeq, nowMs, model).pipe(
-        orPlanFailure,
-      ),
-    getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
-    getRunDocument: (userId, runId, nowMs) =>
-      mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),
-    getRunComparison: (userId, runId) => mapStoreError(getRunComparison(storeOf(userId), runId)),
     listRunObjectSizes: (userId) =>
       Effect.sync(
         () =>
@@ -411,12 +302,5 @@ export const makeSqliteBackend = (
             ),
           ),
       ),
-    listRunObjects: (userId) => mapStoreError(listRunObjects(storeOf(userId))),
-    getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId), model)),
-    getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
-    putPlan: (userId, input, nowMs) => putPlan(storeOf(userId), input, nowMs).pipe(orPlanFailure),
-    getAccountDeletion: (userId) => mapStoreError(getAccountDeletion(storeOf(userId))),
-    setAccountDeletion: (userId, scheduledForMs, nowMs) =>
-      mapStoreError(setAccountDeletion(storeOf(userId), scheduledForMs, nowMs)),
   };
 };
