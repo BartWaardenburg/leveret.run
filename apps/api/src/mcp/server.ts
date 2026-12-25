@@ -13,6 +13,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
@@ -406,7 +407,18 @@ const handleMcpRequest = (
         UNAUTHORIZED_HEADERS,
       );
     }
-    const text = yield* request.text.pipe(Effect.orElseSucceed(() => ""));
+    const readText = yield* Effect.result(request.text);
+    if (readText._tag === "Failure") {
+      if (
+        HttpServerError.isHttpServerError(readText.failure) &&
+        readText.failure.reason._tag === "RequestParseError" &&
+        readText.failure.reason.reason === "BodyTooLarge"
+      ) {
+        return yield* rpcError(413, null, RpcCode.invalidRequest, "The request body is too large.");
+      }
+      return yield* rpcError(400, null, RpcCode.parseError, "The body is not JSON.");
+    }
+    const text = readText.success;
     const body = Schema.decodeOption(JsonBody)(text);
     if (Option.isNone(body)) {
       return yield* rpcError(400, null, RpcCode.parseError, "The body is not JSON.");
