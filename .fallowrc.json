@@ -110,7 +110,7 @@
       { "files": ["packages/ui/src/components/TimeSeriesChartView.ts"], "maxFileLines": 1607 },
       { "files": ["apps/web/src/app/pages/prepare/StretchesLibrary.ts"], "maxFileLines": 1565 },
       { "files": ["apps/web/src/app/pages/prepare/WorkoutBuilder.ts"], "maxFileLines": 1538 },
-      { "files": ["apps/web/test/sessionLoss.test.ts"], "maxFileLines": 1392 },
+      { "files": ["apps/web/test/sessionLoss.test.ts"], "maxFileLines": 1391 },
       { "files": ["apps/web/test/safeWrites.test.ts"], "maxFileLines": 1383 },
       { "files": ["apps/web/src/app/pages/prepare/RouteBuilder.ts"], "maxFileLines": 1293 },
       { "files": ["apps/web/src/app/pages/RunReviewPage.ts"], "maxFileLines": 1254 },
