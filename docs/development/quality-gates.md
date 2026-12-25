@@ -87,6 +87,12 @@ The `iOS` CI job runs the tests of the phone app and the `LeveretDevice` tests o
 - `vite.config.ts` rejects `any`, `as` type assertions, missing exported return types, non-arrow functions, and default exports outside allowed entry points.
 - Never loosen a check (no `.skip`, no `.only`, no suppression comment without a justified reason, no lowered threshold).
 
+## Store migrations
+
+- A released entry of `USER_STORE_MIGRATIONS` never changes. `apps/api/test/storeMigrations.test.ts` pins a digest of each entry.
+- A schema change is a new entry at the end of the list. It adds one line to the digest snapshot.
+- Add a seed row to the upgrade test for each new table.
+
 ## Hook parity
 
 Claude Code executes `.claude/settings.json` hooks automatically. Codex and terminal sessions do not execute Claude hooks, so mirror them manually before committing:

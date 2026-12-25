@@ -2,7 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { createHash } from "node:crypto";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { sha256HexString } from "../src/auth/crypto.ts";
 import { getRecords, getSettings, listRoutes, listShoes } from "../src/userStore/entities.ts";
 import { readPlan } from "../src/userStore/plan.ts";
 import { listScheduledRuns } from "../src/userStore/scheduledRuns.ts";
@@ -10,6 +12,7 @@ import {
   LATEST_SCHEMA_VERSION,
   USER_STORE_MIGRATIONS,
   type SqlParam,
+  type UserStoreSql,
 } from "../src/userStore/schema.ts";
 import { getFitnessReport, getRun, listRuns, migrateStore } from "../src/userStore/store.ts";
 import { listStretches } from "../src/userStore/stretches.ts";
@@ -17,12 +20,14 @@ import { listWorkouts } from "../src/userStore/workouts.ts";
 import { clockAt, repeatWorkout } from "./support/plan.ts";
 import { openMemoryStore } from "./support/userStore.ts";
 
-const digestOf = (statements: ReadonlyArray<string>): string =>
-  createHash("sha256").update(statements.join("\n;\n")).digest("hex").slice(0, 16);
+const UnknownJson = Schema.fromJsonString(Schema.Unknown);
+
+const digestOf = (statements: ReadonlyArray<string>) =>
+  Effect.map(sha256HexString(Arr.join("\n;\n")(statements)), Str.slice(0, 16));
 
 const RUN_STARTED_AT = Date.parse("2026-10-18T22:30:00.000Z");
 const MIGRATION_NOW = Date.parse("2026-10-20T06:00:00.000Z");
-const SEEDED_WORKOUT_JSON = JSON.stringify(repeatWorkout("w-1", 4, "Threshold"));
+const SEEDED_WORKOUT = repeatWorkout("w-1", 4, "Threshold");
 const SEEDED_GOAL_RACE = {
   name: "Goal",
   date: "2026-12-01",
@@ -38,7 +43,10 @@ interface SeedStatement {
   readonly params?: ReadonlyArray<SqlParam>;
 }
 
-const SEED_STATEMENTS: ReadonlyArray<SeedStatement> = [
+const seedStatements = (
+  workoutJson: string,
+  goalRaceJson: string,
+): ReadonlyArray<SeedStatement> => [
   {
     from: 1,
     until: 9,
@@ -103,14 +111,14 @@ const SEED_STATEMENTS: ReadonlyArray<SeedStatement> = [
   {
     from: 7,
     sql: "INSERT INTO training_plan (id, goal_race, updated_at, change_seq) VALUES (1, ?, 1000, 4)",
-    params: [JSON.stringify(SEEDED_GOAL_RACE)],
+    params: [goalRaceJson],
   },
   {
     from: 10,
     sql: `INSERT INTO workouts (
       id, name, family, document, revision, created_at, updated_at, change_seq
     ) VALUES ('w-1', 'Threshold', 'reps', ?, 1, 1000, 1000, 4)`,
-    params: [SEEDED_WORKOUT_JSON],
+    params: [workoutJson],
   },
   {
     from: 10,
@@ -118,7 +126,7 @@ const SEED_STATEMENTS: ReadonlyArray<SeedStatement> = [
       id, date, source_json, workout_id, workout_revision, workout_json,
       revision, created_at, updated_at, change_seq
     ) VALUES ('sr-1', '2026-10-21', '{"type":"saved","workoutId":"w-1"}', 'w-1', 1, ?, 1, 1000, 1000, 4)`,
-    params: [SEEDED_WORKOUT_JSON],
+    params: [workoutJson],
   },
 ];
 
@@ -126,19 +134,19 @@ const OLD_VERSIONS = Arr.makeBy(LATEST_SCHEMA_VERSION - 1, (index) => index + 1)
 
 describe("released store migrations", () => {
   it("has one migration for each version, in order", () => {
-    expect(USER_STORE_MIGRATIONS.map((migration) => migration.version)).toEqual(
-      Array.from({ length: LATEST_SCHEMA_VERSION }, (_, index) => index + 1),
+    expect(Arr.map(USER_STORE_MIGRATIONS, (migration) => migration.version)).toEqual(
+      Arr.makeBy(LATEST_SCHEMA_VERSION, (index) => index + 1),
     );
   });
 
   // A changed line means that a released statement changed. Real stores ran the old statement.
   // Add a new version at the end of the list. Do not update an existing line of this snapshot.
-  it("keeps the statements of each released version", () => {
-    expect(
-      USER_STORE_MIGRATIONS.map(
-        (migration) => `${migration.version} ${digestOf(migration.statements)}`,
-      ),
-    ).toMatchInlineSnapshot(`
+  it.effect("keeps the statements of each released version", () =>
+    Effect.gen(function* () {
+      const digests = yield* Effect.forEach(USER_STORE_MIGRATIONS, (migration) =>
+        Effect.map(digestOf(migration.statements), (digest) => `${migration.version} ${digest}`),
+      );
+      expect(digests).toMatchInlineSnapshot(`
       [
         "1 efc83a6655aed38c",
         "2 a5c6800af61c90a1",
@@ -161,10 +169,93 @@ describe("released store migrations", () => {
         "19 eccc6a252fa5e620",
         "20 e13081e297f594d1",
         "21 8f1f3236eca8907c",
+        "22 210a6c4a02414fc7",
       ]
     `);
-  });
+    }),
+  );
 });
+
+const expectRunAndFitness = (sql: UserStoreSql, from: number) =>
+  Effect.gen(function* () {
+    const run = yield* getRun(sql, "old-run");
+    expect(run).toMatchObject({
+      id: "old-run",
+      startedAt: RUN_STARTED_AT,
+      load: 42.5,
+      bestPowers: [{ durationSec: 300, watts: 310 }],
+    });
+    if (from >= 4) {
+      expect(run?.stepResults).toHaveLength(1);
+      expect(run?.stepResults[0]).toMatchObject({
+        stepIndex: 0,
+        name: "Threshold",
+        kind: "work",
+      });
+    }
+    const runs = yield* listRuns(sql);
+    expect(runs.unreadableIds).toEqual([]);
+    expect(runs.incompleteIds).toEqual([]);
+
+    const fitness = yield* getFitnessReport(sql);
+    expect(fitness.series).toHaveLength(1);
+    expect(fitness.series[0]?.date).toBe("2026-10-18");
+    expect(fitness.cpHistory).toHaveLength(1);
+    expect(fitness.cpHistory[0]?.runId).toBe("old-run");
+    expect(fitness.unreadableIds).toEqual([]);
+    expect(fitness.unreadableCpIds).toEqual([]);
+  });
+
+const expectEntitiesAndRecords = (sql: UserStoreSql) =>
+  Effect.gen(function* () {
+    const shoes = yield* listShoes(sql);
+    expect(shoes.unreadableIds).toEqual([]);
+    expect(shoes.items).toMatchObject([{ id: "shoe-1", brand: "Nike", model: "Pegasus" }]);
+
+    const routes = yield* listRoutes(sql);
+    expect(routes.unreadableIds).toEqual([]);
+    expect(routes.items).toMatchObject([{ id: "route-1", name: "Park Loop", elevationGainM: 42 }]);
+
+    const stretches = yield* listStretches(sql);
+    expect(stretches.unreadableIds).toEqual([]);
+    expect(stretches.incompleteIds).toEqual([]);
+    expect(stretches.items).toMatchObject([
+      {
+        id: "stretch-1",
+        name: "Bridge Hill",
+        attempts: [{ id: "attempt-1", runId: "old-run", elapsedSeconds: 210 }],
+      },
+    ]);
+
+    expect(yield* getSettings(sql)).toMatchObject({
+      distanceUnit: "mi",
+      cpMode: "manual",
+      manualCpWatts: 290,
+    });
+
+    const records = yield* getRecords(sql, MIGRATION_NOW);
+    expect(records.unreadableIds).toEqual([]);
+    const oneKm = Arr.findFirst(records.distances, (record) => record.distanceM === 1000);
+    expect(oneKm._tag).toBe("Some");
+    if (oneKm._tag === "Some") {
+      expect(oneKm.value.allTime).toMatchObject([{ runId: "old-run", elapsedSeconds: 240 }]);
+    }
+  });
+
+const expectWorkoutsAndScheduledRuns = (sql: UserStoreSql, from: number) =>
+  Effect.gen(function* () {
+    const workouts = yield* listWorkouts(sql, true);
+    expect(workouts.unreadableIds).toEqual([]);
+    const scheduledRuns = yield* listScheduledRuns(sql, null);
+    expect(scheduledRuns.unreadableIds).toEqual([]);
+    if (from >= 10) {
+      expect(workouts.items).toMatchObject([{ id: "w-1", workout: { name: "Threshold" } }]);
+      expect(scheduledRuns.items).toMatchObject([{ id: "sr-1", date: "2026-10-21" }]);
+    } else {
+      expect(workouts.items).toEqual([]);
+      expect(scheduledRuns.items).toEqual([]);
+    }
+  });
 
 describe("upgrades from each old store version", () => {
   for (const from of OLD_VERSIONS) {
@@ -173,8 +264,10 @@ describe("upgrades from each old store version", () => {
         const sql = yield* openMemoryStore;
         yield* migrateStore(sql, from);
 
+        const workoutJson = yield* Schema.encodeEffect(UnknownJson)(SEEDED_WORKOUT);
+        const goalRaceJson = yield* Schema.encodeEffect(UnknownJson)(SEEDED_GOAL_RACE);
         const seeds = Arr.filter(
-          SEED_STATEMENTS,
+          seedStatements(workoutJson, goalRaceJson),
           (seed) => seed.from <= from && (seed.until === undefined || from <= seed.until),
         );
         for (const seed of seeds) {
@@ -188,87 +281,30 @@ describe("upgrades from each old store version", () => {
         });
 
         if (from >= 3) {
-          const run = yield* getRun(sql, "old-run");
-          expect(run).toMatchObject({
-            id: "old-run",
-            startedAt: RUN_STARTED_AT,
-            load: 42.5,
-            bestPowers: [{ durationSec: 300, watts: 310 }],
-          });
-          if (from >= 4) {
-            expect(run?.stepResults).toHaveLength(1);
-            expect(run?.stepResults[0]).toMatchObject({
-              stepIndex: 0,
-              name: "Threshold",
-              kind: "work",
-            });
-          }
-          const runs = yield* listRuns(sql);
-          expect(runs.unreadableIds).toEqual([]);
-          expect(runs.incompleteIds).toEqual([]);
-
-          const fitness = yield* getFitnessReport(sql);
-          expect(fitness.series).toHaveLength(1);
-          expect(fitness.series[0]?.date).toBe("2026-10-18");
-          expect(fitness.cpHistory).toHaveLength(1);
-          expect(fitness.cpHistory[0]?.runId).toBe("old-run");
-          expect(fitness.unreadableIds).toEqual([]);
-          expect(fitness.unreadableCpIds).toEqual([]);
+          yield* expectRunAndFitness(sql, from);
         }
-
         if (from >= 6) {
-          const shoes = yield* listShoes(sql);
-          expect(shoes.unreadableIds).toEqual([]);
-          expect(shoes.items).toMatchObject([{ id: "shoe-1", brand: "Nike", model: "Pegasus" }]);
-
-          const routes = yield* listRoutes(sql);
-          expect(routes.unreadableIds).toEqual([]);
-          expect(routes.items).toMatchObject([
-            { id: "route-1", name: "Park Loop", elevationGainM: 42 },
-          ]);
-
-          const stretches = yield* listStretches(sql);
-          expect(stretches.unreadableIds).toEqual([]);
-          expect(stretches.incompleteIds).toEqual([]);
-          expect(stretches.items).toMatchObject([
-            {
-              id: "stretch-1",
-              name: "Bridge Hill",
-              attempts: [{ id: "attempt-1", runId: "old-run", elapsedSeconds: 210 }],
-            },
-          ]);
-
-          expect(yield* getSettings(sql)).toMatchObject({
-            distanceUnit: "mi",
-            cpMode: "manual",
-            manualCpWatts: 290,
-          });
-
-          const records = yield* getRecords(sql, MIGRATION_NOW);
-          expect(records.unreadableIds).toEqual([]);
-          const oneKm = Arr.findFirst(records.distances, (record) => record.distanceM === 1000);
-          expect(oneKm._tag).toBe("Some");
-          if (oneKm._tag === "Some") {
-            expect(oneKm.value.allTime).toMatchObject([{ runId: "old-run", elapsedSeconds: 240 }]);
-          }
+          yield* expectEntitiesAndRecords(sql);
         }
-
         if (from >= 7) {
           expect(yield* readPlan(sql)).toMatchObject({ goalRace: SEEDED_GOAL_RACE });
         }
-
-        const workouts = yield* listWorkouts(sql, true);
-        expect(workouts.unreadableIds).toEqual([]);
-        const scheduledRuns = yield* listScheduledRuns(sql, null);
-        expect(scheduledRuns.unreadableIds).toEqual([]);
-        if (from >= 10) {
-          expect(workouts.items).toMatchObject([{ id: "w-1", workout: { name: "Threshold" } }]);
-          expect(scheduledRuns.items).toMatchObject([{ id: "sr-1", date: "2026-10-21" }]);
-        } else {
-          expect(workouts.items).toEqual([]);
-          expect(scheduledRuns.items).toEqual([]);
-        }
+        yield* expectWorkoutsAndScheduledRuns(sql, from);
       }).pipe(Effect.scoped),
     );
   }
+
+  it.effect("finds the critical power of a run through an index", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* migrateStore(sql);
+      const plan = yield* sql.exec(
+        "EXPLAIN QUERY PLAN UPDATE cp_history SET change_seq = 1 WHERE run_id = 'r-1'",
+      );
+      const details = Arr.join("\n")(
+        Arr.map(plan, (row) => (typeof row["detail"] === "string" ? row["detail"] : "")),
+      );
+      expect(details).toContain("idx_cp_history_run");
+    }).pipe(Effect.scoped),
+  );
 });

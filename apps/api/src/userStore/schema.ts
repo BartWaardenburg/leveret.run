@@ -528,7 +528,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 21;
+export const LATEST_SCHEMA_VERSION = 22;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -572,6 +572,7 @@ export const LATEST_SCHEMA_VERSION = 21;
  * Version 21 puts each pair of a run and a stretch in `stretch_matches` again. An older search could
  * count a pass two times, leave out a lap, or fail, when the runner had a long rest near an end of the
  * stretch.
+ * Version 22 indexes `cp_history` by `run_id` so critical power updates and joins find a run directly.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -1071,5 +1072,9 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         )
         ON CONFLICT (run_id, stretch_id) DO UPDATE SET state = 'pending', tries = 0`,
     ],
+  },
+  {
+    version: 22,
+    statements: [`CREATE INDEX IF NOT EXISTS idx_cp_history_run ON cp_history (run_id)`],
   },
 ];
