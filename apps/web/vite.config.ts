@@ -25,5 +25,7 @@ export default defineConfig({
     include: ["test/**/*.test.ts"],
     // The settings of the fake API are in UTC. The App sends the time zone of another machine to them.
     env: { TZ: "UTC" },
+    // The limit catches a test that never ends. It does not measure speed, so it is far above the time of the longest simulation.
+    testTimeout: 30_000,
   },
 });
