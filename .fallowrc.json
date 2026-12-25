@@ -104,7 +104,6 @@
   "health": {
     "maxFileLines": 750,
     "thresholdOverrides": [
-      { "files": ["apps/api/src/http/routes.ts"], "maxFileLines": 2347 },
       { "files": ["apps/api/src/userStore/store.ts"], "maxFileLines": 2229 },
       { "files": ["test/stack/stack.test.ts"], "maxFileLines": 2079 },
       { "files": ["packages/ui/src/components/TimeSeriesChartView.ts"], "maxFileLines": 1607 },
