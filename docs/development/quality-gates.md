@@ -69,6 +69,16 @@ The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generat
 
 The `iOS` CI job runs the tests of the phone app and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. It runs only when a file under `apps/ios` or `swift`, or the workflow itself, changed. The `CI gate` job accepts a skipped `iOS` job only in the other case.
 
+## Size and duplication ceilings
+
+`.fallowrc.json` sets ceilings for file size and code duplication:
+
+- A new TypeScript file has at most 750 lines.
+- Each file in `health.thresholdOverrides` has its line count of 2026-12-25 as its ceiling. The file cannot grow past that ceiling.
+- A change that makes an overridden file smaller lowers its ceiling to the new line count in the same commit. When the file reaches 750 lines or less, remove its entry.
+- The duplication limit is 1.0 % of the lines.
+- Do not raise a ceiling. Split the file.
+
 ## TypeScript and Effect conventions
 
 - `tsrs` through `pnpm check` is the type gate. `tsc` is not a gate.
