@@ -67,7 +67,7 @@ pnpm verify:full
 
 The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
 
-The `iOS` CI job runs the tests of the phone app and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. It runs only when a file under `apps/ios` or `swift`, or the workflow itself, changed. The `CI gate` job accepts a skipped `iOS` job only in the other case.
+The `iOS` and `LeveretDevice` CI jobs run the phone app tests and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. They run only when a file under `apps/ios`, `swift`, or `packages/contract/vectors`, or the workflow itself, changed. The `CI gate` job accepts skipped iOS jobs only in the other case.
 
 ## Size and duplication ceilings
 

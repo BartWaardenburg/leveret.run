@@ -230,7 +230,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if git diff --quiet "${BASE_SHA}" HEAD -- apps/ios swift .github/workflows/ci.yml; then
+          if git diff --quiet "${BASE_SHA}" HEAD -- apps/ios swift packages/contract/vectors .github/workflows/ci.yml; then
             echo "ios=false" >> "$GITHUB_OUTPUT"
           else
             echo "ios=true" >> "$GITHUB_OUTPUT"
