@@ -48,15 +48,38 @@ const toFinite = (text: string | undefined): number | null => {
   return Number.isFinite(value) ? value : null;
 };
 
-const attribute = (attributes: string, name: string): number | null =>
-  toFinite(new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, "u").exec(attributes)?.[1]);
+const LAT_ATTR = /\blat\s*=\s*["']([^"']+)["']/u;
+const LON_ATTR = /\blon\s*=\s*["']([^"']+)["']/u;
+const TIME_ELEMENT = /<time>\s*([^<\s]+)\s*<\/time>/u;
+const TYPE_ELEMENT = /<type>([^<]*)<\/type>/u;
 
-/** The number in the first element with one of `names`, with or without a namespace prefix. */
-const element = (body: string, names: ReadonlyArray<string>): number | null => {
-  for (const name of names) {
-    const value = toFinite(
-      new RegExp(`<(?:[\\w-]+:)?${name}>\\s*([^<\\s]+)\\s*</`, "u").exec(body)?.[1],
-    );
+const ELE_PATTERNS: ReadonlyArray<RegExp> = [/<(?:[\w-]+:)?ele>\s*([^<\s]+)\s*<\//u];
+const HR_PATTERNS: ReadonlyArray<RegExp> = [
+  /<(?:[\w-]+:)?hr>\s*([^<\s]+)\s*<\//u,
+  /<(?:[\w-]+:)?HeartRateBpm>\s*([^<\s]+)\s*<\//u,
+];
+const CAD_PATTERNS: ReadonlyArray<RegExp> = [
+  /<(?:[\w-]+:)?cad>\s*([^<\s]+)\s*<\//u,
+  /<(?:[\w-]+:)?RunCadence>\s*([^<\s]+)\s*<\//u,
+  /<(?:[\w-]+:)?cadence>\s*([^<\s]+)\s*<\//u,
+];
+const POWER_PATTERNS: ReadonlyArray<RegExp> = [
+  /<(?:[\w-]+:)?power>\s*([^<\s]+)\s*<\//u,
+  /<(?:[\w-]+:)?PowerInWatts>\s*([^<\s]+)\s*<\//u,
+  /<(?:[\w-]+:)?Watts>\s*([^<\s]+)\s*<\//u,
+];
+const TEMP_PATTERNS: ReadonlyArray<RegExp> = [
+  /<(?:[\w-]+:)?atemp>\s*([^<\s]+)\s*<\//u,
+  /<(?:[\w-]+:)?temp>\s*([^<\s]+)\s*<\//u,
+];
+
+const attribute = (attributes: string, pattern: RegExp): number | null =>
+  toFinite(pattern.exec(attributes)?.[1]);
+
+/** The number in the first element matching one of `patterns`, with or without a namespace prefix. */
+const element = (body: string, patterns: ReadonlyArray<RegExp>): number | null => {
+  for (const pattern of patterns) {
+    const value = toFinite(pattern.exec(body)?.[1]);
     if (value !== null) {
       return value;
     }
@@ -65,7 +88,7 @@ const element = (body: string, names: ReadonlyArray<string>): number | null => {
 };
 
 const timeOf = (body: string): number | null => {
-  const text = /<time>\s*([^<\s]+)\s*<\/time>/u.exec(body)?.[1];
+  const text = TIME_ELEMENT.exec(body)?.[1];
   if (text === undefined) {
     return null;
   }
@@ -97,19 +120,19 @@ const readTrackPoints = (xml: string): ReadonlyArray<TrackPoint> => {
     }
     const attributes = open[1] ?? "";
     const body = Str.slice(open.index + open[0].length)(text);
-    const lat = attribute(attributes, "lat");
-    const lon = attribute(attributes, "lon");
+    const lat = attribute(attributes, LAT_ATTR);
+    const lon = attribute(attributes, LON_ATTR);
     const atMs = timeOf(body);
     if (lat !== null && lon !== null && atMs !== null) {
       points.push({
         atMs,
         lat,
         lon,
-        elevationM: element(body, ["ele"]),
-        heartRateBpm: element(body, ["hr", "HeartRateBpm"]),
-        cadenceSpm: stepsPerMinute(element(body, ["cad", "RunCadence", "cadence"])),
-        powerW: element(body, ["power", "PowerInWatts", "Watts"]),
-        temperatureC: element(body, ["atemp", "temp"]),
+        elevationM: element(body, ELE_PATTERNS),
+        heartRateBpm: element(body, HR_PATTERNS),
+        cadenceSpm: stepsPerMinute(element(body, CAD_PATTERNS)),
+        powerW: element(body, POWER_PATTERNS),
+        temperatureC: element(body, TEMP_PATTERNS),
       });
     }
   }
@@ -120,7 +143,7 @@ const readTrackPoints = (xml: string): ReadonlyArray<TrackPoint> => {
 
 /** The text of the first `<type>` element in `xml`, trimmed, or `null`. */
 const firstType = (xml: string): string | null => {
-  const text = Str.trim(/<type>([^<]*)<\/type>/u.exec(xml)?.[1] ?? "");
+  const text = Str.trim(TYPE_ELEMENT.exec(xml)?.[1] ?? "");
   return text === "" ? null : text;
 };
 

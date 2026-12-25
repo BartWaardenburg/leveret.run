@@ -10,7 +10,7 @@ A runner can take all data out of Leveret. Three endpoints do this. Each one nee
 
 ## Download links
 
-The settings page downloads through the `/api` proxy of the web Worker. All tabs of a browser share one session cookie, so a page can still show one account while the cookie belongs to another. Each download link therefore names the account of its page in `page-user`. The proxy compares it with the account of the session, answers 401 for another account, and does not forward the parameter.
+The settings page downloads through the `/api` proxy of the web Worker. All tabs of a browser share one session cookie, so a page can still show one account while the cookie belongs to another. Each download link therefore names the account of its page in `page-user`. The proxy strips `page-user` from the URL, refuses empty or conflicting values with 401, and forwards the account in `x-leveret-user` for the API to verify against the session.
 
 The phone sends the token of its session and no `page-user`. It writes the answer to a file, shows the progress and offers the share sheet:
 

@@ -4,6 +4,7 @@
  * stays open. Each read and write names the user of its page, and an answer of
  * 401 tells the App to read the session again.
  */
+import { PAGE_USER_HEADER } from "@leveret/contract/Auth";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,16 +17,12 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { readMarker } from "./sessionMarker.ts";
 
-/**
- * The header that names the user whose page sends a request. The `/api` proxy
- * refuses the request when the session belongs to another user.
- */
-export const PAGE_USER_HEADER = "x-leveret-user";
+export { PAGE_USER_HEADER };
 
 /**
  * The query parameter that names the user of the page in a download link,
  * because the browser sends no header of the page with a link. The `/api`
- * proxy checks it as the header, and does not forward it.
+ * proxy strips it from the URL and forwards it in `PAGE_USER_HEADER`.
  */
 export const PAGE_USER_PARAMETER = "page-user";
 

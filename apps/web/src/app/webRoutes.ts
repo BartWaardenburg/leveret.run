@@ -8,18 +8,10 @@ import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
-import * as Str from "effect/String";
-import { API_PREFIX, apiProxy } from "./apiProxy.ts";
+import { apiPathOf, handleApiProxy } from "./apiProxy.ts";
 import { withPageHeaders } from "./pageHeaders.ts";
 import { pages } from "./pages.ts";
 import { EndedInRender, onSessionEnd } from "./pageUser.ts";
-
-/**
- * The routes of the web Worker: the API proxy under `/api` and the pages on
- * every other path. The router prefers the more specific `/api/*` route.
- */
-const webRoutes: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
-  Layer.mergeAll(apiProxy, pages);
 
 /**
  * The API client of one browser request. It sends the `cookie` header of
@@ -34,9 +26,9 @@ const requestApiClient = (
     ? client
     : HttpClient.mapRequest(client, HttpClientRequest.setHeader("cookie", cookie));
 
-/** Runs the routes for the current request. */
+/** Runs the SSR page routes for the current request. */
 const answerWith = (client: HttpClient.HttpClient) =>
-  webRoutes.pipe(
+  pages.pipe(
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     HttpRouter.toHttpEffect,
     Effect.flatten,
@@ -69,7 +61,11 @@ export const handleWebRequest = (
 > =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
     const api = requestApiClient(client, request.headers["cookie"]);
-    return Str.startsWith(`${API_PREFIX}/`)(request.url)
+    const proxied = handleApiProxy(api, request);
+    if (proxied !== null) {
+      return proxied;
+    }
+    return apiPathOf(request.url) !== null
       ? answerWith(api)
       : Effect.map(answerPage(api), withPageHeaders);
   });

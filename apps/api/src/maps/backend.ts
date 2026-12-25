@@ -46,7 +46,7 @@ const absentManifest = (labels: boolean): MapManifest => ({
 });
 
 /**
- * The backend for one request. With `MAP_TILES_URL`, the manifest points
+ * The tile backend of the API. With `MAP_TILES_URL`, the manifest points
  * the clients to that host, and this API serves no tile.
  */
 export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): TileBackend => {

@@ -6,7 +6,9 @@ import { FitBaseType, FitEncoder } from "fit-file-parser";
 import {
   COLUMN_SPECS,
   decodeSampleColumns,
+  decodeSampleColumnsRaw,
   encodeSampleColumns,
+  encodeSampleColumnsRaw,
   type RunSampleColumns,
 } from "../src/ColumnCodec.ts";
 import { isDuplicateRun, takesPlaceOf, watchSourceId } from "../src/Duplicate.ts";
@@ -167,6 +169,51 @@ describe("column sample codec (ADR 0003)", () => {
     Effect.gen(function* () {
       const result = yield* Effect.result(decodeSampleColumns(new Uint8Array([1, 2, 3, 4])));
       expect(result._tag).toBe("Failure");
+    }),
+  );
+
+  it.effect("round-trips large alternating deltas that grow the encode buffer", () =>
+    Effect.gen(function* () {
+      const n = 200;
+      const big = Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 500_000_000 : -500_000_000));
+      const columns: RunSampleColumns = {
+        elapsedSec: Array.from({ length: n }, (_, i) => i),
+        powerW: big,
+        heartRateBpm: big,
+        speedMps: Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 500_000 : -500_000)),
+        cadenceSpm: big,
+        altitudeM: Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 50_000_000 : -50_000_000)),
+        distanceM: Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 50_000_000 : -50_000_000)),
+        lat: Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 5000 : -5000)),
+        lon: Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 5000 : -5000)),
+      };
+      const raw = yield* encodeSampleColumnsRaw(columns);
+      const decoded = yield* decodeSampleColumnsRaw(raw);
+      expect(decoded).toEqual(columns);
+    }),
+  );
+
+  it.effect("rejects truncated and overflowing varints with ColumnCodecError", () =>
+    Effect.gen(function* () {
+      const header = [0x4c, 0x56, 0x52, 0x43, 1, 0, 1, 0, 0, 0, 1];
+      const colHeader = [0, 1, 0, 0, 0, 0x01]; // columnId=0, scale=1, mask=0b1
+      const truncated = yield* Effect.result(
+        decodeSampleColumnsRaw(new Uint8Array([...header, ...colHeader, 0x80])),
+      );
+      expect(truncated._tag).toBe("Failure");
+      if (truncated._tag === "Failure") {
+        expect(truncated.failure.message).toBe("Unexpected end of buffer.");
+      }
+
+      const overflow = yield* Effect.result(
+        decodeSampleColumnsRaw(
+          new Uint8Array([...header, ...colHeader, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]),
+        ),
+      );
+      expect(overflow._tag).toBe("Failure");
+      if (overflow._tag === "Failure") {
+        expect(overflow.failure.message).toBe("Varint overflow.");
+      }
     }),
   );
 });

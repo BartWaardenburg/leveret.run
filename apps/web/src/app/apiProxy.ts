@@ -1,16 +1,14 @@
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
-import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
-import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerError from "effect/http/HttpServerError";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import type * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
@@ -39,7 +37,36 @@ const FORWARDED_HEADERS: ReadonlyArray<string> = [
 /** The methods that the proxy forwards. */
 type ProxiedMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-const PROXIED_METHODS: ReadonlyArray<ProxiedMethod> = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const toProxiedMethod = (method: string): ProxiedMethod | null => {
+  switch (method) {
+    case "GET":
+    case "HEAD":
+      return "GET";
+    case "POST":
+    case "PUT":
+    case "PATCH":
+    case "DELETE":
+      return method;
+    default:
+      return null;
+  }
+};
+
+/** Matches `/api` with optional duplicate leading slashes and case-insensitive prefix. */
+const API_PATH_PATTERN = /^\/+api(?:$|([/?].*)$)/iu;
+
+/** Strips the `/api` prefix from a request URL, or returns `null` for non-API paths. */
+export const apiPathOf = (url: string): string | null => {
+  const match = API_PATH_PATTERN.exec(url);
+  if (match === null) {
+    return null;
+  }
+  const rest = match[1];
+  if (rest === undefined) {
+    return "/";
+  }
+  return Str.startsWith("?")(rest) ? `/${rest}` : rest;
+};
 
 /**
  * The API paths whose answer holds the bearer token of a new session. The
@@ -110,9 +137,14 @@ const forwardedUrl = (url: string): string => {
 const apiRequest = (
   request: HttpServerRequest.HttpServerRequest,
   method: ProxiedMethod,
-): Effect.Effect<HttpClientRequest.HttpClientRequest, unknown> => {
+  apiPath: string,
+  pageUser: string | null,
+): Effect.Effect<HttpClientRequest.HttpClientRequest, HttpServerError.HttpServerError> => {
   const headers = forwardedHeaders(request.headers);
-  const url = forwardedUrl(request.url);
+  if (pageUser !== null) {
+    headers[PAGE_USER_HEADER] = pageUser;
+  }
+  const url = forwardedUrl(apiPath);
   if (method === "GET") {
     return Effect.succeed(HttpClientRequest.get(url, { headers }));
   }
@@ -161,44 +193,41 @@ const browserResponse = (
     ? withoutSessionToken(response)
     : Effect.succeed(HttpServerResponse.fromClientResponse(response));
 
-/** The answer of `GET /auth/session` that the proxy reads. */
-const SessionUser = Schema.Struct({ userId: Schema.String });
+/** Printable ASCII without whitespace or control characters, valid as a header value. */
+const VALID_PAGE_USER = /^[\x21-\x7e]+$/u;
+
+type PageUserCheck =
+  | { readonly _tag: "None" }
+  | { readonly _tag: "User"; readonly userId: string }
+  | { readonly _tag: "Conflict" };
 
 /**
- * Tells if a request comes from a page of another user than the user of the
- * session. All tabs of a browser share one session cookie, so a page can
- * outlive the session of its user. A read or a write names the user of its
- * page in `PAGE_USER_HEADER`, and a download link in `PAGE_USER_PARAMETER`. A
- * request without both does not come from a page of the app.
+ * Extracts the single page user named by `PAGE_USER_HEADER` or
+ * `PAGE_USER_PARAMETER`. Returns `Conflict` when a value is invalid or when
+ * multiple values disagree, so the proxy refuses the request before calling
+ * the API. When one user is named, the API checks it against the session.
  */
-const isOtherUser = (
-  client: HttpClient.HttpClient,
+const resolvePageUser = (
   request: HttpServerRequest.HttpServerRequest,
-): Effect.Effect<boolean, unknown> => {
+  apiPath: string,
+): PageUserCheck => {
   const header = request.headers[PAGE_USER_HEADER];
   const pageUsers = [
     ...(header === undefined ? [] : [header]),
-    ...partsOf(request.url).searchParams.getAll(PAGE_USER_PARAMETER),
+    ...partsOf(apiPath).searchParams.getAll(PAGE_USER_PARAMETER),
   ];
   if (Arr.isArrayEmpty(pageUsers)) {
-    return Effect.succeed(false);
+    return { _tag: "None" };
   }
-  const cookie = request.headers["cookie"];
-  return client
-    .execute(
-      HttpClientRequest.get("/auth/session", {
-        headers: { accept: "application/json", ...(cookie === undefined ? {} : { cookie }) },
-      }),
-    )
-    .pipe(
-      Effect.flatMap((response) =>
-        response.status === 401
-          ? Effect.succeed(true)
-          : Effect.map(HttpClientResponse.schemaBodyJson(SessionUser)(response), ({ userId }) =>
-              Arr.some(pageUsers, (pageUser) => pageUser !== userId),
-            ),
-      ),
-    );
+  const [first] = pageUsers;
+  if (
+    first === undefined ||
+    !VALID_PAGE_USER.test(first) ||
+    Arr.some(pageUsers, (user) => user !== first)
+  ) {
+    return { _tag: "Conflict" };
+  }
+  return { _tag: "User", userId: first };
 };
 
 /**
@@ -225,59 +254,63 @@ const isBodyTooLarge = (error: unknown): boolean =>
 const otherUserAnswer = HttpServerResponse.json(
   { _tag: "@leveret/contract/Unauthorized", message: "The session belongs to another user." },
   { status: 401 },
-);
+).pipe(Effect.orDie);
 
 /**
  * Forwards the browser requests under `/api` to the API. The browser has no
- * service binding, so it calls the API through the web Worker. The route
- * keeps the path after the prefix, the query, the body of a write, and the
+ * service binding, so it calls the API through the web Worker. The proxy keeps
+ * the path after the prefix, the query, the body of a write, and the
  * `FORWARDED_HEADERS`, so a map tile answers 304 when the browser has it. The
- * writes are `POST`, `PUT`, `PATCH` and `DELETE`. The answer keeps its status, its
- * body and its `set-cookie` headers, except that a session check loses its
- * `sessionToken` field. A write from a page on another origin answers 403
- * and does not reach the API. A request from a page of another user than the
- * user of the session answers 401 and does not reach the API either. A
- * body above `maxBodyBytes` answers 413. A transport failure answers 502, and
- * the log holds its cause.
+ * writes are `POST`, `PUT`, `PATCH` and `DELETE`. `HEAD` is served through
+ * `GET`. The answer keeps its status, its body and its `set-cookie` headers,
+ * except that a session check loses its `sessionToken` field. A write from a
+ * page on another origin answers 403 and does not reach the API. A request
+ * with conflicting or empty page-user values answers 401 before calling the
+ * API; a single page user is forwarded in `PAGE_USER_HEADER` for the API to
+ * check against the session. A body above `maxBodyBytes` answers 413. A
+ * transport failure answers 502, and the log holds its cause. Returns `null`
+ * when the request path or method is not handled by the proxy.
  */
-export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
-  HttpRouter.use(
-    Effect.fnUntraced(function* (router) {
-      const client = yield* HttpClient.HttpClient;
-      const api = router.prefixed(API_PREFIX);
-      yield* Effect.forEach(
-        PROXIED_METHODS,
-        (method) =>
-          api.add(method, "/*", (request) =>
-            method !== "GET" && isCrossOrigin(request)
-              ? Effect.succeed(
-                  HttpServerResponse.text("Cross-origin requests are refused.", { status: 403 }),
-                )
-              : Effect.flatMap(isOtherUser(client, request), (other) =>
-                  other
-                    ? otherUserAnswer
-                    : apiRequest(request, method).pipe(
-                        Effect.flatMap(client.execute),
-                        Effect.flatMap((response) => browserResponse(request.url, response)),
-                      ),
-                ).pipe(
-                  Effect.catchIf(isBodyTooLarge, () =>
-                    Effect.succeed(
-                      HttpServerResponse.text("The request is too large.", { status: 413 }),
-                    ),
-                  ),
-                  Effect.catch((error) =>
-                    Effect.as(
-                      Effect.logError("The API gives no answer", {
-                        method,
-                        cause: failureText(error),
-                      }),
-                      HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
-                    ),
-                  ),
-                ),
-          ),
-        { discard: true },
-      );
-    }),
+export const handleApiProxy = (
+  client: HttpClient.HttpClient,
+  request: HttpServerRequest.HttpServerRequest,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> | null => {
+  const apiPath = apiPathOf(request.url);
+  if (apiPath === null) {
+    return null;
+  }
+  const method = toProxiedMethod(request.method);
+  if (method === null) {
+    return null;
+  }
+  if (method !== "GET" && isCrossOrigin(request)) {
+    return Effect.succeed(
+      HttpServerResponse.text("Cross-origin requests are refused.", { status: 403 }),
+    );
+  }
+  const pageUser = resolvePageUser(request, apiPath);
+  if (pageUser._tag === "Conflict") {
+    return otherUserAnswer;
+  }
+  return apiRequest(
+    request,
+    method,
+    apiPath,
+    pageUser._tag === "User" ? pageUser.userId : null,
+  ).pipe(
+    Effect.flatMap(client.execute),
+    Effect.flatMap((response) => browserResponse(apiPath, response)),
+    Effect.catchIf(isBodyTooLarge, () =>
+      Effect.succeed(HttpServerResponse.text("The request is too large.", { status: 413 })),
+    ),
+    Effect.catch((error) =>
+      Effect.as(
+        Effect.logError("The API gives no answer", {
+          method,
+          cause: failureText(error),
+        }),
+        HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
+      ),
+    ),
   );
+};

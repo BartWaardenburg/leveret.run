@@ -220,7 +220,7 @@ const RawFitnessDailyRow = Schema.Struct({
   form: Schema.Finite,
 });
 
-const RawCpHistoryRow = Schema.Struct({
+export const RawCpHistoryRow = Schema.Struct({
   date: Schema.String,
   run_id: Schema.String,
   leveret_cp_watts: NullableFinite,

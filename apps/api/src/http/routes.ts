@@ -33,7 +33,7 @@ import { makeShoesHandlers } from "./groups/shoes.ts";
 import { makeStretchesHandlers } from "./groups/stretches.ts";
 import { makeWorkoutsHandlers } from "./groups/workouts.ts";
 import { requestDecodingLayer } from "./requestDecoding.ts";
-import { makeSessionAuthLayer } from "./sessionAuth.ts";
+import { makePageUserLayer, makeSessionAuthLayer } from "./sessionAuth.ts";
 
 export type { ApiBackend } from "./backend.ts";
 
@@ -110,5 +110,6 @@ export const makeApiRoutes = (
     ]),
     Layer.provide([sessionAuthLayer, requestDecodingLayer]),
     Layer.merge(bodyLimitLayer),
+    Layer.merge(makePageUserLayer(backend.auth)),
   );
 };

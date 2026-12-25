@@ -768,93 +768,84 @@ describe("the API proxy", () => {
     }),
   );
 
-  it.effect.each<readonly [string, string, typeof session, number, ReadonlyArray<string>]>([
-    ["the user of the session", "user-1", session, 200, ["GET /auth/session", "PUT /plan"]],
-    ["another user", "user-2", session, 401, ["GET /auth/session"]],
-    ["a user without a session", "user-1", unauthorized, 401, ["GET /auth/session"]],
-    ["a user while the API is down", "user-1", serverDown, 502, ["GET /auth/session"]],
-  ])("checks a write from the page of %s", ([, pageUser, sessionAnswer, status, calls]) =>
+  it.effect("forwards x-leveret-user on writes and reads without a /auth/session preflight", () =>
     Effect.gen(function* () {
-      const api = apiRoutes({
-        "/auth/session": sessionAnswer,
-        "PUT /plan": { status: 200, body: { version: 1, plan: null } },
-      });
-      const response = yield* send("/api/plan", api.layer, {
-        method: "PUT",
-        headers: { "x-leveret-user": pageUser, "content-type": "application/json", cookie: COOKIE },
-        body: "{}",
-      });
-      expect(response.status).toBe(status);
-      expect(
-        Arr.map(api.requests, ({ method, url }) => `${method} ${new URL(url).pathname}`),
-      ).toStrictEqual(calls);
-      expect(api.requests[0]?.headers["cookie"]).toBe(COOKIE);
-    }),
-  );
-
-  it.effect("refuses a read from the page of another user", () =>
-    Effect.gen(function* () {
-      const api = apiRoutes(signedInRoutes);
-      const headers = { "x-leveret-user": "user-2", cookie: COOKIE };
-      const response = yield* send("/api/runs", api.layer, { headers });
-      expect(response.status).toBe(401);
-      expect(urlsOf(api.requests)).toStrictEqual(["http://api.test/auth/session"]);
-    }),
-  );
-
-  it.effect.each<readonly [string, string, typeof session, number]>([
-    ["the user of the session", "user-1", session, 200],
-    ["another user", "user-2", session, 401],
-    ["a user without a session", "user-1", unauthorized, 401],
-    ["a user while the API is down", "user-1", serverDown, 502],
-  ])("checks each download link on the page of %s", ([, pageUser, sessionAnswer, status]) =>
-    Effect.gen(function* () {
-      const [archive] = sampleArchives.archives;
-      const links = [
-        [accountExportHref(pageUser), "/account/export", ""],
-        ...(archive === undefined
-          ? []
-          : [
-              [exportArchiveHref(archive, pageUser), "/account/export/files", "archive=0"] as const,
-            ]),
-        [runExportHref("run-1", pageUser), "/runs/run-1/export", ""],
-      ] as const;
-      expect(links).toHaveLength(3);
-      for (const [href, path, query] of links) {
-        const api = apiRoutes({
-          "/auth/session": sessionAnswer,
-          [path]: { status: 200, body: "data of user-1" },
+      for (const [pageUser, planAnswer, status] of [
+        ["user-1", { status: 200, body: { version: 1, plan: null } }, 200],
+        ["user-2", unauthorized, 401],
+        ["user-1", serverDown, 500],
+      ] as const) {
+        const api = apiRoutes({ "PUT /plan": planAnswer });
+        const headers = {
+          "x-leveret-user": pageUser,
+          "content-type": "application/json",
+          cookie: COOKIE,
+        };
+        const response = yield* send("/api/plan", api.layer, {
+          method: "PUT",
+          headers,
+          body: "{}",
         });
-        const response = yield* send(href, api.layer, { headers: { cookie: COOKIE } });
-        expect(response.status, href).toBe(status);
-        expect(Str.includes("data of user-1")(response.body), href).toBe(status === 200);
-        const [check, download] = api.requests;
-        expect(check?.url).toBe("http://api.test/auth/session");
-        expect(check?.headers["cookie"]).toBe(COOKIE);
-        // The API does not get the user of the page.
-        const url = download === undefined ? null : new URL(download.url);
-        const got =
-          url === null
-            ? null
-            : [url.pathname, `${Str.slice(1)(url.search)}${download?.query ?? ""}`];
-        expect(got, href).toStrictEqual(status === 200 ? [path, query] : null);
+        expect(response.status).toBe(status);
+        expect(
+          Arr.map(api.requests, ({ method, url }) => `${method} ${new URL(url).pathname}`),
+        ).toStrictEqual(["PUT /plan"]);
+        expect(api.requests[0]?.headers["cookie"]).toBe(COOKIE);
+        expect(api.requests[0]?.headers["x-leveret-user"]).toBe(pageUser);
       }
+      const readApi = apiRoutes({ ...signedInRoutes, "/runs": unauthorized });
+      const read = yield* send("/api/runs", readApi.layer, {
+        headers: { "x-leveret-user": "user-2", cookie: COOKIE },
+      });
+      expect(read.status).toBe(401);
+      expect(urlsOf(readApi.requests)).toStrictEqual(["http://api.test/runs"]);
+      expect(readApi.requests[0]?.headers["x-leveret-user"]).toBe("user-2");
     }),
   );
 
-  it.effect("refuses a request that names two users", () =>
-    Effect.gen(function* () {
-      const api = apiRoutes(signedInRoutes);
-      for (const url of [
-        "/api/runs?page-user=user-1&page-user=user-2",
-        "/api/runs?page-user=user-1",
-      ]) {
-        const headers = { "x-leveret-user": "user-2", cookie: COOKIE };
-        expect((yield* send(url, api.layer, { headers })).status, url).toBe(401);
-      }
-      const url = "/api/runs?page-user=user-1&page-user=user-2";
-      expect((yield* send(url, api.layer, { headers: { cookie: COOKIE } })).status).toBe(401);
-    }),
+  it.effect(
+    "forwards page-user as x-leveret-user on download links and strips the query param",
+    () =>
+      Effect.gen(function* () {
+        const [archive] = sampleArchives.archives;
+        for (const [pageUser, downloadAnswer, status] of [
+          ["user-1", { status: 200, body: "data of user-1" }, 200],
+          ["user-2", unauthorized, 401],
+          ["user-1", serverDown, 500],
+        ] as const) {
+          const links = [
+            [accountExportHref(pageUser), "/account/export", ""],
+            ...(archive === undefined
+              ? []
+              : [
+                  [
+                    exportArchiveHref(archive, pageUser),
+                    "/account/export/files",
+                    "archive=0",
+                  ] as const,
+                ]),
+            [runExportHref("run-1", pageUser), "/runs/run-1/export", ""],
+          ] as const;
+          expect(links).toHaveLength(3);
+          for (const [href, path, query] of links) {
+            const api = apiRoutes({ [path]: downloadAnswer });
+            const response = yield* send(href, api.layer, { headers: { cookie: COOKIE } });
+            expect(response.status, href).toBe(status);
+            expect(Str.includes("data of user-1")(response.body), href).toBe(status === 200);
+            expect(api.requests, href).toHaveLength(1);
+            const [download] = api.requests;
+            expect(download?.headers["cookie"]).toBe(COOKIE);
+            expect(download?.headers["x-leveret-user"]).toBe(pageUser);
+            const url = download === undefined ? null : new URL(download.url);
+            expect(
+              url === null
+                ? null
+                : [url.pathname, `${Str.slice(1)(url.search)}${download?.query ?? ""}`],
+              href,
+            ).toStrictEqual([path, query]);
+          }
+        }
+      }),
   );
 
   it.effect("forwards a PATCH from a page on the same origin with its body", () =>
