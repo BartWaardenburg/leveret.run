@@ -24,7 +24,7 @@ loglevel: warn
 
 # These versions are younger than the minimum release age of pnpm.
 # - effect 4.2.0 and its packages: Effect UI ships in effect 4.2.0, and the Effect packages release together.
-# - fallow 3.56.0: the version of isagentready.
+# - fallow 4.0.1: pinned to v4.0.1.
 minimumReleaseAgeExclude:
   - "@effect/platform-bun@4.2.0"
   - "@effect/platform-node-shared@4.2.0"
@@ -32,15 +32,15 @@ minimumReleaseAgeExclude:
   - "@effect/sql-d1@4.2.0"
   - "@effect/vitest@4.2.0"
   - effect@4.2.0
-  - "@fallow-cli/darwin-arm64@3.56.0"
-  - "@fallow-cli/darwin-x64@3.56.0"
-  - "@fallow-cli/linux-arm64-gnu@3.56.0"
-  - "@fallow-cli/linux-arm64-musl@3.56.0"
-  - "@fallow-cli/linux-x64-gnu@3.56.0"
-  - "@fallow-cli/linux-x64-musl@3.56.0"
-  - "@fallow-cli/win32-arm64-msvc@3.56.0"
-  - "@fallow-cli/win32-x64-msvc@3.56.0"
-  - fallow@3.56.0
+  - "@fallow-cli/darwin-arm64@4.0.1"
+  - "@fallow-cli/darwin-x64@4.0.1"
+  - "@fallow-cli/linux-arm64-gnu@4.0.1"
+  - "@fallow-cli/linux-arm64-musl@4.0.1"
+  - "@fallow-cli/linux-x64-gnu@4.0.1"
+  - "@fallow-cli/linux-x64-musl@4.0.1"
+  - "@fallow-cli/win32-arm64-msvc@4.0.1"
+  - "@fallow-cli/win32-x64-msvc@4.0.1"
+  - fallow@4.0.1
 
 # Alchemy depends on @effect/sql-d1 ^4.1.4. The override keeps it in step with effect.
 overrides:

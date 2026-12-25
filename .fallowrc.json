@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "minimumVersion": "3.56.0",
+  "minimumVersion": "4.0.1",
   "ignorePatterns": ["**/.alchemy/**", "apps/ios/**", "design/**"],
   "entry": [
     "alchemy.run.ts",
@@ -98,8 +98,21 @@
       }
     ]
   },
-  "duplicates": {
+  "duplication": {
     "threshold": 1.0
+  },
+  "rules": {
+    "duplicate-export": "error",
+    "dynamic-segment-name-conflict": "error",
+    "high-cognitive-complexity": "error",
+    "high-cyclomatic-complexity": "error",
+    "long-file": "error",
+    "misconfigured-dependency-override": "error",
+    "route-collision": "error",
+    "unresolved-catalog-reference": "error",
+    "unresolved-import": "error",
+    "unused-class-member": "error",
+    "unused-enum-member": "error"
   },
   "health": {
     "maxFileLines": 750,
