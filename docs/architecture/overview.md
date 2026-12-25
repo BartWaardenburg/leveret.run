@@ -123,6 +123,11 @@ tooling/valhalla      Manual build and upload of the Valhalla container image
 - Each D1 account query takes the user from the session, and each runner's data lives in a separate `UserStore` Durable Object.
 - No function depends on a push ([0012](decisions/0012-notifications-and-background.md)).
 
+## Deploy ordering
+
+- Deploy the API Worker before or together with the web Worker. The web `/api` proxy forwards `x-leveret-user` directly to the API session middleware instead of running a `/auth/session` preflight.
+- Do not roll back the API Worker alone while a newer web Worker is live. Roll back the web Worker first or roll back both Workers together.
+
 ## Decision records
 
 | Record                                                      | Choice                                                                                     | Reversal              |
