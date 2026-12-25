@@ -19,7 +19,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { DatabaseSync } from "node:sqlite";
-import { apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
+import { makeApiRoutes } from "../src/http/routes.ts";
+import { apiRoutes } from "./support/stubBackend.ts";
 import { routingConfig } from "../src/routing/config.ts";
 import { makeRouteService } from "../src/routing/service.ts";
 import {

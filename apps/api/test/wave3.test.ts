@@ -4,7 +4,6 @@ import {
   AccountSessionsDocument,
   RevokeSessionResponse,
 } from "@leveret/contract/Account";
-import { InternalError, Unauthorized } from "@leveret/contract/Errors";
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
 import { RunDetailDocument, type RunSampleColumnsDocument } from "@leveret/contract/Runs";
 import { encodeSampleColumns } from "@leveret/ingest/ColumnCodec";
@@ -19,122 +18,17 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
-import { orInternal } from "../src/errors/internalError.ts";
+import { sha256HexString } from "../src/auth/crypto.ts";
 import { makePasskeyAuthService } from "../src/auth/service.ts";
 import { type ApiBackend, makeApiRoutes } from "../src/http/routes.ts";
+import { recordRun } from "../src/userStore/store.ts";
 import {
   accountBackendParts,
   makeAccountsSql,
   openAccountsDb,
   unusedAccountBackendParts,
 } from "./support/accounts.ts";
-import {
-  createRoute,
-  createShoe,
-  deleteRoute,
-  getAccountDeletion,
-  getRecords,
-  getSettings,
-  listRoutes,
-  listShoes,
-  setAccountDeletion,
-  updateShoe,
-} from "../src/userStore/entities.ts";
-import { createStretch, listStretches } from "../src/userStore/stretches.ts";
-import { getPlan, putPlan } from "../src/userStore/plan.ts";
-import {
-  type SqlParam,
-  type SqlRow,
-  UserStoreError,
-  type UserStoreSql,
-} from "../src/userStore/schema.ts";
-import {
-  deleteRun,
-  getFitnessReport,
-  getRun,
-  listRuns,
-  recordRun,
-  recordWatchRecording,
-  updateRun,
-} from "../src/userStore/store.ts";
-import { makeMemoryPlan, makeSqliteBackend } from "./support/userStore.ts";
-import { sha256HexString } from "../src/auth/crypto.ts";
-import { noMapTiles } from "../src/maps/backend.ts";
-import { makeRouteService } from "../src/routing/service.ts";
-
-const SqlCellSchema = Schema.Union([
-  Schema.String,
-  Schema.Finite,
-  Schema.Null,
-  Schema.instanceOf(ArrayBuffer),
-]);
-const SqlRowSchema = Schema.Record(Schema.String, SqlCellSchema);
-
-const toSqliteValue = (param: SqlParam): string | number | null | Uint8Array =>
-  param instanceof ArrayBuffer ? new Uint8Array(param) : param;
-
-const makeUserStoreMemorySql = (db: DatabaseSync): UserStoreSql => {
-  let depth = 0;
-  return {
-    exec: (query, params = []) =>
-      Effect.gen(function* () {
-        const rawRows = yield* Effect.try({
-          try: () => {
-            const stmt = db.prepare(query);
-            const bound = Arr.map(params, toSqliteValue);
-            return stmt.columns().length > 0 ? stmt.all(...bound) : (stmt.run(...bound), []);
-          },
-          catch: (error) =>
-            new UserStoreError({
-              operation: "sqlite.exec",
-              message: String(error),
-            }),
-        });
-        const decoded: Array<SqlRow> = [];
-        for (const raw of rawRows) {
-          const row = yield* Schema.decodeUnknownEffect(SqlRowSchema)(raw).pipe(
-            Effect.mapError(
-              (error) =>
-                new UserStoreError({
-                  operation: "sqlite.decode",
-                  message: String(error),
-                }),
-            ),
-          );
-          decoded.push(row);
-        }
-        return decoded;
-      }),
-    transaction: (effect) =>
-      Effect.acquireUseRelease(
-        Effect.try({
-          try: () => {
-            const name = `sp_${depth}`;
-            depth += 1;
-            db.exec(depth === 1 ? "BEGIN" : `SAVEPOINT ${name}`);
-            return { depthAtEntry: depth, name };
-          },
-          catch: (error) =>
-            new UserStoreError({
-              operation: "sqlite.begin",
-              message: String(error),
-            }),
-        }),
-        () => effect,
-        ({ depthAtEntry, name }, exit) =>
-          Effect.sync(() => {
-            depth = depthAtEntry - 1;
-            if (exit._tag === "Success") {
-              db.exec(depthAtEntry === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${name}`);
-            } else {
-              db.exec(depthAtEntry === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${name}`);
-            }
-          }),
-      ),
-  };
-};
-
-const mapStoreError = orInternal("userStore");
+import { makeMemorySql, makeSqliteBackend } from "./support/userStore.ts";
 
 const JsonString = Schema.fromJsonString(Schema.Unknown);
 const toJson = (value: unknown): Effect.Effect<string, Schema.SchemaError> =>
@@ -200,7 +94,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         Effect.sync(() => new DatabaseSync(":memory:")),
         (opened) => Effect.sync(() => opened.close()),
       );
-      const sql = makeUserStoreMemorySql(userDb);
+      const sql = makeMemorySql(userDb);
       const objects = new Map<string, Uint8Array>();
 
       const columns = makeSyntheticColumns(360);
@@ -239,79 +133,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         originalSha256: "orig-sha-1",
       });
 
-      const backend: ApiBackend = {
-        ...makeSqliteBackend(sql),
-        ...unusedAccountBackendParts,
-        plan: makeMemoryPlan(() => sql),
-        tiles: noMapTiles,
-        routing: makeRouteService({ valhalla: null }),
-        auth: {
-          secureCookie: false,
-          limitSignIn: () => Effect.void,
-          beginRegister: () => Effect.fail(new InternalError({ message: "unused" })),
-          completeRegister: () => Effect.fail(new InternalError({ message: "unused" })),
-          beginLogin: Effect.fail(new InternalError({ message: "unused" })),
-          completeLogin: () => Effect.fail(new InternalError({ message: "unused" })),
-          verifySessionToken: (token) =>
-            token === "full-token"
-              ? Effect.succeed({
-                  userId: "user-1",
-                  deviceId: "dev-1",
-                  tokenHash: "hash-1",
-                  scope: "full",
-                  expiresAt: 1_900_000_000_000,
-                  passkeyCheckedAt: Number.MAX_SAFE_INTEGER,
-                })
-              : Effect.fail(new Unauthorized({ message: "Invalid session." })),
-          beginCheck: () => Effect.fail(new InternalError({ message: "unused" })),
-          completeCheck: () => Effect.fail(new InternalError({ message: "unused" })),
-          listPasskeys: () => Effect.succeed([]),
-          beginAddPasskey: () => Effect.fail(new InternalError({ message: "unused" })),
-          completeAddPasskey: () => Effect.fail(new InternalError({ message: "unused" })),
-          renamePasskey: () => Effect.fail(new InternalError({ message: "unused" })),
-          removePasskey: () => Effect.fail(new InternalError({ message: "unused" })),
-          logoutSession: () => Effect.void,
-          createWatchCode: () => Effect.fail(new InternalError({ message: "unused" })),
-          claimWatchCode: () => Effect.fail(new InternalError({ message: "unused" })),
-          pollWatchCode: () => Effect.fail(new InternalError({ message: "unused" })),
-          listSessions: () => Effect.succeed([]),
-          revokeSession: () => Effect.fail(new InternalError({ message: "unused" })),
-          revokeNonCurrentSessionsForDeletion: () => Effect.void,
-        },
-        putRunObjectCreateOnly: (key, bytes) =>
-          Effect.sync(() => {
-            if (!objects.has(key)) {
-              objects.set(key, bytes);
-            }
-          }),
-        getRunObject: (key) => Effect.succeed(objects.get(key) ?? null),
-        deleteRunObject: (key) =>
-          Effect.sync(() => {
-            objects.delete(key);
-          }),
-        recordRun: (_u, input) => mapStoreError(recordRun(sql, input)),
-        recordWatchRecording: (_u, input) => mapStoreError(recordWatchRecording(sql, input)),
-        listRuns: () => mapStoreError(listRuns(sql)),
-        getRun: (_u, runId) => mapStoreError(getRun(sql, runId)),
-        updateRun: (_u, runId, patch) => mapStoreError(updateRun(sql, runId, patch)),
-        trashRun: (_u, runId) => mapStoreError(deleteRun(sql, runId)),
-        getFitnessReport: () => mapStoreError(getFitnessReport(sql)),
-        getRecords: (_u, nowMs) => mapStoreError(getRecords(sql, nowMs)),
-        listShoes: () => mapStoreError(listShoes(sql)),
-        createShoe: (_u, id, input) => mapStoreError(createShoe(sql, id, input)),
-        updateShoe: (_u, shoeId, patch) => mapStoreError(updateShoe(sql, shoeId, patch)),
-        listRoutes: () => mapStoreError(listRoutes(sql)),
-        createRoute: (_u, id, input) => mapStoreError(createRoute(sql, id, input)),
-        deleteRoute: (_u, routeId) => mapStoreError(deleteRoute(sql, routeId)),
-        listStretches: () => mapStoreError(listStretches(sql)),
-        createStretch: (_u, id, input) => mapStoreError(createStretch(sql, id, input)),
-        getSettings: () => mapStoreError(getSettings(sql)),
-        getPlan: () => mapStoreError(getPlan(sql)),
-        putPlan: (_u, input, nowMs) => mapStoreError(putPlan(sql, input, nowMs)),
-        getAccountDeletion: () => mapStoreError(getAccountDeletion(sql)),
-        setAccountDeletion: (_u, scheduledForMs, nowMs) =>
-          mapStoreError(setAccountDeletion(sql, scheduledForMs, nowMs)),
-      };
+      const backend = makeSqliteBackend(sql, undefined, unusedAccountBackendParts, objects);
 
       const app = HttpRouter.toWebHandler(
         makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
@@ -448,7 +270,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         (opened) => Effect.sync(() => opened.close()),
       );
       const accountsDb = yield* openAccountsDb;
-      const userSql = makeUserStoreMemorySql(userDb);
+      const userSql = makeMemorySql(userDb);
       const accountsSql = makeAccountsSql(accountsDb);
 
       const nowMs = yield* Clock.currentTimeMillis;
@@ -497,37 +319,8 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       );
 
       const backend: ApiBackend = {
-        ...makeSqliteBackend(userSql),
-        ...accountBackendParts(accountsSql),
-        plan: makeMemoryPlan(() => userSql),
-        tiles: noMapTiles,
-        routing: makeRouteService({ valhalla: null }),
+        ...makeSqliteBackend(userSql, undefined, accountBackendParts(accountsSql)),
         auth,
-        putRunObjectCreateOnly: () => Effect.void,
-        getRunObject: () => Effect.succeed(null),
-        deleteRunObject: () => Effect.void,
-        recordRun: (_u, input) => mapStoreError(recordRun(userSql, input)),
-        recordWatchRecording: (_u, input) => mapStoreError(recordWatchRecording(userSql, input)),
-        listRuns: () => mapStoreError(listRuns(userSql)),
-        getRun: (_u, runId) => mapStoreError(getRun(userSql, runId)),
-        updateRun: (_u, runId, patch) => mapStoreError(updateRun(userSql, runId, patch)),
-        trashRun: (_u, runId) => mapStoreError(deleteRun(userSql, runId)),
-        getFitnessReport: () => mapStoreError(getFitnessReport(userSql)),
-        getRecords: (_u, nowMs) => mapStoreError(getRecords(userSql, nowMs)),
-        listShoes: () => mapStoreError(listShoes(userSql)),
-        createShoe: (_u, id, input) => mapStoreError(createShoe(userSql, id, input)),
-        updateShoe: (_u, shoeId, patch) => mapStoreError(updateShoe(userSql, shoeId, patch)),
-        listRoutes: () => mapStoreError(listRoutes(userSql)),
-        createRoute: (_u, id, input) => mapStoreError(createRoute(userSql, id, input)),
-        deleteRoute: (_u, routeId) => mapStoreError(deleteRoute(userSql, routeId)),
-        listStretches: () => mapStoreError(listStretches(userSql)),
-        createStretch: (_u, id, input) => mapStoreError(createStretch(userSql, id, input)),
-        getSettings: () => mapStoreError(getSettings(userSql)),
-        getPlan: () => mapStoreError(getPlan(userSql)),
-        putPlan: (_u, input, ts) => mapStoreError(putPlan(userSql, input, ts)),
-        getAccountDeletion: () => mapStoreError(getAccountDeletion(userSql)),
-        setAccountDeletion: (_u, scheduledForMs, ts) =>
-          mapStoreError(setAccountDeletion(userSql, scheduledForMs, ts)),
       };
 
       const app = HttpRouter.toWebHandler(

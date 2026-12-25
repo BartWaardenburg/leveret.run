@@ -74,6 +74,11 @@ export default defineConfig({
         rules: { "effecttsgo/process-env": "off" },
       },
       {
+        // Cloudflare Durable Object RPC exposes callable methods, including zero-argument ones.
+        files: ["apps/api/src/userStore/shape.ts"],
+        rules: { "effecttsgo/lazy-effect": "off" },
+      },
+      {
         // The client gets the message of an internal error, and never the text of a store or a library.
         files: ["apps/api/src/**"],
         rules: { "leveret/internal-error-text": "error" },
