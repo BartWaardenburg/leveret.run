@@ -28,12 +28,14 @@ const writeRepoFile = (root, relativePath, content) => {
 };
 
 const createMinimalRepo = ({
+  overviewContent = null,
   overviewLayout = "apps/api              API Worker\npackages/models       Pure models\n",
   repoMapRows = [
     "| `apps/api/` | API Worker | None |",
     "| `packages/models/` | Pure models | None |",
   ],
   extraFiles = [],
+  untrackedFiles = [],
 } = {}) => {
   const root = makeTempDir("leveret-knowledge-arch-");
 
@@ -100,16 +102,17 @@ const createMinimalRepo = ({
   writeRepoFile(
     root,
     "docs/architecture/overview.md",
-    [
-      "# Architecture overview",
-      "",
-      "## Repository layout",
-      "",
-      "```text",
-      overviewLayout.trimEnd(),
-      "```",
-      "",
-    ].join("\n"),
+    overviewContent ??
+      [
+        "# Architecture overview",
+        "",
+        "## Repository layout",
+        "",
+        "```text",
+        overviewLayout.trimEnd(),
+        "```",
+        "",
+      ].join("\n"),
   );
   writeRepoFile(
     root,
@@ -141,6 +144,9 @@ const createMinimalRepo = ({
     encoding: "utf8",
   });
   assert.equal(add.status, 0, add.stderr);
+  for (const file of untrackedFiles) {
+    writeRepoFile(root, file, "export const untracked = true;\n");
+  }
   return root;
 };
 
@@ -167,5 +173,54 @@ test("fails when docs/development/repo-map.md omits a tracked workspace director
   });
   assert.deepEqual(validateKnowledgeArchitecture({ root }), [
     "docs/development/repo-map.md does not list packages/extra",
+  ]);
+});
+
+test("fails when docs/development/repo-map.md names a missing or untracked path", () => {
+  const root = createMinimalRepo({
+    repoMapRows: [
+      "| `apps/api/` | API Worker | None |",
+      "| `apps/untracked/` | Untracked dir | None |",
+      "| `packages/models/` | Pure models | None |",
+    ],
+    untrackedFiles: ["apps/untracked/index.ts"],
+  });
+  assert.deepEqual(validateKnowledgeArchitecture({ root }), [
+    "docs/development/repo-map.md names a missing path: apps/untracked/",
+  ]);
+});
+
+test("fails when docs/architecture/overview.md has a missing or empty Repository layout block", () => {
+  const missingBlock = createMinimalRepo({
+    overviewContent: [
+      "# Architecture overview",
+      "",
+      "## Repository layout",
+      "",
+      "## Later section",
+      "",
+      "```text",
+      "apps/api              API Worker",
+      "```",
+      "",
+    ].join("\n"),
+  });
+  assert.deepEqual(validateKnowledgeArchitecture({ root: missingBlock }), [
+    "docs/architecture/overview.md is missing a text block under Repository layout",
+  ]);
+
+  const emptyBlock = createMinimalRepo({
+    overviewContent: [
+      "# Architecture overview",
+      "",
+      "## Repository layout",
+      "",
+      "```text",
+      "```",
+      "",
+    ].join("\n"),
+  });
+  assert.deepEqual(validateKnowledgeArchitecture({ root: emptyBlock }), [
+    "docs/architecture/overview.md is missing a text block under Repository layout",
   ]);
 });
