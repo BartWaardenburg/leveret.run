@@ -101,9 +101,12 @@ interface ArchiveRead {
   readonly lastEtag: () => string | null;
 }
 
+/** Runs a store effect inside the calling request's Effect context. */
+type RunStorePromise = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+
 /**
- * The archive under `key`. `store` carries the context of one request, so
- * make one archive per request.
+ * The archive under `key`. Each read passes the calling fiber's context to
+ * `store.readRange`, so one archive instance can serve every request of an isolate.
  */
 export const makeTileArchive = (store: ArchiveStore, key: string): TileArchive => {
   /**
@@ -112,12 +115,12 @@ export const makeTileArchive = (store: ArchiveStore, key: string): TileArchive =
    * etag of the archive that served the tile, and never the etag of a header
    * that another request cached later.
    */
-  const open = (): ArchiveRead => {
+  const open = (runPromise: RunStorePromise): ArchiveRead => {
     let lastEtag: string | null = null;
     const source: Source = {
       getKey: () => key,
       getBytes: (offset, length, _signal, etag) =>
-        Effect.runPromise(
+        runPromise(
           store.readRange(offset, length).pipe(
             Effect.filterOrFail(
               (range): range is ArchiveBytes => range !== null,
@@ -135,7 +138,12 @@ export const makeTileArchive = (store: ArchiveStore, key: string): TileArchive =
     return { archive: new PMTiles(source, directoryCache), source, lastEtag: () => lastEtag };
   };
 
-  const header = Effect.tryPromise({ try: () => open().archive.getHeader(), catch: archiveError });
+  const header = Effect.flatMap(Effect.context<never>(), (context) =>
+    Effect.tryPromise({
+      try: () => open(Effect.runPromiseWith(context)).archive.getHeader(),
+      catch: archiveError,
+    }),
+  );
 
   /**
    * Drops the cached header and directories when `current`, the etag of the
@@ -148,10 +156,12 @@ export const makeTileArchive = (store: ArchiveStore, key: string): TileArchive =
     Effect.flatMap(header, (cached) =>
       cached.etag === current
         ? Effect.succeed(false)
-        : Effect.tryPromise({
-            try: () => directoryCache.invalidate(open().source),
-            catch: archiveError,
-          }).pipe(Effect.as(true)),
+        : Effect.flatMap(Effect.context<never>(), (context) =>
+            Effect.tryPromise({
+              try: () => directoryCache.invalidate(open(Effect.runPromiseWith(context)).source),
+              catch: archiveError,
+            }).pipe(Effect.as(true)),
+          ),
     );
 
   const summary = (
@@ -178,8 +188,8 @@ export const makeTileArchive = (store: ArchiveStore, key: string): TileArchive =
     x: number,
     y: number,
   ): Effect.Effect<ArchiveBytes | null, TileArchiveAbsent | TileArchiveError> =>
-    Effect.suspend(() => {
-      const read = open();
+    Effect.flatMap(Effect.context<never>(), (context) => {
+      const read = open(Effect.runPromiseWith(context));
       return Effect.tryPromise({
         try: () => read.archive.getZxy(z, x, y),
         catch: archiveError,
