@@ -354,7 +354,7 @@ describe("the migration of the power source and the critical power of a run", ()
   );
 
   it("is the last migration", () => {
-    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(22);
+    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(LATEST_SCHEMA_VERSION);
   });
 });
 
