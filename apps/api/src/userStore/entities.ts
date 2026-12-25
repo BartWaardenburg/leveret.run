@@ -29,6 +29,7 @@ import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import { usableCpWatts } from "../plan/effectiveCp.ts";
 import { closeUserStore, isStoreClosed } from "./closed.ts";
+import { findDeletedRoute, recordDeletedRoute } from "./deleteRecords.ts";
 import {
   decodeRow,
   type DeleteEntityResult,
@@ -508,9 +509,6 @@ const routeOf = (id: string, input: StoredCreateRouteInput): Omit<StoredRoute, "
   ...(input.preference === undefined ? {} : { preference: input.preference }),
 });
 
-/** The `store_meta` key that marks a deleted route, so a late repeat of its create does not restore it. */
-const deletedRouteKey = (routeId: string): string => `deleted_route:${routeId}`;
-
 /** The stored route of a repeated create, or `null` for a new identifier. */
 const repeatedRoute = <R>(
   sql: UserStoreSql<R>,
@@ -519,10 +517,9 @@ const repeatedRoute = <R>(
   Effect.gen(function* () {
     const first = Arr.head(yield* sql.exec("SELECT * FROM routes WHERE id = ?", [route.id]));
     if (Option.isNone(first)) {
-      const deleted = yield* sql.exec("SELECT value FROM store_meta WHERE key = ?", [
-        deletedRouteKey(route.id),
-      ]);
-      return deleted.length === 0 ? null : yield* itemConflict("Route", route.id);
+      return (yield* findDeletedRoute(sql, route.id)) === null
+        ? null
+        : yield* itemConflict("Route", route.id);
     }
     const stored = yield* Effect.flatMap(
       decodeRow(RawRouteRow, "createRoute.stored", first.value),
@@ -712,7 +709,11 @@ export const updateRoute = <R>(
     }),
   );
 
-/** Deletes a saved route by id and takes it from each scheduled run, returning `null` if absent. */
+/**
+ * Deletes a saved route and takes it from each scheduled run. A repeat gets
+ * the answer of the first delete. Returns `null` for an identifier that the
+ * store never held.
+ */
 export const deleteRoute = <R>(
   sql: UserStoreSql<R>,
   routeId: string,
@@ -722,7 +723,8 @@ export const deleteRoute = <R>(
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
       const existing = yield* sql.exec("SELECT id FROM routes WHERE id = ?", [routeId]);
       if (existing.length === 0) {
-        return null;
+        const deletedSeq = yield* findDeletedRoute(sql, routeId);
+        return deletedSeq === null ? null : { deletedId: routeId, changeSeq: deletedSeq };
       }
       const changeSeq = yield* incrementChangeSeq(sql);
       yield* sql.exec("UPDATE stretches SET route_id = NULL, change_seq = ? WHERE route_id = ?", [
@@ -731,10 +733,7 @@ export const deleteRoute = <R>(
       ]);
       yield* releaseRoute(sql, routeId, changeSeq);
       yield* sql.exec("DELETE FROM routes WHERE id = ?", [routeId]);
-      yield* sql.exec("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)", [
-        deletedRouteKey(routeId),
-        changeSeq,
-      ]);
+      yield* recordDeletedRoute(sql, routeId, changeSeq);
       return { deletedId: routeId, changeSeq };
     }),
   );
