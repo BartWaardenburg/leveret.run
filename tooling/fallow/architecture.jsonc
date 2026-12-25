@@ -8,7 +8,7 @@
       "id": "alchemy-only-in-entry-modules",
       "kind": "banned-import",
       "specifiers": ["alchemy", "@alchemy.run/*"],
-      "zones": ["models", "contract", "packages", "api-code", "web-code", "tooling"],
+      "zones": ["models", "contract", "packages", "api-code", "web-code", "tooling", "scripts"],
       "message": "Import Alchemy only in alchemy.run.ts and in the top-level modules of apps/*/src.",
       "severity": "error",
     },
