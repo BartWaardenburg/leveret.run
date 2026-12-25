@@ -94,47 +94,50 @@ const KNOWN_COLUMN_IDS: ReadonlySet<number> = new Set(Arr.map(COLUMN_SPECS, ({ i
 const zigzagEncode = (value: number): number => ((value << 1) ^ (value >> 31)) >>> 0;
 const zigzagDecode = (value: number): number => (value >>> 1) ^ -(value & 1);
 
-const pushVarint = (out: Array<number>, value: number): void => {
-  let remaining = value >>> 0;
-  while (remaining >= 0x80) {
-    out.push((remaining & 0x7f) | 0x80);
-    remaining >>>= 7;
-  }
-  out.push(remaining);
-};
-
-interface VarintRead {
-  readonly value: number;
-  readonly nextOffset: number;
+interface ByteWriter {
+  buf: Uint8Array;
+  len: number;
 }
 
-const readVarint = (
-  bytes: Uint8Array,
-  offset: number,
-): Effect.Effect<VarintRead, ColumnCodecError> => {
-  let result = 0;
-  let shift = 0;
-  let cursor = offset;
-  while (cursor < bytes.length) {
-    const byte = bytes[cursor] ?? 0;
-    cursor += 1;
-    result = (result | ((byte & 0x7f) << shift)) >>> 0;
-    if ((byte & 0x80) === 0) {
-      return Effect.succeed({ value: result, nextOffset: cursor });
-    }
-    shift += 7;
-    if (shift > 35) {
-      return Effect.fail(
-        new ColumnCodecError({ operation: "readVarint", message: "Varint overflow." }),
-      );
-    }
+const makeByteWriter = (initialCapacity: number): ByteWriter => ({
+  buf: new Uint8Array(Math.max(16, initialCapacity)),
+  len: 0,
+});
+
+const ensureCapacity = (writer: ByteWriter, extra: number): void => {
+  const needed = writer.len + extra;
+  if (needed <= writer.buf.length) {
+    return;
   }
-  return Effect.fail(
-    new ColumnCodecError({ operation: "readVarint", message: "Unexpected end of buffer." }),
-  );
+  let nextSize = writer.buf.length;
+  while (nextSize < needed) {
+    nextSize *= 2;
+  }
+  const next = new Uint8Array(nextSize);
+  next.set(writer.buf.subarray(0, writer.len));
+  writer.buf = next;
+};
+
+const pushVarint = (writer: ByteWriter, value: number): void => {
+  ensureCapacity(writer, 5);
+  let remaining = value >>> 0;
+  while (remaining >= 0x80) {
+    writer.buf[writer.len] = (remaining & 0x7f) | 0x80;
+    writer.len += 1;
+    remaining >>>= 7;
+  }
+  writer.buf[writer.len] = remaining;
+  writer.len += 1;
 };
 
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes.buffer;
+  }
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return copy.buffer;
@@ -211,31 +214,30 @@ const collectActiveColumns = (
 };
 
 const writeColumnBytes = (
-  out: Array<number>,
+  writer: ByteWriter,
   column: ActiveColumn,
   sampleCount: number,
   maskBytes: number,
 ): void => {
   const { spec, values } = column;
-  out.push(
-    spec.id,
-    spec.scale & 0xff,
-    (spec.scale >>> 8) & 0xff,
-    (spec.scale >>> 16) & 0xff,
-    (spec.scale >>> 24) & 0xff,
-  );
-  const maskStart = out.length;
-  for (let i = 0; i < maskBytes; i += 1) {
-    out.push(0);
-  }
+  ensureCapacity(writer, 5 + maskBytes);
+  const headerOffset = writer.len;
+  writer.buf[headerOffset] = spec.id;
+  writer.buf[headerOffset + 1] = spec.scale & 0xff;
+  writer.buf[headerOffset + 2] = (spec.scale >>> 8) & 0xff;
+  writer.buf[headerOffset + 3] = (spec.scale >>> 16) & 0xff;
+  writer.buf[headerOffset + 4] = (spec.scale >>> 24) & 0xff;
+  const maskStart = headerOffset + 5;
+  writer.buf.fill(0, maskStart, maskStart + maskBytes);
+  writer.len = maskStart + maskBytes;
   let previous = 0;
   for (let i = 0; i < sampleCount; i += 1) {
     const value = values[i] ?? null;
     if (value !== null && Number.isFinite(value)) {
       const byteIndex = maskStart + (i >>> 3);
-      out[byteIndex] = (out[byteIndex] ?? 0) | (1 << (i & 7));
+      writer.buf[byteIndex] = (writer.buf[byteIndex] ?? 0) | (1 << (i & 7));
       const scaled = Math.round(value * spec.scale) | 0;
-      pushVarint(out, zigzagEncode((scaled - previous) | 0));
+      pushVarint(writer, zigzagEncode((scaled - previous) | 0));
       previous = scaled;
     }
   }
@@ -248,24 +250,24 @@ export const encodeSampleColumnsRaw = (
   Effect.gen(function* () {
     const sampleCount = columns.elapsedSec.length;
     const activeSpecs = yield* collectActiveColumns(columns, sampleCount);
-    const out: Array<number> = [
-      MAGIC[0],
-      MAGIC[1],
-      MAGIC[2],
-      MAGIC[3],
-      COLUMN_FORMAT_VERSION,
-      0,
-      sampleCount & 0xff,
-      (sampleCount >>> 8) & 0xff,
-      (sampleCount >>> 16) & 0xff,
-      (sampleCount >>> 24) & 0xff,
-      activeSpecs.length,
-    ];
     const maskBytes = Math.ceil(sampleCount / 8);
+    const writer = makeByteWriter(11 + activeSpecs.length * (5 + maskBytes + sampleCount * 2));
+    writer.buf[0] = MAGIC[0];
+    writer.buf[1] = MAGIC[1];
+    writer.buf[2] = MAGIC[2];
+    writer.buf[3] = MAGIC[3];
+    writer.buf[4] = COLUMN_FORMAT_VERSION;
+    writer.buf[5] = 0;
+    writer.buf[6] = sampleCount & 0xff;
+    writer.buf[7] = (sampleCount >>> 8) & 0xff;
+    writer.buf[8] = (sampleCount >>> 16) & 0xff;
+    writer.buf[9] = (sampleCount >>> 24) & 0xff;
+    writer.buf[10] = activeSpecs.length;
+    writer.len = 11;
     for (const column of activeSpecs) {
-      writeColumnBytes(out, column, sampleCount, maskBytes);
+      writeColumnBytes(writer, column, sampleCount, maskBytes);
     }
-    return new Uint8Array(out);
+    return writer.buf.subarray(0, writer.len);
   });
 
 /** Encodes `RunSampleColumns` into a delta-encoded, gzipped binary object with SHA-256. */
@@ -340,43 +342,79 @@ interface DecodedColumnChunk {
   readonly nextCursor: number;
 }
 
+const VARINT_EOF = -1;
+const VARINT_OVERFLOW = -2;
+
+/**
+ * Decodes an unsigned LEB128 varint synchronously, advancing `state.cursor`.
+ * Returns `VARINT_EOF` or `VARINT_OVERFLOW` on invalid input so hot loops avoid Effect allocations.
+ */
+const readVarintSync = (bytes: Uint8Array, state: { cursor: number }): number => {
+  let result = 0;
+  let shift = 0;
+  while (state.cursor < bytes.length) {
+    const byte = bytes[state.cursor] ?? 0;
+    state.cursor += 1;
+    result = (result | ((byte & 0x7f) << shift)) >>> 0;
+    if ((byte & 0x80) === 0) {
+      return result;
+    }
+    shift += 7;
+    if (shift > 35) {
+      return VARINT_OVERFLOW;
+    }
+  }
+  return VARINT_EOF;
+};
+
 const decodeSingleColumn = (
   raw: Uint8Array,
   startCursor: number,
   sampleCount: number,
   maskBytes: number,
-): Effect.Effect<DecodedColumnChunk, ColumnCodecError> =>
-  Effect.gen(function* () {
-    if (startCursor + 5 + maskBytes > raw.length) {
-      return yield* new ColumnCodecError({
+): Effect.Effect<DecodedColumnChunk, ColumnCodecError> => {
+  if (startCursor + 5 + maskBytes > raw.length) {
+    return Effect.fail(
+      new ColumnCodecError({
         operation: "decodeSampleColumns",
         message: "Truncated column header or presence bitmap.",
-      });
-    }
-    const columnId = raw[startCursor] ?? 0;
-    const scale = readUint32Le(raw, startCursor + 1);
-    if (scale === 0) {
-      return yield* new ColumnCodecError({
+      }),
+    );
+  }
+  const columnId = raw[startCursor] ?? 0;
+  const scale = readUint32Le(raw, startCursor + 1);
+  if (scale === 0) {
+    return Effect.fail(
+      new ColumnCodecError({
         operation: "decodeSampleColumns",
         message: `Column ${columnId} has zero scale.`,
-      });
+      }),
+    );
+  }
+  const maskStart = startCursor + 5;
+  const state = { cursor: maskStart + maskBytes };
+  const values = emptyNullableColumn(sampleCount);
+  let previous = 0;
+  for (let i = 0; i < sampleCount; i += 1) {
+    const maskByte = raw[maskStart + (i >>> 3)] ?? 0;
+    if ((maskByte & (1 << (i & 7))) === 0) {
+      continue;
     }
-    const maskStart = startCursor + 5;
-    let cursor = maskStart + maskBytes;
-    const values = emptyNullableColumn(sampleCount);
-    let previous = 0;
-    for (let i = 0; i < sampleCount; i += 1) {
-      const maskByte = raw[maskStart + (i >>> 3)] ?? 0;
-      if ((maskByte & (1 << (i & 7))) !== 0) {
-        const read = yield* readVarint(raw, cursor);
-        cursor = read.nextOffset;
-        const scaled = (previous + zigzagDecode(read.value)) | 0;
-        previous = scaled;
-        values[i] = scaled / scale;
-      }
+    const encoded = readVarintSync(raw, state);
+    if (encoded < 0) {
+      return Effect.fail(
+        new ColumnCodecError({
+          operation: "readVarint",
+          message: encoded === VARINT_OVERFLOW ? "Varint overflow." : "Unexpected end of buffer.",
+        }),
+      );
     }
-    return { columnId, values, nextCursor: cursor };
-  });
+    const scaled = (previous + zigzagDecode(encoded)) | 0;
+    previous = scaled;
+    values[i] = scaled / scale;
+  }
+  return Effect.succeed({ columnId, values, nextCursor: state.cursor });
+};
 
 const assembleColumns = (
   decodedById: ReadonlyMap<number, ReadonlyArray<number | null>>,
