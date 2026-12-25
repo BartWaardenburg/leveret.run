@@ -5,7 +5,6 @@ import { MAP_ATTRIBUTION } from "@leveret/tokens/mapStyle";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -17,9 +16,9 @@ import { App } from "../src/app/App.ts";
 import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
 import { MapData, MAX_MAP_POINTS, routeMapData, runMapData } from "../src/app/map/mapData.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { handleWebRequest } from "../src/app/webRoutes.ts";
 import { apiRoutes, gpsRoutes, gpsRun, prepareRoutes, sampleStretch } from "./apiFake.ts";
 import { chartHost, dragSlots } from "./chartInput.ts";
+import { webHandler } from "./support/render.ts";
 
 /** The session cookie of the browser in these tests. */
 const COOKIE = "leveret_session=token-1";
@@ -52,7 +51,7 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
 const serverRender = (path: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Effect.gen(function* () {
     const client = yield* Effect.provide(Effect.service(HttpClient.HttpClient), api);
-    const handler = HttpEffect.toWebHandler(handleWebRequest(client));
+    const handler = webHandler(client);
     const response = yield* Effect.promise(() =>
       handler(new Request(`http://localhost${path}`, { headers: { cookie: COOKIE } })),
     );

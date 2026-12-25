@@ -105,3 +105,9 @@ Every bug fix requires:
 2. A passing verification run after the fix.
 
 Commit a new test when it guards a real regression or invariant. State explicitly when a check (such as macOS simulator tests on Linux) could not run.
+
+## Unit tests and machine load
+
+- A test renders a page through `webHandler` from `apps/web/test/support/render.ts`.
+- A test does not assert wall-clock time. It asserts CPU time with `process.cpuUsage()`, or it counts work.
+- `apps/api`, `apps/web`, `packages/ingest`, `packages/workouts`, and `packages/models` set `testTimeout: 30_000`. It catches a test that never ends.

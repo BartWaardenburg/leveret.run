@@ -1,5 +1,8 @@
 import { cssText } from "@leveret/tokens/render";
 import { reedRhythmStyle } from "@leveret/ui/styles";
+import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
@@ -56,12 +59,25 @@ const pageDocument = (page: HtmlServer.Rendered<unknown>): string => `<!doctype 
 </html>`;
 
 /**
+ * The time that one server render may take. A query that misses it renders
+ * its loading state. A test gives a longer time, so a busy machine does not
+ * change the page that the test reads.
+ */
+export const RenderBudget = Context.Reference<Duration.Input>("@leveret/web/RenderBudget", {
+  defaultValue: () => "300 millis",
+});
+
+/**
  * The pages of the web application, rendered on the server. One render may
- * take 300 ms. A query that misses it renders its loading state. The Atom
- * registry holds state of one user, so `handleWebRequest` builds this Layer
- * again for each request.
+ * take `RenderBudget`. A query that misses it renders its loading state. The
+ * Atom registry holds state of one user, so `handleWebRequest` builds this
+ * Layer again for each request.
  */
 export const pages: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
-  layerHttp(App, { routes: AppRoute, budget: "300 millis", document: pageDocument }).pipe(
-    Layer.provide(AtomRegistry.layer),
+  Layer.unwrap(
+    Effect.map(RenderBudget, (budget) =>
+      layerHttp(App, { routes: AppRoute, budget, document: pageDocument }).pipe(
+        Layer.provide(AtomRegistry.layer),
+      ),
+    ),
   );

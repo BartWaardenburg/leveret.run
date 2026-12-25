@@ -302,11 +302,12 @@ describe("GPX parser", () => {
 });
 
 describe("GPX text that is not whole", () => {
-  /** The time of one call in milliseconds. */
+  /** The CPU time of one call in milliseconds. */
   const timeOf = (work: () => unknown): number => {
-    const from = performance.now();
+    const from = process.cpuUsage();
     work();
-    return performance.now() - from;
+    const used = process.cpuUsage(from);
+    return (used.user + used.system) / 1000;
   };
   const wrap = (body: string): string => `<gpx>${body}</gpx>`;
 

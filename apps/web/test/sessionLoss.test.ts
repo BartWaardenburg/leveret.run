@@ -8,7 +8,6 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 import { AtomRegistry } from "effect/reactivity";
@@ -19,7 +18,6 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { handleWebRequest } from "../src/app/webRoutes.ts";
 import {
   apiRoutes,
   emptyWeek,
@@ -33,6 +31,7 @@ import {
 } from "./apiFake.ts";
 import { chart, chartHost, chartKey } from "./chartInput.ts";
 import { FakeAssertion, FakeCredential } from "./passkeyFake.ts";
+import { webHandler } from "./support/render.ts";
 
 /** A marathon plan whose goal time is `goalSec`. */
 const planWithGoal = (goalSec: number): TrainingPlan => ({
@@ -254,7 +253,7 @@ const tab = HttpClient.make((request, url) =>
     const init = { method: request.method, headers: { ...request.headers } };
     const sent = new Request(url, body === "" ? init : { ...init, body });
     return Effect.map(
-      Effect.promise(() => HttpEffect.toWebHandler(handleWebRequest(api))(sent)),
+      Effect.promise(() => webHandler(api, "300 millis")(sent)),
       (response) => HttpClientResponse.fromWeb(request, response),
     );
   }),

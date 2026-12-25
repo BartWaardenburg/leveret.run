@@ -37,6 +37,7 @@ import {
   workoutDetail,
   workoutRun,
 } from "./apiFake.ts";
+import { webHandler } from "./support/render.ts";
 
 /** The session cookie of the browser in these tests. */
 const COOKIE = "leveret_session=token-1";
@@ -45,9 +46,8 @@ const COOKIE = "leveret_session=token-1";
 const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: RequestInit = {}) =>
   Effect.gen(function* () {
     const client = yield* Effect.provide(Effect.service(HttpClient.HttpClient), api);
-    const handler = HttpEffect.toWebHandler(handleWebRequest(client));
     const response = yield* Effect.promise(() =>
-      handler(new Request(`http://localhost${path}`, init)),
+      webHandler(client)(new Request(`http://localhost${path}`, init)),
     );
     return {
       status: response.status,
