@@ -17,6 +17,7 @@ Run the smallest useful scope first:
 ```bash
 pnpm verify:fast
 pnpm verify:full
+pnpm verify:ci
 ```
 
 `pnpm verify:fast` runs:
@@ -35,6 +36,17 @@ pnpm verify:full
 1. `pnpm test` (`vp test`: unit tests across all workspace packages and `tooling/*`)
 2. `pnpm test:scripts` (`node --test scripts/*.test.mjs`: unit tests for repository scripts)
 3. `pnpm fallow` (dead code, duplication, complexity, and architecture boundaries)
+
+`pnpm verify:ci` runs `pnpm verify:full` plus `pnpm test:stack`.
+
+### What `verify:full` does not run
+
+| Check | CI job | Local command |
+| --- | --- | --- |
+| Stack integration tests | `Stack tests` | `pnpm test:stack` (included in `pnpm verify:ci`) |
+| Swift package tests and generator check | `Swift` | `swift test --package-path swift/LeveretCore`, `swift test --package-path swift/LeveretAPI`, `swift/LeveretAPI/scripts/generate.sh --check` |
+| Phone app and `LeveretDevice` tests | `iOS`, `LeveretDevice` | `node scripts/sim-run.mjs` with `xcodebuild test`, `swift test --package-path swift/LeveretDevice` |
+| Workflow syntax and security lint | `Workflows` | `actionlint -config-file .github/actionlint.yaml .github/workflows/ci.yml`, `zizmor --config .github/zizmor.yml .github/workflows/` |
 
 ## Focused commands
 
