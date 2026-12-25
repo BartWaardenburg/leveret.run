@@ -1,15 +1,11 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import { PlanRefusedError } from "@leveret/contract/Errors";
-import type { GeneratePlanResponse, TodaySuggestionDocument } from "@leveret/contract/Generation";
-import type { RunDeleteEffect, RunTrashItem, RunWeather } from "@leveret/contract/Runs";
-import type { ScheduledRunOperation, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
-import type { PutWorkoutRequest, SavedWorkout } from "@leveret/contract/Workouts";
 import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObjectStorage";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
-import { type ComparisonSource, getRunComparison } from "./userStore/comparison.ts";
+import { getRunComparison } from "./userStore/comparison.ts";
 import { getExportSource, getRunDocument, updateRunMetrics } from "./userStore/documents.ts";
 import {
   closeDueUserStore,
@@ -50,53 +46,15 @@ import {
   listScheduledRuns,
 } from "./userStore/scheduledRuns.ts";
 import {
-  type ApplyScheduledRunsResult,
-  type DateRange,
-  type DeleteEntityResult,
-  type ExportSource,
-  type MigrateResult,
-  type PlanContext,
-  PlanWriteError,
-  type PredictionSource,
-  type PreparedSource,
-  type PurgedRuns,
-  type PutWorkoutResult,
-  type RecordRunInput,
-  type RecordRunResult,
-  type RecordWatchRecordingResult,
-  type RunDocumentSource,
   DeletedRunIdError,
+  PlanWriteError,
   type SqlParam,
   StaleZoneFillError,
-  type StoredAccountDeletionChange,
-  type StoredAccountDeletionState,
-  type StoredCreateRouteInput,
-  type StoredCreateShoeInput,
-  type StoredCreateStretchInput,
-  type StoredFitnessReport,
-  type StoredList,
-  type StoredPartList,
-  type StoredPlan,
-  type StoredPutPlanInput,
-  type StoredRecordsReport,
-  type StoredRoute,
-  type StoredRun,
-  type StoredRunList,
-  type StoredRunMetricsUpdate,
-  type StoredRunPatch,
-  type StoredSettings,
-  type StoredShoe,
-  type StoredStretch,
-  type StoredUpdateRouteInput,
-  type StoredUpdateSettingsInput,
-  type StoredUpdateShoeInput,
-  type StoredUpdateStretchInput,
-  type StretchMeasurement,
   UserStoreError,
   UserStoreMigrationError,
-  type UserStoreSnapshot,
   type UserStoreSql,
 } from "./userStore/schema.ts";
+import type { UserStoreShape } from "./userStore/shape.ts";
 import {
   getFitnessReport,
   getImportRunId,
@@ -116,353 +74,20 @@ import {
   forgetFiles,
   openUpload,
   releaseUpload,
-  type UploadFile,
 } from "./userStore/runFiles.ts";
-import { listRunObjects, type StoredRunObjects } from "./userStore/runObjects.ts";
+import { listRunObjects } from "./userStore/runObjects.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "./userStore/workouts.ts";
-import { listZoneFillRuns, type ZoneFill, type ZoneFillPlan } from "./userStore/zoneFill.ts";
-
-/** RPC interface exposed by one per-user SQLite Durable Object. */
-interface UserStoreShape {
-  readonly migrate: (
-    targetVersion?: number,
-  ) => Effect.Effect<MigrateResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly snapshot: (
-    targetVersion?: number,
-  ) => Effect.Effect<UserStoreSnapshot, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly getImportRunId: (
-    baseId: string,
-  ) => Effect.Effect<string, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly openUpload: (
-    files: ReadonlyArray<UploadFile>,
-  ) => Effect.Effect<
-    ReadonlyArray<string>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly releaseUpload: (
-    keys: ReadonlyArray<string>,
-  ) => Effect.Effect<
-    ReadonlyArray<string>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly forgetFiles: (
-    keys: ReadonlyArray<string>,
-  ) => Effect.Effect<void, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly recordRun: (
-    input: RecordRunInput,
-  ) => Effect.Effect<
-    RecordRunResult,
-    DeletedRunIdError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly recordWatchRecording: (
-    input: RecordRunInput,
-  ) => Effect.Effect<
-    RecordWatchRecordingResult,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly listRuns: () => Effect.Effect<
-    StoredRunList,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getRun: (
-    runId: string,
-  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly getRecordingHash: (
-    runId: string,
-  ) => Effect.Effect<string | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly getRunDocument: (
-    runId: string,
-    nowMs: number,
-  ) => Effect.Effect<
-    RunDocumentSource | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getRunComparison: (
-    runId: string,
-  ) => Effect.Effect<
-    ComparisonSource | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly listRunObjects: () => Effect.Effect<
-    ReadonlyArray<StoredRunObjects>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getExportSource: () => Effect.Effect<
-    ExportSource,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly updateRun: (
-    runId: string,
-    patch: StoredRunPatch,
-  ) => Effect.Effect<
-    StoredRun | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly trashRun: (
-    runId: string,
-    baseChangeSeq: number | null,
-  ) => Effect.Effect<
-    DeleteEntityResult | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getDeleteEffect: (
-    runId: string,
-    nowMs: number,
-  ) => Effect.Effect<
-    RunDeleteEffect | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getRunTrash: () => Effect.Effect<
-    StoredList<RunTrashItem>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly restoreDeletedRun: (
-    runId: string,
-    baseChangeSeq: number,
-  ) => Effect.Effect<
-    StoredRun | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly dropExpiredRuns: (
-    nowMs: number,
-  ) => Effect.Effect<PurgedRuns, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly getFitnessReport: () => Effect.Effect<
-    StoredFitnessReport,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getPrediction: (
-    nowMs: number,
-  ) => Effect.Effect<PredictionSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly getRecords: (
-    nowMs: number,
-  ) => Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly listShoes: () => Effect.Effect<
-    StoredList<StoredShoe>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly createShoe: (
-    id: string,
-    input: StoredCreateShoeInput,
-  ) => Effect.Effect<
-    StoredShoe,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly updateShoe: (
-    shoeId: string,
-    patch: StoredUpdateShoeInput,
-  ) => Effect.Effect<StoredShoe | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly listRoutes: () => Effect.Effect<
-    StoredList<StoredRoute>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly createRoute: (
-    id: string,
-    input: StoredCreateRouteInput,
-  ) => Effect.Effect<
-    StoredRoute,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly updateRoute: (
-    routeId: string,
-    input: StoredUpdateRouteInput,
-  ) => Effect.Effect<
-    StoredRoute | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly deleteRoute: (
-    routeId: string,
-  ) => Effect.Effect<
-    DeleteEntityResult | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly listStretches: () => Effect.Effect<
-    StoredPartList<StoredStretch>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly createStretch: (
-    id: string,
-    input: StoredCreateStretchInput,
-    measured: StretchMeasurement | null,
-  ) => Effect.Effect<
-    StoredStretch,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly updateStretch: (
-    stretchId: string,
-    input: StoredUpdateStretchInput,
-  ) => Effect.Effect<
-    StoredStretch | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly deleteStretch: (
-    stretchId: string,
-    baseChangeSeq: number | undefined,
-  ) => Effect.Effect<
-    DeleteEntityResult | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getSettings: () => Effect.Effect<
-    StoredSettings,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly listZoneFillRuns: (
-    timeZone: string,
-  ) => Effect.Effect<ZoneFillPlan, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly updateSettings: (
-    patch: StoredUpdateSettingsInput,
-    fill: ZoneFill | null,
-  ) => Effect.Effect<
-    StoredSettings,
-    PlanWriteError | StaleZoneFillError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly updateRunMetrics: (
-    runId: string,
-    update: StoredRunMetricsUpdate,
-    baseChangeSeq: number | null,
-    nowMs: number,
-  ) => Effect.Effect<
-    RunDocumentSource | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getPlan: () => Effect.Effect<
-    StoredPlan | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly putPlan: (
-    input: StoredPutPlanInput,
-    nowMs: number,
-  ) => Effect.Effect<
-    StoredPlan,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly generatePlan: (
-    applyToken: string | null,
-    nowMs: number,
-  ) => Effect.Effect<
-    GeneratePlanResponse,
-    PlanRefusedError | PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly suggestForDay: (
-    date: string | null,
-    nowMs: number,
-  ) => Effect.Effect<
-    TodaySuggestionDocument | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getAccountDeletion: () => Effect.Effect<
-    StoredAccountDeletionState,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly setAccountDeletion: (
-    scheduledForMs: number | null,
-    nowMs: number,
-  ) => Effect.Effect<
-    StoredAccountDeletionChange,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly setRunWeather: (
-    runId: string,
-    weather: RunWeather,
-  ) => Effect.Effect<boolean, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly listWorkouts: (
-    includeDeleted: boolean,
-  ) => Effect.Effect<
-    StoredList<SavedWorkout>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly putWorkout: (
-    workoutId: string,
-    request: PutWorkoutRequest,
-    nowMs: number,
-  ) => Effect.Effect<
-    PutWorkoutResult,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly deleteWorkout: (
-    workoutId: string,
-    baseRevision: number,
-    nowMs: number,
-  ) => Effect.Effect<
-    DeleteEntityResult | null,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly listScheduledRuns: (
-    range: DateRange | null,
-  ) => Effect.Effect<
-    StoredList<StoredScheduledRun>,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly applyScheduledRuns: (
-    operations: ReadonlyArray<ScheduledRunOperation>,
-    nowMs: number,
-  ) => Effect.Effect<
-    ApplyScheduledRunsResult,
-    PlanWriteError | UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
-  readonly getPlanContext: (
-    nowMs: number,
-  ) => Effect.Effect<PlanContext, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly getPreparedSource: (
-    nowMs: number,
-  ) => Effect.Effect<PreparedSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  /** Closes the store for good when its deletion is due. See `closeDueUserStore`. */
-  readonly closeWhenDue: (
-    nowMs: number,
-  ) => Effect.Effect<number | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly purgeData: () => Effect.Effect<
-    { readonly runs: number },
-    UserStoreError,
-    RuntimeContext
-  >;
-  /** Searches the next runs for attempts, purges the trash, and sets the next alarm. */
-  readonly alarm: () => Effect.Effect<void, never, RuntimeContext>;
-}
+import { listZoneFillRuns } from "./userStore/zoneFill.ts";
 
 /**
  * Per-user Durable Object backed by SQLite (default storage mode in Alchemy).
  * Each user owns one object keyed by `user_id`, so writes serialize per user
  * and schema migrations upgrade each store on its next access.
  */
-export class UserStore extends Cloudflare.DurableObject<UserStore, UserStoreShape>()("UserStore", {
+export class UserStore extends Cloudflare.DurableObject<
+  UserStore,
+  UserStoreShape<RuntimeContext>
+>()("UserStore", {
   errors: [
     DeletedRunIdError,
     PlanRefusedError,
@@ -512,7 +137,7 @@ const alarmOf = (storage: DurableStorage): StoreAlarm<RuntimeContext> => ({
 
 export const UserStoreLive = UserStore.make(
   Effect.map(bindRunSamplesBucket, (runSamples) =>
-    Effect.map(Cloudflare.DurableObjectState, (state): UserStoreShape => {
+    Effect.map(Cloudflare.DurableObjectState, (state): UserStoreShape<RuntimeContext> => {
       const store = durableSqlOf(state.storage);
       const sql = refuseWhenClosed(store);
       const alarm = alarmOf(state.storage);
