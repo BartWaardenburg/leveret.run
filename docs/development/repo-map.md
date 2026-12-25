@@ -13,12 +13,14 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 | `packages/contract/` | Effect schemas, `LeveretApi` `HttpApi`, `openapi.json`, and shared test vectors in `vectors/` | Zero I/O, no Node built-ins, no Workers runtime APIs |
 | `packages/models/` | Pure training model functions | Zero imports (not even `effect`), zero I/O, deterministic |
 | `packages/db/` | SQL migrations for the D1 accounts database | Pure SQL migration files |
+| `packages/ingest/` | FIT, GPX and Strava archive parsers, the watch recording codec, the sample codec, and the ZIP reader and writer | Zero I/O, no Node built-ins in `src/` |
 | `packages/tokens/` | Reed Rhythm design tokens as typed data, the Leveret Heath map style (`src/mapStyle.ts`), and the script that writes `generated/tokens.css`, `swift/LeveretCore/Sources/LeveretCore/DesignTokens.swift` and `apps/ios/Leveret/Resources/leveret-map-style.json` | No Node built-ins in `src/`; `pnpm tokens:check` fails when a written file is older than the tokens |
 | `packages/ui/` | Pure chart geometry (`src/geometry/`), Effect UI views (`src/components/`), and shared geometry vectors in `vectors/` | No React, no Storybook, no Node built-ins in `src/`; the geometry emits no `NaN` |
 | `packages/workouts/` | Workout compiler, ADR 0011 validation, workout templates (`src/catalogue/`), the rules that build a plan and suggest a workout (`src/generate/`), automatic names, planned totals, and shared 1 Hz step state machine | Zero I/O, no Node built-ins; step machine matches `swift/LeveretCore/Sources/LeveretCore/StepStateMachine.swift` |
 | `swift/LeveretCore/` | Step state machine, recording writer, run journal, upload queue per account, phone and watch messages, route file ledger, prepared runs, route files and route follower of the watch | Foundation only; runs `swift test` on Linux |
 | `swift/LeveretAPI/` | Swift types and client generated from `packages/contract/openapi.json` | Generated code is committed; `scripts/generate.sh --check` fails when it is older than the contract |
 | `swift/LeveretDevice/` | Hardware protocols (workout session, power, location, haptics) with fakes | Tested on macOS with fake sources |
+| `test/stack/` | The stack lane: the whole stack in local workerd, with a fake watch client | Run with `pnpm test:stack`; not part of `pnpm test` |
 | `tooling/oxlint/` | Custom oxlint plugin (`leveret/no-throw`, `leveret/no-try-catch`, `leveret/internal-error-text`) and its tests | Loaded by root `vite.config.ts` |
 | `tooling/fallow/` | Custom fallow architecture rule pack (`architecture.jsonc`) | Enforces zone and import boundaries |
 | `tooling/env/` | `.env.schema` configuration contract and tests | Fails if any config variable is undeclared |

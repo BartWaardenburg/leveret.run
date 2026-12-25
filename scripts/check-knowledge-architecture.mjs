@@ -12,6 +12,9 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MANIFEST_PATH = "scripts/knowledge-surfaces.json";
+const OVERVIEW_PATH = "docs/architecture/overview.md";
+const REPO_MAP_PATH = "docs/development/repo-map.md";
+const WORKSPACE_ROOTS = new Set(["apps", "packages", "swift", "tooling", "test"]);
 const SKILL_GENERATED_MARKER = "<!-- Generated from .agents/skills. Do not edit. -->";
 
 const toPosix = (path) => path.split(sep).join("/");
@@ -438,6 +441,113 @@ const checkHostRules = (context) => {
   }
 };
 
+const sectionLines = (content, headingPattern) => {
+  const lines = content.split(/\r?\n/u);
+  const startIndex = lines.findIndex((line) => headingPattern.test(line));
+  if (startIndex === -1) {
+    return null;
+  }
+  const nextHeading = lines.findIndex((line, index) => index > startIndex && /^##\s/u.test(line));
+  return nextHeading === -1
+    ? lines.slice(startIndex + 1)
+    : lines.slice(startIndex + 1, nextHeading);
+};
+
+const overviewLayoutPaths = (content) => {
+  const lines = sectionLines(content, /^## Repository layout\s*$/u);
+  if (lines === null) {
+    return null;
+  }
+  const blockMatch = lines.join("\n").match(/^```text\s*\n([\s\S]*?)^```$/mu);
+  if (!blockMatch) {
+    return null;
+  }
+  return blockMatch[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.split(/\s+/u, 1)[0]);
+};
+
+const repoMapTablePaths = (content) => {
+  const lines = sectionLines(content, /^## Workspace layout\s*$/u);
+  if (lines === null) {
+    return null;
+  }
+  return lines
+    .map((line) => line.match(/^\|\s*`([^`]+)`\s*\|/u)?.[1].trim())
+    .filter((entry) => entry !== undefined);
+};
+
+const trackedWorkspaceDirs = (files) => {
+  const dirs = new Set();
+  for (const file of files) {
+    const parts = file.split("/");
+    if (parts.length >= 3 && WORKSPACE_ROOTS.has(parts[0])) {
+      dirs.add(`${parts[0]}/${parts[1]}`);
+    }
+  }
+  return [...dirs].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+};
+
+const isTrackedPath = ({ currentVisibleFiles, visible }, rawPath) => {
+  const normalized = toPosix(normalize(rawPath)).replace(/\/+$/u, "");
+  if (
+    normalized === "" ||
+    normalized === "." ||
+    normalized.startsWith("../") ||
+    isAbsolute(normalized)
+  ) {
+    return false;
+  }
+  return (
+    visible.has(normalized) || currentVisibleFiles.some((file) => file.startsWith(`${normalized}/`))
+  );
+};
+
+const checkListedPaths = (context, docPath, paths) => {
+  for (const rawPath of paths) {
+    if (!isTrackedPath(context, rawPath)) {
+      context.errors.push(`${docPath} names a missing path: ${rawPath}`);
+    }
+  }
+};
+
+const checkOverviewLayout = (context) => {
+  if (!existsSync(join(context.root, OVERVIEW_PATH))) {
+    return;
+  }
+  const paths = overviewLayoutPaths(readText(context.root, OVERVIEW_PATH));
+  if (paths === null || paths.length === 0) {
+    context.errors.push(`${OVERVIEW_PATH} is missing a text block under Repository layout`);
+    return;
+  }
+  checkListedPaths(context, OVERVIEW_PATH, paths);
+};
+
+const checkRepoMapLayout = (context) => {
+  if (!existsSync(join(context.root, REPO_MAP_PATH))) {
+    return;
+  }
+  const paths = repoMapTablePaths(readText(context.root, REPO_MAP_PATH));
+  if (paths === null || paths.length === 0) {
+    context.errors.push(`${REPO_MAP_PATH} is missing a Workspace layout table`);
+    return;
+  }
+  checkListedPaths(context, REPO_MAP_PATH, paths);
+  const listed = new Set(paths.map((entry) => entry.replace(/\/+$/u, "")));
+  for (const dir of trackedWorkspaceDirs(context.currentVisibleFiles)) {
+    if (!listed.has(dir)) {
+      context.errors.push(`${REPO_MAP_PATH} does not list ${dir}`);
+    }
+  }
+};
+
+const checkLayoutPaths = (context) => {
+  checkOverviewLayout(context);
+  checkRepoMapLayout(context);
+};
+
 export const validateKnowledgeArchitecture = ({
   root = ROOT,
   visibleFiles = trackedFiles(root),
@@ -461,6 +571,7 @@ export const validateKnowledgeArchitecture = ({
   checkSkills(context);
   checkAgents(context);
   checkHostRules(context);
+  checkLayoutPaths(context);
 
   return errors;
 };

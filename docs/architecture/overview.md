@@ -23,15 +23,16 @@ Status: proposal, 2026-12-15. Each choice has a record in [decisions/](decisions
  +----------------------------- API Worker (Effect HttpApi) ------------------------------+
  |  compile: route + workout + critical power  ->  prepared run (flat steps, absolute)     |
  |  "next runs" list per user                                                              |
- |  PUT /runs/{id}/recording  (hash check, create-only)  ->  ingest workflow               |
+ |  PUT /runs/{id}/recording  (hash check, create-only)  ->  ingest in request handler     |
  +------+----------------+----------------+-----------------+-----------------+------------+
         |                |                |                 |                 |
-       D1               R2            Workflows          Queues, cron      Container
-   rows: users,     recordings,     ingest, fitness     imports, push,     Valhalla
-   sessions,        sample objects, update, rebuild     daily update       (route builder)
-   workouts,        map tiles,
-   routes, runs,    route packs
-   stored values
+       D1          Durable Object        R2               Cron            Valhalla
+   accounts,        UserStore per   original run       hourly purge,     external server
+   passkeys,        user (SQLite):  files, sample      expired sign-in   (VALHALLA_URL;
+   sessions,        runs, plans,    binaries, map      row removal       direct fallback)
+   tokens,          workouts,       tiles, glyphs
+   rate limits,     routes
+   devices
         ^
         |  prepared runs (pull at start, background task, or from the phone)
         v
@@ -47,36 +48,35 @@ Status: proposal, 2026-12-15. Each choice has a record in [decisions/](decisions
 
 | Client | Technology                                                                                                | Role                                                     | Record                                               |
 | ------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------- |
-| Web    | Effect UI on a Worker, Tailwind CSS 4 ([0016](decisions/0016-web-with-effect-ui.md))                      | Prepare and review. The route builder.                   | [0001](decisions/0001-backend-and-web-stack.md)      |
+| Web    | Effect UI on a Worker, TypeScript styles ([0016](decisions/0016-web-with-effect-ui.md))                   | Prepare and review. The route builder.                   | [0001](decisions/0001-backend-and-web-stack.md)      |
 | Phone  | Swift and SwiftUI, with a local copy for reads with no connection ([0015](decisions/0015-phone-first.md)) | Sign-in, Apple Health, the link to the watch, "to watch" | [0004](decisions/0004-native-clients.md)             |
 | Watch  | Swift and SwiftUI, independent                                                                            | Run the workout, show the route, record                  | [0005](decisions/0005-watch-recorder-and-sensors.md) |
 
 ## Backend
 
-| Part            | Use                                                                                                               |
-| --------------- | ----------------------------------------------------------------------------------------------------------------- |
-| API Worker      | One `HttpApi`. Its OpenAPI document gives the Swift client. ([0002](decisions/0002-shared-contract-and-logic.md)) |
-| D1              | Each relational row and each stored value of a run                                                                |
-| R2              | The original recording, the sample object, map tiles, route packs ([0003](decisions/0003-run-sample-storage.md))  |
-| Workflows       | Ingest of a run, the fitness update, a rebuild after a model change                                               |
-| Queues and cron | File imports, push, the daily update                                                                              |
-| Durable Objects | Rate limits, the route builder session                                                                            |
-| Container       | Valhalla for the route builder ([0007](decisions/0007-maps-and-routes.md))                                        |
+| Part            | Use                                                                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| API Worker      | One `HttpApi`. Its OpenAPI document gives the Swift client. ([0002](decisions/0002-shared-contract-and-logic.md))                                                                                      |
+| D1              | Accounts, passkeys, sessions, MCP tokens, rate limits, devices, and watch link codes                                                                                                                   |
+| R2              | Original run files, compressed sample binaries, map tiles, and glyphs ([0003](decisions/0003-run-sample-storage.md))                                                                                   |
+| Cron            | The hourly account purge and the removal of expired sign-in rows                                                                                                                                       |
+| Durable Objects | One SQLite store per user: runs, plans, workouts, routes, settings ([0015](decisions/0015-phone-first.md))                                                                                             |
+| Valhalla        | External routing server called through `VALHALLA_URL` (empty falls back to the direct router); image built by hand with `tooling/valhalla/`, not a Worker Container yet ([0007](decisions/0007-maps-and-routes.md)) |
+
+No Workflow and no Queue exist. The request handler does the ingest. The store alarm of a user does the delayed work.
 
 ## Repository layout
 
 ```text
 alchemy.run.ts        The one stack
-apps/api              API Worker: HttpApi, workflows, queues, cron
+apps/api              API Worker: HttpApi, the user store, cron, MCP
 apps/web              Effect UI
-apps/router           Container: Valhalla
 apps/ios              Xcode project: the phone and the watch targets
 packages/contract     Effect schemas, the HttpApi definition, openapi.json, test vectors
-packages/db           SQL migrations and queries
+packages/db           SQL migrations of the accounts database
 packages/models       Pure functions: power curve, critical power, load, prediction, structure
 packages/workouts     The workout compiler, the catalogue, the generation rules
-packages/routes       GPX, polyline, simplification, route packs
-packages/ingest       Adapters: watch recording, FIT, HealthKit workout
+packages/ingest       FIT, GPX and Strava parsers, watch recording codec, sample codec, ZIP
 packages/ui           Effect UI components and pure chart geometry
 packages/tokens       Design tokens, with CSS and Swift outputs
 swift/LeveretCore     Step state machine, recording writer, run journal, upload queue (no Apple framework)
@@ -84,6 +84,8 @@ swift/LeveretAPI      Generated client and types
 swift/LeveretDevice   Workout session, power sources, location, haptics, with fakes
 test/stack            The stack lane, with a fake watch client
 tooling/              Lint plugin, fallow rules, token and client generators
+tooling/maps          Manual build and upload of PMTiles and glyphs
+tooling/valhalla      Manual build and upload of the Valhalla container image
 ```
 
 ## Data flow of the three moments
@@ -108,9 +110,9 @@ tooling/              Lint plugin, fallow rules, token and client generators
 
 1. The watch closes the file, computes its hash, and saves the workout to Apple Health.
 2. The watch uploads the file directly and through the phone. The server takes the first and answers both with the same receipt.
-3. The ingest workflow writes the sample object and computes the stored values of the run.
+3. The server writes the sample object and computes the stored values of the run.
 4. The fitness update computes critical power and fitness again. The next read of the prediction computes its old rows again ([0010](decisions/0010-models.md)).
-5. The review screen reads the stored values from D1 and the samples of one run from R2. It finds the earlier runs of the same kind by the structure signature.
+5. The review screen reads the stored values from `UserStore` (the per-user Durable Object) and the samples of one run from R2. It finds the earlier runs of the same kind by the structure signature.
 
 ## Rules that hold everywhere
 
@@ -118,7 +120,7 @@ tooling/              Lint plugin, fallow rules, token and client generators
 - Each write that can repeat has a fixed identifier and a condition.
 - Each model is a pure function with a version, on the server.
 - Each document that crosses to Swift has a schema in `packages/contract` and a `version` field.
-- Each table has a `user_id` column. Each query takes the user from the session.
+- Each D1 account query takes the user from the session, and each runner's data lives in a separate `UserStore` Durable Object.
 - No function depends on a push ([0012](decisions/0012-notifications-and-background.md)).
 
 ## Decision records

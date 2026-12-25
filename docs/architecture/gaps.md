@@ -54,7 +54,7 @@ Labels in this document: "verified", "inferred" and "guess" have the meaning tha
 | DaisyUI and the Phoenix parity tests                           | They exist for the port from Elixir.                                        |
 | `packages/i18n`                                                | The interface shows names, numbers and units. Add it for a second language. |
 | `lib/outbound-transport` and the runner containers for fetches | Leveret calls no address that a user supplies.                              |
-| The MCP, A2A and discovery endpoints                           | No use in a training tool for one runner.                                   |
+| A2A and discovery endpoints                                    | No use in a training tool for one runner.                                   |
 | The methodology and report packages                            | Product code of isagentready.                                               |
 
 ## Where the stack is the wrong tool
