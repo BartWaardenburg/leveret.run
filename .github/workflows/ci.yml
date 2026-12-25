@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -47,8 +47,44 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check
-        run: pnpm check
+      # These checks only read the checkout and write nothing to the tree, so they run together.
+      - name: Run static checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          log_dir=$(mktemp -d)
+          pids=()
+          titles=()
+          start() {
+            titles+=("$1")
+            shift
+            "$@" > "$log_dir/${#pids[@]}" 2>&1 &
+            pids+=($!)
+          }
+
+          start "Check" pnpm check
+          start "Fallow" pnpm fallow
+          start "API contract" pnpm api:contract
+          start "Design tokens" pnpm tokens:check
+          start "Agent adapters" pnpm check:agent-adapters
+          start "Knowledge architecture" pnpm check:knowledge-architecture
+          start "Comment quality" pnpm check:comment-quality
+          start "Hidden unicode" pnpm check:hidden-unicode
+          start "Content check" pnpm content:check
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit ${status})"
+            cat "$log_dir/$i"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code ${status}"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   test:
     name: Test (${{ matrix.shard }}/4)
@@ -79,52 +115,6 @@ jobs:
       - name: Script tests
         if: matrix.shard == 1
         run: pnpm test:scripts
-
-  fallow:
-    name: Fallow
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Fallow
-        run: pnpm fallow
-
-  # The OpenAPI document of LeveretApi against the committed packages/contract/openapi.json.
-  # The Swift client comes from the committed file, so the two must agree.
-  contract:
-    name: API contract
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: API contract
-        run: pnpm api:contract
 
   # The Swift packages that run on Linux, and the generated Swift client against
   # packages/contract/openapi.json (docs/architecture/decisions/0014-testing-and-ci.md).
@@ -321,43 +311,6 @@ jobs:
           path: swift/LeveretDevice/.build
           key: ${{ steps.device_cache.outputs.cache-primary-key }}
 
-  hygiene:
-    name: Repo hygiene
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Design tokens
-        run: pnpm tokens:check
-
-      - name: Agent adapters
-        run: pnpm check:agent-adapters
-
-      - name: Knowledge architecture
-        run: pnpm check:knowledge-architecture
-
-      - name: Comment quality
-        run: pnpm check:comment-quality
-
-      - name: Hidden unicode
-        run: pnpm check:hidden-unicode
-
-      - name: Content check
-        run: pnpm content:check
-
   stack:
     name: Stack tests
     runs-on: ubuntu-latest
@@ -388,13 +341,13 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [check, test, fallow, contract, swift, changes, ios, ios-device, hygiene, stack]
+    needs: [checks, test, swift, changes, ios, ios-device, stack]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check the results of the required jobs
         env:
-          RESULTS: ${{ needs.check.result }} ${{ needs.test.result }} ${{ needs.fallow.result }} ${{ needs.contract.result }} ${{ needs.swift.result }} ${{ needs.changes.result }} ${{ needs.hygiene.result }} ${{ needs.stack.result }}
+          RESULTS: ${{ needs.checks.result }} ${{ needs.test.result }} ${{ needs.swift.result }} ${{ needs.changes.result }} ${{ needs.stack.result }}
           IOS_CHANGED: ${{ needs.changes.outputs.ios }}
           IOS_RESULTS: ${{ needs.ios.result }} ${{ needs.ios-device.result }}
         run: |
