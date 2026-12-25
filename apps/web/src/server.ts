@@ -1,5 +1,4 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import Api from "@leveret/api";
 import * as Command from "alchemy/Command";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import type * as Context from "effect/Context";
@@ -68,8 +67,13 @@ export default class Web extends Cloudflare.Worker<Web>()(
   })),
   Effect.gen(function* () {
     const fetchFrom = yield* Cloudflare.Workers.Fetch;
-    // At runtime, `Worker.ref(Api)` resolves the service binding without executing `Api`'s init.
-    const api = yield* globalThis.__ALCHEMY_RUNTIME__ ? Cloudflare.Worker.ref(Api) : Api;
+    // At runtime, `Worker.ref("Api")` resolves the service binding without bundling `Api`.
+    const api = yield* globalThis.__ALCHEMY_RUNTIME__
+      ? Cloudflare.Worker.ref("Api")
+      : Effect.flatMap(
+          Effect.promise(() => import("@leveret/api")),
+          (mod) => mod.default,
+        );
     const send = yield* fetchFrom(api);
     /** The API client of one request. The binding reads the environment of that request. */
     const apiClient = (context: Context.Context<RuntimeContext>): HttpClient.HttpClient =>
