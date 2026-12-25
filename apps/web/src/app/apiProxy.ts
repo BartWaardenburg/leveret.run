@@ -110,8 +110,12 @@ const forwardedUrl = (url: string): string => {
 const apiRequest = (
   request: HttpServerRequest.HttpServerRequest,
   method: ProxiedMethod,
+  pageUser: string | null,
 ): Effect.Effect<HttpClientRequest.HttpClientRequest, unknown> => {
   const headers = forwardedHeaders(request.headers);
+  if (pageUser !== null) {
+    headers[PAGE_USER_HEADER] = pageUser;
+  }
   const url = forwardedUrl(request.url);
   if (method === "GET") {
     return Effect.succeed(HttpClientRequest.get(url, { headers }));
@@ -161,44 +165,38 @@ const browserResponse = (
     ? withoutSessionToken(response)
     : Effect.succeed(HttpServerResponse.fromClientResponse(response));
 
-/** The answer of `GET /auth/session` that the proxy reads. */
-const SessionUser = Schema.Struct({ userId: Schema.String });
+/** Printable ASCII without whitespace or control characters, valid as a header value. */
+const VALID_PAGE_USER = /^[\x21-\x7e]+$/u;
+
+type PageUserCheck =
+  | { readonly _tag: "None" }
+  | { readonly _tag: "User"; readonly userId: string }
+  | { readonly _tag: "Conflict" };
 
 /**
- * Tells if a request comes from a page of another user than the user of the
- * session. All tabs of a browser share one session cookie, so a page can
- * outlive the session of its user. A read or a write names the user of its
- * page in `PAGE_USER_HEADER`, and a download link in `PAGE_USER_PARAMETER`. A
- * request without both does not come from a page of the app.
+ * Extracts the single page user named by `PAGE_USER_HEADER` or
+ * `PAGE_USER_PARAMETER`. Returns `Conflict` when a value is invalid or when
+ * multiple values disagree, so the proxy refuses the request before calling
+ * the API. When one user is named, the API checks it against the session.
  */
-const isOtherUser = (
-  client: HttpClient.HttpClient,
-  request: HttpServerRequest.HttpServerRequest,
-): Effect.Effect<boolean, unknown> => {
+const resolvePageUser = (request: HttpServerRequest.HttpServerRequest): PageUserCheck => {
   const header = request.headers[PAGE_USER_HEADER];
   const pageUsers = [
     ...(header === undefined ? [] : [header]),
     ...partsOf(request.url).searchParams.getAll(PAGE_USER_PARAMETER),
   ];
   if (Arr.isArrayEmpty(pageUsers)) {
-    return Effect.succeed(false);
+    return { _tag: "None" };
   }
-  const cookie = request.headers["cookie"];
-  return client
-    .execute(
-      HttpClientRequest.get("/auth/session", {
-        headers: { accept: "application/json", ...(cookie === undefined ? {} : { cookie }) },
-      }),
-    )
-    .pipe(
-      Effect.flatMap((response) =>
-        response.status === 401
-          ? Effect.succeed(true)
-          : Effect.map(HttpClientResponse.schemaBodyJson(SessionUser)(response), ({ userId }) =>
-              Arr.some(pageUsers, (pageUser) => pageUser !== userId),
-            ),
-      ),
-    );
+  const [first] = pageUsers;
+  if (
+    first === undefined ||
+    !VALID_PAGE_USER.test(first) ||
+    Arr.some(pageUsers, (user) => user !== first)
+  ) {
+    return { _tag: "Conflict" };
+  }
+  return { _tag: "User", userId: first };
 };
 
 /**
@@ -225,7 +223,7 @@ const isBodyTooLarge = (error: unknown): boolean =>
 const otherUserAnswer = HttpServerResponse.json(
   { _tag: "@leveret/contract/Unauthorized", message: "The session belongs to another user." },
   { status: 401 },
-);
+).pipe(Effect.orDie);
 
 /**
  * Forwards the browser requests under `/api` to the API. The browser has no
@@ -235,8 +233,9 @@ const otherUserAnswer = HttpServerResponse.json(
  * writes are `POST`, `PUT`, `PATCH` and `DELETE`. The answer keeps its status, its
  * body and its `set-cookie` headers, except that a session check loses its
  * `sessionToken` field. A write from a page on another origin answers 403
- * and does not reach the API. A request from a page of another user than the
- * user of the session answers 401 and does not reach the API either. A
+ * and does not reach the API. A request with conflicting or empty page-user
+ * values answers 401 before calling the API; a single page user is forwarded
+ * in `PAGE_USER_HEADER` for the API to check against the session. A
  * body above `maxBodyBytes` answers 413. A transport failure answers 502, and
  * the log holds its cause.
  */
@@ -248,35 +247,39 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
       yield* Effect.forEach(
         PROXIED_METHODS,
         (method) =>
-          api.add(method, "/*", (request) =>
-            method !== "GET" && isCrossOrigin(request)
-              ? Effect.succeed(
-                  HttpServerResponse.text("Cross-origin requests are refused.", { status: 403 }),
-                )
-              : Effect.flatMap(isOtherUser(client, request), (other) =>
-                  other
-                    ? otherUserAnswer
-                    : apiRequest(request, method).pipe(
-                        Effect.flatMap(client.execute),
-                        Effect.flatMap((response) => browserResponse(request.url, response)),
-                      ),
-                ).pipe(
-                  Effect.catchIf(isBodyTooLarge, () =>
-                    Effect.succeed(
-                      HttpServerResponse.text("The request is too large.", { status: 413 }),
-                    ),
-                  ),
-                  Effect.catch((error) =>
-                    Effect.as(
-                      Effect.logError("The API gives no answer", {
-                        method,
-                        cause: failureText(error),
-                      }),
-                      HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
-                    ),
-                  ),
+          api.add(method, "/*", (request) => {
+            if (method !== "GET" && isCrossOrigin(request)) {
+              return Effect.succeed(
+                HttpServerResponse.text("Cross-origin requests are refused.", { status: 403 }),
+              );
+            }
+            const pageUser = resolvePageUser(request);
+            if (pageUser._tag === "Conflict") {
+              return otherUserAnswer;
+            }
+            return apiRequest(
+              request,
+              method,
+              pageUser._tag === "User" ? pageUser.userId : null,
+            ).pipe(
+              Effect.flatMap(client.execute),
+              Effect.flatMap((response) => browserResponse(request.url, response)),
+              Effect.catchIf(isBodyTooLarge, () =>
+                Effect.succeed(
+                  HttpServerResponse.text("The request is too large.", { status: 413 }),
                 ),
-          ),
+              ),
+              Effect.catch((error) =>
+                Effect.as(
+                  Effect.logError("The API gives no answer", {
+                    method,
+                    cause: failureText(error),
+                  }),
+                  HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
+                ),
+              ),
+            );
+          }),
         { discard: true },
       );
     }),
