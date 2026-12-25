@@ -127,7 +127,6 @@
       { "files": ["apps/web/src/app/pages/plan/WeekTable.ts"], "maxFileLines": 1024 },
       { "files": ["apps/web/test/inspectorPages.test.ts"], "maxFileLines": 1016 },
       { "files": ["packages/models/src/Stretch.ts"], "maxFileLines": 985 },
-      { "files": ["apps/web/src/app/leveret.ts"], "maxFileLines": 954 },
       { "files": ["packages/contract/src/Api.ts"], "maxFileLines": 934 },
       { "files": ["apps/api/src/userStore/scheduledRuns.ts"], "maxFileLines": 922 },
       { "files": ["apps/web/src/app/pages/RunControls.ts"], "maxFileLines": 918 },
