@@ -104,6 +104,12 @@ const ReadError = Schema.Union([SignedOut, ApiUnavailable]);
 const readError = (error: unknown): SignedOut | ApiUnavailable =>
   Schema.is(Unauthorized)(error) ? new SignedOut() : new ApiUnavailable();
 
+/** Ends a read in the name of the user of the page, with the errors that a page shows. */
+const userRead =
+  (userId: string) =>
+  <A, E, R>(request: Effect.Effect<A, E, R>): Effect.Effect<A, SignedOut | ApiUnavailable, R> =>
+    request.pipe(Effect.mapError(readError), asUser(userId));
+
 /** Tells if a read failed for want of a session or of an answer, and not because of the data. */
 const isTemporary = Schema.is(ReadError);
 
@@ -318,7 +324,7 @@ export class ListRuns extends Query.Service<ListRuns>()("leveret/ListRuns", {
               LIST_ORDER.runs,
             ),
           };
-        }).pipe(Effect.mapError(readError), asUser(userId));
+        }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -378,7 +384,7 @@ export class ListRunTrash extends Query.Service<ListRunTrash>()("leveret/ListRun
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) => client.runs.trash().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.runs.trash().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -419,8 +425,7 @@ export class GetFitness extends Query.Service<GetFitness>()("leveret/GetFitness"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.fitness.report().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.fitness.report().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -436,7 +441,7 @@ export class GetRecords extends Query.Service<GetRecords>()("leveret/GetRecords"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) => client.records.list().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.records.list().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -465,7 +470,7 @@ export class ListShoes extends Query.Service<ListShoes>()("leveret/ListShoes", {
               LIST_ORDER.shoes,
             ),
           };
-        }).pipe(Effect.mapError(readError), asUser(userId));
+        }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -494,7 +499,7 @@ export class ListRoutes extends Query.Service<ListRoutes>()("leveret/ListRoutes"
               LIST_ORDER.newestChange,
             ),
           };
-        }).pipe(Effect.mapError(readError), asUser(userId));
+        }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -513,8 +518,7 @@ export class GetRouterStatus extends Query.Service<GetRouterStatus>()("leveret/G
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.routes.router().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.routes.router().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -558,7 +562,7 @@ export class ListStretches extends Query.Service<ListStretches>()("leveret/ListS
               LIST_ORDER.newestChange,
             ),
           };
-        }).pipe(Effect.mapError(readError), asUser(userId));
+        }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -574,7 +578,7 @@ export class GetSettings extends Query.Service<GetSettings>()("leveret/GetSettin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) => client.settings.get().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.settings.get().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -590,7 +594,7 @@ export class GetPlan extends Query.Service<GetPlan>()("leveret/GetPlan", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) => client.plan.get().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.plan.get().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -609,8 +613,7 @@ export class GetPrediction extends Query.Service<GetPrediction>()("leveret/GetPr
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.prediction.get().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.prediction.get().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -633,9 +636,7 @@ export class GetTodaySuggestion extends Query.Service<GetTodaySuggestion>()(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return ({ userId, date }) =>
-        client.workouts
-          .today({ payload: { date } })
-          .pipe(withAnswerLimit(), Effect.mapError(readError), asUser(userId));
+        client.workouts.today({ payload: { date } }).pipe(withAnswerLimit(), userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -664,7 +665,7 @@ export class ListWorkouts extends Query.Service<ListWorkouts>()("leveret/ListWor
               LIST_ORDER.workouts,
             ),
           };
-        }).pipe(Effect.mapError(readError), asUser(userId));
+        }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -700,7 +701,7 @@ export class ListScheduledRuns extends Query.Service<ListScheduledRuns>()(
               LIST_ORDER.scheduledRuns,
             ),
           };
-        }).pipe(Effect.mapError(readError), asUser(userId));
+        }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -741,7 +742,7 @@ export class ListUpcomingRuns extends Query.Service<ListUpcomingRuns>()(
             LIST_ORDER.scheduledRuns,
           );
           return { ...document, runs: Arr.filter(runs, ({ date }) => date >= document.today) };
-        }).pipe(Effect.mapError(readError), asUser(userId));
+        }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -760,8 +761,7 @@ export class ListAccountSessions extends Query.Service<ListAccountSessions>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.account.sessions().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.account.sessions().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -777,8 +777,7 @@ export class ListPasskeys extends Query.Service<ListPasskeys>()("leveret/ListPas
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.account.listPasskeys().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.account.listPasskeys().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -794,8 +793,7 @@ export class ListMcpTokens extends Query.Service<ListMcpTokens>()("leveret/ListM
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.account.listMcpTokens().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.account.listMcpTokens().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -814,8 +812,7 @@ export class ListExportArchives extends Query.Service<ListExportArchives>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.account.exportArchives().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.account.exportArchives().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -844,8 +841,7 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) =>
-        client.account.getDeletion().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) => client.account.getDeletion().pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
