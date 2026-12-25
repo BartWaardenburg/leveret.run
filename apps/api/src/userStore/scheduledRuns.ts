@@ -26,10 +26,11 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { toScheduledRun } from "../plan/present.ts";
-import { effectiveCpWatts, manualCpInUse } from "../plan/effectiveCp.ts";
+import { manualCpInUse, usableCpWatts } from "../plan/effectiveCp.ts";
 import { addDays, isCalendarDate, localDateOf } from "../time/localDate.ts";
 import { readActiveSource } from "./activeSource.ts";
 import { encodeJsonField, getSettings } from "./entities.ts";
+import { readLatestFittedCpWatts } from "./latestCp.ts";
 import { readGoalRace } from "./plan.ts";
 import {
   decodeRow,
@@ -49,9 +50,7 @@ import {
 } from "./schema.ts";
 import {
   incrementChangeSeq,
-  latestFittedCpWatts,
   migrateStore,
-  readCpHistory,
   readableList,
   readableRow,
   readTimeZone,
@@ -829,7 +828,7 @@ export const getPlanContext = <R>(
 ): Effect.Effect<PlanContext, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     const settings = yield* getSettings(sql);
-    const cpWatts = effectiveCpWatts(settings, latestFittedCpWatts(yield* readCpHistory(sql)));
+    const cpWatts = manualCpInUse(settings) ?? usableCpWatts(yield* readLatestFittedCpWatts(sql));
     return {
       timeZone: settings.timeZone,
       today: localDateOf(nowMs, settings.timeZone),
