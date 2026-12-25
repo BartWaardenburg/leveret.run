@@ -26,16 +26,21 @@ const PHONE = "BBBBBBBB-0000-0000-0000-000000000001";
 /**
  * The fake `xcrun` keeps the devices in `state.json` and appends each simctl
  * call to `calls.log`. A boot fails when another device is booted, so a test
- * that boots two devices at the same time cannot pass.
+ * that boots two devices at the same time cannot pass. A test reads the state
+ * while the fake runs, so a save replaces the file in one step.
  */
 const FAKE_XCRUN = `#!/usr/bin/env node
-const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const dir = __dirname;
 const [, , tool, verb, ...rest] = process.argv;
 const statePath = join(dir, "state.json");
 const state = JSON.parse(readFileSync(statePath, "utf8"));
-const save = () => writeFileSync(statePath, JSON.stringify(state));
+const save = () => {
+  const draft = statePath + "." + process.pid;
+  writeFileSync(draft, JSON.stringify(state));
+  renameSync(draft, statePath);
+};
 if (tool !== "simctl") process.exit(2);
 if (verb !== "list") appendFileSync(join(dir, "calls.log"), [verb, ...rest].join(" ") + "\\n");
 const find = (udid) => state.devices.find((device) => device.udid === udid);
