@@ -133,14 +133,83 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: LeveretCore tests
-        run: swift test --package-path swift/LeveretCore
+      - name: Restore Swift generator build cache
+        id: swift_tools_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretAPI/Tools/.build
+          key: swift-tools-6.2-${{ hashFiles('swift/LeveretAPI/Tools/Package.swift', 'swift/LeveretAPI/Tools/Package.resolved') }}
 
-      - name: LeveretAPI tests
-        run: swift test --package-path swift/LeveretAPI
+      - name: Restore LeveretCore build cache
+        id: swift_core_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretCore/.build
+          key: swift-core-6.2-${{ hashFiles('swift/LeveretCore/Package.swift', 'swift/LeveretCore/Sources/**', 'swift/LeveretCore/Tests/**') }}
+          restore-keys: |
+            swift-core-6.2-
 
-      - name: LeveretAPI generated code
-        run: swift/LeveretAPI/scripts/generate.sh --check
+      - name: Restore LeveretAPI build cache
+        id: swift_api_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretAPI/.build
+          key: swift-api-6.2-${{ hashFiles('swift/LeveretAPI/Package.swift', 'swift/LeveretAPI/Package.resolved', 'swift/LeveretAPI/Sources/**', 'swift/LeveretAPI/Tests/**') }}
+          restore-keys: |
+            swift-api-6.2-
+
+      - name: Run Swift tests and generator check
+        shell: bash
+        run: |
+          set -euo pipefail
+          log_dir=$(mktemp -d)
+          pids=()
+          titles=()
+          start() {
+            titles+=("$1")
+            shift
+            "$@" > "$log_dir/${#pids[@]}" 2>&1 &
+            pids+=($!)
+          }
+
+          start "LeveretCore tests" swift test --package-path swift/LeveretCore
+          start "LeveretAPI tests" swift test --package-path swift/LeveretAPI
+          start "LeveretAPI generated code" swift/LeveretAPI/scripts/generate.sh --check
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit ${status})"
+            cat "$log_dir/$i"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code ${status}"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Save Swift generator build cache
+        if: steps.swift_tools_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretAPI/Tools/.build
+          key: ${{ steps.swift_tools_cache.outputs.cache-primary-key }}
+
+      - name: Save LeveretCore build cache
+        if: steps.swift_core_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretCore/.build
+          key: ${{ steps.swift_core_cache.outputs.cache-primary-key }}
+
+      - name: Save LeveretAPI build cache
+        if: steps.swift_api_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/LeveretAPI/.build
+          key: ${{ steps.swift_api_cache.outputs.cache-primary-key }}
 
   # Tells whether the change needs the macOS job. A failed comparison counts as a change.
   changes:
