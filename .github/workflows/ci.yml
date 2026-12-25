@@ -51,9 +51,13 @@ jobs:
         run: pnpm check
 
   test:
-    name: Test
+    name: Test (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,9 +74,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
-        run: pnpm test
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/4
 
       - name: Script tests
+        if: matrix.shard == 1
         run: pnpm test:scripts
 
   fallow:
