@@ -12,14 +12,10 @@ import {
   NotFoundError,
   Unauthorized,
 } from "@leveret/contract/Errors";
-import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
 import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
-import { RUN_DOCUMENT_VERSION, RunSummary, type StravaImportResult } from "@leveret/contract/Runs";
-import { SavedRoute } from "@leveret/contract/Routes";
-import { PersonalStretch } from "@leveret/contract/Stretches";
+import { RUN_DOCUMENT_VERSION, RunSummary } from "@leveret/contract/Runs";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import { encodeSampleColumns, sha256Hex } from "@leveret/ingest/ColumnCodec";
-import { parseFitBuffer } from "@leveret/ingest/FitParser";
 import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
 import { extractRunBestEfforts } from "@leveret/models/bestEfforts";
 import {
@@ -31,7 +27,6 @@ import {
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { identity } from "effect/Function";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Etag from "effect/http/Etag";
 import type * as HttpPlatform from "effect/http/HttpPlatform";
@@ -43,8 +38,7 @@ import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { decodeBase64Bytes, randomToken } from "../auth/crypto.ts";
-import { isPasskeyCheckValid } from "../auth/sessionLife.ts";
+import { decodeBase64Bytes } from "../auth/crypto.ts";
 import { toExportDocument } from "../account/exportDocument.ts";
 import {
   listArchives,
@@ -64,29 +58,16 @@ import { noMapTiles } from "../maps/backend.ts";
 import { makeRouteService } from "../routing/service.ts";
 import { refusedStart } from "../time/localDate.ts";
 import { preparedRunsV1 } from "../plan/prepared.ts";
-import {
-  applyBatch,
-  generateRunnerPlan,
-  removeScheduledRun,
-  removeWorkout,
-  saveWorkout,
-  scheduledRunList,
-  suggestWorkouts,
-  scheduleRun,
-  workoutCatalogue,
-  workoutList,
-} from "../plan/service.ts";
 import { noWeather } from "../weather/WeatherKit.ts";
 import { requestDecodingLayer } from "./requestDecoding.ts";
-import { idsKey, incompleteKey, planInputProblem, presentList, toRunSummary } from "./documents.ts";
+import { idsKey, incompleteKey, presentList, toRunSummary } from "./documents.ts";
 import { readRunColumns } from "./runColumns.ts";
-import { clearSessionCookie, makeSessionAuthLayer, setSessionCookie } from "./sessionAuth.ts";
+import { makeSessionAuthLayer } from "./sessionAuth.ts";
 import type { StoredRunMetricsUpdate } from "../userStore/schema.ts";
 import type { ApiBackend } from "./backend.ts";
 import { bodyLimitLayer } from "./bodyLimit.ts";
 import { clientAddressKey } from "./clientAddress.ts";
 import {
-  CHECK_MARGIN_MS,
   contextKeys,
   DELETION_GRACE_PERIOD_MS,
   deletionStatus,
@@ -96,8 +77,6 @@ import {
   passkeyLabel,
   pickRestoredSummary,
   planConflict,
-  planReadFailure,
-  planWriteFailure,
   requireFullSession,
   requirePasskeyCheck,
   requireRunDocument,
@@ -105,24 +84,23 @@ import {
   toContractColumns,
   toIsoDateTime,
 } from "./handlerSupport.ts";
-import {
-  buildWatchRecordInput,
-  enrichRunWeather,
-  importStravaActivity,
-  ingestParsedRun,
-  type KnownRun,
-  RECORDING_REFUSAL_TEXTS,
-} from "./runIngest.ts";
+import { buildWatchRecordInput, enrichRunWeather, RECORDING_REFUSAL_TEXTS } from "./runIngest.ts";
 import { removeUnusedFiles, uploadRun } from "./runUpload.ts";
-import { measureSource } from "./stretchSource.ts";
+import { makeAuthHandlers } from "./groups/auth.ts";
 import { makeFitnessHandlers } from "./groups/fitness.ts";
 import { healthHandlers } from "./groups/health.ts";
+import { makeImportsHandlers } from "./groups/imports.ts";
 import { makeMapHandlers } from "./groups/map.ts";
+import { makePlanHandlers } from "./groups/plan.ts";
 import { makePredictionHandlers } from "./groups/prediction.ts";
 import { makePreparedRunsHandlers } from "./groups/preparedRuns.ts";
 import { makeRecordsHandlers } from "./groups/records.ts";
+import { makeRoutesHandlers } from "./groups/routes.ts";
+import { makeScheduledRunsHandlers } from "./groups/scheduledRuns.ts";
 import { makeSettingsHandlers } from "./groups/settings.ts";
 import { makeShoesHandlers } from "./groups/shoes.ts";
+import { makeStretchesHandlers } from "./groups/stretches.ts";
+import { makeWorkoutsHandlers } from "./groups/workouts.ts";
 
 export type { ApiBackend } from "./backend.ts";
 
@@ -145,157 +123,9 @@ export const makeApiRoutes = (
     backend.auth.limitSignIn(clientAddressKey(headers)),
   );
 
-  const authHandlers = HttpApiBuilder.group(LeveretApi, "auth", (group) =>
-    group
-      .handle("registerOptions", ({ payload }) =>
-        Effect.andThen(limitSignIn, backend.auth.beginRegister(payload.deviceLabel)),
-      )
-      .handle("registerVerify", ({ payload }) =>
-        Effect.gen(function* () {
-          yield* limitSignIn;
-          const result = yield* backend.auth.completeRegister({
-            challengeId: payload.challengeId,
-            deviceLabel: payload.deviceLabel,
-            response: payload.response,
-          });
-          yield* setSessionCookie(backend.auth, result.sessionToken);
-          return result;
-        }),
-      )
-      .handle("loginOptions", () => Effect.andThen(limitSignIn, backend.auth.beginLogin))
-      .handle("loginVerify", ({ payload }) =>
-        Effect.gen(function* () {
-          yield* limitSignIn;
-          const result = yield* backend.auth.completeLogin({
-            challengeId: payload.challengeId,
-            deviceLabel: payload.deviceLabel,
-            response: payload.response,
-          });
-          yield* setSessionCookie(backend.auth, result.sessionToken);
-          return result;
-        }),
-      )
-      .handle("session", () =>
-        Effect.map(requireFullSession, (session) => ({
-          userId: session.userId,
-          deviceId: session.deviceId,
-          expiresAt: session.expiresAt,
-        })),
-      )
-      .handle("checkStatus", () =>
-        Effect.gen(function* () {
-          const { passkeyCheckedAt } = yield* requireFullSession;
-          const nowMs = yield* Clock.currentTimeMillis;
-          return { needed: !isPasskeyCheckValid(passkeyCheckedAt, nowMs + CHECK_MARGIN_MS) };
-        }),
-      )
-      .handle("checkOptions", () => Effect.flatMap(requireFullSession, backend.auth.beginCheck))
-      .handle("checkVerify", ({ payload }) =>
-        Effect.gen(function* () {
-          const { userId, tokenHash } = yield* requireFullSession;
-          yield* backend.auth.completeCheck({ userId, tokenHash, ...payload });
-          return { ok: true as const };
-        }),
-      )
-      .handle("logout", () =>
-        Effect.gen(function* () {
-          // A session of each scope can end itself. The request names no session, so it can end no other one.
-          const session = yield* CurrentSession;
-          yield* backend.auth.logoutSession(session.tokenHash, session.userId);
-          yield* clearSessionCookie(backend.auth);
-          return { ok: true as const };
-        }),
-      )
-      .handle("watchCode", ({ payload }) =>
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const clientKey = clientAddressKey(request.headers);
-          return yield* backend.auth.createWatchCode(payload.deviceLabel, clientKey);
-        }),
-      )
-      .handle("watchClaim", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const clientKey = clientAddressKey(request.headers);
-          return yield* backend.auth.claimWatchCode({
-            userId: session.userId,
-            code: payload.code,
-            deviceLabel: payload.deviceLabel,
-            clientKey,
-          });
-        }),
-      )
-      .handle("watchPoll", ({ payload }) =>
-        backend.auth.pollWatchCode({
-          code: payload.code,
-          pollSecret: payload.pollSecret,
-        }),
-      ),
-  );
+  const authHandlers = makeAuthHandlers(backend, limitSignIn);
 
-  const importsHandlers = HttpApiBuilder.group(LeveretApi, "imports", (group) =>
-    group
-      .handle("importStrava", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const { items: runs } = yield* backend.listRuns(session.userId);
-          const known: Array<KnownRun> = Arr.map(runs, (run) => ({
-            id: run.id,
-            sourceId: run.sourceId,
-            startedAtMs: run.startedAt,
-            durationSec: run.durationSec,
-          }));
-          const results = yield* Effect.forEach(payload.activities, (activity) =>
-            importStravaActivity(backend, session.userId, activity, known),
-          );
-          const count = (statuses: ReadonlyArray<StravaImportResult["status"]>): number =>
-            Arr.filter(results, (item) => Arr.contains(statuses, item.status)).length;
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            imported: count(["imported"]),
-            skipped: count(["duplicate", "skipped"]),
-            failed: count(["failed"]),
-            results,
-          };
-        }),
-      )
-      .handle("importFit", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const fitBytes = yield* decodeBase64Bytes(payload.fitBase64).pipe(
-            Effect.mapError(() => new BadRequestError({ message: "The file data is not base64." })),
-          );
-          const parsed = yield* parseFitBuffer(fitBytes).pipe(
-            Effect.mapError((error) => new BadRequestError({ message: error.message })),
-          );
-
-          const refused = refusedStart(parsed.startedAtMs);
-          if (refused !== null) {
-            return yield* new BadRequestError({ message: refused });
-          }
-
-          const stored = yield* ingestParsedRun(
-            backend,
-            session.userId,
-            parsed,
-            { bytes: fitBytes, extension: "fit" },
-            {
-              filename: payload.filename,
-              strydCpWatts: payload.strydCpWatts ?? null,
-              timeZone: payload.timeZone ?? null,
-            },
-          );
-
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            runId: stored.runId,
-            deduplicated: stored.deduplicated,
-            changeSeq: stored.changeSeq,
-          };
-        }),
-      ),
-  );
+  const importsHandlers = makeImportsHandlers(backend);
 
   const runsHandlers = HttpApiBuilder.group(LeveretApi, "runs", (group) =>
     group
@@ -753,81 +583,9 @@ export const makeApiRoutes = (
 
   const preparedRunsHandlers = makePreparedRunsHandlers(backend);
 
-  const workoutsHandlers = HttpApiBuilder.group(LeveretApi, "workouts", (group) =>
-    group
-      .handle("list", () =>
-        Effect.flatMap(requireFullSession, (session) => workoutList(backend.plan, session.userId)),
-      )
-      .handle("catalogue", () =>
-        Effect.flatMap(requireFullSession, (session) =>
-          workoutCatalogue(backend.plan, session.userId),
-        ),
-      )
-      .handle("today", ({ payload }) =>
-        Effect.flatMap(requireFullSession, (session) =>
-          suggestWorkouts(backend.plan, session.userId, payload.date).pipe(
-            Effect.mapError(planReadFailure),
-          ),
-        ),
-      )
-      .handle("put", ({ params, payload }) =>
-        Effect.flatMap(requireFullSession, (session) =>
-          saveWorkout(backend.plan, session.userId, params.workoutId, payload).pipe(
-            Effect.mapError(planWriteFailure),
-          ),
-        ),
-      )
-      .handle("remove", ({ params, query }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const deleted = yield* removeWorkout(
-            backend.plan,
-            session.userId,
-            params.workoutId,
-            query.baseRevision,
-          ).pipe(Effect.mapError(planWriteFailure));
-          if (deleted === null) {
-            return yield* new NotFoundError({ message: `Workout ${params.workoutId} not found.` });
-          }
-          return deleted;
-        }),
-      ),
-  );
+  const workoutsHandlers = makeWorkoutsHandlers(backend);
 
-  const scheduledRunsHandlers = HttpApiBuilder.group(LeveretApi, "scheduledRuns", (group) =>
-    group
-      .handle("list", ({ query }) =>
-        Effect.flatMap(requireFullSession, (session) =>
-          scheduledRunList(backend.plan, session.userId, query).pipe(
-            Effect.mapError(planReadFailure),
-          ),
-        ),
-      )
-      .handle("put", ({ params, payload }) =>
-        Effect.flatMap(requireFullSession, (session) =>
-          scheduleRun(backend.plan, session.userId, params.scheduledRunId, payload).pipe(
-            Effect.mapError(planWriteFailure),
-          ),
-        ),
-      )
-      .handle("remove", ({ params, query }) =>
-        Effect.flatMap(requireFullSession, (session) =>
-          removeScheduledRun(
-            backend.plan,
-            session.userId,
-            params.scheduledRunId,
-            query.baseRevision,
-          ).pipe(Effect.mapError(planWriteFailure)),
-        ),
-      )
-      .handle("batch", ({ payload }) =>
-        Effect.flatMap(requireFullSession, (session) =>
-          applyBatch(backend.plan, session.userId, payload.operations).pipe(
-            Effect.mapError(planWriteFailure),
-          ),
-        ),
-      ),
-  );
+  const scheduledRunsHandlers = makeScheduledRunsHandlers(backend);
 
   const fitnessHandlers = makeFitnessHandlers(backend);
 
@@ -837,177 +595,15 @@ export const makeApiRoutes = (
 
   const shoesHandlers = makeShoesHandlers(backend);
 
-  const routesHandlers = HttpApiBuilder.group(LeveretApi, "routes", (group) =>
-    group
-      .handle("list", () =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const routes = yield* backend.listRoutes(session.userId);
-          const { items, unreadable } = presentList(routes, SavedRoute, identity);
-          // The routes have more worth than the speed, so they stay when it does not read.
-          const speedMps = yield* backend.plan
-            .getPlanContext(session.userId, yield* Clock.currentTimeMillis)
-            .pipe(
-              Effect.map((context) => context.speedMps),
-              Effect.orElseSucceed(() => null),
-            );
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            routes: items,
-            ...(speedMps === null ? {} : { averageSpeedMps: speedMps }),
-            ...unreadable,
-          };
-        }),
-      )
-      .handle("create", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const { id = yield* Effect.sync(() => `route_${randomToken(12)}`), ...input } = payload;
-          const route = yield* backend
-            .createRoute(session.userId, id, input)
-            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            route,
-            ...(route.id === id ? {} : { deduplicated: true }),
-          };
-        }),
-      )
-      .handle("snap", ({ payload }) =>
-        Effect.andThen(requireFullSession, backend.routing.snap(payload)),
-      )
-      .handle("elevation", ({ payload }) =>
-        Effect.andThen(requireFullSession, backend.routing.elevation(payload)),
-      )
-      .handle("router", () => Effect.andThen(requireFullSession, backend.routing.status))
-      .handle("update", ({ params, payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const route = yield* backend
-            .updateRoute(session.userId, params.routeId, payload)
-            .pipe(Effect.mapError(planWriteFailure));
-          return route === null
-            ? yield* new NotFoundError({ message: `Route ${params.routeId} not found.` })
-            : { version: RUN_DOCUMENT_VERSION, route };
-        }),
-      )
-      .handle("remove", ({ params }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const deleted = yield* backend.deleteRoute(session.userId, params.routeId);
-          if (deleted === null) {
-            return yield* new NotFoundError({ message: `Route ${params.routeId} not found.` });
-          }
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            deletedRouteId: deleted.deletedId,
-            changeSeq: deleted.changeSeq,
-          };
-        }),
-      ),
-  );
+  const routesHandlers = makeRoutesHandlers(backend);
 
   const mapHandlers = makeMapHandlers(backend);
 
-  const stretchesHandlers = HttpApiBuilder.group(LeveretApi, "stretches", (group) =>
-    group
-      .handle("list", () =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const stretches = yield* backend.listStretches(session.userId);
-          const { items, unreadable } = presentList(stretches, PersonalStretch, identity);
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            stretches: items,
-            ...unreadable,
-            ...incompleteKey(items, stretches.incompleteIds),
-          };
-        }),
-      )
-      .handle("create", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const { id = yield* Effect.sync(() => `stretch_${randomToken(12)}`), ...input } = payload;
-          const measured =
-            input.source === undefined
-              ? null
-              : yield* measureSource(backend, session.userId, input.source);
-          const stretch = yield* backend
-            .createStretch(session.userId, id, input, measured)
-            .pipe(Effect.mapError(planWriteFailure));
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            stretch,
-          };
-        }),
-      )
-      .handle("update", ({ params, payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const stretch = yield* backend
-            .updateStretch(session.userId, params.stretchId, payload)
-            .pipe(Effect.mapError(planWriteFailure));
-          return stretch === null
-            ? yield* new NotFoundError({ message: `Stretch ${params.stretchId} not found.` })
-            : { version: RUN_DOCUMENT_VERSION, stretch };
-        }),
-      )
-      .handle("remove", ({ params, query }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const deleted = yield* backend
-            .deleteStretch(session.userId, params.stretchId, query.baseChangeSeq)
-            .pipe(Effect.mapError(planWriteFailure));
-          return deleted === null
-            ? yield* new NotFoundError({ message: `Stretch ${params.stretchId} not found.` })
-            : {
-                version: RUN_DOCUMENT_VERSION,
-                deletedStretchId: deleted.deletedId,
-                changeSeq: deleted.changeSeq,
-              };
-        }),
-      ),
-  );
+  const stretchesHandlers = makeStretchesHandlers(backend);
 
   const settingsHandlers = makeSettingsHandlers(backend);
 
-  const planHandlers = HttpApiBuilder.group(LeveretApi, "plan", (group) =>
-    group
-      .handle("get", () =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const plan = yield* backend.getPlan(session.userId);
-          return {
-            version: PLAN_DOCUMENT_VERSION,
-            plan,
-          };
-        }),
-      )
-      .handle("put", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const problem = planInputProblem(payload);
-          if (problem !== null) {
-            return yield* new BadRequestError({ message: problem });
-          }
-          const nowMs = yield* Clock.currentTimeMillis;
-          const plan = yield* backend
-            .putPlan(session.userId, payload, nowMs)
-            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
-          return {
-            version: PLAN_DOCUMENT_VERSION,
-            plan,
-          };
-        }),
-      )
-      .handle("generate", ({ payload }) =>
-        Effect.flatMap(requireFullSession, (session) =>
-          generateRunnerPlan(backend.plan, session.userId, payload.applyToken).pipe(
-            Effect.catchTag("@leveret/api/PlanWriteError", planConflict),
-          ),
-        ),
-      ),
-  );
+  const planHandlers = makePlanHandlers(backend);
 
   /** An account that waits for its deletion gets no new MCP token. */
   const refuseWhenDeletionScheduled = (
