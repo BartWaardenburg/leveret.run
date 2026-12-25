@@ -10,7 +10,11 @@ import * as Predicate from "effect/Predicate";
 import * as Struct from "effect/Struct";
 import { getSettings, updateSettings } from "../src/userStore/entities.ts";
 import { getPrediction } from "../src/userStore/predictions.ts";
-import { type RecordRunInput, USER_STORE_MIGRATIONS } from "../src/userStore/schema.ts";
+import {
+  LATEST_SCHEMA_VERSION,
+  type RecordRunInput,
+  USER_STORE_MIGRATIONS,
+} from "../src/userStore/schema.ts";
 import type { UserStoreSql } from "../src/userStore/schema.ts";
 import {
   applyRunMetricsUpdate,
@@ -313,7 +317,10 @@ describe("the migration of the power source and the critical power of a run", ()
       ]);
       const old = yield* openVersion13(current);
       yield* old.exec("UPDATE runs SET change_seq = 0");
-      expect(yield* migrateStore(old)).toEqual({ previousVersion: 13, currentVersion: 21 });
+      expect(yield* migrateStore(old)).toEqual({
+        previousVersion: 13,
+        currentVersion: LATEST_SCHEMA_VERSION,
+      });
       const rows = (sql: UserStoreSql) => sql.exec("SELECT * FROM runs ORDER BY id");
       const withoutNumber = (sql: UserStoreSql) =>
         Effect.map(
@@ -347,7 +354,7 @@ describe("the migration of the power source and the critical power of a run", ()
   );
 
   it("is the last migration", () => {
-    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(21);
+    expect(USER_STORE_MIGRATIONS.at(-1)?.version).toBe(LATEST_SCHEMA_VERSION);
   });
 });
 

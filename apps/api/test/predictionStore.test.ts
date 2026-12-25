@@ -4,7 +4,11 @@ import * as Effect from "effect/Effect";
 import { updateRunMetrics } from "../src/userStore/documents.ts";
 import { updateSettings } from "../src/userStore/entities.ts";
 import { getPrediction, getPredictionEffect } from "../src/userStore/predictions.ts";
-import type { RecordRunInput, UserStoreSql } from "../src/userStore/schema.ts";
+import {
+  LATEST_SCHEMA_VERSION,
+  type RecordRunInput,
+  type UserStoreSql,
+} from "../src/userStore/schema.ts";
 import {
   deleteRun,
   getFitnessReport,
@@ -435,7 +439,10 @@ describe("migration 11", () => {
       yield* copyToVersion10(current, old);
       expect((yield* old.exec("SELECT COUNT(*) AS runs FROM runs"))[0]).toEqual({ runs: 20 });
 
-      expect(yield* migrateStore(old)).toEqual({ previousVersion: 10, currentVersion: 21 });
+      expect(yield* migrateStore(old)).toEqual({
+        previousVersion: 10,
+        currentVersion: LATEST_SCHEMA_VERSION,
+      });
       expect(yield* currentTables(old)).toEqual(yield* currentTables(current));
       const report = yield* getFitnessReport(current);
       expect(report.latestWPrimeJoules).toBeCloseTo(15_000, -3);
