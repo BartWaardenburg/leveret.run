@@ -11,4 +11,4 @@ paths:
 - Import Alchemy only in top-level modules of `apps/web/src`. Subfolders of `apps/web/src` must never import Alchemy.
 - Follow `DESIGN.md`: Reed Rhythm heath colours, Source Serif 4 for names and large numbers, Figtree for UI text, tabular figures, plain data charts, and no explanatory prose or decorative images.
 - Test components through Effect UI's test host without requiring a browser.
-- Call the API through the Cloudflare service binding configured in `alchemy.run.ts`.
+- Call the API through the Cloudflare service binding declared in `apps/web/src/server.ts`.

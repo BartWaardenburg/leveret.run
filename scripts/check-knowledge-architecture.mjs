@@ -12,6 +12,9 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MANIFEST_PATH = "scripts/knowledge-surfaces.json";
+const OVERVIEW_PATH = "docs/architecture/overview.md";
+const REPO_MAP_PATH = "docs/development/repo-map.md";
+const WORKSPACE_ROOTS = new Set(["apps", "packages", "swift", "tooling", "test"]);
 const SKILL_GENERATED_MARKER = "<!-- Generated from .agents/skills. Do not edit. -->";
 
 const toPosix = (path) => path.split(sep).join("/");
@@ -438,6 +441,90 @@ const checkHostRules = (context) => {
   }
 };
 
+const overviewLayoutPaths = (content) => {
+  const sectionMatch = content.match(
+    /^## Repository layout\s*\r?\n[\s\S]*?```text\r?\n([\s\S]*?)\r?\n```/mu,
+  );
+  if (!sectionMatch) {
+    return null;
+  }
+  return sectionMatch[1]
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.split(/\s+/u, 1)[0]);
+};
+
+const repoMapTablePaths = (content) => {
+  const lines = content.split(/\r?\n/u);
+  const startIndex = lines.findIndex((line) => /^## Workspace layout\s*$/u.test(line));
+  if (startIndex === -1) {
+    return null;
+  }
+  const paths = [];
+  for (let index = startIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^##\s/u.test(line)) {
+      break;
+    }
+    const rowMatch = line.match(/^\|\s*`([^`]+)`\s*\|/u);
+    if (rowMatch) {
+      paths.push(rowMatch[1].trim());
+    }
+  }
+  return paths;
+};
+
+const trackedWorkspaceDirs = (files) => {
+  const dirs = new Set();
+  for (const file of files) {
+    const parts = file.split("/");
+    if (parts.length >= 3 && WORKSPACE_ROOTS.has(parts[0])) {
+      dirs.add(`${parts[0]}/${parts[1]}`);
+    }
+  }
+  return [...dirs].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+};
+
+const checkLayoutPaths = ({ currentVisibleFiles, errors, root }) => {
+  if (existsSync(join(root, OVERVIEW_PATH))) {
+    const paths = overviewLayoutPaths(readText(root, OVERVIEW_PATH));
+    if (paths === null) {
+      errors.push(`${OVERVIEW_PATH} is missing a text block under Repository layout`);
+    } else {
+      for (const rawPath of paths) {
+        const normalized = rawPath.replace(/\/+$/u, "");
+        const absolute = resolve(root, normalized);
+        if (!isLexicallyInsideRoot(root, absolute) || !existsSync(absolute)) {
+          errors.push(`${OVERVIEW_PATH} names a missing path: ${rawPath}`);
+        }
+      }
+    }
+  }
+
+  if (existsSync(join(root, REPO_MAP_PATH))) {
+    const paths = repoMapTablePaths(readText(root, REPO_MAP_PATH));
+    if (paths === null) {
+      errors.push(`${REPO_MAP_PATH} is missing a Workspace layout section`);
+    } else {
+      const listed = new Set();
+      for (const rawPath of paths) {
+        const normalized = rawPath.replace(/\/+$/u, "");
+        listed.add(normalized);
+        const absolute = resolve(root, normalized);
+        if (!isLexicallyInsideRoot(root, absolute) || !existsSync(absolute)) {
+          errors.push(`${REPO_MAP_PATH} names a missing path: ${rawPath}`);
+        }
+      }
+      for (const dir of trackedWorkspaceDirs(currentVisibleFiles)) {
+        if (!listed.has(dir)) {
+          errors.push(`${REPO_MAP_PATH} does not list ${dir}`);
+        }
+      }
+    }
+  }
+};
+
 export const validateKnowledgeArchitecture = ({
   root = ROOT,
   visibleFiles = trackedFiles(root),
@@ -461,6 +548,7 @@ export const validateKnowledgeArchitecture = ({
   checkSkills(context);
   checkAgents(context);
   checkHostRules(context);
+  checkLayoutPaths(context);
 
   return errors;
 };

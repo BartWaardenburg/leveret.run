@@ -6,7 +6,7 @@ Leveret is a training tool for runners. It covers three moments: before the run,
 - During the run: the Apple Watch shows the numbers, the workout step and the route.
 - After the run: review the run with the workout laid over the charts, and compare it with earlier runs of the same kind.
 
-Status: the rebuild starts here. This repository holds the product description, the design direction and the architecture. The application code comes next.
+This repository holds the API Worker, the web Worker, the shared packages, the phone app, and the watch app.
 
 ## Read first
 
