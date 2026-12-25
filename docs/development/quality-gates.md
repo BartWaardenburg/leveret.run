@@ -17,6 +17,7 @@ Run the smallest useful scope first:
 ```bash
 pnpm verify:fast
 pnpm verify:full
+pnpm verify:ci
 ```
 
 `pnpm verify:fast` runs:
@@ -35,6 +36,17 @@ pnpm verify:full
 1. `pnpm test` (`vp test`: unit tests across all workspace packages and `tooling/*`)
 2. `pnpm test:scripts` (`node --test scripts/*.test.mjs`: unit tests for repository scripts)
 3. `pnpm fallow` (dead code, duplication, complexity, and architecture boundaries)
+
+`pnpm verify:ci` runs `pnpm verify:full` plus `pnpm test:stack`.
+
+### What `verify:full` does not run
+
+| Check | CI job | Local command |
+| --- | --- | --- |
+| Stack integration tests | `Stack tests` | `pnpm test:stack` (included in `pnpm verify:ci`) |
+| Swift package tests and generator check | `Swift` | `swift test --package-path swift/LeveretCore`, `swift test --package-path swift/LeveretAPI`, `swift/LeveretAPI/scripts/generate.sh --check` |
+| Phone app and `LeveretDevice` tests | `iOS`, `LeveretDevice` | `node scripts/sim-run.mjs` with `xcodebuild test`, `swift test --package-path swift/LeveretDevice` |
+| Workflow syntax and security lint | `Workflows` | `actionlint -config-file .github/actionlint.yaml .github/workflows/ci.yml`, `zizmor --config .github/zizmor.yml .github/workflows/` |
 
 ## Focused commands
 
@@ -67,7 +79,7 @@ pnpm verify:full
 
 The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
 
-The `iOS` CI job runs the tests of the phone app and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. It runs only when a file under `apps/ios` or `swift`, or the workflow itself, changed. The `CI gate` job accepts a skipped `iOS` job only in the other case.
+The `iOS` and `LeveretDevice` CI jobs run the phone app tests and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. They run only when a file under `apps/ios`, `swift`, or `packages/contract/vectors`, or the workflow itself, changed. The `CI gate` job accepts skipped iOS jobs only in the other case.
 
 ## Size and duplication ceilings
 

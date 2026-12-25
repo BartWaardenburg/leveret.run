@@ -23,7 +23,8 @@
     "check:hidden-unicode": "python3 scripts/scan-hidden-unicode.py --mode committed",
     "content:check": "node tooling/content-check/src/main.ts",
     "verify:fast": "pnpm check && pnpm api:contract && pnpm tokens:check && pnpm check:agent-adapters && pnpm check:knowledge-architecture && pnpm check:comment-quality && pnpm check:hidden-unicode && pnpm content:check",
-    "verify:full": "pnpm verify:fast && pnpm test && pnpm test:scripts && pnpm fallow"
+    "verify:full": "pnpm verify:fast && pnpm test && pnpm test:scripts && pnpm fallow",
+    "verify:ci": "pnpm verify:full && pnpm test:stack"
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",

@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its run. Each commit on main keeps its own run,
+# because the definition of done needs a result for the merged commit.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -228,7 +230,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if git diff --quiet "${BASE_SHA}" HEAD -- apps/ios swift .github/workflows/ci.yml; then
+          if git diff --quiet "${BASE_SHA}" HEAD -- apps/ios swift packages/contract/vectors .github/workflows/ci.yml; then
             echo "ios=false" >> "$GITHUB_OUTPUT"
           else
             echo "ios=true" >> "$GITHUB_OUTPUT"
@@ -344,19 +346,50 @@ jobs:
           STACK_MAX_WORKERS: "2"
         run: pnpm test:stack
 
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -config-file .github/actionlint.yaml .github/workflows/ci.yml
+
+      - name: Zizmor
+        env:
+          ZIZMOR_VERSION: 1.33.1
+          ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+        run: |
+          archive="zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/${archive}"
+          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" zizmor
+          "$RUNNER_TEMP/zizmor" --config .github/zizmor.yml .github/workflows/
+
   # The required check of this workflow. It passes only when each required
   # job of this workflow passes. A skipped or cancelled job fails the gate.
   # The iOS and Swift jobs can be skipped only when their paths did not change.
   gate:
     name: CI gate
     if: always()
-    needs: [checks, test, swift, changes, ios, ios-device, stack]
+    needs: [checks, test, swift, changes, ios, ios-device, stack, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check the results of the required jobs
         env:
-          RESULTS: ${{ needs.checks.result }} ${{ needs.test.result }} ${{ needs.changes.result }} ${{ needs.stack.result }}
+          RESULTS: ${{ needs.checks.result }} ${{ needs.test.result }} ${{ needs.changes.result }} ${{ needs.stack.result }} ${{ needs.workflows.result }}
           IOS_CHANGED: ${{ needs.changes.outputs.ios }}
           IOS_RESULTS: ${{ needs.ios.result }} ${{ needs.ios-device.result }}
           SWIFT_CHANGED: ${{ needs.changes.outputs.swift }}

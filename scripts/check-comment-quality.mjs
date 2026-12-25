@@ -369,48 +369,71 @@ const gitResult = (args, cwd = repoRoot()) =>
     maxBuffer: 64 * 1024 * 1024,
   });
 
+const firstNonEmptyLine = (text) =>
+  (text ?? "")
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+
 const git = (args, cwd = repoRoot()) => {
   const result = gitResult(args, cwd);
-  return result.status === 0 ? result.stdout : "";
+  if (result.status !== 0) {
+    const detail =
+      firstNonEmptyLine(result.stderr) ?? result.error?.message ?? `status ${result.status}`;
+    return { ok: false, error: `git ${args[0]} failed: ${detail}` };
+  }
+  return { ok: true, stdout: result.stdout };
 };
 
-const scanTrackedFiles = () => {
+const scanListedFiles = (args) => {
   const root = repoRoot();
-  const paths = git(["ls-files", "-z"], root).split("\0").filter(Boolean);
-  return paths.flatMap((relPath) => {
-    const absPath = resolve(root, relPath);
-    return isSourcePath(relPath) && existsSync(absPath)
-      ? scanSourceText(relPath, readFileSync(absPath, "utf8"))
-      : [];
-  });
-};
-
-const scanUntrackedFiles = () => {
-  const root = repoRoot();
-  const paths = git(["ls-files", "--others", "--exclude-standard", "-z"], root)
+  const listed = git(args, root);
+  if (!listed.ok) {
+    return listed;
+  }
+  const findings = listed.stdout
     .split("\0")
-    .filter(Boolean);
-  return paths.flatMap((relPath) => {
-    const absPath = resolve(root, relPath);
-    return isSourcePath(relPath) && existsSync(absPath)
-      ? scanSourceText(relPath, readFileSync(absPath, "utf8"))
-      : [];
-  });
+    .filter(Boolean)
+    .flatMap((relPath) => {
+      const absPath = resolve(root, relPath);
+      return isSourcePath(relPath) && existsSync(absPath)
+        ? scanSourceText(relPath, readFileSync(absPath, "utf8"))
+        : [];
+    });
+  return { ok: true, findings };
 };
+
+const scanTrackedFiles = () => scanListedFiles(["ls-files", "-z"]);
+
+const scanUntrackedFiles = () =>
+  scanListedFiles(["ls-files", "--others", "--exclude-standard", "-z"]);
 
 const scanDiff = (args, readSource) => {
-  const candidates = scanUnifiedDiff(git(["diff", "--no-ext-diff", "--unified=0", ...args]));
+  const diff = git(["diff", "--no-ext-diff", "--unified=0", ...args]);
+  if (!diff.ok) {
+    return diff;
+  }
+  const candidates = scanUnifiedDiff(diff.stdout);
   const findingLines = new Map();
+  const findings = [];
 
-  return candidates.filter((candidate) => {
+  for (const candidate of candidates) {
     if (!findingLines.has(candidate.path)) {
+      const source = readSource(candidate.path);
+      if (!source.ok) {
+        return source;
+      }
       findingLines.set(
         candidate.path,
-        new Set(scanSourceText(candidate.path, readSource(candidate.path)).map(({ line }) => line)),
+        new Set(scanSourceText(candidate.path, source.stdout).map(({ line }) => line)),
       );
     }
-    return findingLines.get(candidate.path).has(candidate.line);
-  });
+    if (findingLines.get(candidate.path).has(candidate.line)) {
+      findings.push(candidate);
+    }
+  }
+
+  return { ok: true, findings };
 };
 
 const usage = () => {
@@ -572,12 +595,31 @@ const collectFindings = (mode) => {
       git(["show", `:${relPath}`], root),
     );
   }
-  return [
-    ...scanDiff(["HEAD", "--diff-filter=ACMR"], (relPath) =>
-      readFileSync(resolve(root, relPath), "utf8"),
-    ),
-    ...scanUntrackedFiles(),
-  ];
+  const diff = scanDiff(["HEAD", "--diff-filter=ACMR"], (relPath) => ({
+    ok: true,
+    stdout: readFileSync(resolve(root, relPath), "utf8"),
+  }));
+  if (!diff.ok) {
+    return diff;
+  }
+  const untracked = scanUntrackedFiles();
+  if (!untracked.ok) {
+    return untracked;
+  }
+  return { ok: true, findings: [...diff.findings, ...untracked.findings] };
+};
+
+const reportResult = (result, isHook) => {
+  if (!result.ok) {
+    console.error(result.error);
+    process.exitCode = 2;
+    return;
+  }
+  if (result.findings.length === 0) {
+    return;
+  }
+  reportFindings(result.findings, (finding) => `${finding.path}:${finding.line}: `);
+  process.exitCode = isHook ? 2 : 1;
 };
 
 const run = () => {
@@ -599,12 +641,7 @@ const run = () => {
     return;
   }
 
-  const findings = collectFindings(modes[0]);
-  if (findings.length === 0) {
-    return;
-  }
-  reportFindings(findings, (finding) => `${finding.path}:${finding.line}: `);
-  process.exitCode = args.has("--claude-hook") ? 2 : 1;
+  reportResult(collectFindings(modes[0]), args.has("--claude-hook"));
 };
 
 const invokedPath =
