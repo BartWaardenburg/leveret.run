@@ -16,11 +16,12 @@ import * as Logger from "effect/Logger";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import { accountExportHref, exportArchiveHref, runExportHref } from "../src/app/leveret.ts";
-import { CLIENT_SCRIPT } from "../src/app/pages.ts";
+import { CLIENT_SCRIPT, RenderBudget } from "../src/app/pages.ts";
 import { handleWebRequest } from "../src/app/webRoutes.ts";
 import {
   type ApiFake,
   apiRoutes,
+  pending,
   prepareRoutes,
   sampleArchives,
   samplePlan,
@@ -37,6 +38,7 @@ import {
   workoutDetail,
   workoutRun,
 } from "./apiFake.ts";
+import { webHandler } from "./support/render.ts";
 
 /** The session cookie of the browser in these tests. */
 const COOKIE = "leveret_session=token-1";
@@ -45,7 +47,7 @@ const COOKIE = "leveret_session=token-1";
 const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: RequestInit = {}) =>
   Effect.gen(function* () {
     const client = yield* Effect.provide(Effect.service(HttpClient.HttpClient), api);
-    const handler = HttpEffect.toWebHandler(handleWebRequest(client));
+    const handler = webHandler(client);
     const response = yield* Effect.promise(() =>
       handler(new Request(`http://localhost${path}`, init)),
     );
@@ -279,6 +281,22 @@ describe("the server render", () => {
       expect(page.body).not.toContain('data-state="signed-out"');
       expect(page.body).not.toContain("Sign in with passkey");
       expect(page.setCookie).toStrictEqual([]);
+    }),
+  );
+
+  it.effect("renders the loading state when a read misses the render budget", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ ...signedInRoutes, "/runs": pending });
+      const client = yield* Effect.provide(Effect.service(HttpClient.HttpClient), api.layer);
+      const handler = webHandler(client, "50 millis");
+      const response = yield* Effect.promise(() =>
+        handler(new Request("http://localhost/runs", { headers: { cookie: COOKIE } })),
+      );
+      const body = yield* Effect.promise(() => response.text());
+      expect(response.status).toBe(200);
+      expect(body).toContain('aria-busy="true"');
+      expect(body).toContain("Loading");
+      expect(body).not.toContain("tempo.fit");
     }),
   );
 
@@ -990,7 +1008,7 @@ describe("the API proxy", () => {
         ),
       ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("http://api.invalid")));
       const handler = HttpEffect.toWebHandler(
-        handleWebRequest(client).pipe(
+        Effect.provideService(handleWebRequest(client), RenderBudget, "30 seconds").pipe(
           Effect.provideService(Logger.CurrentLoggers, new Set([collect])),
         ),
       );

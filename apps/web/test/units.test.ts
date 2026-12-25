@@ -2,7 +2,6 @@ import { describe, expect, it, layer } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 import { AtomRegistry } from "effect/reactivity";
@@ -12,7 +11,6 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { distanceText, paceNumber, shortDistance } from "../src/app/units.ts";
-import { handleWebRequest } from "../src/app/webRoutes.ts";
 import {
   apiRoutes,
   bodiesOf,
@@ -29,6 +27,7 @@ import {
   workoutRun,
 } from "./apiFake.ts";
 import { chartHost, dragSlots } from "./chartInput.ts";
+import { webHandler } from "./support/render.ts";
 
 /** The answers of the API for a runner who chose miles. */
 const mileRoutes = {
@@ -49,7 +48,7 @@ const markupOf = (path: string) =>
       Effect.service(HttpClient.HttpClient),
       apiRoutes(mileRoutes).layer,
     );
-    const handler = HttpEffect.toWebHandler(handleWebRequest(client));
+    const handler = webHandler(client);
     const response = yield* Effect.promise(() =>
       handler(
         new Request(`http://localhost${path}`, { headers: { cookie: "leveret_session=token-1" } }),
