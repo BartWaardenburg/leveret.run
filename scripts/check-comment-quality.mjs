@@ -369,19 +369,25 @@ const gitResult = (args, cwd = repoRoot()) =>
     maxBuffer: 64 * 1024 * 1024,
   });
 
+const firstNonEmptyLine = (text) =>
+  (text ?? "")
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+
 const git = (args, cwd = repoRoot()) => {
   const result = gitResult(args, cwd);
   if (result.status !== 0) {
     const detail =
-      (result.stderr ?? "").trim() || result.error?.message || `status ${result.status}`;
+      firstNonEmptyLine(result.stderr) ?? result.error?.message ?? `status ${result.status}`;
     return { ok: false, error: `git ${args[0]} failed: ${detail}` };
   }
   return { ok: true, stdout: result.stdout };
 };
 
-const scanTrackedFiles = () => {
+const scanListedFiles = (args) => {
   const root = repoRoot();
-  const listed = git(["ls-files", "-z"], root);
+  const listed = git(args, root);
   if (!listed.ok) {
     return listed;
   }
@@ -397,23 +403,10 @@ const scanTrackedFiles = () => {
   return { ok: true, findings };
 };
 
-const scanUntrackedFiles = () => {
-  const root = repoRoot();
-  const listed = git(["ls-files", "--others", "--exclude-standard", "-z"], root);
-  if (!listed.ok) {
-    return listed;
-  }
-  const findings = listed.stdout
-    .split("\0")
-    .filter(Boolean)
-    .flatMap((relPath) => {
-      const absPath = resolve(root, relPath);
-      return isSourcePath(relPath) && existsSync(absPath)
-        ? scanSourceText(relPath, readFileSync(absPath, "utf8"))
-        : [];
-    });
-  return { ok: true, findings };
-};
+const scanTrackedFiles = () => scanListedFiles(["ls-files", "-z"]);
+
+const scanUntrackedFiles = () =>
+  scanListedFiles(["ls-files", "--others", "--exclude-standard", "-z"]);
 
 const scanDiff = (args, readSource) => {
   const diff = git(["diff", "--no-ext-diff", "--unified=0", ...args]);
@@ -616,6 +609,19 @@ const collectFindings = (mode) => {
   return { ok: true, findings: [...diff.findings, ...untracked.findings] };
 };
 
+const reportResult = (result, isHook) => {
+  if (!result.ok) {
+    console.error(result.error);
+    process.exitCode = 2;
+    return;
+  }
+  if (result.findings.length === 0) {
+    return;
+  }
+  reportFindings(result.findings, (finding) => `${finding.path}:${finding.line}: `);
+  process.exitCode = isHook ? 2 : 1;
+};
+
 const run = () => {
   const args = new Set(process.argv.slice(2));
   if (args.size === 1 && args.has("--claude-pre-tool")) {
@@ -635,17 +641,7 @@ const run = () => {
     return;
   }
 
-  const result = collectFindings(modes[0]);
-  if (!result.ok) {
-    console.error(result.error);
-    process.exitCode = 2;
-    return;
-  }
-  if (result.findings.length === 0) {
-    return;
-  }
-  reportFindings(result.findings, (finding) => `${finding.path}:${finding.line}: `);
-  process.exitCode = args.has("--claude-hook") ? 2 : 1;
+  reportResult(collectFindings(modes[0]), args.has("--claude-hook"));
 };
 
 const invokedPath =
