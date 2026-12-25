@@ -378,4 +378,14 @@ describe("the prediction history of a mixed history", () => {
       );
     }),
   );
+
+  it("reads 2000 runs without power in a short time", () => {
+    const runs = Arr.makeBy(2000, (index) => trainingRun(index, { powerCurve: [] }));
+    const before = process.cpuUsage();
+    const result = predictionHistory(historyOf({ runs }), MODEL);
+    const delta = process.cpuUsage(before);
+    const cpuMs = (delta.user + delta.system) / 1000;
+    expect(result.current).toEqual({ cp: null, refusal: "no-cp" });
+    expect(cpuMs).toBeLessThan(1_000);
+  });
 });
