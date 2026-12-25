@@ -121,7 +121,7 @@
       { "files": ["apps/api/src/auth/service.ts"], "maxFileLines": 1114 },
       { "files": ["apps/api/src/auth/store.ts"], "maxFileLines": 1081 },
       { "files": ["apps/api/src/userStore/schema.ts"], "maxFileLines": 1075 },
-      { "files": ["apps/api/src/userStore/entities.ts"], "maxFileLines": 1073 },
+      { "files": ["apps/api/src/userStore/entities.ts"], "maxFileLines": 1072 },
       { "files": ["apps/web/src/app/pages/prepare/RoutesLibrary.ts"], "maxFileLines": 1047 },
       { "files": ["apps/web/test/pages.test.ts"], "maxFileLines": 1037 },
       { "files": ["apps/web/src/app/pages/plan/WeekTable.ts"], "maxFileLines": 1024 },

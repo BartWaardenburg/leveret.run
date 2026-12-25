@@ -624,6 +624,23 @@ describe("a delete of something that a scheduled run uses", () => {
       expect(yield* only(sql, "s-2")).toMatchObject({ revision: 1 });
     }),
   );
+
+  it.effect("gives a repeated route delete the answer of the first one", () =>
+    Effect.gen(function* () {
+      const sql = yield* openPlanStore;
+      yield* createRoute(sql, "route_1", {
+        name: "Loop",
+        distanceM: 5000,
+        elevationGainM: 10,
+        shape: "loop",
+        polyline: "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+      });
+      const first = yield* deleteRoute(sql, "route_1");
+      expect(first).not.toBeNull();
+      expect(yield* deleteRoute(sql, "route_1")).toEqual(first);
+      expect(yield* deleteRoute(sql, "an-id-that-never-existed")).toBeNull();
+    }),
+  );
 });
 
 describe("the prepared runs of the watch", () => {
