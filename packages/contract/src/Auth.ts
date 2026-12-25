@@ -12,6 +12,12 @@ import { EpochMillis } from "./Time.ts";
 /** Name of the `HttpOnly` session cookie set for web clients. */
 export const SESSION_COOKIE_NAME = "leveret_session";
 
+/**
+ * Header carrying the user ID of the open web page on proxied browser requests.
+ * The API refuses the request with 401 when the session belongs to another user.
+ */
+export const PAGE_USER_HEADER = "x-leveret-user";
+
 /** Scope of an authenticated session: full web/phone access or narrow watch access. */
 export const SessionScope = Schema.Literals(["full", "watch"]).annotate({
   identifier: "SessionScope",

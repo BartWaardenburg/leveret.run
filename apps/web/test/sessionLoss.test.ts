@@ -194,37 +194,35 @@ const sessionAnswer = (user: string | null) =>
     ? unauthorized
     : { status: 200, body: { userId: user, deviceId: "d1", expiresAt: 1_900_000_000_000 } };
 
-const answerOf = (method: string, path: string, body: string) => {
+const answerOf = (request: HttpClientRequest.HttpClientRequest, path: string) => {
   if (!browser.online || path === browser.broken) {
     return { status: 503, body: {} };
   }
   const signIn = signInAnswer(path);
-  if (signIn !== null) {
-    return signIn;
-  }
   const user = browser.account;
-  record(user, method, path, body);
-  return user === null || isRefused(method, path)
+  const pageUser = request.headers["x-leveret-user"];
+  if (signIn !== null) return signIn;
+  if (pageUser !== undefined && pageUser !== user) return unauthorized;
+  record(user, request.method, path, bodyText(request));
+  return user === null || isRefused(request.method, path)
     ? unauthorized
-    : protectedAnswer(user, method, path);
+    : protectedAnswer(user, request.method, path);
 };
 
 const bodyText = (request: HttpClientRequest.HttpClientRequest): string =>
   request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
 
 /** What holds a request now, or `null` for a request that goes on. */
-const holdOf = (method: string, path: string): Deferred.Deferred<void> | null => {
-  if (path === "/auth/logout") {
-    return browser.holdsSignOut;
-  }
-  if (method === "PUT") {
-    return browser.holdsPlan;
-  }
-  if (path !== "/settings") {
-    return null;
-  }
-  return method === "GET" ? browser.holdsSettings : browser.holdsChange;
-};
+const holdOf = (method: string, path: string): Deferred.Deferred<void> | null =>
+  path === "/auth/logout"
+    ? browser.holdsSignOut
+    : method === "PUT"
+      ? browser.holdsPlan
+      : path !== "/settings"
+        ? null
+        : method === "GET"
+          ? browser.holdsSettings
+          : browser.holdsChange;
 
 /** The API behind the web Worker. */
 const api = HttpClient.make((request, url) =>
@@ -238,7 +236,7 @@ const api = HttpClient.make((request, url) =>
     if (held !== null) {
       yield* Deferred.await(held);
     }
-    const { status, body } = answerOf(request.method, url.pathname, bodyText(request));
+    const { status, body } = answerOf(request, url.pathname);
     return HttpClientResponse.fromWeb(request, Response.json(body, { status }));
   }),
 ).pipe(HttpClient.mapRequestInput(HttpClientRequest.prependUrl("http://api.test")));

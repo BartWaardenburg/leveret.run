@@ -1,11 +1,20 @@
 /**
  * The session check of the API and the session cookie of the web (ADR 0009).
  */
-import { CurrentSession, SessionAuth, SessionCookieSecurity } from "@leveret/contract/Auth";
-import { InternalError } from "@leveret/contract/Errors";
+import {
+  CurrentSession,
+  PAGE_USER_HEADER,
+  SESSION_COOKIE_NAME,
+  SessionAuth,
+  type SessionContext,
+  SessionCookieSecurity,
+} from "@leveret/contract/Auth";
+import { InternalError, Unauthorized } from "@leveret/contract/Errors";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
@@ -45,6 +54,63 @@ export const clearSessionCookie = (
   writeCookie(auth, "", Duration.zero);
 
 const internalErrorJson = HttpServerResponse.schemaJson(InternalError);
+const unauthorizedJson = HttpServerResponse.schemaJson(Unauthorized);
+
+/** Session already verified for `PAGE_USER_HEADER` in the current request. */
+const VerifiedPageSession = Context.Reference<{
+  readonly token: string;
+  readonly session: SessionContext;
+} | null>("@leveret/api/VerifiedPageSession", { defaultValue: () => null });
+
+/**
+ * Enforces `PAGE_USER_HEADER` on every route (including public routes) using
+ * the session cookie of the request. Stores the verified session in
+ * `VerifiedPageSession` so `SessionAuth` reuses it without a second lookup.
+ */
+export const makePageUserLayer = (
+  auth: PasskeyAuthService,
+): Layer.Layer<never, never, HttpRouter.HttpRouter> =>
+  HttpRouter.middleware(
+    (app) =>
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+        const pageUser = request.headers[PAGE_USER_HEADER];
+        if (pageUser === undefined) {
+          return app;
+        }
+        if (pageUser === "") {
+          return Effect.orDie(
+            unauthorizedJson(
+              new Unauthorized({ message: "The session belongs to another user." }),
+              { status: 401 },
+            ),
+          );
+        }
+        const token = request.cookies[SESSION_COOKIE_NAME];
+        if (token === undefined || token === "") {
+          return Effect.orDie(
+            unauthorizedJson(new Unauthorized({ message: "Missing or invalid session." }), {
+              status: 401,
+            }),
+          );
+        }
+        return Effect.matchEffect(auth.verifySessionToken(token), {
+          onSuccess: (session) =>
+            session.scope === "full" && session.userId === pageUser
+              ? Effect.provideService(app, VerifiedPageSession, { token, session })
+              : Effect.orDie(
+                  unauthorizedJson(
+                    new Unauthorized({ message: "The session belongs to another user." }),
+                    { status: 401 },
+                  ),
+                ),
+          onFailure: (error) =>
+            error._tag === "@leveret/contract/InternalError"
+              ? Effect.orDie(internalErrorJson(error, { status: 500 }))
+              : Effect.orDie(unauthorizedJson(error, { status: 401 })),
+        });
+      }),
+    { global: true },
+  );
 
 /**
  * Checks the cookie or the bearer token of a request, and provides its session.
@@ -57,12 +123,18 @@ const internalErrorJson = HttpServerResponse.schemaJson(InternalError);
 export const makeSessionAuthLayer = (auth: PasskeyAuthService): Layer.Layer<SessionAuth> =>
   Layer.succeed(SessionAuth, {
     cookie: (httpEffect, { credential }) =>
-      Effect.matchEffect(auth.verifySessionToken(Redacted.value(credential)), {
-        onSuccess: (session) => Effect.provideService(httpEffect, CurrentSession, session),
-        onFailure: (error) =>
-          error._tag === "@leveret/contract/InternalError"
-            ? Effect.orDie(internalErrorJson(error, { status: 500 }))
-            : Effect.fail(error),
+      Effect.flatMap(VerifiedPageSession, (verified) => {
+        const token = Redacted.value(credential);
+        if (verified !== null && verified.token === token) {
+          return Effect.provideService(httpEffect, CurrentSession, verified.session);
+        }
+        return Effect.matchEffect(auth.verifySessionToken(token), {
+          onSuccess: (session) => Effect.provideService(httpEffect, CurrentSession, session),
+          onFailure: (error) =>
+            error._tag === "@leveret/contract/InternalError"
+              ? Effect.orDie(internalErrorJson(error, { status: 500 }))
+              : Effect.fail(error),
+        });
       }),
     bearer: (httpEffect, { credential }) =>
       Effect.provideServiceEffect(
