@@ -118,13 +118,19 @@ const sortRuns = (runs: ReadonlyArray<HistoryRun>): ReadonlyArray<SortedRun> =>
     return day === null ? undefined : { ...run, day };
   }).sort((a, b) => a.day - b.day || a.startedAtMs - b.startedAtMs || compareText(a.id, b.id));
 
-/** The number of runs before a day. */
+/** The number of runs before a day. The runs are in the order of their days. */
 const countBefore = (runs: ReadonlyArray<SortedRun>, date: string): number => {
-  let count = 0;
-  while ((runs[count]?.date ?? date) < date) {
-    count += 1;
+  let low = 0;
+  let high = runs.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if ((runs[middle]?.date ?? date) < date) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
   }
-  return count;
+  return low;
 };
 
 /** The runs among the first `count` that the window of `asOfDay` holds. */
@@ -158,19 +164,28 @@ const fitAfter = (runs: ReadonlyArray<SortedRun>, count: number): number | null 
  * the day of the last of them. A refused fit keeps the one of an earlier day.
  */
 const makeFittedCp = (runs: ReadonlyArray<SortedRun>): ((count: number) => number | null) => {
-  const known = new Map<number, number | null>();
+  /** The resolved value after the first `index` runs. A missing key is an index that no walk reached. */
+  const resolved = new Map<number, number | null>();
   return (count) => {
+    const visited: Array<number> = [];
     let index = count;
+    let watts: number | null = null;
     while (index > 0) {
-      const cached = known.get(index);
-      const watts = cached === undefined ? fitAfter(runs, index) : cached;
-      known.set(index, watts);
+      if (resolved.has(index)) {
+        watts = resolved.get(index) ?? null;
+        break;
+      }
+      visited.push(index);
+      watts = fitAfter(runs, index);
       if (watts !== null) {
-        return watts;
+        break;
       }
       index = countBefore(runs, runs[index - 1]?.date ?? "");
     }
-    return null;
+    for (const seen of visited) {
+      resolved.set(seen, watts);
+    }
+    return watts;
   };
 };
 
