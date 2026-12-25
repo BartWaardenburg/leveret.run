@@ -157,7 +157,9 @@ export const openOutageApi = (
       Layer.mergeAll(makeApiRoutes(backend), mcpRoutes(backend)).pipe(
         Layer.provide(HttpServer.layerServices),
         // The stream of an answer runs after the middleware, with the services of the app.
-        Layer.provideMerge(Logger.layer([collect])),
+        Layer.provideMerge(
+          Layer.mergeAll(Logger.layer([collect]), Layer.succeed(Clock.Clock, clock)),
+        ),
       ),
       {
         disableLogger: true,
