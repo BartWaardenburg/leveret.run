@@ -6,6 +6,7 @@
 import { StepKind } from "@leveret/contract/PreparedRun";
 import {
   RUN_TRASH_DAYS,
+  RunEffort,
   RunLoadBasis,
   RunPowerSource,
   RunSignature64,
@@ -13,7 +14,12 @@ import {
   RunSurface,
   RunWeather,
 } from "@leveret/contract/Runs";
-import { isDuplicateRun, type RunTimeWindow } from "@leveret/ingest/Duplicate";
+import {
+  isDuplicateRun,
+  type RunTimeWindow,
+  type SourceRun,
+  takesPlaceOf,
+} from "@leveret/ingest/Duplicate";
 import {
   CRITICAL_POWER_MAX_DURATION_SECONDS,
   CRITICAL_POWER_MIN_DURATION_SECONDS,
@@ -79,7 +85,7 @@ import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./p
 import { isRaceRun, RaceChoice, type RaceGoal, raceMarkOf, readRaceGoal } from "./raceMark.ts";
 import { closeUserStore } from "./closed.ts";
 import { forgetRunMatches, queueRun, queueTrimmedRun, saveRunBox } from "./stretchQueue.ts";
-import { linkRecording, releaseRun } from "./runLink.ts";
+import { linkRecording, moveLink, releaseRun } from "./runLink.ts";
 import { readRunRows } from "./trashRows.ts";
 import {
   addDays,
@@ -145,6 +151,30 @@ const RawRunCandidateRow = Schema.Struct({
   duration_sec: Schema.Finite,
   change_seq: Schema.Finite,
 });
+
+/** The values that the runner gives to a run. The title can also come from the export of an import. */
+const RUNNER_VALUES = {
+  title: Schema.NullOr(Schema.String),
+  family: Schema.NullOr(RunFamily),
+  shoe_id: Schema.NullOr(Schema.NonEmptyString),
+  effort: Schema.NullOr(RunEffort),
+  note: Schema.NullOr(Schema.String),
+  surface: Schema.NullOr(RunSurface),
+  race_choice: Schema.NullOr(RaceChoice),
+};
+
+const RUNNER_COLUMNS = Struct.keys(RUNNER_VALUES);
+
+const RawImportRow = Schema.Struct({
+  ...RawRunCandidateRow.fields,
+  distance_m: Schema.Finite,
+  trim_start_sec: NullableFinite,
+  trim_end_sec: NullableFinite,
+  ...RUNNER_VALUES,
+});
+
+/** The columns of `RawImportRow`. */
+const IMPORT_COLUMNS = Arr.join(Struct.keys(RawImportRow.fields), ", ");
 
 const RawBestPowerRow = Schema.Struct({
   run_id: Schema.String,
@@ -1012,10 +1042,65 @@ export const getRecordingHash = <R>(
   });
 
 /**
+ * The imports whose place a recording takes. An import that does not read keeps
+ * its place, because the trash cannot give it back.
+ */
+const findReplacedImports = <R>(
+  sql: UserStoreSql<R>,
+  recording: SourceRun,
+): Effect.Effect<
+  ReadonlyArray<typeof RawImportRow.Type>,
+  UserStoreError | UserStoreMigrationError,
+  R
+> =>
+  Effect.gen(function* () {
+    const rows = yield* readableRows(yield* sql.exec(`SELECT ${IMPORT_COLUMNS} FROM runs`), (raw) =>
+      decodeRow(RawImportRow, "findReplacedImports", raw),
+    );
+    const replaced = Arr.filter(rows, (row) =>
+      takesPlaceOf(recording, {
+        ...windowOf(row),
+        distanceM: row.distance_m,
+        trimStartSec: row.trim_start_sec,
+        trimEndSec: row.trim_end_sec,
+      }),
+    );
+    return yield* Effect.filter(replaced, ({ id }) =>
+      Effect.map(orLogged(getRun(sql, id)), Option.isSome),
+    );
+  });
+
+/** Gives a run each value of the runner that is not null. */
+const SET_RUNNER_VALUES = `UPDATE runs SET ${Arr.join(
+  Arr.map(RUNNER_COLUMNS, (column) => `${column} = COALESCE(?, ${column})`),
+  ", ",
+)} WHERE id = ?`;
+
+/**
+ * Puts a new recording in the place of an import of its activity (ADR 0008).
+ * The recording takes the values that the runner gave to the import, and its
+ * scheduled run. The import goes to the trash. Its tombstone names the
+ * recording, so a restore brings the import back beside it.
+ */
+const replaceImport = <R>(
+  sql: UserStoreSql<R>,
+  imported: typeof RawImportRow.Type,
+  recordingId: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const values = Arr.map(RUNNER_COLUMNS, (column) => imported[column]);
+    yield* sql.exec(SET_RUNNER_VALUES, [...values, recordingId]);
+    yield* moveLink(sql, imported.id, recordingId, changeSeq);
+    yield* deleteRun(sql, imported.id);
+  });
+
+/**
  * Idempotently records a watch recording upload keyed by `input.id` (ADR 0006):
  * - same `id` and same `originalSha256` -> `deduplicated` (no state mutation);
  * - same `id` and different `originalSha256` -> `conflict` (HTTP 409);
- * - new `id` -> inserts run, power curve, step results, CP history, and fitness.
+ * - new `id` -> inserts run, power curve, step results, CP history, and fitness,
+ *   and takes the place of the imports of the same activity.
  *
  * The first two rules also hold for a run that the runner deleted, so a late
  * repeat of an upload does not bring it back.
@@ -1035,7 +1120,16 @@ export const recordWatchRecording = <R>(
           : { status: "conflict" as const, deleted, runId: input.id, existingSha256: sha256 };
       }
 
+      const replaced = yield* findReplacedImports(sql, {
+        sourceId: input.sourceId,
+        startedAtMs: input.startedAt,
+        durationSec: input.durationSec,
+        distanceM: input.distanceM,
+      });
       const changeSeq = yield* insertRunAndUpdateFitness(sql, input);
+      for (const imported of replaced) {
+        yield* replaceImport(sql, imported, input.id, changeSeq);
+      }
       yield* linkRecording(sql, input.id, input.preparedRunId ?? null, changeSeq);
       return {
         status: "created" as const,

@@ -21,10 +21,24 @@ export const preparedRunIdOf = (scheduledRunId: string, revision: number): strin
 const scheduledRunIdOf = (preparedRunId: string): string | null =>
   PREPARED_RUN_ID.exec(preparedRunId)?.[1] ?? null;
 
+/** Writes the scheduled run that a run completed into the run, or none. */
+const nameScheduledRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec(
+      `UPDATE runs SET scheduled_run_id = (SELECT id FROM scheduled_runs WHERE run_id = ?1)
+       WHERE id = ?1`,
+      [runId],
+    ),
+  );
+
 /**
- * Completes a scheduled run with a run. The first run keeps the link. A run
- * whose scheduled run is gone, or has another run, then names none. With a
- * `revision`, a scheduled run that changed after it also stays as it is.
+ * Completes a scheduled run with a run. The first run keeps the link, and a
+ * run keeps its first scheduled run. A run whose scheduled run is gone, or has
+ * another run, then names none. With a `revision`, a scheduled run that
+ * changed after it also stays as it is.
  */
 export const linkRun = <R>(
   sql: UserStoreSql<R>,
@@ -37,16 +51,34 @@ export const linkRun = <R>(
     const nowMs = yield* Clock.currentTimeMillis;
     yield* sql.exec(
       `UPDATE scheduled_runs
-       SET status = 'done', run_id = ?, revision = revision + 1, updated_at = ?, change_seq = ?
-       WHERE id = ? AND run_id IS NULL AND revision = COALESCE(?, revision)`,
+       SET status = 'done', run_id = ?1, revision = revision + 1, updated_at = ?2, change_seq = ?3
+       WHERE id = ?4 AND run_id IS NULL AND revision = COALESCE(?5, revision)
+         AND NOT EXISTS (SELECT 1 FROM scheduled_runs WHERE run_id = ?1)`,
       [runId, nowMs, changeSeq, scheduledRunId, revision],
     );
+    yield* nameScheduledRun(sql, runId);
+  });
+
+/**
+ * Gives the scheduled run of a run to the run that takes its place. It stays
+ * done, with the workout that the runner ran. A run that has a scheduled run
+ * takes no other one.
+ */
+export const moveLink = <R>(
+  sql: UserStoreSql<R>,
+  fromRunId: string,
+  toRunId: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
     yield* sql.exec(
-      `UPDATE runs SET scheduled_run_id = (
-         SELECT id FROM scheduled_runs WHERE id = ? AND run_id = ?
-       ) WHERE id = ?`,
-      [scheduledRunId, runId, runId],
+      `UPDATE scheduled_runs
+       SET run_id = ?1, revision = revision + 1, updated_at = ?2, change_seq = ?3
+       WHERE run_id = ?4 AND NOT EXISTS (SELECT 1 FROM scheduled_runs WHERE run_id = ?1)`,
+      [toRunId, nowMs, changeSeq, fromRunId],
     );
+    yield* nameScheduledRun(sql, toRunId);
   });
 
 /**

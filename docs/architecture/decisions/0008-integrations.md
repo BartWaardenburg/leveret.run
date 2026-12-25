@@ -70,6 +70,20 @@ One run can arrive from the watch app, from HealthKit and from a FIT file.
 - Priority for the samples: the Leveret watch app, then the Stryd FIT file, then HealthKit. A FIT file adds its extra metrics to a run of a lower or higher priority.
 - The owner can split or join runs by hand.
 
+Both orders of arrival give one run:
+
+- A file import of an activity that has a run adds no run.
+- A recording of the watch app takes the place of a file import of the same activity. The import goes to the trash ([0006](0006-sync-and-offline.md)). A restore brings it back beside the recording.
+- The recording takes the values that the runner gave to the import: the title, the family, the shoe, the effort, the note, the surface and the race mark.
+- The recording also takes the scheduled run of the import. A run completes one scheduled run. When a recording takes the place of two imports, the scheduled run of the second import becomes planned again.
+- The import keeps its samples, its trim and its Stryd critical power.
+- A stretch that the runner made from an import without GPS keeps that import as its source. The stretch loses its attempt until a restore of the import, as after a delete by hand.
+
+Two cases leave both runs, and the runner chooses:
+
+- The recording has less than 90 percent of the distance and of the time of the import. A watch with an empty battery records only a part of the run. For a trimmed import, only the time that the runner kept counts.
+- Both runs are recordings of the watch app.
+
 The tolerance of 60 seconds follows the method of intervals.icu (inferred from its forum). Test it on the real history of the owner before it is final.
 
 ## Why

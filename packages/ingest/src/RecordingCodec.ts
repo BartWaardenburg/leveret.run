@@ -28,6 +28,7 @@ import {
   type RunSampleColumns,
   sha256Hex,
 } from "./ColumnCodec.ts";
+import { watchSourceId } from "./Duplicate.ts";
 import type { BestPowerPoint, RunSignature64 } from "./FitParser.ts";
 
 const RECORDING_MAGIC = [0x4c, 0x56, 0x52, 0x52] as const; // "LVRR"
@@ -566,7 +567,7 @@ export const summarizeWatchRecording = (recording: WatchRecording): SummarizedWa
 
   return {
     runId: header.runId,
-    sourceId: `watch:${header.runId}`,
+    sourceId: watchSourceId(header.runId),
     filename: `${header.runId}.lvrr`,
     startedAtMs: header.startedAt,
     durationSec,
