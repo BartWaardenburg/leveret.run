@@ -1,0 +1,6 @@
+# Breaking API changes that a pull request declares.
+# Add one line per change in the format from `oasdiff breaking --format singleline`:
+# METHOD /path <description>
+# Add the pull request number and the reason in a comment line above the entry.
+# Delete the line when every supported app build includes the change.
+# Do not comment out an entry: `oasdiff` still matches commented lines.

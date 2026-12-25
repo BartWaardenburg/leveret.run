@@ -46,7 +46,32 @@ pnpm verify:ci
 | Stack integration tests | `Stack tests` | `pnpm test:stack` (included in `pnpm verify:ci`) |
 | Swift package tests and generator check | `Swift` | `swift test --package-path swift/LeveretCore`, `swift test --package-path swift/LeveretAPI`, `swift/LeveretAPI/scripts/generate.sh --check` |
 | Phone app and `LeveretDevice` tests | `iOS`, `LeveretDevice` | `node scripts/sim-run.mjs` with `xcodebuild test`, `swift test --package-path swift/LeveretDevice` |
+| Breaking API changes | `Checks` | `oasdiff breaking origin/main:packages/contract/openapi.json packages/contract/openapi.json --fail-on ERR --err-ignore packages/contract/breaking-changes.txt` |
 | Workflow syntax and security lint | `Workflows` | `actionlint -config-file .github/actionlint.yaml .github/workflows/ci.yml`, `zizmor --config .github/zizmor.yml .github/workflows/` |
+
+## Breaking API changes
+
+The `Breaking API changes` step in the `Checks` CI job runs `oasdiff breaking` on `packages/contract/openapi.json`.
+
+- On a pull request, the step compares `HEAD^1` (the base commit of the merge) against `HEAD`.
+- On a push to `main`, the step compares `github.event.before` (or `HEAD^` when absent) against `HEAD`.
+- The step fails on any `ERR`-level breaking change that is not declared in `packages/contract/breaking-changes.txt`.
+- Adding an optional response property to a closed schema (`additionalProperties: false`) is reported as an error, because the generated Swift decoders reject unknown properties.
+
+To declare an intended breaking change:
+
+1. Run `oasdiff breaking --format singleline` to get the one-line output for each change.
+2. Add a comment line (`# ...`) to `packages/contract/breaking-changes.txt` with the pull request number and the reason.
+3. Below the comment, add one line with the HTTP method, path, and change description (`METHOD /path <description>`).
+4. Delete the line when every supported app build includes the change. Do not comment it out, because `oasdiff` still matches commented lines.
+
+To run the check on a local machine, install `oasdiff` from its GitHub release page and run:
+
+```bash
+git show origin/main:packages/contract/openapi.json > /tmp/base-openapi.json
+oasdiff breaking /tmp/base-openapi.json packages/contract/openapi.json \
+  --fail-on ERR --err-ignore packages/contract/breaking-changes.txt
+```
 
 ## Focused commands
 
