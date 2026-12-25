@@ -104,11 +104,34 @@ const ReadError = Schema.Union([SignedOut, ApiUnavailable]);
 const readError = (error: unknown): SignedOut | ApiUnavailable =>
   Schema.is(Unauthorized)(error) ? new SignedOut() : new ApiUnavailable();
 
-/** Ends a read in the name of the user of the page, with the errors that a page shows. */
+/** The time that a write or a slow request waits for its answer. */
+const ANSWER_LIMIT = "20 seconds";
+
+/** The time that a read of a run or of the run list waits. These answers can hold many samples. */
+const LARGE_READ_LIMIT = "45 seconds";
+
+/**
+ * Ends a request without an answer as a failure, so no page waits forever.
+ * The server can still do the write. So a write that uses this must be safe to
+ * send again, or its page must tell the runner what to check first, as after a
+ * new account.
+ */
+export const withAnswerLimit =
+  (limit: Duration.Input = ANSWER_LIMIT) =>
+  <A, E, R>(request: Effect.Effect<A, E, R>): Effect.Effect<A, E | ApiUnavailable, R> =>
+    Effect.timeoutOrElse(request, {
+      duration: limit,
+      orElse: () => Effect.fail(new ApiUnavailable()),
+    });
+
+/**
+ * Ends a read in the name of the user of the page: with a time limit and with
+ * the errors that a page shows. A read without an answer ends as `ApiUnavailable`.
+ */
 const userRead =
-  (userId: string) =>
+  (userId: string, limit: Duration.Input = ANSWER_LIMIT) =>
   <A, E, R>(request: Effect.Effect<A, E, R>): Effect.Effect<A, SignedOut | ApiUnavailable, R> =>
-    request.pipe(Effect.mapError(readError), asUser(userId));
+    request.pipe(withAnswerLimit(limit), Effect.mapError(readError), asUser(userId));
 
 /** Tells if a read failed for want of a session or of an answer, and not because of the data. */
 const isTemporary = Schema.is(ReadError);
@@ -216,7 +239,11 @@ export class GetMapManifest extends Query.Service<GetMapManifest>()("leveret/Get
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.map.manifest().pipe(Effect.mapError(() => new ApiUnavailable()));
+      return () =>
+        client.map.manifest().pipe(
+          withAnswerLimit(),
+          Effect.mapError(() => new ApiUnavailable()),
+        );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -256,13 +283,12 @@ export const askSession = (
 ): Effect.Effect<SessionAnswer, ApiUnavailable> =>
   Effect.gen(function* () {
     const marker = readMarker();
-    const session = yield* client.auth
-      .session()
-      .pipe(
-        Effect.catch((error) =>
-          Schema.is(Unauthorized)(error) ? Effect.succeed(null) : Effect.fail(new ApiUnavailable()),
-        ),
-      );
+    const session = yield* client.auth.session().pipe(
+      withAnswerLimit(),
+      Effect.catch((error) =>
+        Schema.is(Unauthorized)(error) ? Effect.succeed(null) : Effect.fail(new ApiUnavailable()),
+      ),
+    );
     return readMarker() === marker ? { session, marker } : yield* askSession(client);
   });
 
@@ -324,7 +350,7 @@ export class ListRuns extends Query.Service<ListRuns>()("leveret/ListRuns", {
               LIST_ORDER.runs,
             ),
           };
-        }).pipe(userRead(userId));
+        }).pipe(userRead(userId, LARGE_READ_LIMIT));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -342,6 +368,7 @@ export class GetRun extends Query.Service<GetRun>()("leveret/GetRun", {
       const client = yield* LeveretClient;
       return ({ userId, runId }) =>
         client.runs.detail({ params: { runId } }).pipe(
+          withAnswerLimit(LARGE_READ_LIMIT),
           Effect.mapError((error) =>
             Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
           ),
@@ -364,6 +391,7 @@ export class GetDeleteEffect extends Query.Service<GetDeleteEffect>()("leveret/G
       const client = yield* LeveretClient;
       return ({ userId, runId }) =>
         client.runs.deleteEffect({ params: { runId } }).pipe(
+          withAnswerLimit(),
           Effect.mapError((error) =>
             Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
           ),
@@ -405,6 +433,7 @@ export class GetRunComparison extends Query.Service<GetRunComparison>()(
       const client = yield* LeveretClient;
       return ({ userId, runId }) =>
         client.runs.comparison({ params: { runId } }).pipe(
+          withAnswerLimit(LARGE_READ_LIMIT),
           Effect.mapError((error) =>
             Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
           ),
@@ -636,7 +665,7 @@ export class GetTodaySuggestion extends Query.Service<GetTodaySuggestion>()(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return ({ userId, date }) =>
-        client.workouts.today({ payload: { date } }).pipe(withAnswerLimit(), userRead(userId));
+        client.workouts.today({ payload: { date } }).pipe(userRead(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -845,23 +874,6 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
-
-/** The time that a write or a slow request waits for its answer. */
-const ANSWER_LIMIT = "20 seconds";
-
-/**
- * Ends a request without an answer as a failure, so no page waits forever.
- * The server can still do the write. So a write that uses this must be safe to
- * send again, or its page must tell the runner what to check first, as after a
- * new account.
- */
-export const withAnswerLimit =
-  (limit: Duration.Input = ANSWER_LIMIT) =>
-  <A, E, R>(request: Effect.Effect<A, E, R>): Effect.Effect<A, E | ApiUnavailable, R> =>
-    Effect.timeoutOrElse(request, {
-      duration: limit,
-      orElse: () => Effect.fail(new ApiUnavailable()),
-    });
 
 /** Tells if a write failed because another device changed the document first. */
 export const isConflict: (error: unknown) => boolean = Schema.is(ConflictError);
