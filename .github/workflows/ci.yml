@@ -120,6 +120,8 @@ jobs:
   # packages/contract/openapi.json (docs/architecture/decisions/0014-testing-and-ci.md).
   swift:
     name: Swift
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: swift:6.2@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
@@ -206,13 +208,14 @@ jobs:
           path: swift/LeveretAPI/.build
           key: ${{ steps.swift_api_cache.outputs.cache-primary-key }}
 
-  # Tells whether the change needs the macOS job. A failed comparison counts as a change.
+  # Tells whether the change needs the macOS or Linux Swift jobs. A failed comparison counts as a change.
   changes:
     name: Changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       ios: ${{ steps.paths.outputs.ios }}
+      swift: ${{ steps.paths.outputs.swift }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -223,11 +226,17 @@ jobs:
         id: paths
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if git diff --quiet "${BASE_SHA}" HEAD -- apps/ios swift .github/workflows/ci.yml; then
             echo "ios=false" >> "$GITHUB_OUTPUT"
           else
             echo "ios=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${EVENT_NAME}" = "pull_request" ] && git diff --quiet "${BASE_SHA}" HEAD -- swift packages/contract .github/workflows/ci.yml; then
+            echo "swift=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "swift=true" >> "$GITHUB_OUTPUT"
           fi
 
   # The tests of the phone app in a simulator, which need macOS.
@@ -337,7 +346,7 @@ jobs:
 
   # The required check of this workflow. It passes only when each required
   # job of this workflow passes. A skipped or cancelled job fails the gate.
-  # Only the iOS job can be skipped, and only when no iOS or Swift path changed.
+  # The iOS and Swift jobs can be skipped only when their paths did not change.
   gate:
     name: CI gate
     if: always()
@@ -347,11 +356,17 @@ jobs:
     steps:
       - name: Check the results of the required jobs
         env:
-          RESULTS: ${{ needs.checks.result }} ${{ needs.test.result }} ${{ needs.swift.result }} ${{ needs.changes.result }} ${{ needs.stack.result }}
+          RESULTS: ${{ needs.checks.result }} ${{ needs.test.result }} ${{ needs.changes.result }} ${{ needs.stack.result }}
           IOS_CHANGED: ${{ needs.changes.outputs.ios }}
           IOS_RESULTS: ${{ needs.ios.result }} ${{ needs.ios-device.result }}
+          SWIFT_CHANGED: ${{ needs.changes.outputs.swift }}
+          SWIFT_RESULT: ${{ needs.swift.result }}
         run: |
-          echo "Results: ${RESULTS}, iOS: ${IOS_RESULTS} (changed: ${IOS_CHANGED})"
+          echo "Results: ${RESULTS}, Swift: ${SWIFT_RESULT} (changed: ${SWIFT_CHANGED}), iOS: ${IOS_RESULTS} (changed: ${IOS_CHANGED})"
+          if [ "${SWIFT_RESULT}" != "success" ] && ! { [ "${SWIFT_CHANGED}" = "false" ] && [ "${SWIFT_RESULT}" = "skipped" ]; }; then
+            echo "The Swift job did not pass: ${SWIFT_RESULT}"
+            exit 1
+          fi
           for ios_result in ${IOS_RESULTS}; do
             if [ "${ios_result}" != "success" ] && ! { [ "${IOS_CHANGED}" = "false" ] && [ "${ios_result}" = "skipped" ]; }; then
               echo "An iOS job did not pass: ${ios_result}"
