@@ -88,7 +88,7 @@ The step state machine exists in Swift (the watch) and in TypeScript (the review
 
 ## Reversal
 
-Easy for the generator. Hard for the document formats after the watch application ships: an old watch build can meet a new server. The `version` field and a rule "the server keeps two versions" limit this.
+Easy for the generator. Hard for the document formats after the watch application ships: an old watch build can meet a new server. The `version` field and a rule "the server keeps two versions" limit this. The `Breaking API changes` step in CI fails on a breaking change that a pull request does not declare.
 
 ## Spike
 
