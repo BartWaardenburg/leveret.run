@@ -16,7 +16,6 @@ import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
 import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
 import { RUN_DOCUMENT_VERSION, RunSummary, type StravaImportResult } from "@leveret/contract/Runs";
 import { SavedRoute } from "@leveret/contract/Routes";
-import { Shoe } from "@leveret/contract/Shoes";
 import { PersonalStretch } from "@leveret/contract/Stretches";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import { encodeSampleColumns, sha256Hex } from "@leveret/ingest/ColumnCodec";
@@ -37,7 +36,6 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Etag from "effect/http/Etag";
 import type * as HttpPlatform from "effect/http/HttpPlatform";
 import type * as HttpRouter from "effect/http/HttpRouter";
-import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -65,7 +63,7 @@ import { describeError, orInternal } from "../errors/internalError.ts";
 import { noMapTiles } from "../maps/backend.ts";
 import { makeRouteService } from "../routing/service.ts";
 import { refusedStart } from "../time/localDate.ts";
-import { preparedRunSet, preparedRunsV1 } from "../plan/prepared.ts";
+import { preparedRunsV1 } from "../plan/prepared.ts";
 import {
   applyBatch,
   generateRunnerPlan,
@@ -78,17 +76,9 @@ import {
   workoutCatalogue,
   workoutList,
 } from "../plan/service.ts";
-import { toPredictionDocument } from "../prediction/document.ts";
 import { noWeather } from "../weather/WeatherKit.ts";
 import { requestDecodingLayer } from "./requestDecoding.ts";
-import {
-  idsKey,
-  incompleteKey,
-  planInputProblem,
-  presentList,
-  settingsInputProblem,
-  toRunSummary,
-} from "./documents.ts";
+import { idsKey, incompleteKey, planInputProblem, presentList, toRunSummary } from "./documents.ts";
 import { readRunColumns } from "./runColumns.ts";
 import { clearSessionCookie, makeSessionAuthLayer, setSessionCookie } from "./sessionAuth.ts";
 import type { StoredRunMetricsUpdate } from "../userStore/schema.ts";
@@ -125,16 +115,16 @@ import {
 } from "./runIngest.ts";
 import { removeUnusedFiles, uploadRun } from "./runUpload.ts";
 import { measureSource } from "./stretchSource.ts";
-import { saveSettings } from "./zoneFillLoads.ts";
+import { makeFitnessHandlers } from "./groups/fitness.ts";
+import { healthHandlers } from "./groups/health.ts";
+import { makeMapHandlers } from "./groups/map.ts";
+import { makePredictionHandlers } from "./groups/prediction.ts";
+import { makePreparedRunsHandlers } from "./groups/preparedRuns.ts";
+import { makeRecordsHandlers } from "./groups/records.ts";
+import { makeSettingsHandlers } from "./groups/settings.ts";
+import { makeShoesHandlers } from "./groups/shoes.ts";
 
 export type { ApiBackend } from "./backend.ts";
-
-/** How long a client may keep the map manifest, in seconds. */
-const MAP_MANIFEST_MAX_AGE = 300;
-
-const healthHandlers = HttpApiBuilder.group(LeveretApi, "health", (group) =>
-  group.handle("health", () => Effect.succeed({ status: "ok" as const })),
-);
 
 /** Builds the complete `LeveretApi` router layer wired to `backend`. */
 export const makeApiRoutes = (
@@ -761,16 +751,7 @@ export const makeApiRoutes = (
       ),
   );
 
-  const preparedRunsHandlers = HttpApiBuilder.group(LeveretApi, "preparedRuns", (group) =>
-    group.handle("list", () =>
-      Effect.gen(function* () {
-        const session = yield* CurrentSession;
-        const nowMs = yield* Clock.currentTimeMillis;
-        const source = yield* backend.plan.getPreparedSource(session.userId, nowMs);
-        return yield* preparedRunSet(source, nowMs);
-      }),
-    ),
-  );
+  const preparedRunsHandlers = makePreparedRunsHandlers(backend);
 
   const workoutsHandlers = HttpApiBuilder.group(LeveretApi, "workouts", (group) =>
     group
@@ -848,92 +829,13 @@ export const makeApiRoutes = (
       ),
   );
 
-  const fitnessHandlers = HttpApiBuilder.group(LeveretApi, "fitness", (group) =>
-    group.handle("report", () =>
-      Effect.gen(function* () {
-        const session = yield* requireFullSession;
-        const report = yield* backend.getFitnessReport(session.userId);
-        return {
-          version: RUN_DOCUMENT_VERSION,
-          latestCpWatts: report.latestCpWatts,
-          ...(report.latestWPrimeJoules === null
-            ? {}
-            : { latestWPrimeJoules: report.latestWPrimeJoules }),
-          ...(report.powerSource === null ? {} : { powerSource: report.powerSource }),
-          series: Arr.fromIterable(report.series),
-          cpHistory: Arr.fromIterable(report.cpHistory),
-          ...idsKey("unreadableIds", report.unreadableIds),
-          ...idsKey("unreadableCpIds", report.unreadableCpIds),
-          changeSeq: report.changeSeq,
-        };
-      }),
-    ),
-  );
+  const fitnessHandlers = makeFitnessHandlers(backend);
 
-  const predictionHandlers = HttpApiBuilder.group(LeveretApi, "prediction", (group) =>
-    group.handle("get", () =>
-      Effect.gen(function* () {
-        const session = yield* requireFullSession;
-        const nowMs = yield* Clock.currentTimeMillis;
-        return toPredictionDocument(yield* backend.getPrediction(session.userId, nowMs));
-      }),
-    ),
-  );
+  const predictionHandlers = makePredictionHandlers(backend);
 
-  const recordsHandlers = HttpApiBuilder.group(LeveretApi, "records", (group) =>
-    group.handle("list", () =>
-      Effect.gen(function* () {
-        const session = yield* requireFullSession;
-        const nowMs = yield* Clock.currentTimeMillis;
-        const report = yield* backend.getRecords(session.userId, nowMs);
-        return {
-          version: RUN_DOCUMENT_VERSION,
-          year: report.year,
-          distances: Arr.fromIterable(report.distances),
-          ...idsKey("unreadableIds", report.unreadableIds),
-          changeSeq: report.changeSeq,
-        };
-      }),
-    ),
-  );
+  const recordsHandlers = makeRecordsHandlers(backend);
 
-  const shoesHandlers = HttpApiBuilder.group(LeveretApi, "shoes", (group) =>
-    group
-      .handle("list", () =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const shoes = yield* backend.listShoes(session.userId);
-          const { items, unreadable } = presentList(shoes, Shoe, identity);
-          return { version: RUN_DOCUMENT_VERSION, shoes: items, ...unreadable };
-        }),
-      )
-      .handle("create", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const { id = yield* Effect.sync(() => `shoe_${randomToken(12)}`), ...input } = payload;
-          const shoe = yield* backend
-            .createShoe(session.userId, id, input)
-            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            shoe,
-          };
-        }),
-      )
-      .handle("update", ({ params, payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const shoe = yield* backend.updateShoe(session.userId, params.shoeId, payload);
-          if (shoe === null) {
-            return yield* new NotFoundError({ message: `Shoe ${params.shoeId} not found.` });
-          }
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            shoe,
-          };
-        }),
-      ),
-  );
+  const shoesHandlers = makeShoesHandlers(backend);
 
   const routesHandlers = HttpApiBuilder.group(LeveretApi, "routes", (group) =>
     group
@@ -1005,19 +907,7 @@ export const makeApiRoutes = (
       ),
   );
 
-  const mapHandlers = HttpApiBuilder.group(LeveretApi, "map", (group) =>
-    group.handle("manifest", () =>
-      HttpEffect.appendPreResponseHandler((_request, response) =>
-        Effect.succeed(
-          HttpServerResponse.setHeader(
-            response,
-            "cache-control",
-            `public, max-age=${MAP_MANIFEST_MAX_AGE}`,
-          ),
-        ),
-      ).pipe(Effect.andThen(backend.tiles.manifest)),
-    ),
-  );
+  const mapHandlers = makeMapHandlers(backend);
 
   const stretchesHandlers = HttpApiBuilder.group(LeveretApi, "stretches", (group) =>
     group
@@ -1079,35 +969,7 @@ export const makeApiRoutes = (
       ),
   );
 
-  const settingsHandlers = HttpApiBuilder.group(LeveretApi, "settings", (group) =>
-    group
-      .handle("get", () =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const settings = yield* backend.getSettings(session.userId);
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            settings,
-          };
-        }),
-      )
-      .handle("update", ({ payload }) =>
-        Effect.gen(function* () {
-          const session = yield* requireFullSession;
-          const problem = settingsInputProblem(payload);
-          if (problem !== null) {
-            return yield* new BadRequestError({ message: problem });
-          }
-          const settings = yield* saveSettings(backend, session.userId, payload).pipe(
-            Effect.catchTag("@leveret/api/PlanWriteError", planConflict),
-          );
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            settings,
-          };
-        }),
-      ),
-  );
+  const settingsHandlers = makeSettingsHandlers(backend);
 
   const planHandlers = HttpApiBuilder.group(LeveretApi, "plan", (group) =>
     group
