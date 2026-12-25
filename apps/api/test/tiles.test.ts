@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
-import { apiRoutes } from "../src/http/routes.ts";
+import { apiRoutes } from "./support/stubBackend.ts";
 import { tileRoutes } from "../src/http/tileRoutes.ts";
 import { makeTileBackend, type MapTilesStore } from "../src/maps/backend.ts";
 import type { MapTilesConfig } from "../src/maps/config.ts";

@@ -7,7 +7,8 @@ import * as HttpServer from "effect/http/HttpServer";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
-import { type ApiBackend, apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
+import { type ApiBackend, makeApiRoutes } from "../src/http/routes.ts";
+import { apiRoutes } from "./support/stubBackend.ts";
 import { makeSqliteBackend, openMemoryStore } from "./support/userStore.ts";
 
 const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
