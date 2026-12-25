@@ -315,7 +315,7 @@ export const purgeExpiredRuns = <E, R>(
 
 const NextPurgeRow = Schema.Struct({ at: Schema.NullOr(Schema.Finite) });
 
-/** The moment of the next purge, or `null` when nothing waits for one. */
+/** The moment of the next purge of a deleted run or of a file without a run, or `null` when nothing waits for one. */
 export const nextPurgeAt = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<number | null, UserStoreError, R> =>
@@ -324,7 +324,7 @@ export const nextPurgeAt = <R>(
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(purge_after) AS at FROM deleted_runs
          UNION ALL
-         SELECT MIN(delete_after) FROM run_files WHERE state = 'dropped'
+         SELECT MIN(delete_after) FROM run_files WHERE state <> 'kept'
        )`,
     );
     return (yield* decodeRow(NextPurgeRow, "nextPurgeAt", raw)).at;
