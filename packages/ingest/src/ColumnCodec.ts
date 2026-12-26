@@ -355,14 +355,15 @@ const readVarintSync = (bytes: Uint8Array, state: { cursor: number }): number =>
   while (state.cursor < bytes.length) {
     const byte = bytes[state.cursor] ?? 0;
     state.cursor += 1;
+    // Only four bits of the fifth byte fit in a 32-bit delta.
+    if (shift === 28 && byte > 0x0f) {
+      return VARINT_OVERFLOW;
+    }
     result = (result | ((byte & 0x7f) << shift)) >>> 0;
     if ((byte & 0x80) === 0) {
       return result;
     }
     shift += 7;
-    if (shift > 35) {
-      return VARINT_OVERFLOW;
-    }
   }
   return VARINT_EOF;
 };

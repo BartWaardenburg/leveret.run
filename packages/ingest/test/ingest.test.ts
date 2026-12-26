@@ -193,6 +193,21 @@ describe("column sample codec (ADR 0003)", () => {
     }),
   );
 
+  it.effect("accepts the largest unsigned 32-bit varint and rejects larger deltas", () =>
+    Effect.gen(function* () {
+      const readDelta = (...bytes: ReadonlyArray<number>) =>
+        decodeSampleColumnsRaw(
+          new Uint8Array([0x4c, 0x56, 0x52, 0x43, 1, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, ...bytes]),
+        );
+      const largest = yield* readDelta(0xff, 0xff, 0xff, 0xff, 0x0f);
+      expect(largest.powerW).toEqual([-2_147_483_648]);
+      for (const end of [[0x10], [0x80, 0x01]]) {
+        const result = yield* Effect.result(readDelta(0x80, 0x80, 0x80, 0x80, ...end));
+        expect(result).toMatchObject({ _tag: "Failure", failure: { message: "Varint overflow." } });
+      }
+    }),
+  );
+
   it.effect("rejects truncated and overflowing varints with ColumnCodecError", () =>
     Effect.gen(function* () {
       const header = [0x4c, 0x56, 0x52, 0x43, 1, 0, 1, 0, 0, 0, 1];
