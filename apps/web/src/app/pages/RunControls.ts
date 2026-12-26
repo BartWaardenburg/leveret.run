@@ -41,7 +41,7 @@ import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
 import { DeleteEffect } from "./review/DeleteEffect.ts";
-import { isDeleting, isEditing, isWaiting, Panel, type PanelTag } from "./review/runPanel.ts";
+import { isDeleting, isEditing, isLocked, Panel, type PanelTag } from "./review/runPanel.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -553,7 +553,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
         .ref(EDIT_RUN_REF)
         .attrs({ type: "button", "aria-expanded": ariaFlag(isEditing(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(isWaiting(panel))
+        .disabled(isLocked(panel))
         .on(
           "click",
           panel === "Editing" ? ControlsMessage.ClosedPanel() : ControlsMessage.OpenedEditor(),
@@ -563,7 +563,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
         .ref(DELETE_RUN_REF)
         .attrs({ type: "button", "aria-expanded": ariaFlag(isDeleting(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(isWaiting(panel))
+        .disabled(isLocked(panel))
         .on(
           "click",
           panel === "Confirming" ? ControlsMessage.ClosedPanel() : ControlsMessage.AskedDelete(),
@@ -776,7 +776,7 @@ export const RunControls = Html.component({
     }),
     update: {
       OpenedEditor: ($) =>
-        isWaiting($.model.panel._tag)
+        isLocked($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({
               panel: Panel.Editing(),
@@ -785,7 +785,7 @@ export const RunControls = Html.component({
               saved: false,
             }),
       ClosedPanel: ($) =>
-        isWaiting($.model.panel._tag)
+        isLocked($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({ panel: Panel.Closed(), failure: null }).run(
               HtmlCommand.focus(
@@ -837,7 +837,7 @@ export const RunControls = Html.component({
           : $.evolve({});
       },
       AskedDelete: ($) =>
-        isWaiting($.model.panel._tag)
+        isLocked($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>

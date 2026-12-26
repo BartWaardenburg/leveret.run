@@ -190,8 +190,9 @@ const settingsRules = `
 .rr-set-sessions { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .rr-set-session-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .rr-set-tag { padding: 1px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-olive) 14%, transparent); color: var(--color-deep-olive); font-size: 11px; font-weight: 600; line-height: 14px; }
-.rr-set-session-end { flex: none; min-width: 64px; min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--color-deep-heather); font-size: 12px; font-weight: 600; line-height: 16px; text-align: right; }
+.rr-set-session-end { flex: none; min-width: 64px; padding: 0; border: 0; background: transparent; color: var(--color-deep-heather); font-size: 12px; font-weight: 600; line-height: 16px; text-align: right; }
 span.rr-set-session-end { color: var(--color-label); }
+button.rr-set-session-end { min-height: 24px; }
 button.rr-set-session-end:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 
 .rr-set-passkey { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 11px 0; border-top: 1px solid var(--color-hairline); overflow-wrap: anywhere; }

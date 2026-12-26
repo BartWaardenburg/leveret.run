@@ -23,5 +23,10 @@ export const isEditing = (panel: PanelTag): boolean =>
 export const isDeleting = (panel: PanelTag): boolean =>
   panel === "Confirming" || panel === "Deleting";
 
-/** `true` while a save or a delete waits for its answer. It cannot stop, so its panel stays open. */
-export const isWaiting = (panel: PanelTag): boolean => panel === "Saving" || panel === "Deleting";
+/**
+ * `true` while the panel must stay open: a save or a delete waits for its
+ * answer, or a conflict waits for the choice of the runner. Another panel
+ * would lose the edit of a conflict.
+ */
+export const isLocked = (panel: PanelTag): boolean =>
+  panel === "Saving" || panel === "Deleting" || panel === "Conflicted";

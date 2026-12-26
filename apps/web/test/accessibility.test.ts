@@ -225,6 +225,14 @@ layer(appTest("/settings", api.layer), { buildPerTest: true })("the settings", (
     }),
   );
 
+  it.effect("draws the button that saves the zones as a solid button", () =>
+    Effect.gen(function* () {
+      const play = yield* open;
+      yield* play.click(tab("Zones"));
+      expect(play.root.get(button("Save zones")).attrs?.["class"]).toContain("rr-set-btn-solid");
+    }),
+  );
+
   it.effect("names the export link by its visible text", () =>
     Effect.gen(function* () {
       const play = yield* open;
@@ -338,8 +346,20 @@ describe("the focus inside a card that cuts off its outside (WCAG 2.2 AA, 2.4.7)
       [fitnessStyle, ".rr-fit-history > .rr-table-wrap"],
       [reedRhythmStyle, ".rr-prep-stretch-row"],
     ] as const) {
-      expect(sheet).toContain(`${selector}:focus-visible { outline-offset: -2px !important; }`);
+      expect(sheet).toContain(`${selector}:focus-visible { outline-offset: -2px !important;`);
     }
+  });
+
+  it("follows the round corners of the card where it touches them", () => {
+    expect(reviewStyle).toMatch(
+      /\.rr-rv-steps > \.rr-table-wrap:focus-visible \{[^}]*border-radius: var\(--radius-lg\);/u,
+    );
+    expect(fitnessStyle).toContain(
+      ".rr-fit-history > .rr-table-wrap:last-child:focus-visible { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }",
+    );
+    expect(reedRhythmStyle).toContain(
+      ".rr-prep-stretch-list > :last-child li:last-child > .rr-prep-stretch-row:focus-visible { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }",
+    );
   });
 
   it("is around the card of the split table, whose sticky column covers a ring inside it", () => {
@@ -360,7 +380,7 @@ describe("the buttons of the setup pages", () => {
   });
 
   it("are 24 px high or more without a box (WCAG 2.2 AA, 2.5.8)", () => {
-    for (const selector of [".rr-set-textbtn", ".rr-set-session-end"]) {
+    for (const selector of [".rr-set-textbtn", "button.rr-set-session-end"]) {
       const [, rule = ""] = Str.split(`\n${selector} {`)(setupStyle);
       expect(Str.split("}")(rule)[0]).toContain("min-height: 24px;");
     }
