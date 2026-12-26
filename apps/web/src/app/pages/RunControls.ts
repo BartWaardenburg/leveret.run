@@ -41,7 +41,7 @@ import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
 import { DeleteEffect } from "./review/DeleteEffect.ts";
-import { isEditing, isWaiting, Panel, type PanelTag } from "./review/runPanel.ts";
+import { isDeleting, isEditing, isWaiting, Panel, type PanelTag } from "./review/runPanel.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -539,6 +539,9 @@ const trimRow = (
 /** The button that opens the edit form, so a closed form gives the focus back. */
 const EDIT_RUN_REF = Html.ref("EditRun", "button");
 
+/** The button that opens the delete confirmation, so a kept run gives the focus back. */
+const DELETE_RUN_REF = Html.ref("DeleteRun", "button");
+
 /**
  * The buttons of the controls, and the status after a save. A run without
  * GPS has no GPX export. Every run has the export of its original recording.
@@ -557,10 +560,14 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
         )
         .children(icon(h, "edit", 14), "Edit run"),
       h.button
-        .attr("type", "button")
+        .ref(DELETE_RUN_REF)
+        .attrs({ type: "button", "aria-expanded": ariaFlag(isDeleting(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .disabled(isWaiting(panel))
-        .on("click", ControlsMessage.AskedDelete())
+        .on(
+          "click",
+          panel === "Confirming" ? ControlsMessage.ClosedPanel() : ControlsMessage.AskedDelete(),
+        )
         .children(icon(h, "trash", 14), "Delete run"),
       view.gpx
         ? h.button
@@ -781,7 +788,10 @@ export const RunControls = Html.component({
         isWaiting($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({ panel: Panel.Closed(), failure: null }).run(
-              HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
+              HtmlCommand.focus(
+                isDeleting($.model.panel._tag) ? DELETE_RUN_REF : EDIT_RUN_REF,
+                () => Component.noop,
+              ),
             ),
       UpdatedField: ($, { field, text }) =>
         $.model.panel._tag === "Saving"

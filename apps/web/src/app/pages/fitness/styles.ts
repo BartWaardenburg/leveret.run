@@ -67,6 +67,7 @@ export const fitnessStyle = `
 .rr-fit-side { display: flex; flex: 0 0 ${SIDE_WIDTH}px; flex-direction: column; gap: 12px; min-width: 0; }
 
 .rr-fit-history { flex: 1 1 auto; min-width: 0; overflow: clip; }
+.rr-fit-history > .rr-table-wrap:focus-visible { outline-offset: -2px !important; }
 .rr-fit-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-hairline); }
 .rr-fit-legend { display: flex; flex: none; align-items: center; gap: 8px; }
 .rr-fit-legend .rr-micro, .rr-fit-type { font-size: 11px; }

@@ -58,7 +58,7 @@ const reviewOf = (plan: PlannedForRun | undefined, change: Partial<RunSummary> =
     },
   });
 
-const table = HtmlLocator.role("table", { name: "Planned and done" });
+const table = HtmlLocator.role("table", { name: "Planned and done table" });
 const line = Locator.className("rr-rv-planned");
 const paleRoute = Locator.attr("data-planned", "");
 const open = HtmlPlay.make(App, Router.props(AppRoute));
@@ -66,6 +66,13 @@ const title = HtmlLocator.role("heading", { name: "Dike & tower" });
 
 describe("the review of a planned run", () => {
   layer(appTest(reviewOf(planned)), { buildPerTest: true })("with a route", (it) => {
+    it.effect("gives the card and its scrolling table different names", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.expect(HtmlLocator.role("region", { name: "Planned and done" })).toHaveCount(1);
+      }),
+    );
+
     it.effect("compares the plan with the run and shows a dash for a missing value", () =>
       Effect.gen(function* () {
         const play = yield* open;

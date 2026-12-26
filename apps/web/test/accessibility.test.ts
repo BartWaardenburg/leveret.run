@@ -1,17 +1,22 @@
 import { describe, expect, it, layer } from "@effect/vitest";
 import { palette } from "@leveret/tokens/tokens";
+import { reedRhythmStyle } from "@leveret/ui/styles";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import * as Str from "effect/String";
 import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { FocusProbe } from "../src/app/focus.ts";
+import { fitnessStyle } from "../src/app/pages/fitness/styles.ts";
+import { raceStyle } from "../src/app/pages/plan/raceStyle.ts";
 import { builderStyle } from "../src/app/pages/prepare/builderStyle.ts";
+import { reviewStyle } from "../src/app/pages/review/reviewStyle.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { setupStyle } from "../src/app/setupStyle.ts";
 import {
@@ -257,6 +262,114 @@ layer(appTest(`/runs/${sampleRun.id}`, api.layer), { buildPerTest: true })("a ru
         .expect(chart)
         .toHaveAttribute("aria-valuetext", /^0:00.*, Power 250 W, Heart rate 130 bpm, Pace /u);
     }),
+  );
+});
+
+layer(appTest(`/runs/${sampleRun.id}`, api.layer), { buildPerTest: true })(
+  "the delete confirmation of a run",
+  (it) => {
+    const opener = Locator.inside(Locator.className("rr-rv-actions"), button("Delete run"));
+    const confirmation = HtmlLocator.role("group", { name: "Delete run" });
+
+    it.effect("tells that it is open, and gives the focus back to its button", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.expect(opener).toHaveAttribute("aria-expanded", "false");
+        yield* play.click(opener);
+        yield* play.expect(opener).toHaveAttribute("aria-expanded", "true");
+        yield* play.click(button("Keep run"));
+        yield* play.expect(confirmation).toBeAbsent();
+        yield* play.expect(opener).toBeFocused();
+      }),
+    );
+
+    it.effect("closes with the button that opened it", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.click(opener);
+        yield* play.expect(confirmation).toExist();
+        yield* play.click(opener);
+        yield* play.expect(confirmation).toBeAbsent();
+      }),
+    );
+  },
+);
+
+const formApi = apiRoutes({
+  ...signedInRoutes,
+  "/fitness": {
+    status: 200,
+    body: {
+      version: 1,
+      latestCpWatts: 288,
+      series: Arr.map([-17, 28], (form, index) => ({
+        date: `2026-10-1${index + 4}`,
+        load: 40,
+        fitness: 40,
+        fatigue: 40 - form,
+        form,
+      })),
+      cpHistory: [],
+    },
+  },
+});
+
+layer(appTest("/fitness", formApi.layer), { buildPerTest: true })("a small form scale", (it) => {
+  it.effect("has no two form labels on top of each other", () =>
+    Effect.gen(function* () {
+      const play = yield* open;
+      const axis = Locator.className("rr-fit-chart-axis");
+      const labels = Arr.filter(play.root.all(Locator.inside(axis, Locator.tag("text"))), (node) =>
+        Str.startsWith("\u2212")(Locator.textOf(node)),
+      );
+      const heights = Arr.map(labels, ({ attrs }) => Number(attrs?.["y"]));
+      expect(heights.length).toBeGreaterThan(0);
+      for (const [index, height] of heights.entries()) {
+        expect(height - (heights[index - 1] ?? 0)).toBeGreaterThan(11);
+      }
+    }),
+  );
+});
+
+describe("the focus inside a card that cuts off its outside (WCAG 2.2 AA, 2.4.7)", () => {
+  it("is an outline inside the edge", () => {
+    for (const [sheet, selector] of [
+      [reviewStyle, ".rr-rv-steps > .rr-table-wrap"],
+      [fitnessStyle, ".rr-fit-history > .rr-table-wrap"],
+      [reedRhythmStyle, ".rr-prep-stretch-row"],
+    ] as const) {
+      expect(sheet).toContain(`${selector}:focus-visible { outline-offset: -2px !important; }`);
+    }
+  });
+
+  it("is around the card of the split table, whose sticky column covers a ring inside it", () => {
+    expect(raceStyle).toContain(
+      ".rr-plan-splits:has(> .rr-table-wrap:focus-visible) { outline: 2px solid var(--color-olive); outline-offset: 2px; }",
+    );
+  });
+});
+
+describe("the buttons of the setup pages", () => {
+  it("are deep olive with paper text, as each solid button", () => {
+    for (const selector of [".rr-set-btn-solid", ".rr-onb-primary"]) {
+      const [, rule = ""] = Str.split(`\n${selector} {`)(setupStyle);
+      expect(Str.split("}")(rule)[0]).toMatch(
+        /background: var\(--color-deep-olive\);.*color: var\(--color-paper\);/u,
+      );
+    }
+  });
+
+  it("are 24 px high or more without a box (WCAG 2.2 AA, 2.5.8)", () => {
+    for (const selector of [".rr-set-textbtn", ".rr-set-session-end"]) {
+      const [, rule = ""] = Str.split(`\n${selector} {`)(setupStyle);
+      expect(Str.split("}")(rule)[0]).toContain("min-height: 24px;");
+    }
+  });
+});
+
+it("shows the example of a pairing code in the label colour (WCAG 2.2 AA, 1.4.3)", () => {
+  expect(setupStyle).toContain(
+    ".rr-onb-code-input::placeholder { color: var(--color-label); opacity: 1; }",
   );
 });
 

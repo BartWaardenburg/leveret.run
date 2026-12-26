@@ -19,5 +19,9 @@ export type PanelTag = (typeof Panel.Type)["_tag"];
 export const isEditing = (panel: PanelTag): boolean =>
   panel === "Editing" || panel === "Saving" || panel === "Conflicted";
 
+/** `true` while the delete confirmation is open. */
+export const isDeleting = (panel: PanelTag): boolean =>
+  panel === "Confirming" || panel === "Deleting";
+
 /** `true` while a save or a delete waits for its answer. It cannot stop, so its panel stays open. */
 export const isWaiting = (panel: PanelTag): boolean => panel === "Saving" || panel === "Deleting";

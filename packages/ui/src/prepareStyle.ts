@@ -204,6 +204,7 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-stretch-list li + li { border-top: 1px solid var(--color-hairline); }
 .rr-prep-stretch-row { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 12px; width: 100%; min-height: 72px; padding: 0 16px; border: 0; background: transparent; color: var(--color-ink); text-align: left; }
 .rr-prep-stretch-row:hover { background: #F7F5F0; }
+.rr-prep-stretch-row:focus-visible { outline-offset: -2px !important; }
 .rr-prep-stretch-row[aria-pressed="true"] { background: ${CHOSEN_STRETCH}; }
 .rr-prep-stretch-row[aria-pressed="true"]::before { position: absolute; top: 16px; left: 0; width: 3px; height: 40px; border-radius: 0 2px 2px 0; background: var(--color-olive); content: ""; }
 .rr-prep-stretch-icon { display: grid; grid-area: 1 / 1 / 3 / 2; align-self: center; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: var(--color-ground); box-shadow: 0 0 0 1px #1F1D1A14; }

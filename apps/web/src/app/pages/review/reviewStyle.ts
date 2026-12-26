@@ -197,6 +197,7 @@ export const reviewStyle = `
 .rr-readout-step { color: #BDB5A9; font-weight: 500; }
 
 .rr-rv-steps { overflow: clip; }
+.rr-rv-steps > .rr-table-wrap:focus-visible { outline-offset: -2px !important; }
 .rr-rv-table { width: 100%; border-collapse: collapse; }
 .rr-rv-table :where(thead) th { height: 34px; padding: 0 10px; border-bottom: 0; color: var(--color-label); ${MICRO} }
 .rr-rv-table th[data-align="center"] { text-align: center; }

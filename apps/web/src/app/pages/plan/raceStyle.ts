@@ -1,6 +1,12 @@
-/** The styles of the race plan, from the board of the race power plan in the Paper design. */
+/**
+ * The styles of the race plan, from the board of the race power plan in the
+ * Paper design. The focus ring of the split table is on its card, because the
+ * sticky first column covers a ring inside the table.
+ */
 export const raceStyle = `
 .rr-plan-splits { overflow: clip; }
+.rr-plan-splits > .rr-table-wrap:focus-visible { outline: none !important; }
+.rr-plan-splits:has(> .rr-table-wrap:focus-visible) { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-plan-splits-head { display: flex; align-items: center; min-height: 38px; padding: 0.6em 18px; border-bottom: 1px solid var(--color-hairline); }
 .rr-plan-splits-head h2, .rr-race-splits-title { margin: 0; color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-race-splits-title { padding: 14px 18px 8px; border-top: 1px solid var(--color-hairline); }

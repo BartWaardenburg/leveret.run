@@ -56,6 +56,9 @@ const NARROW_LABEL_SPACE = 88;
 const NARROW_LAST_LABEL_SPACE = 160;
 const NARROW_FORM_SPACE = 20;
 
+/** The least space between two form labels, so they do not overlap in a chart of `NARROW_CHART`. */
+const MIN_FORM_SPACE = 14;
+
 const round = (value: number): number => Math.round(value * 10) / 10;
 
 /** The first of `steps` that gives at most `count` ticks up to `top`. */
@@ -127,7 +130,7 @@ export const loadChart = <M>(
   );
   const formStep = tickStep(deepest, 2, [10, 20, 50, 100, 200]);
   const formTicks = Arr.filter(
-    Arr.makeBy(2, (index) => -(index + 1) * formStep),
+    Arr.makeBy(formStep * formUnit < MIN_FORM_SPACE ? 1 : 2, (index) => -(index + 1) * formStep),
     (value) => CHART.formZero - value * formUnit <= CHART.formBottom - 4,
   );
   const isFormTight = formStep * formUnit < NARROW_FORM_SPACE;

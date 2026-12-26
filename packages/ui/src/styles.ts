@@ -724,7 +724,7 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-meter { min-width: 0; }
 }
 
-@container (max-width: 57em) {${RUN_CARDS}}
+@container (max-width: 62em) {${RUN_CARDS}}
 
 @media (max-width: 640px) {
   .rr-trash [data-wide] { display: none; }

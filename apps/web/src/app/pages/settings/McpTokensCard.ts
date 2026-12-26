@@ -173,7 +173,7 @@ const secretBanner = (
       h.div.class("rr-set-actions-end").children(
         h.button
           .attr("type", "button")
-          .class("rr-set-btn", "rr-set-btn-ink")
+          .class("rr-set-btn", "rr-set-btn-solid")
           .on("click", McpMessage.ClickedCopy())
           .children(copied ? "Copied" : "Copy"),
         h.button
@@ -474,7 +474,7 @@ export const McpTokensCard = Html.component({
                   h.button
                     .ref(CREATE_BUTTON)
                     .attr("type", "submit")
-                    .class("rr-set-btn", "rr-set-btn-ink", "rr-set-btn-wide")
+                    .class("rr-set-btn", "rr-set-btn-solid", "rr-set-btn-wide")
                     .disabled(model.busy._tag === "Creating")
                     .children(model.busy._tag === "Creating" ? "Creating" : "Create token"),
                 ),
