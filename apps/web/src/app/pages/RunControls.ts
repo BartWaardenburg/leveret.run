@@ -41,6 +41,7 @@ import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
 import { DeleteEffect } from "./review/DeleteEffect.ts";
+import { isEditing, isWaiting, Panel, type PanelTag } from "./review/runPanel.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -195,17 +196,6 @@ const onNewerRun = (
   opened: formOf(newer),
   base: newer.changeSeq,
   form: { ...formOf(newer), ...Struct.pick(form, fields) },
-});
-
-/** The panel state: closed, the edit form, or the delete confirmation. */
-const Panel = UiSchema.TaggedEnum({
-  Closed: {},
-  Editing: {},
-  Saving: {},
-  /** Another device changed an edited field first. The runner chooses. */
-  Conflicted: { newer: RunSummary },
-  Confirming: {},
-  Deleting: {},
 });
 
 const ControlsMessage = UiSchema.TaggedEnum({
@@ -507,15 +497,6 @@ const deleteConfirmation = (
           .children(deleting ? "Deleting" : "Delete run"),
       ),
     );
-
-type PanelTag = (typeof Panel.Type)["_tag"];
-
-/** `true` while the edit form is open. */
-const isEditing = (panel: PanelTag): boolean =>
-  panel === "Editing" || panel === "Saving" || panel === "Conflicted";
-
-/** `true` while a save or a delete waits for its answer. It cannot stop, so its panel stays open. */
-const isWaiting = (panel: PanelTag): boolean => panel === "Saving" || panel === "Deleting";
 
 /** What the head of the controls shows besides the panel. */
 interface HeadView {
