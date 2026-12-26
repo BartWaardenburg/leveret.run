@@ -138,7 +138,7 @@
       { "files": ["apps/web/test/sessionLoss.test.ts"], "maxFileLines": 1389 },
       { "files": ["apps/web/test/safeWrites.test.ts"], "maxFileLines": 1383 },
       { "files": ["apps/web/src/app/pages/prepare/RouteBuilder.ts"], "maxFileLines": 1293 },
-      { "files": ["apps/web/src/app/pages/RunReviewPage.ts"], "maxFileLines": 1254 },
+      { "files": ["apps/web/src/app/pages/RunReviewPage.ts"], "maxFileLines": 1248 },
       { "files": ["packages/workouts/src/generate/Plan.ts"], "maxFileLines": 1190 },
       { "files": ["apps/web/test/lifecycle.test.ts"], "maxFileLines": 1157 },
       { "files": ["apps/api/test/generationStore.test.ts"], "maxFileLines": 1148 },

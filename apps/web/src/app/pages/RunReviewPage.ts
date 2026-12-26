@@ -1094,7 +1094,11 @@ export const RunReviewPage = Html.component({
               ? Arr.filter(sets, (other) => other !== stepIndex)
               : [...sets, stepIndex],
         }),
+      // A trim in flight keeps the confirmed range, so a retry sends the same range.
       SelectedRange: ($, { startSeconds, endSeconds }) => {
+        if ($.model.trim === "applying") {
+          return $.evolve({});
+        }
         const shownDetail = shownValue($.queries.run);
         const totalSec = shownDetail === null ? 0 : reviewSeconds(shownDetail);
         const range = clampRange(startSeconds, endSeconds, totalSec);
@@ -1105,13 +1109,20 @@ export const RunReviewPage = Html.component({
           ...IDLE_TRIM,
         });
       },
-      ClearedRange: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
+      ClearedRange: ($) =>
+        $.model.trim === "applying"
+          ? $.evolve({})
+          : $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
       FinishedRange: ($) => $.evolve({ touch: "pan" }),
       ToggledTouch: ($) => $.evolve({ touch: $.model.touch === "pan" ? "select" : "pan" }),
       OpenedSheet: ($) =>
-        $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }).run(
-          HtmlCommand.scrollIntoView(INSPECTOR_SLOT, () => Component.noop, { block: "nearest" }),
-        ),
+        $.model.trim === "applying"
+          ? $.evolve({})
+          : $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }).run(
+              HtmlCommand.scrollIntoView(INSPECTOR_SLOT, () => Component.noop, {
+                block: "nearest",
+              }),
+            ),
       AskedTrim: ($) => {
         const detail = shownValue($.queries.run);
         const selection = detail === null ? null : onTimeline($.model, detail).selection;
