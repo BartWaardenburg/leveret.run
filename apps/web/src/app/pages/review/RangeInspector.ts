@@ -6,6 +6,7 @@
 import { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
 import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
 import { icon } from "@leveret/ui/components/icons";
+import type { ChartEvents } from "@leveret/ui/components/TimeSeriesChartView";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
@@ -38,6 +39,29 @@ export const ReviewMessage = UiSchema.TaggedEnum({
 });
 
 export type ReviewMessage = typeof ReviewMessage.Type;
+
+/** The message of a range event of the chart. */
+export const chartMessage = (event: ChartEvents): ReviewMessage => {
+  switch (event._tag) {
+    case "SelectedRange":
+      return ReviewMessage.SelectedRange({
+        startSeconds: event.startSeconds,
+        endSeconds: event.endSeconds,
+      });
+    case "ClearedRange":
+      return ReviewMessage.ClearedRange();
+    case "FinishedRange":
+      return ReviewMessage.FinishedRange();
+  }
+};
+
+/**
+ * What a horizontal swipe does on a chart that is wider than its viewport:
+ * it pans the chart, or it selects a range.
+ */
+export const TouchGesture = Schema.Literals(["pan", "select"]);
+
+export type TouchGesture = typeof TouchGesture.Type;
 
 /** The trim of the selected range: no question, the open confirmation, or the request in flight. */
 export const TrimState = Schema.Literals(["idle", "confirming", "applying"]);
@@ -139,7 +163,8 @@ const trimConfirmation = (
  * strip clears the range. A range without a distance at its first or last
  * sample has no distance, no pace and no stretch, and the strip says so. A
  * range of an `old` run starts no trim and no stretch, because the last read
- * failed and the run can have another timeline now. `data-sheet` keeps the
+ * failed and the run can have another timeline now. A trim in flight locks
+ * the range, so Clear and Save as Stretch are off until its answer. `data-sheet` keeps the
  * strip in the page flow while the stretch sheet below it is open, so the
  * sheet is not behind the strip.
  */
@@ -181,6 +206,7 @@ export const selectionStrip = (
           h.button
             .attr("type", "button")
             .class("rr-button", "rr-button-quiet", "rr-button-sm")
+            .disabled(trim.state === "applying")
             .on("click", ReviewMessage.ClearedRange())
             .children("Clear"),
           h.button
@@ -198,7 +224,7 @@ export const selectionStrip = (
           h.button
             .attrs({ type: "button", "aria-expanded": sheetOpen ? "true" : "false" })
             .class("rr-button", "rr-button-sm")
-            .disabled(!hasDistance || (old && !sheetOpen))
+            .disabled(!hasDistance || trim.state === "applying" || (old && !sheetOpen))
             .on("click", sheetOpen ? ReviewMessage.ClosedSheet() : ReviewMessage.OpenedSheet())
             .children(icon(h, "plus", 14), "Save as stretch"),
         ),

@@ -193,6 +193,21 @@ describe("column sample codec (ADR 0003)", () => {
     }),
   );
 
+  it.effect("accepts the largest unsigned 32-bit varint and rejects larger deltas", () =>
+    Effect.gen(function* () {
+      const readDelta = (...bytes: ReadonlyArray<number>) =>
+        decodeSampleColumnsRaw(
+          new Uint8Array([0x4c, 0x56, 0x52, 0x43, 1, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, ...bytes]),
+        );
+      const largest = yield* readDelta(0xff, 0xff, 0xff, 0xff, 0x0f);
+      expect(largest.powerW).toEqual([-2_147_483_648]);
+      for (const end of [[0x10], [0x80, 0x01]]) {
+        const result = yield* Effect.result(readDelta(0x80, 0x80, 0x80, 0x80, ...end));
+        expect(result).toMatchObject({ _tag: "Failure", failure: { message: "Varint overflow." } });
+      }
+    }),
+  );
+
   it.effect("rejects truncated and overflowing varints with ColumnCodecError", () =>
     Effect.gen(function* () {
       const header = [0x4c, 0x56, 0x52, 0x43, 1, 0, 1, 0, 0, 0, 1];
@@ -220,6 +235,33 @@ describe("column sample codec (ADR 0003)", () => {
 
 describe("FIT parser", () => {
   const sampleStart = DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-15T07:30:00.000Z"));
+
+  it.effect("checks sport and lap messages when the FIT file has no session", () =>
+    Effect.gen(function* () {
+      for (const { message, field } of [
+        { message: 12, field: 0 },
+        { message: 19, field: 25 },
+      ]) {
+        const encoder = new FitEncoder();
+        encoder.writeMessage(20, [
+          {
+            number: 253,
+            size: 4,
+            baseType: FitBaseType.Uint32,
+            value: FitEncoder.toFitTimestamp(sampleStart),
+          },
+        ]);
+        encoder.writeMessage(message, [
+          { number: field, size: 1, baseType: FitBaseType.Enum, value: 5 },
+        ]);
+        const result = yield* Effect.result(parseFitBuffer(encoder.close()));
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { message: "This FIT file contains swimming. Choose a run." },
+        });
+      }
+    }),
+  );
 
   it.effect(
     "parses a synthetic FIT file into summary, 1 Hz columns, pace/HR signature, and power curve",

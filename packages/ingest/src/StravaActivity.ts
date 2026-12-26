@@ -28,6 +28,9 @@ export class StravaNotRunError extends Schema.TaggedError<StravaNotRunError>()(
 
 const UTF8 = new TextDecoder("utf-8");
 
+const notRun = (activityType: string): StravaNotRunError =>
+  new StravaNotRunError({ activityType, message: `${activityType} is not a run.` });
+
 /** The format of an activity file from its name: `fit` or `gpx`, and whether it is gzip-compressed. */
 export const activityFileFormat = (
   path: string,
@@ -47,8 +50,8 @@ export const activityFileFormat = (
 /**
  * Parses the bytes of the activity file at `path`. A GPX file has no
  * device identifier, so its source identifier is `strava:<activityId>` when
- * the activity id is known. A GPX file whose `<type>` is not a run fails
- * with `StravaNotRunError`. A GPX file without a type parses as a run.
+ * the activity id is known. A FIT or GPX file that declares another sport
+ * fails with `StravaNotRunError`. A file without a type parses as a run.
  */
 export const parseStravaActivityFile = (
   path: string,
@@ -67,16 +70,17 @@ export const parseStravaActivityFile = (
       : bytes;
     if (kind.format === "fit") {
       return yield* parseFitBuffer(raw).pipe(
-        Effect.mapError((error) => new StravaActivityError({ message: error.message })),
+        Effect.mapError((error) =>
+          error.nonRunSport === undefined
+            ? new StravaActivityError({ message: error.message })
+            : notRun(error.nonRunSport),
+        ),
       );
     }
     const xml = UTF8.decode(raw);
     const declaredType = gpxActivityType(xml);
     if (declaredType !== null && !isGpxRunType(declaredType)) {
-      return yield* new StravaNotRunError({
-        activityType: declaredType,
-        message: `${declaredType} is not a run.`,
-      });
+      return yield* notRun(declaredType);
     }
     return yield* parseGpxText(xml, activityId === null ? undefined : `strava:${activityId}`).pipe(
       Effect.mapError((error) => new StravaActivityError({ message: error.message })),
