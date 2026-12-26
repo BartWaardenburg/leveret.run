@@ -8,6 +8,7 @@ import { computeRunSignature, SIGNATURE_POINT_COUNT } from "@leveret/models/Sign
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import FitParser, { type ParsedFit } from "fit-file-parser";
 import type { RunSampleColumns } from "./ColumnCodec.ts";
 import { type FilePowerSource, fitPowerSource } from "./FitPowerSource.ts";
@@ -37,6 +38,7 @@ export class FitParseError extends Schema.TaggedError<FitParseError>()(
   "@leveret/ingest/FitParseError",
   {
     message: Schema.String,
+    nonRunSport: Schema.optionalKey(Schema.String),
   },
 ) {}
 
@@ -405,6 +407,18 @@ const summarizeParsedFit = (
   };
 };
 
+/** The parser combines all records. A single ride in a mixed activity would affect the power curve. */
+const nonRunSportOf = (parsed: ParsedFit): string | null => {
+  for (const messages of [parsed.sessions, parsed.laps, parsed.sports]) {
+    for (const { sport } of messages ?? []) {
+      if (sport !== undefined && sport !== "generic" && sport !== "running") {
+        return Str.replaceAll("_", " ")(String(sport));
+      }
+    }
+  }
+  return null;
+};
+
 /** Parses raw FIT bytes into a typed Leveret run summary and 1 Hz sample columns. */
 export const parseFitBuffer = (bytes: Uint8Array): Effect.Effect<ParsedRun, FitParseError> =>
   Effect.gen(function* () {
@@ -427,6 +441,14 @@ export const parseFitBuffer = (bytes: Uint8Array): Effect.Effect<ParsedRun, FitP
           message: "The FIT file is damaged or incomplete. Export it again.",
         }),
     });
+
+    const nonRunSport = nonRunSportOf(parsed);
+    if (nonRunSport !== null) {
+      return yield* new FitParseError({
+        nonRunSport,
+        message: `This FIT file contains ${nonRunSport}. Choose a run.`,
+      });
+    }
 
     const records = parsed.records ?? [];
     if (records.length === 0) {

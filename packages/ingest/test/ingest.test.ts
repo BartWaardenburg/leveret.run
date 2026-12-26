@@ -236,6 +236,33 @@ describe("column sample codec (ADR 0003)", () => {
 describe("FIT parser", () => {
   const sampleStart = DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-15T07:30:00.000Z"));
 
+  it.effect("checks sport and lap messages when the FIT file has no session", () =>
+    Effect.gen(function* () {
+      for (const { message, field } of [
+        { message: 12, field: 0 },
+        { message: 19, field: 25 },
+      ]) {
+        const encoder = new FitEncoder();
+        encoder.writeMessage(20, [
+          {
+            number: 253,
+            size: 4,
+            baseType: FitBaseType.Uint32,
+            value: FitEncoder.toFitTimestamp(sampleStart),
+          },
+        ]);
+        encoder.writeMessage(message, [
+          { number: field, size: 1, baseType: FitBaseType.Enum, value: 5 },
+        ]);
+        const result = yield* Effect.result(parseFitBuffer(encoder.close()));
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { message: "This FIT file contains swimming. Choose a run." },
+        });
+      }
+    }),
+  );
+
   it.effect(
     "parses a synthetic FIT file into summary, 1 Hz columns, pace/HR signature, and power curve",
     () =>

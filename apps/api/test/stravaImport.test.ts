@@ -10,6 +10,7 @@ import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { FitBaseType, FitEncoder } from "fit-file-parser";
 import { DatabaseSync } from "node:sqlite";
 import { type ApiBackend, makeApiRoutes } from "../src/http/routes.ts";
 import { listRuns, recordRun } from "../src/userStore/store.ts";
@@ -19,6 +20,23 @@ import { makeMemorySql, makeSqliteBackend } from "./support/userStore.ts";
 const RUN_A_MS = Date.UTC(2026, 10, 2, 7);
 const RUN_B_MS = Date.UTC(2026, 10, 4, 18);
 const STORED_MS = Date.UTC(2026, 10, 6, 6);
+
+/** FIT sport codes for a run and a ride. */
+const RUN = 1;
+const RIDE = 2;
+
+const fitActivity = (startMs: number, sports: ReadonlyArray<number>): Uint8Array => {
+  const encoder = new FitEncoder();
+  const start = FitEncoder.toFitTimestamp(DateTime.toDateUtc(DateTime.makeUnsafe(startMs)));
+  encoder.writeMessage(20, [
+    { number: 253, size: 4, baseType: FitBaseType.Uint32, value: start },
+    { number: 7, size: 2, baseType: FitBaseType.Uint16, value: 320 },
+  ]);
+  for (const sport of sports) {
+    encoder.writeMessage(18, [{ number: 5, size: 1, baseType: FitBaseType.Enum, value: sport }]);
+  }
+  return encoder.close();
+};
 
 const WEATHER: RunWeather = {
   tempC: 9.5,
@@ -110,7 +128,7 @@ const setup = (weather: WeatherLookup, overrides: Partial<ApiBackend> = {}) =>
       return yield* Schema.decodeUnknownEffect(RunListDocument)(reply.json);
     });
 
-    return { sql, objects, importBatch, runList };
+    return { sql, objects, importBatch, runList, request };
   });
 
 const activity = (
@@ -120,6 +138,54 @@ const activity = (
 ): Readonly<Record<string, string>> => ({ path, dataBase64: Base64.encode(bytes), ...extra });
 
 const fixedWeather: WeatherLookup = { lookup: () => Effect.succeed(WEATHER) };
+
+describe("FIT activity types", () => {
+  it.effect("accepts a generic FIT file that declares no specific sport", () =>
+    Effect.gen(function* () {
+      const { importBatch } = yield* setup(fixedWeather);
+      const response = yield* importBatch([
+        activity("activities/1.fit", fitActivity(RUN_A_MS, [0])),
+      ]);
+      expect(response.results[0]?.status).toBe("imported");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a ride before it stores any run data", () =>
+    Effect.gen(function* () {
+      const { request, objects, runList } = yield* setup(fixedWeather);
+      const reply = yield* request("POST", "/imports/fit", {
+        filename: "ride.fit",
+        fitBase64: Base64.encode(fitActivity(RUN_A_MS, [RIDE])),
+      });
+      expect(reply.status).toBe(400);
+      expect(reply.json).toMatchObject({
+        message: "This FIT file contains cycling. Choose a run.",
+      });
+      expect(objects).toEqual([]);
+      expect((yield* runList).runs).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "skips a ride and a mixed FIT file, then imports the run in the same Strava batch",
+    () =>
+      Effect.gen(function* () {
+        const { importBatch, objects, runList } = yield* setup(fixedWeather);
+        const response = yield* importBatch([
+          activity("activities/1.fit.gz", yield* gzip(fitActivity(RUN_A_MS, [RIDE]))),
+          activity("activities/2.fit", fitActivity(RUN_B_MS, [RUN, RIDE]), { activityType: "Run" }),
+          activity("activities/3.fit", fitActivity(RUN_B_MS, [RUN])),
+        ]);
+        expect(Arr.map(response.results, ({ status, reason }) => [status, reason])).toEqual([
+          ["skipped", "cycling is not a run."],
+          ["skipped", "cycling is not a run."],
+          ["imported", null],
+        ]);
+        expect(objects).toHaveLength(2);
+        expect((yield* runList).runs).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+});
 
 describe("POST /imports/strava", () => {
   it.effect("imports runs, skips other sports and duplicates, and reports unreadable files", () =>

@@ -309,7 +309,7 @@ const stravaIngestOptions = (activity: StravaActivityUpload) => {
 
 /**
  * Imports one activity of a Strava export. An activity that is not a run is
- * skipped: the CSV row or the GPX `<type>` tells the sport. A run that
+ * skipped if the CSV row, FIT file or GPX track names another sport. A run that
  * matches a known run under the ADR 0008 rule is a duplicate and writes
  * nothing. A storage failure fails only this activity, so the results of
  * the other activities stay correct. `known` grows with each imported run.
