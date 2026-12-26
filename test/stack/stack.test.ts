@@ -1971,11 +1971,11 @@ test(
     );
     const headers = { authorization: `Bearer ${regVerify.data.sessionToken}` };
 
-    // Three run days in each of the last 3 weeks. The weekday of today is one of them.
+    // Keep the history outside this week so the taper has room for a run today.
     const now = yield* Clock.currentTimeMillis;
     const dayAt = (offset: number) =>
       DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now + offset * 86_400_000));
-    const daysAgo = Arr.filter(Arr.range(1, 21), (day) => [0, 3, 5].includes(day % 7));
+    const daysAgo = Arr.filter(Arr.range(7, 27), (day) => [0, 3, 5].includes(day % 7));
     yield* Effect.forEach(
       daysAgo,
       (day) =>
