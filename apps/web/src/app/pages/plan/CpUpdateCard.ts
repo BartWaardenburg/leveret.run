@@ -23,6 +23,7 @@ import {
   isOld,
   LeveretClient,
   ListRuns,
+  RunsTag,
   SettingsTag,
   shownRuns,
   shownSettings,
@@ -58,7 +59,8 @@ type CpUpdateMessage = typeof CpUpdateMessage.Type;
 class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFittedCp", {
   args: { writer: Writer, change: SettingsChange },
   success: CpUpdateMessage,
-  invalidates: () => [SettingsTag],
+  // The server recalculates the load of each run from today onward.
+  invalidates: () => [SettingsTag, RunsTag],
   writes: (message, { writer: { userId } }) =>
     message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {

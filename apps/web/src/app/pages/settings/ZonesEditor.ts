@@ -15,7 +15,7 @@ import { Html } from "effect/ui/html";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
-import { GetSettings, LeveretClient, SettingsTag } from "../../leveret.ts";
+import { GetSettings, LeveretClient, RunsTag, SettingsTag } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
 import { POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { CHANGED_ELSEWHERE, send, writerOf } from "../../write.ts";
@@ -83,11 +83,11 @@ const ZonesMessage = UiSchema.TaggedEnum({
 
 type ZonesMessage = typeof ZonesMessage.Type;
 
-/** Saves the CP mode or the manual CP with `PATCH /settings` and writes the answer into the cache. */
+/** Saves the CP mode or the manual CP. The server recalculates run loads from today onward. */
 class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
   args: { writer: Writer, change: SettingsChange },
   success: ZonesMessage,
-  invalidates: () => [SettingsTag],
+  invalidates: () => [SettingsTag, RunsTag],
   writes: (message, { writer: { userId } }) =>
     message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {
