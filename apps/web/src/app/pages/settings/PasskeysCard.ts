@@ -223,7 +223,7 @@ const labelForm = (
           .children("Cancel"),
         h.button
           .attr("type", "submit")
-          .class("rr-set-btn", "rr-set-btn-sm", "rr-set-btn-ink")
+          .class("rr-set-btn", "rr-set-btn-sm", "rr-set-btn-solid")
           .disabled(busy)
           .children(busy ? "Saving" : "Save label"),
       ),

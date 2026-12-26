@@ -32,7 +32,7 @@ export const mapCanvasStyle = `
 .rr-map-zoom { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; flex-direction: column; gap: 6px; }
 .rr-map-zoom button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: var(--color-surface); color: var(--color-ink); box-shadow: ${BUTTON_SHADOW}; font: 600 16px/1 Figtree, system-ui, sans-serif; cursor: pointer; }
 .rr-map-zoom button:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
-.rr-map-scale { position: absolute; left: 10px; bottom: 8px; z-index: 2; display: flex; flex-direction: column; gap: 2px; color: var(--color-label); ${MICRO} font-variant-numeric: tabular-nums; pointer-events: none; }
+.rr-map-scale { position: absolute; left: 10px; bottom: 8px; z-index: 2; display: flex; flex-direction: column; gap: 2px; color: var(--color-muted); ${MICRO} font-variant-numeric: tabular-nums; pointer-events: none; }
 .rr-map-scale span { display: block; height: 4px; border: 1.5px solid var(--color-ink); border-top: 0; }
 .rr-map-attribution { position: absolute; right: 8px; bottom: 6px; z-index: 2; padding: 1px 4px; border-radius: 3px; background: #FCF7EECC; color: var(--color-label); font: 400 11px/12px Figtree, system-ui, sans-serif; text-decoration: none; }
 .rr-map-attribution:hover, .rr-map-attribution:focus-visible { color: var(--color-ink); text-decoration: underline; }

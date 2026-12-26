@@ -41,6 +41,7 @@ import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
 import { DeleteEffect } from "./review/DeleteEffect.ts";
+import { isDeleting, isEditing, isLocked, Panel, type PanelTag } from "./review/runPanel.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -195,17 +196,6 @@ const onNewerRun = (
   opened: formOf(newer),
   base: newer.changeSeq,
   form: { ...formOf(newer), ...Struct.pick(form, fields) },
-});
-
-/** The panel state: closed, the edit form, or the delete confirmation. */
-const Panel = UiSchema.TaggedEnum({
-  Closed: {},
-  Editing: {},
-  Saving: {},
-  /** Another device changed an edited field first. The runner chooses. */
-  Conflicted: { newer: RunSummary },
-  Confirming: {},
-  Deleting: {},
 });
 
 const ControlsMessage = UiSchema.TaggedEnum({
@@ -508,15 +498,6 @@ const deleteConfirmation = (
       ),
     );
 
-type PanelTag = (typeof Panel.Type)["_tag"];
-
-/** `true` while the edit form is open. */
-const isEditing = (panel: PanelTag): boolean =>
-  panel === "Editing" || panel === "Saving" || panel === "Conflicted";
-
-/** `true` while a save or a delete waits for its answer. It cannot stop, so its panel stays open. */
-const isWaiting = (panel: PanelTag): boolean => panel === "Saving" || panel === "Deleting";
-
 /** What the head of the controls shows besides the panel. */
 interface HeadView {
   readonly userId: string;
@@ -558,6 +539,9 @@ const trimRow = (
 /** The button that opens the edit form, so a closed form gives the focus back. */
 const EDIT_RUN_REF = Html.ref("EditRun", "button");
 
+/** The button that opens the delete confirmation, so a kept run gives the focus back. */
+const DELETE_RUN_REF = Html.ref("DeleteRun", "button");
+
 /**
  * The buttons of the controls, and the status after a save. A run without
  * GPS has no GPX export. Every run has the export of its original recording.
@@ -569,17 +553,21 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
         .ref(EDIT_RUN_REF)
         .attrs({ type: "button", "aria-expanded": ariaFlag(isEditing(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(isWaiting(panel))
+        .disabled(isLocked(panel))
         .on(
           "click",
           panel === "Editing" ? ControlsMessage.ClosedPanel() : ControlsMessage.OpenedEditor(),
         )
         .children(icon(h, "edit", 14), "Edit run"),
       h.button
-        .attr("type", "button")
+        .ref(DELETE_RUN_REF)
+        .attrs({ type: "button", "aria-expanded": ariaFlag(isDeleting(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(isWaiting(panel))
-        .on("click", ControlsMessage.AskedDelete())
+        .disabled(isLocked(panel))
+        .on(
+          "click",
+          panel === "Confirming" ? ControlsMessage.ClosedPanel() : ControlsMessage.AskedDelete(),
+        )
         .children(icon(h, "trash", 14), "Delete run"),
       view.gpx
         ? h.button
@@ -788,7 +776,7 @@ export const RunControls = Html.component({
     }),
     update: {
       OpenedEditor: ($) =>
-        isWaiting($.model.panel._tag)
+        isLocked($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({
               panel: Panel.Editing(),
@@ -797,10 +785,13 @@ export const RunControls = Html.component({
               saved: false,
             }),
       ClosedPanel: ($) =>
-        isWaiting($.model.panel._tag)
+        isLocked($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({ panel: Panel.Closed(), failure: null }).run(
-              HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
+              HtmlCommand.focus(
+                isDeleting($.model.panel._tag) ? DELETE_RUN_REF : EDIT_RUN_REF,
+                () => Component.noop,
+              ),
             ),
       UpdatedField: ($, { field, text }) =>
         $.model.panel._tag === "Saving"
@@ -846,7 +837,7 @@ export const RunControls = Html.component({
           : $.evolve({});
       },
       AskedDelete: ($) =>
-        isWaiting($.model.panel._tag)
+        isLocked($.model.panel._tag)
           ? $.evolve({})
           : $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>

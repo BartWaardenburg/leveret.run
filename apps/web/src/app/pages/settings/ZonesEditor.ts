@@ -648,7 +648,7 @@ const zoneActions = (h: Html.H<ZonesMessage>, changed: boolean, valid: boolean) 
         .children("Discard"),
       h.button
         .attr("type", "submit")
-        .class("rr-set-btn", "rr-set-btn-ink")
+        .class("rr-set-btn", "rr-set-btn-solid")
         .disabled(!valid || !changed)
         .children("Save zones"),
     ),

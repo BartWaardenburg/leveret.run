@@ -483,7 +483,7 @@ describe("the review of a run that left its plan", () => {
         // The averages are of different reps, so they have no change.
         expect(Locator.textOf(play.root.get(Locator.className("rr-rv-grid")))).not.toContain("vs");
         expect(rowTexts(play, "Rep power in W")[6]).toContain("Average | 291 | 292 | -");
-        expect(rowTexts(play, "Planned and done")[1]).toBe("Reps | 5 | 3 | \u22122");
+        expect(rowTexts(play, "Planned and done table")[1]).toBe("Reps | 5 | 3 | \u22122");
         yield* play.expect(Locator.attr("data-cell", "plan")).toHaveText(/5 x 4 min/u);
       }),
     );

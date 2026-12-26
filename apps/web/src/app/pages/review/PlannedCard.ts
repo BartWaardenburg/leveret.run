@@ -219,7 +219,7 @@ export const plannedCard = <M>(
       h.div.class("rr-rv-card-head").children(cardHeading(h, "Planned and done")),
       hasLeft ? strips(h, plan) : null,
       compareTable(h, {
-        label: "Planned and done",
+        label: "Planned and done table",
         columns: ["Measure", "Planned", "Done", "Change"],
         strong: [1],
         rows: Arr.map(measures, (measure) => ({

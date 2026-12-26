@@ -507,7 +507,7 @@ const shoeForm = (h: Html.H<ShoesMessage>, form: ShoeForm, state: FormState) =>
               .children("Cancel"),
             h.button
               .attr("type", "submit")
-              .class("rr-set-btn", "rr-set-btn-ink")
+              .class("rr-set-btn", "rr-set-btn-solid")
               .disabled(state._tag === "Saving")
               .children(state._tag === "Saving" ? "Saving" : "Add shoe"),
           ),

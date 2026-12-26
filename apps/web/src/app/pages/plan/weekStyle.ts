@@ -26,7 +26,7 @@ export const weekStyle = `
 .rr-cal-entry { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-width: 0; }
 .rr-cal-entry + .rr-cal-entry { padding-top: 10px; border-top: 1px solid var(--color-hairline); }
 .rr-cal-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-.rr-cal-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 1.385; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.rr-cal-name { min-width: 0; margin: -3px 0; padding: 3px 0; border: 0; background: none; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 1.385; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
 .rr-cal-name:is(a, button:enabled):hover { color: var(--color-deep-olive); text-decoration: underline; }
 .rr-cal-entry[data-state="skipped"] .rr-cal-name { color: var(--color-muted); }
 .rr-cal-route { min-width: 0; color: var(--color-muted); font-size: 12px; overflow-wrap: anywhere; }
