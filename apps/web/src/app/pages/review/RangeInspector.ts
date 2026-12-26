@@ -6,6 +6,7 @@
 import { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
 import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
 import { icon } from "@leveret/ui/components/icons";
+import type { ChartEvents } from "@leveret/ui/components/TimeSeriesChartView";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
@@ -38,6 +39,29 @@ export const ReviewMessage = UiSchema.TaggedEnum({
 });
 
 export type ReviewMessage = typeof ReviewMessage.Type;
+
+/** The message of a range event of the chart. */
+export const chartMessage = (event: ChartEvents): ReviewMessage => {
+  switch (event._tag) {
+    case "SelectedRange":
+      return ReviewMessage.SelectedRange({
+        startSeconds: event.startSeconds,
+        endSeconds: event.endSeconds,
+      });
+    case "ClearedRange":
+      return ReviewMessage.ClearedRange();
+    case "FinishedRange":
+      return ReviewMessage.FinishedRange();
+  }
+};
+
+/**
+ * What a horizontal swipe does on a chart that is wider than its viewport:
+ * it pans the chart, or it selects a range.
+ */
+export const TouchGesture = Schema.Literals(["pan", "select"]);
+
+export type TouchGesture = typeof TouchGesture.Type;
 
 /** The trim of the selected range: no question, the open confirmation, or the request in flight. */
 export const TrimState = Schema.Literals(["idle", "confirming", "applying"]);

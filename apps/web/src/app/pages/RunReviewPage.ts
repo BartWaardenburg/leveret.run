@@ -15,7 +15,6 @@ import {
   routeMap,
 } from "@leveret/ui/components/RouteMapView";
 import {
-  type ChartEvents,
   chartLayout,
   chartLegend,
   type LegendEntry,
@@ -87,7 +86,14 @@ import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
 import { RunControls } from "./RunControls.ts";
-import { canTrim, ReviewMessage, selectionStrip, TrimState } from "./review/RangeInspector.ts";
+import {
+  canTrim,
+  chartMessage,
+  ReviewMessage,
+  selectionStrip,
+  TouchGesture,
+  TrimState,
+} from "./review/RangeInspector.ts";
 import {
   comparisonKind,
   familyCard,
@@ -302,29 +308,6 @@ const streamLegend = (target: PowerRange | null, unit: PowerUnit): ReadonlyArray
   { name: "Over", color: palette.deepHeather, mark: "line" },
   { name: "Under", color: palette.ochre, mark: "dashed" },
 ];
-
-/** The message of a range event of the chart. */
-const chartMessage = (event: ChartEvents): ReviewMessage => {
-  switch (event._tag) {
-    case "SelectedRange":
-      return ReviewMessage.SelectedRange({
-        startSeconds: event.startSeconds,
-        endSeconds: event.endSeconds,
-      });
-    case "ClearedRange":
-      return ReviewMessage.ClearedRange();
-    case "FinishedRange":
-      return ReviewMessage.FinishedRange();
-  }
-};
-
-/**
- * What a horizontal swipe does on a chart that is wider than its viewport:
- * it pans the chart, or it selects a range.
- */
-const TouchGesture = Schema.Literals(["pan", "select"]);
-
-type TouchGesture = typeof TouchGesture.Type;
 
 /**
  * The streams card: the head with the legend, the workout strip above the
