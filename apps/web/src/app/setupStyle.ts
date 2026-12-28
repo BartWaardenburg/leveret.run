@@ -267,6 +267,7 @@ const onboardingRules = `
 .rr-onb-bar .rr-rail-alert.rr-rail-busy { width: max-content; }
 [inert] > .rr-onb-main, [inert] .rr-onb-lockup { opacity: 0.5; transition: opacity 120ms ease 400ms; }
 .rr-onb-main { flex: 1 1 auto; }
+.rr-onb-main > :is(.rr-muted, .rr-banner) { margin: 36px 48px 0; }
 .rr-onb { gap: 40px; padding-top: 36px; }
 .rr-onb-main > .rr-onb { max-width: none; padding: 36px 48px 48px; }
 .rr-onb-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
@@ -355,6 +356,7 @@ const onboardingRules = `
 @media (max-width: 560px) {
   .rr-onb-bar { padding: 0 16px; }
   .rr-onb-main > .rr-onb { padding: 20px 16px 32px; }
+  .rr-onb-main > :is(.rr-muted, .rr-banner) { margin: 20px 16px 0; }
   .rr-onb { gap: 24px; padding-top: 20px; }
   .rr-onb-head h1 { font-size: 32px; line-height: 38px; }
   .rr-onb-card { padding: 24px; }

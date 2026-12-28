@@ -256,9 +256,8 @@ export const builderCard = <M>(h: Html.H<M>): View.Content<M> =>
         ),
     );
 
-/** A target in whole percent or in watts, such as `93 to 98`. */
-const rangeText = (low: number, high: number): string =>
-  `${Math.floor(low)} to ${Math.floor(high)}`;
+/** A target in percent or in watts, such as `93.5 to 98.4`. */
+const rangeText = (low: number, high: number): string => `${low} to ${high}`;
 
 /** The workout of a narrow page: the strip and the steps in a table. */
 export const workoutCard = <M>(h: Html.H<M>): View.Content<M> =>

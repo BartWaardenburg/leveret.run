@@ -68,7 +68,7 @@ const runRules = `
 .rr-home-state-value small i { opacity: 0.6; }
 .rr-home-state-status { display: grid; gap: 10px; max-width: 398px; padding: 14px; }
 .rr-home-state-status p { display: flex; align-items: center; gap: 8px; }
-.rr-home-state-status b { font-size: 24px; font-weight: 700; line-height: 28px; }
+.rr-home-state-status b { font-size: 24px; font-weight: 700; line-height: 28px; white-space: nowrap; }
 .rr-home-state-status span { padding-left: 4px; color: var(--watch-label); font-size: 22px; font-weight: 500; line-height: 28px; opacity: 0.85; white-space: nowrap; }
 .rr-home-lane { position: relative; height: 18px; background: linear-gradient(var(--watch-part-hairline) 0 0) 0 50% / 100% 2px no-repeat; }
 .rr-home-lane i { position: absolute; }
@@ -90,12 +90,20 @@ const narrowRules = `
   .rr-home-run { gap: 24px; }
 }
 
+@media (max-width: 767px) {
+  .rr-home-state { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+
 @media (max-width: 560px) {
   .rr-home-watch { zoom: 0.85; }
   .rr-home-run { gap: 32px; padding: 56px 20px; }
-  .rr-home-state { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .rr-home-state:last-child { padding-bottom: 0; }
   .rr-home-state-value { zoom: 0.66; }
+}
+
+@media (max-width: 349px) {
+  .rr-home-watch { zoom: 0.78; }
+  .rr-home-state-status { padding: 14px 0; }
 }
 `;
 

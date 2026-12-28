@@ -5,7 +5,6 @@ import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
@@ -15,7 +14,6 @@ import { focusWhenLost } from "./focus.ts";
 import { afterGuard, leaveDialog, LeaveGuard, UnsavedForms, WaitForGuard } from "./leaveGuard.ts";
 import {
   askSession,
-  endedInRender,
   GetSession,
   LeveretClient,
   noSession,
@@ -64,6 +62,14 @@ import { PAGE_READS } from "./pageReads.ts";
 import { SessionReplies } from "./pageUser.ts";
 import { AppRoute } from "./routes.ts";
 import { changesSession, isNewerThanPage, onMarkerEvent, readMarker } from "./sessionMarker.ts";
+import {
+  type FramedPage,
+  framedPage,
+  lastAnswer,
+  sessionEnded,
+  type SessionResult,
+  shownUser,
+} from "./shownPage.ts";
 import { PlanRibbon } from "./PlanRibbon.ts";
 import { SignInAgain } from "./SignInAgain.ts";
 import { TelemetryRibbon } from "./TelemetryRibbon.ts";
@@ -317,53 +323,12 @@ const timeZoneSync = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) =
     ? TimeZoneSync(h, { key: `time-zone-${userId}`, props: { userId } })
     : null;
 
-/** The session of the browser as the `session` query holds it. */
-type SessionResult = AsyncResult.AsyncResult<
-  typeof GetSession.success.Type,
-  typeof GetSession.error.Type
->;
-
-/** The session of the last answer, or `null` before it. */
-const lastAnswer = (session: SessionResult): SessionAnswer | null =>
-  Option.getOrNull(AsyncResult.value(session));
-
 /** The user and the marker of an answer about the session that arrives now. */
 const sessionSeen = (answer: SessionAnswer): SessionSeen => ({
   userId: sessionUserId(answer),
   marker: answer.marker,
   now: readMarker(),
 });
-
-/**
- * The user whose pages show, or `null` while no page of a user may show. A
- * check that gets no answer keeps the user of the last answer, so a page
- * stays open while the device is offline.
- */
-const shownUser = (owner: PageOwner, session: SessionResult): string | null => {
-  const answer = lastAnswer(session);
-  return isHidden(owner) || answer === null ? null : sessionUserId(answer);
-};
-
-/**
- * Tells if a session ended while its page was open: after the page opened in
- * this tab, or during the server render. The runner then signs in on the page.
- */
-const sessionEnded = (owner: PageOwner, session: SessionResult): boolean => {
-  const answer = lastAnswer(session);
-  return ownerId(owner) !== null || (answer !== null && endedInRender(answer));
-};
-
-/**
- * Tells if the homepage shows: the runs address of a visitor. An unanswered
- * check of the session can still find a user, and a session that ended on the
- * page asks for a sign-in there, so both keep the page of the user.
- */
-const isVisitorHome = (owner: PageOwner, session: SessionResult, route: AppRoute): boolean =>
-  route._tag === "Home" &&
-  !isHidden(owner) &&
-  AsyncResult.isSuccess(session) &&
-  sessionUserId(session.value) === null &&
-  !sessionEnded(owner, session);
 
 /** The banner of a page that stays hidden because the API does not tell whose session it is. */
 const checkBanner = (h: Html.H<typeof AppMessage.Type>) =>
@@ -665,14 +630,27 @@ const leavingStatus = (h: Html.H<typeof AppMessage.Type>, leaving: boolean) =>
         .children("Signing out")
     : null;
 
-/** The page that the onboarding frame shows: the sign-in, or the homepage of a visitor. */
-type FramedPage = "sign-in" | "home";
+/** The content of the onboarding frame. A check without an answer has its own banner. */
+const framedContent = (
+  h: Html.H<typeof AppMessage.Type>,
+  page: FramedPage,
+  route: AppRoute,
+  owner: PageOwner,
+) => {
+  switch (page) {
+    case "home":
+      return HomePage(h, { key: "home", props: {} });
+    case "loading":
+      return owner._tag === "Checking" && owner.phase !== "waiting" ? null : loading(h);
+    case "sign-in":
+      return SignInPage(h, {
+        key: AppRoute.printPath(route),
+        props: { checking: owner._tag === "Checking" },
+      });
+  }
+};
 
-/** The page in the onboarding frame at a route, or `null` for a page of the shell. */
-const framedPage = (owner: PageOwner, session: SessionResult, route: AppRoute): FramedPage | null =>
-  route._tag === "SignIn" ? "sign-in" : isVisitorHome(owner, session, route) ? "home" : null;
-
-/** The onboarding frame: the top bar, and the sign-in page or the homepage without a rail. */
+/** The onboarding frame: the top bar and one page without a rail. */
 const onboarding = (
   h: Html.H<typeof AppMessage.Type>,
   view: {
@@ -695,16 +673,11 @@ const onboarding = (
         .onMount(PageFocus({ navigations: view.navigations }))
         .children(
           view.owner._tag === "Checking" && view.owner.phase !== "waiting" ? checkBanner(h) : null,
-          view.page === "home"
-            ? HomePage(h, { key: "home", props: {} })
-            : SignInPage(h, {
-                key: AppRoute.printPath(view.route),
-                props: { checking: view.owner._tag === "Checking" },
-              }),
+          framedContent(h, view.page, view.route, view.owner),
         ),
     );
 
-/** The action in the top bar of the frame: the sign-in on the homepage, or the sign-out of a user. */
+/** The action in the top bar of the frame: the sign-in for a visitor, or the sign-out of a user. */
 const frameAction = (
   h: Html.H<typeof AppMessage.Type>,
   page: FramedPage,
@@ -827,12 +800,12 @@ export const App = Html.component({
     head: ({ model, queries }) => {
       const { owner, route } = model;
       const shown = isProtected(route) && shownUser(owner, queries.session) !== null;
+      const framed = framedPage(owner, queries.session, route);
       return [
         Head.titleTemplate((text) => `Leveret: ${text}`),
         HtmlHead.lang("en"),
-        ...(shown || framedPage(owner, queries.session, route) !== null
-          ? []
-          : [Head.title(pageTitle(route))]),
+        ...(framed === "loading" ? [Head.title("Leveret")] : []),
+        ...(shown || framed !== null ? [] : [Head.title(pageTitle(route))]),
       ];
     },
     view: (h, { route, signOut, owner, navigations }) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it, layer } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -11,8 +12,10 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
+  type Answer,
   apiRoutes,
   pending,
+  session,
   signedInRoutes,
   signedOutRoutes,
   unauthorized,
@@ -27,13 +30,14 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   );
 
 /** The HTML that the web Worker answers for `/`. */
-const serverHtml = (api: Layer.Layer<HttpClient.HttpClient>) =>
+const serverHtml = (api: Layer.Layer<HttpClient.HttpClient>, budget?: Duration.Input) =>
   Effect.gen(function* () {
     const client = yield* Effect.provide(Effect.service(HttpClient.HttpClient), api);
     const response = yield* Effect.promise(() =>
-      webHandler(client)(
-        new Request("http://localhost/", { headers: { cookie: "leveret_session=token-1" } }),
-      ),
+      webHandler(
+        client,
+        budget,
+      )(new Request("http://localhost/", { headers: { cookie: "leveret_session=token-1" } })),
     );
     return yield* Effect.promise(() => response.text());
   });
@@ -63,6 +67,8 @@ describe("the homepage of a visitor", () => {
     it.effect("has one main heading, a heading for each section and links to the sign-in", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const plan = Locator.textOf(play.root.get(Locator.className("rr-home-plan")));
+        expect(plan).toContain("93.5 to 98.4");
         expect(play.root.all(HtmlLocator.role("heading", { level: 1 }))).toHaveLength(1);
         const sections = play.root.all(HtmlLocator.role("heading", { level: 2 }));
         expect(Arr.map(sections, Locator.textOf).slice(0, 3)).toStrictEqual([
@@ -91,12 +97,37 @@ describe("the homepage of a visitor", () => {
     );
   });
 
+  /** The answers of a session check that takes longer than the server render waits. */
+  const LATE_CHECKS: ReadonlyArray<readonly [string, Answer]> = [
+    ["a visitor", { ...unauthorized, delay: 650 }],
+    ["a runner", { ...session, delay: 650 }],
+  ];
+
+  it.effect.each(LATE_CHECKS)(
+    "leaves the server render without a page while the check of %s runs",
+    ([, answer]) =>
+      Effect.gen(function* () {
+        const late = apiRoutes({ ...signedInRoutes, "/auth/session": answer });
+        const html = yield* serverHtml(late.layer, "50 millis");
+        expect(html).toContain('data-page="loading"');
+        expect(html).toContain('aria-busy="true"');
+        expect(html).toContain(">Leveret</title>");
+        expect(html).not.toContain('aria-label="Main"');
+        expect(html).not.toContain(">Runs</h1>");
+        expect(html).not.toContain(HERO);
+      }),
+  );
+
   const checking = apiRoutes({ ...signedInRoutes, "/auth/session": pending });
   layer(appTest("/", checking.layer), { buildPerTest: true })((it) => {
-    it.effect("does not show while the session check runs", () =>
+    it.effect("shows neither the homepage nor the runs while the session check runs", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(Locator.text("Loading")).toExist();
         yield* play.expect(Locator.className("rr-home")).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("navigation", { name: "Main" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("link", { name: "Sign in" })).toBeAbsent();
       }),
     );
   });
