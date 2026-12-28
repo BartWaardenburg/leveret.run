@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { InternalError } from "@leveret/contract/Errors";
+import * as Alchemy from "alchemy";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -126,7 +127,10 @@ const runInRequestContext: RunInRuntimeContext = (effect) =>
  */
 export default class Api extends Cloudflare.Worker<Api>()(
   "Api",
-  { main: import.meta.url },
+  Effect.map(Alchemy.Stage, (stage) => ({
+    main: import.meta.url,
+    ...(stage === "prod" ? { domain: "api.leveret.run" } : {}),
+  })),
   Effect.gen(function* () {
     const accountsDb = yield* bindAccountsDatabase;
     const runSamples = yield* bindRunSamplesBucket;
