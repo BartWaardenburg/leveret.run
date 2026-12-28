@@ -71,7 +71,8 @@ private let everyMessage: [WatchLinkMessage] = [
     )),
     .status(WatchLinkStatus(
         ownerId: "u1", needsCredential: false, heldRunIds: ["run-1"], heldGeneratedAtMs: 5, pendingUploads: 0,
-        appliedSettingsSeq: 7, deviceLabel: "Watch", generatedAtMs: 6, routeHashes: ["0f1e"], preparedRunSetIds: ["run-1"]
+        appliedSettingsSeq: 7, deviceLabel: "Watch", generatedAtMs: 6, routeHashes: ["0f1e"], preparedRunSetIds: ["run-1"],
+        routePackHashes: ["0f1e"]
     )),
     .status(WatchLinkStatus(
         ownerId: nil, needsCredential: true, heldRunIds: [], heldGeneratedAtMs: nil, pendingUploads: 0,
@@ -170,6 +171,7 @@ private let everyMessage: [WatchLinkMessage] = [
         return
     }
     #expect(held.routeHashes == nil)
+    #expect(held.routePackHashes == nil)
     #expect(held.preparedRunSetIds == nil)
 }
 

@@ -43,21 +43,60 @@ public struct WatchRouteStore: Sendable {
         fileNames().compactMap { read(directory.appendingPathComponent($0)) }
     }
 
-    /// Removes each file with a line that `files` does not name.
+    /// Writes `data` as `<hash>.lrp`, and returns `true` when the store holds it.
+    ///
+    /// Refuses data that does not decode as a valid `LRP1` pack for `hash`.
+    @discardableResult
+    public func savePack(_ data: Data, hash: String) -> Bool {
+        guard let url = packURL(hash: hash), RoutePack.isValid(data: data, routeHash: hash) else { return false }
+        if packData(hash: hash) == data { return true }
+        guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else {
+            return false
+        }
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+
+    /// The stored `LRP1` pack bytes for `hash`, or `nil` when absent, oversized, or invalid.
+    public func packData(hash: String) -> Data? {
+        guard let url = packURL(hash: hash),
+              let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber,
+              size.intValue <= RoutePack.maximumBytes,
+              let data = try? Data(contentsOf: url),
+              RoutePack.isValid(data: data, routeHash: hash)
+        else { return nil }
+        return data
+    }
+
+    /// The hash of each usable route pack on disk, in sorted order.
+    public func packHashes() -> [String] {
+        packFileNames().compactMap { name in
+            let hash = String(name.dropLast(".lrp".count))
+            return packData(hash: hash) == nil ? nil : hash
+        }
+    }
+
+    /// Removes each route and pack file with a line that `files` does not name.
     public func prune(keeping files: Set<WatchRouteFile>) {
         let kept = Set(files.map(\.hash))
         for name in fileNames() where !kept.contains(Self.hash(ofFile: name)) {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
+        for name in packFileNames() where !kept.contains(String(name.dropLast(".lrp".count))) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
     }
 
-    /// Removes the folder with every route.
+    /// Removes the folder with every route and route pack.
     public func removeAll() {
         try? FileManager.default.removeItem(at: directory)
     }
 
     private func fileNames() -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
+    }
+
+    private func packFileNames() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasSuffix(".lrp") }.sorted()
     }
 
     private func read(_ url: URL) -> WatchRouteDocument? {
@@ -68,6 +107,11 @@ public struct WatchRouteStore: Sendable {
     private func url(id: String, hash: String) -> URL? {
         guard UploadQueue.isSafe(runId: id), WatchRouteDocument.isHash(hash) else { return nil }
         return directory.appendingPathComponent(Self.fileName(id: id, hash: hash), isDirectory: false)
+    }
+
+    private func packURL(hash: String) -> URL? {
+        guard WatchRouteDocument.isHash(hash) else { return nil }
+        return directory.appendingPathComponent("\(hash).lrp", isDirectory: false)
     }
 
     private static func fileName(id: String, hash: String) -> String { "\(id)-\(hash).json" }

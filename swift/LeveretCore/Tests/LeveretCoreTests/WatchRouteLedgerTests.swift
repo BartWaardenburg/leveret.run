@@ -56,6 +56,19 @@ import Testing
     #expect(ledger.hashesToSend(wanted: ["a"], nowMs: 2_000) == ["a"])
 }
 
+@Test func aRoutePackFileRoundTripsAndDoesNotDecodeAsOtherFileMetadata() throws {
+    let pack = WatchRoutePackFile(hash: "0f1e2d3c4b5a6978", tilesetHash: "0123456789abcdef")
+    let data = try #require(pack.encoded())
+    #expect(WatchRoutePackFile.decode(data) == pack)
+    #expect(String(decoding: data, as: UTF8.self).contains("\"kind\":\"routePack\""))
+    #expect(WatchRouteFile.decode(data) == nil)
+    #expect(RecordingRelayOffer.decode(data) == nil)
+
+    let route = try #require(WatchRouteFile(routeId: "route_1", hash: "0f1e2d3c4b5a6978").encoded())
+    #expect(WatchRoutePackFile.decode(route) == nil)
+    #expect(WatchRoutePackFile.decode(Data(#"{"kind":"other","hash":"h","tilesetHash":"t"}"#.utf8)) == nil)
+}
+
 @Test func aClockThatMovedBackDoesNotStopTheSend() {
     var ledger = WatchRouteLedger()
     ledger.report([])
