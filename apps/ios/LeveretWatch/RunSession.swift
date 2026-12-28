@@ -138,6 +138,8 @@ final class RunSession {
     /// The place on the route, or `nil` for a run without a route or without the file of its route.
     /// The recorder never reads it.
     private(set) var follower: RouteFollower?
+    /// The ground around the route, or `nil` without a usable pack. The route page then shows only the route.
+    private(set) var routePack: RoutePack?
 
     private let model: WatchModel
     private let store: WatchSettingsStore
@@ -192,7 +194,7 @@ final class RunSession {
     private var podStride: StrideSample?
     private var sensors = WatchSensors()
 
-    /// The seconds between two looks for a route file that is not on the watch yet.
+    /// The seconds between two looks for a route file or a route pack that is not on the watch yet.
     private static let routeRetrySeconds = 30.0
     /// The positions of the run while the route is not loaded yet, so a late route file starts at the right place.
     private var routeTrace: [RunPosition] = []
@@ -655,6 +657,24 @@ final class RunSession {
                     loaded.resume()
                     self.routeTrace = []
                     self.follower = loaded
+                    self.loadRoutePack(file, line: loaded.line)
+                    return
+                }
+                try? await Task.sleep(for: .seconds(Self.routeRetrySeconds))
+            }
+        })
+    }
+
+    /// Loads the ground around the route one time, off the main actor. The route page does not wait for it.
+    ///
+    /// The iPhone sends the pack after the route, so the pack can arrive during the run.
+    private func loadRoutePack(_ file: WatchRouteFile, line: RouteLine) {
+        tasks.append(Task { [weak self, model] in
+            while !Task.isCancelled {
+                let loaded = await Task.detached(priority: .utility) { model.routePack(file, line: line) }.value
+                if let loaded {
+                    guard !Task.isCancelled else { return }
+                    self?.routePack = loaded
                     return
                 }
                 try? await Task.sleep(for: .seconds(Self.routeRetrySeconds))

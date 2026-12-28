@@ -629,6 +629,11 @@ final class WatchModel {
         library.routeStore.load(id: file.routeId, hash: file.hash)
     }
 
+    /// The ground around `line`, the line of `file`, decoded away from the main actor. `nil` without a usable pack.
+    nonisolated func routePack(_ file: WatchRouteFile, line: RouteLine) -> RoutePack? {
+        library.routeStore.packData(hash: file.hash).flatMap { RoutePack(data: $0, line: line, routeHash: file.hash) }
+    }
+
     /// Shows the runs that the watch offered to the iPhone.
     func markRelayed(_ runIds: [String]) {
         for runId in runIds {

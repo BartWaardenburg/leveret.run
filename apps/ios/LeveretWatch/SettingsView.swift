@@ -231,7 +231,7 @@ private struct RunSettingsView: View {
     }
 }
 
-/// The state of the watch: the account pairing, the battery and Low Power Mode, and the pod test.
+/// The state of the watch: the account pairing, the battery and Low Power Mode, the pod test and the source of the map data.
 private struct WatchStatusView: View {
     let model: WatchModel
     @State private var battery = WatchBatteryStatus(level: -1, lowPowerMode: false)
@@ -252,6 +252,8 @@ private struct WatchStatusView: View {
             } label: {
                 SettingsRow(title: "Pod test", value: "Diagnostics")
             }
+            // The license of the map data asks for this text. The route page has no space for it.
+            SettingsRow(title: "Map data", value: "© OpenStreetMap contributors")
             if model.isPaired {
                 Button { asksUnpair = true } label: {
                     Text("Unpair")
