@@ -72,6 +72,12 @@ struct TokenStore: Sendable {
     /// Returns the account of the stored token, or `nil` before pairing.
     func readOwner() -> String? { text(.owner) }
 
+    /// Returns the stored token, or whether the Keychain had no item or did not answer.
+    func readToken() -> StoredSecret { readSecret(.session) }
+
+    /// Returns the account of the stored token, or whether the Keychain had no item or did not answer.
+    func readOwnerSecret() -> StoredSecret { readSecret(.owner) }
+
     /// Replaces the stored pairing. Returns `false` and stores nothing when the Keychain refused an item.
     @discardableResult
     func save(token: String, owner: String) -> Bool {
@@ -136,6 +142,19 @@ struct TokenStore: Sendable {
         let (status, data) = keychain.copy(account: item.rawValue)
         guard status == errSecSuccess, let data else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    private func readSecret(_ item: Item) -> StoredSecret {
+        let (status, data) = keychain.copy(account: item.rawValue)
+        switch status {
+        case errSecSuccess:
+            guard let data, let value = String(data: data, encoding: .utf8) else { return .unavailable }
+            return .value(value)
+        case errSecItemNotFound:
+            return .absent
+        default:
+            return .unavailable
+        }
     }
 
     /// Replaces the value of an item in one step, or adds the item. A refusal leaves the old value in place.

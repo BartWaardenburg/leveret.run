@@ -84,4 +84,12 @@ private final class FakeKeychain: KeychainItems, @unchecked Sendable {
         #expect(endedTokens == ["first"])
         #expect(store.read() == "second")
     }
+
+    @Test func aRefusedReadReportsUnavailableAndKeepsThePairing() {
+        #expect(store.save(token: "first", owner: "me"))
+        keychain.refused = [.copy]
+        #expect(store.readToken() == .unavailable)
+        #expect(store.readOwnerSecret() == .unavailable)
+        #expect(keychain.items.count == 2)
+    }
 }

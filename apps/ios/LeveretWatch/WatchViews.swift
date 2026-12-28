@@ -40,6 +40,7 @@ struct RootView: View {
         .background(Tokens.Watch.ground)
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
+            model.retryPairingIfLocked()
             model.refreshAtFront(runOnScreen: run?.isOver == false)
         }
         .onAppear {
@@ -457,6 +458,12 @@ struct PairingView: View {
                         .multilineTextAlignment(.center)
                     Text("Open Leveret on iPhone to pair.")
                         .watchFont(.text(.regular), size: 13)
+                        .foregroundStyle(Tokens.Watch.label)
+                        .multilineTextAlignment(.center)
+                case .keychainLocked:
+                    LeveretMark().frame(width: 36, height: 36)
+                    Text("Unlock the watch")
+                        .watchFont(.text(.semibold), size: 17)
                         .foregroundStyle(Tokens.Watch.label)
                         .multilineTextAlignment(.center)
                 case .unpaired, .sessionEnded, .paired:

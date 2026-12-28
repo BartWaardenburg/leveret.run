@@ -151,3 +151,10 @@ private func handoff(server: String = "https://leveret.run/api", user: String = 
     #expect(StoredWatchPairing(hasToken: true, owner: nil) == .unpaired)
     #expect(StoredWatchPairing(hasToken: false, owner: "") == .unpaired)
 }
+
+@Test func anUnavailableSecretLeavesThePairingUnavailable() {
+    #expect(StoredWatchPairing(token: .value("t"), owner: .value("a")) == .paired(owner: "a"))
+    #expect(StoredWatchPairing(token: .unavailable, owner: .value("a")) == .unavailable)
+    #expect(StoredWatchPairing(token: .value("t"), owner: .unavailable) == .unavailable)
+    #expect(StoredWatchPairing(token: .absent, owner: .absent) == .unpaired)
+}
