@@ -312,7 +312,7 @@ private struct RouteDrawing {
             stroke(ahead, .black, 8)
             stroke(ahead, RouteColour.ahead, 5)
             let runner = guidance.position.map { point($0, map) }
-            let ends = guidance.position == nil || zoom.spanM == nil ? endMarks(map) : nil
+            let ends = view == .wholeRoute ? endMarks(map) : nil
             distanceMarks(map, taken: [runner, ends?.start, ends?.finish].compactMap(\.self))
             if let ends { draw(ends) }
         }
@@ -328,7 +328,7 @@ private struct RouteDrawing {
     }
 
     /// The part of the route on the map.
-    private enum MapView {
+    private enum MapView: Equatable {
         case wholeRoute
         /// The runner on the route, with a fixed number of meters across the screen.
         case fixed(position: RoutePoint, spanM: Double)
@@ -336,9 +336,9 @@ private struct RouteDrawing {
         case offRoute(position: RoutePoint)
     }
 
-    /// The view for the state. The whole route shows before the first fix, at each zoom.
+    /// The view for the state. The whole route shows before the first fix and without GPS, at each zoom.
     private func view(zoom: RouteZoom) -> MapView {
-        guard let position = guidance.position else { return .wholeRoute }
+        guard let position = guidance.position, guidance.hasSignal else { return .wholeRoute }
         if isOff { return .offRoute(position: position) }
         return zoom.spanM.map { .fixed(position: position, spanM: $0) } ?? .wholeRoute
     }
@@ -374,8 +374,7 @@ private struct RouteDrawing {
         switch view {
         case .wholeRoute: (isWholeRoute, spanM) = (true, 0)
         case let .fixed(_, span): (isWholeRoute, spanM) = (false, span)
-        // The style counts in points of the reference screen, and one of them is `unit` points here.
-        case .offRoute: (isWholeRoute, spanM) = (false, RoutePackStyle.spanM(metersPerPoint: map.metersPerPoint * unit))
+        case .offRoute: (isWholeRoute, spanM) = (false, RoutePackStyle.spanM(metersPerPoint: map.metersPerPoint))
         }
         let visible = pack.index.features(
             in: map.window(width: size.width, height: size.height), lod: RoutePackStyle.lod(isWholeRoute: isWholeRoute),
@@ -409,8 +408,10 @@ private struct RouteDrawing {
         }
     }
 
-    /// Adds one ring of a polygon. The first ring of a polygon is its outline and the other rings are holes.
+    /// Adds one ring of a polygon.
     ///
+    /// The fill depends on the ring order of `LRP1`: the first ring of each polygon is its outline, and each next ring
+    /// is a hole in that outline. The direction of a ring in the pack has no meaning.
     /// Each outline turns one way and each hole turns the other way. The nonzero fill rule then keeps the holes open
     /// and fills the area where two polygons overlap, such as grass in a park. The even-odd rule leaves that area black.
     private func add(ring: [CGPoint], isHole: Bool, to path: inout Path) {

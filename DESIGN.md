@@ -164,9 +164,9 @@ The Paper boards are A4-01, screens 1 and 3, and A4-04 for the ground. The page 
 - The ground is black. The route ahead is sage, and the route behind is heather `#9C6A8F`. Amber is only for a runner off the route or without GPS.
 - The top shows the state `ON ROUTE`, the distance left as the main number, and a progress bar. The bottom row shows pace, power and distance in three columns.
 - The map turns, so the direction of the run is up. The runner is a white arrow at one place on the screen. The Digital Crown sets the width of the map: 300 m, 600 m, 1.2 km, 2.4 km or the whole route.
-- The start mark is an open ring and the finish mark is a filled disc, both in warm off-white. When both are at one place, they stand side by side. The whole route and the screen before the first position show both marks.
+- The start mark is an open ring and the finish mark is a filled disc, both in warm off-white. When both are at one place, they stand side by side. The map of the whole route shows both marks, also before the first position and without GPS.
 - Off the route, an amber block shows the distance to the route. A dotted amber line joins the runner to the nearest point. The corner of the system clock stays black, because the system draws a white clock.
-- Without GPS for 10 seconds, the state is `NO GPS` and the arrow is hollow.
+- Without GPS for 10 seconds, the state is `NO GPS`, the map shows the whole route, and the arrow is hollow at the last known place.
 - The always-on screen shows the amber block as amber text on black.
 - A route pack on the watch adds dark ground layers under the route. Without a usable pack, the ground stays plain black and the page shows no message.
 - The layers, from back to front, are water `#12202A`, woods `#1A2414`, open land such as heath and park `#1C1915`, streams `#1C3444`, minor roads `#262B28`, paths `#6E6754` and major roads `#3A403B`. Water, woods and open land are fills. The other layers are lines.
