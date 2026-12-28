@@ -128,4 +128,53 @@ private func makeDenseLine(kind: RoutePackClass, x: Double, y: Double, count: In
         #expect(keptPoints <= RoutePackIndex.maxFramePoints)
         #expect(keptPoints == 5_000)
     }
+
+    @Test func distantWindowAndHugeFiniteRadiusStayFastAndNeverTrap() {
+        let near = makeFeature(kind: .path, points: [RoutePoint(x: 0, y: 0), RoutePoint(x: 50, y: 50)])
+        let index = RoutePackIndex(features: [near])
+
+        // Runner 100 km off-route with a 50 km window radius is disjoint from the pack and returns empty quickly.
+        let distant = RouteMapWindow(center: RoutePoint(x: 100_000, y: 100_000), radiusM: 50_000)
+        let distantTime = ContinuousClock().measure {
+            #expect(index.features(in: distant, lod: 0).isEmpty)
+        }
+        #expect(distantTime < .milliseconds(50))
+
+        // Huge finite radius clamps to the occupied cell range without trapping at Int conversion.
+        let huge = RouteMapWindow(center: RoutePoint(x: 0, y: 0), radiusM: 1e300)
+        let hugeTime = ContinuousClock().measure {
+            #expect(index.features(in: huge, lod: 0) == [.path: [0]])
+        }
+        #expect(hugeTime < .milliseconds(50))
+    }
+
+    @Test func hiddenClassesDoNotConsumeFrameBudgetAndPreserveVisiblePaths() {
+        let window = RouteMapWindow(center: RoutePoint(x: 0, y: 0), radiusM: 500)
+
+        // Always-on mode hides woods and open: 5,500 points of woods must not evict 1,500 points of path.
+        let dimmedIndex = RoutePackIndex(features: [
+            makeDenseLine(kind: .woods, x: 0, y: 0, count: 5_500),
+            makeDenseLine(kind: .path, x: 0, y: 10, count: 1_500),
+            makeDenseLine(kind: .roadMajor, x: 0, y: 20, count: 1_000),
+        ])
+        let dimmedVisible = RoutePackStyle.visibleClasses(spanM: 600, isDimmed: true)
+        let dimmedResult = dimmedIndex.features(in: window, lod: 0, visibleClasses: dimmedVisible)
+        #expect(dimmedResult[.woods] == nil)
+        #expect(dimmedResult[.path] == [1])
+        #expect(dimmedResult[.roadMajor] == [2])
+
+        // 2.4 km zoom hides open and roadMinor: 5,500 points of open must not evict 1,500 points of path.
+        let zoom2400Index = RoutePackIndex(features: [
+            makeDenseLine(kind: .open, x: 0, y: 0, count: 5_500),
+            makeDenseLine(kind: .roadMinor, x: 0, y: 5, count: 2_000),
+            makeDenseLine(kind: .path, x: 0, y: 10, count: 1_500),
+            makeDenseLine(kind: .roadMajor, x: 0, y: 20, count: 1_000),
+        ])
+        let zoom2400Visible = RoutePackStyle.visibleClasses(spanM: 2_400, isDimmed: false)
+        let zoom2400Result = zoom2400Index.features(in: window, lod: 0, visibleClasses: zoom2400Visible)
+        #expect(zoom2400Result[.open] == nil)
+        #expect(zoom2400Result[.roadMinor] == nil)
+        #expect(zoom2400Result[.path] == [2])
+        #expect(zoom2400Result[.roadMajor] == [3])
+    }
 }

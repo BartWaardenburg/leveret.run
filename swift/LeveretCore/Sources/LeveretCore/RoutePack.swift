@@ -150,6 +150,7 @@ public struct RoutePack: Hashable, Sendable {
 
             guard geometry == 1 || geometry == 2 else { return nil }
             let isPolygon = geometry == 2
+            guard isPolygon == kind.isPolygon else { return nil }
 
             var layerReader = ByteReader(data, offset: reader.offset, end: layerEnd)
             guard let featureCountRaw = layerReader.readVarint(),

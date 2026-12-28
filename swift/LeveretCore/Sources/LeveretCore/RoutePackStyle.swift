@@ -31,9 +31,22 @@ public enum RoutePackStyle {
         }
     }
 
-    /// Converts a map scale in meters per point to the equivalent span on the 205-point reference screen.
+    /// Converts an off-route auto-fit scale in meters per point to the equivalent span on the 205-point reference screen.
+    ///
+    /// Use this helper only for the off-route auto-fit case. Fixed zooms must pass `zoom.spanM` directly.
     public static func spanM(metersPerPoint: Double) -> Double {
         metersPerPoint * referenceWidthPt
+    }
+
+    /// Returns the ground classes that are visible for the given map state.
+    public static func visibleClasses(
+        spanM: Double, isWholeRoute: Bool = false, isDimmed: Bool = false
+    ) -> Set<RoutePackClass> {
+        var visible = Set<RoutePackClass>()
+        for kind in RoutePackClass.allCases where width(of: kind, spanM: spanM, isWholeRoute: isWholeRoute, isDimmed: isDimmed) != nil {
+            visible.insert(kind)
+        }
+        return visible
     }
 
     /// Returns the level of detail to query for the current map mode.

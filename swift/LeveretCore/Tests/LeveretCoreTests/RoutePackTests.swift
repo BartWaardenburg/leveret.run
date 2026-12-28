@@ -289,6 +289,20 @@ private let goldenPackHex =
         let badGeometry = encodePack(layers: [RawLayer(kind: 7, lod: 0, geometry: 3, body: [0])])
         #expect(RoutePack(data: badGeometry, line: line, routeHash: routeHash) == nil)
 
+        // Known line class (path) encoded with polygon geometry (2) is refused.
+        let pathAsPolygon = encodePolygonLayer(
+            kind: .path, originLatE5: 3_850_000, originLonE5: -12_020_000,
+            polygons: [[[(3_850_000, -12_020_000), (3_850_010, -12_020_000), (3_850_010, -12_020_010)]]]
+        )
+        #expect(RoutePack(data: encodePack(layers: [pathAsPolygon]), line: line, routeHash: routeHash) == nil)
+
+        // Known polygon class (waterArea) encoded with line geometry (1) is refused.
+        let waterAsLine = encodeLineLayer(
+            kind: .waterArea, originLatE5: 3_850_000, originLonE5: -12_020_000,
+            lines: [[(3_850_000, -12_020_000), (3_850_010, -12_020_010)]]
+        )
+        #expect(RoutePack(data: encodePack(layers: [waterAsLine]), line: line, routeHash: routeHash) == nil)
+
         // Line with only 1 point.
         let shortLine = encodeLineLayer(
             kind: .path, originLatE5: 3_850_000, originLonE5: -12_020_000,
