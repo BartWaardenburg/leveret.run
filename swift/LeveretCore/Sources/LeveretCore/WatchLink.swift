@@ -189,6 +189,8 @@ public struct WatchLinkStatus: Codable, Hashable, Sendable {
     public var generatedAtMs: Int64
     /// The hashes of the route files on the watch, or `nil` from a build without routes.
     public var routeHashes: [String]?
+    /// The hashes of the route packs on the watch, or `nil` from a build without route packs.
+    public var routePackHashes: [String]?
     /// The identifiers of the runs of the `GET /prepared-runs` document on the watch, or `nil` from a build
     /// that reads only `GET /runs/next`.
     public var preparedRunSetIds: [String]?
@@ -196,7 +198,7 @@ public struct WatchLinkStatus: Codable, Hashable, Sendable {
     public init(
         ownerId: String?, needsCredential: Bool, heldRunIds: [String], heldGeneratedAtMs: Int64?, pendingUploads: Int,
         appliedSettingsSeq: Int?, deviceLabel: String, generatedAtMs: Int64, routeHashes: [String]? = nil,
-        preparedRunSetIds: [String]? = nil
+        preparedRunSetIds: [String]? = nil, routePackHashes: [String]? = nil
     ) {
         self.ownerId = ownerId
         self.needsCredential = needsCredential
@@ -207,6 +209,7 @@ public struct WatchLinkStatus: Codable, Hashable, Sendable {
         self.deviceLabel = deviceLabel
         self.generatedAtMs = generatedAtMs
         self.routeHashes = routeHashes
+        self.routePackHashes = routePackHashes
         self.preparedRunSetIds = preparedRunSetIds
     }
 

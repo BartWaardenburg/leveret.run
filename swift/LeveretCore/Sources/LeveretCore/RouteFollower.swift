@@ -610,8 +610,59 @@ public struct RouteFollower: Sendable {
     }
 }
 
+/// A circular map window in the flat plane of a route, in meters.
+public struct RouteMapWindow: Hashable, Sendable {
+    public let center: RoutePoint
+    public let radiusM: Double
+
+    public init(center: RoutePoint, radiusM: Double) {
+        self.center = center
+        self.radiusM = radiusM
+    }
+
+    /// The axis-aligned bounding box that encloses this circle.
+    public var bounds: RouteBounds {
+        RouteBounds(
+            minX: center.x - radiusM,
+            minY: center.y - radiusM,
+            maxX: center.x + radiusM,
+            maxY: center.y + radiusM
+        )
+    }
+}
+
 /// The map from the plane of a route to the points of a screen, where `y` goes down.
 public struct RouteMapTransform: Hashable, Sendable {
+    /// Precomputed trigonometric transform for fast per-point projection within one frame.
+    public struct Affine: Hashable, Sendable {
+        private let centerX: Double
+        private let centerY: Double
+        private let anchorX: Double
+        private let anchorY: Double
+        private let cosScale: Double
+        private let sinScale: Double
+
+        public init(_ transform: RouteMapTransform) {
+            let angle = transform.headingDegrees * .pi / 180
+            let invScale = 1.0 / transform.metersPerPoint
+            centerX = transform.center.x
+            centerY = transform.center.y
+            anchorX = transform.anchor.x
+            anchorY = transform.anchor.y
+            cosScale = cos(angle) * invScale
+            sinScale = sin(angle) * invScale
+        }
+
+        public func apply(_ point: RoutePoint) -> RoutePoint {
+            let dx = point.x - centerX
+            let dy = point.y - centerY
+            return RoutePoint(
+                x: anchorX + dx * cosScale - dy * sinScale,
+                y: anchorY - dx * sinScale - dy * cosScale
+            )
+        }
+    }
+
     /// The place of the route that sits at ``anchor``.
     public let center: RoutePoint
     /// The direction that points up on the screen, in degrees clockwise from north.
@@ -638,12 +689,21 @@ public struct RouteMapTransform: Hashable, Sendable {
         )
     }
 
+    /// A precomputed affine projection with sine and cosine evaluated once.
+    public var affine: Affine { Affine(self) }
+
     public func apply(_ point: RoutePoint) -> RoutePoint {
+        affine.apply(point)
+    }
+
+    /// The circle around the screen center that encloses `[0, width] x [0, height]` at any heading.
+    public func window(width: Double, height: Double) -> RouteMapWindow {
         let angle = headingDegrees * .pi / 180
-        let dx = (point.x - center.x) / metersPerPoint, dy = (point.y - center.y) / metersPerPoint
-        return RoutePoint(
-            x: anchor.x + dx * cos(angle) - dy * sin(angle),
-            y: anchor.y - dx * sin(angle) - dy * cos(angle)
-        )
+        let ux = (width / 2 - anchor.x) * metersPerPoint
+        let uy = (height / 2 - anchor.y) * metersPerPoint
+        let dx = ux * cos(angle) - uy * sin(angle)
+        let dy = -ux * sin(angle) - uy * cos(angle)
+        let radiusM = (width * width + height * height).squareRoot() * 0.5 * metersPerPoint
+        return RouteMapWindow(center: RoutePoint(x: center.x + dx, y: center.y + dy), radiusM: radiusM)
     }
 }

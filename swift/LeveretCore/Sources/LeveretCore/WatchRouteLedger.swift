@@ -45,6 +45,52 @@ public struct WatchRouteFile: Codable, Hashable, Sendable {
     }
 }
 
+/// The metadata of a route pack file that the phone sends to the watch.
+///
+/// The body of the file is one binary `LRP1` route pack.
+public struct WatchRoutePackFile: Codable, Hashable, Sendable {
+    private static let kind = "routePack"
+
+    /// The hash of the route line.
+    public var hash: String
+    /// The tileset hash of the map archive that built the pack.
+    public var tilesetHash: String
+
+    public init(hash: String, tilesetHash: String) {
+        self.hash = hash
+        self.tilesetHash = tilesetHash
+    }
+
+    private enum CodingKeys: String, CodingKey { case kind, hash, tilesetHash }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+        guard kind == Self.kind else {
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Not a route pack file.")
+        }
+        hash = try container.decode(String.self, forKey: .hash)
+        tilesetHash = try container.decode(String.self, forKey: .tilesetHash)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Self.kind, forKey: .kind)
+        try container.encode(hash, forKey: .hash)
+        try container.encode(tilesetHash, forKey: .tilesetHash)
+    }
+
+    /// The JSON for the file metadata.
+    public func encoded() -> Data? {
+        try? WatchLinkEnvelope.makeEncoder().encode(self)
+    }
+
+    /// Reads the file metadata, or `nil` when it does not describe a route pack file.
+    public static func decode(_ data: Data) -> WatchRoutePackFile? {
+        try? JSONDecoder().decode(WatchRoutePackFile.self, from: data)
+    }
+}
+
 /// The route files that the phone sent and the route files that the watch reports.
 ///
 /// The ledger decides which hashes to send. It does no transfer.
