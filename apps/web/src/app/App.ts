@@ -1,6 +1,6 @@
 import { Unauthorized } from "@leveret/contract/Errors";
 import { AppShell } from "@leveret/ui/components/AppShell";
-import { icon, type RailIconName } from "@leveret/ui/components/icons";
+import { icon } from "@leveret/ui/components/icons";
 import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -57,6 +57,7 @@ import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { TrashPage } from "./pages/TrashPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
+import { currentLink, FOOT_LINKS, NAV_LINKS, pageTitle } from "./navigation.ts";
 import { PageFocus } from "./pageFocus.ts";
 import { PAGE_READS } from "./pageReads.ts";
 import { SessionReplies } from "./pageUser.ts";
@@ -69,48 +70,6 @@ import { TimeZoneSync } from "./TimeZoneSync.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
-
-/** One link of the icon rail. */
-interface RailLink {
-  readonly href: string;
-  readonly label: string;
-  readonly icon: RailIconName;
-}
-
-/** The links at the top of the icon rail, in the order of the Paper design. */
-const NAV_LINKS: ReadonlyArray<RailLink> = [
-  { href: AppRoute.Plan.href(), label: "Plan", icon: "plan" },
-  { href: AppRoute.Prepare.href(), label: "Prepare", icon: "routes" },
-  { href: AppRoute.Runs.href(), label: "Runs", icon: "runs" },
-  { href: AppRoute.Fitness.href(), label: "Fitness", icon: "fitness" },
-];
-
-/** The link at the foot of the rail: the watch glyph opens the settings, as in the Paper design. */
-const FOOT_LINKS: ReadonlyArray<RailLink> = [
-  { href: AppRoute.Settings.href(), label: "Settings", icon: "watch" },
-];
-
-/**
- * The rail link that a route highlights. A run review and the FIT import
- * belong to the runs. The watch pairing belongs to the settings.
- */
-const currentLink = (route: AppRoute): string =>
-  AppRoute.match(route, {
-    Home: () => AppRoute.Runs.href(),
-    Runs: () => AppRoute.Runs.href(),
-    Trash: () => AppRoute.Runs.href(),
-    RunReview: () => AppRoute.Runs.href(),
-    Import: () => AppRoute.Runs.href(),
-    Fitness: () => AppRoute.Fitness.href(),
-    Prepare: () => AppRoute.Prepare.href(),
-    RouteBuilder: () => AppRoute.Prepare.href(),
-    RouteEditor: () => AppRoute.Prepare.href(),
-    Plan: () => AppRoute.Plan.href(),
-    Settings: () => AppRoute.Settings.href(),
-    Watch: () => AppRoute.Settings.href(),
-    SignIn: () => AppRoute.SignIn.href(),
-    NotFound: () => "",
-  });
 
 /** The state of the sign-out button. A failure keeps the session and offers a retry. */
 const SignOutState = UiSchema.TaggedEnum({
@@ -311,25 +270,6 @@ const lateAnswer = Subscription.make(
     Effect.delay(Effect.succeed(AppMessage.UnansweredSession({ phase: "late" })), LATE_ANSWER),
   ),
 );
-
-/** The title of each page. A run review replaces it with the name of the run. */
-const pageTitle = (route: AppRoute): string =>
-  AppRoute.match(route, {
-    Home: () => "Runs",
-    Runs: () => "Runs",
-    Trash: () => "Trash",
-    RunReview: () => "Run",
-    Import: () => "Import",
-    Fitness: () => "Fitness",
-    Prepare: () => "Prepare",
-    RouteBuilder: () => "New route",
-    RouteEditor: () => "Edit route",
-    Plan: () => "Plan",
-    Settings: () => "Settings",
-    Watch: () => "Watch",
-    SignIn: () => "Sign in",
-    NotFound: () => "Not found",
-  });
 
 /** The routes of the prepare page, which has its own ribbons. */
 const PREPARE_ROUTES: ReadonlySet<AppRoute["_tag"]> = new Set([
