@@ -161,20 +161,20 @@ describe("the other pages with unsaved changes", () => {
   });
 
   const plan = apiRoutes({ ...routes, "PUT /plan": pending });
-  layer(appTest("/plan", plan.layer), { buildPerTest: true })("plan", (it) => {
+  layer(appTest("/plan/race", plan.layer), { buildPerTest: true })("race", (it) => {
     it.effect("asks for a goal time that is not stored, and not for the stored one", () =>
       Effect.gen(function* () {
         const play = yield* open;
         const goal = HtmlLocator.label("Target time");
-        yield* play.expect(HtmlLocator.role("heading", { name: "Training plan" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: /^Race$/u })).toExist();
         yield* play.click(button("Edit goal"));
         const router = yield* Router.Router;
         yield* play.type(goal, "1:29:00");
         yield* router.navigate(AppRoute.Fitness.href());
         yield* play.click(Locator.inside(question, button("Leave")));
         yield* play.expect(fitness).toExist();
-        yield* router.navigate(AppRoute.Plan.href());
-        yield* play.expect(HtmlLocator.role("heading", { name: "Training plan" })).toExist();
+        yield* router.navigate(AppRoute.Race.href());
+        yield* play.expect(HtmlLocator.role("heading", { name: /^Race$/u })).toExist();
         yield* toFitness;
         yield* play.expect(question).toBeAbsent();
         yield* play.expect(fitness).toExist();

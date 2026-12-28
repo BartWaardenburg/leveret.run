@@ -3,12 +3,6 @@ export const planStyle = `
 .rr-compare tfoot :is(th, td) { border-top: 1px solid var(--color-border); color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 .rr-plan-gap { display: grid; gap: 10px; margin: 0; font-size: 13px; line-height: 18px; }
 a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight: 600; }
-.rr-plan-goal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.rr-plan-goal .rr-plan-goal-stats { margin: 0; }
-.rr-plan-goal .rr-plan-goal-stats > div { width: auto; }
-.rr-plan-goal-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18em), 1fr)); gap: 14px 32px; align-items: start; }
-.rr-plan-range { height: auto; min-height: 62px; padding-bottom: 1.4em; }
-.rr-plan-range-source { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .rr-plan-info { display: inline-grid; place-items: center; flex: none; width: 1.85em; height: 1.85em; min-width: 24px; min-height: 24px; padding: 0; border: 1px solid var(--color-tick); border-radius: 50%; background: transparent; color: var(--color-muted); font-family: var(--font-serif); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
 .rr-plan-info[aria-expanded="true"] { background: var(--color-well); color: var(--color-ink); }
 .rr-plan-goal-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -41,13 +35,6 @@ a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight
 .rr-today-facts > div { display: grid; gap: 4px; }
 .rr-today-facts dt { color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-today-facts dd { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: var(--font-numeric); }
-.rr-today-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.rr-today-run + .rr-today-run { padding-top: 16px; border-top: 1px solid var(--color-hairline); }
-.rr-today-run h3 { margin: 0; font-size: 17px; line-height: 1.3; }
-.rr-today-run h3 a { color: inherit; }
-.rr-today-run .rr-prep-mini { display: block; width: min(100%, 428px); height: auto; }
-.rr-today-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr)); gap: 14px 40px; align-items: start; }
-.rr-today-last { margin: 0; font-size: 12px; }
 .rr-cal-lock { display: inline-flex; flex: none; align-self: center; color: var(--color-muted); }
 .rr-cal-lock svg { width: 1em; height: 1em; }
 .rr-rv-effect { padding: 12px 20px; }

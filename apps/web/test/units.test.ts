@@ -98,7 +98,7 @@ describe("the pages of a runner who chose miles", () => {
 
   it.effect("keeps the race names of the plan and shows its splits and paces in miles", () =>
     Effect.gen(function* () {
-      const text = textOf(yield* markupOf("/plan"));
+      const text = textOf(yield* markupOf("/plan/race"));
       expect(text).toContain("Pace /mi");
       expect(text).toMatch(/0 to 3\.1 mi/u);
       expect(text).toMatch(/mi to Finish/u);

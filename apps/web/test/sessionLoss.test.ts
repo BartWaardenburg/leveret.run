@@ -339,7 +339,7 @@ interface Page {
 const isShown = (play: Page): boolean =>
   play.root.all(goal).length > play.root.all(Locator.inside(hiddenPages, goal)).length;
 
-/** Opens the goal editor of the plan page and commits a goal of 5:20:00. */
+/** Opens the goal editor of the race page and commits a goal of 5:20:00. */
 const editGoal = Effect.gen(function* () {
   const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
   yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
@@ -364,7 +364,7 @@ describe("a session that ends while a page is open", () => {
     vi.unstubAllGlobals();
   });
 
-  layer(appTest("/plan"), { buildPerTest: true })("/plan", (it) => {
+  layer(appTest("/plan/race"), { buildPerTest: true })("/plan/race", (it) => {
     it.effect("offers the sign-in and keeps the unsaved goal for the same user", () =>
       Effect.gen(function* () {
         const play = yield* editGoal;
@@ -385,19 +385,6 @@ describe("a session that ends while a page is open", () => {
           ["user-1", "/plan"],
         ]);
         expect(browser.writes[0]?.body).toContain('"targetMinSec":19200');
-      }),
-    );
-
-    it.effect("closes the open sheet of the week with its page", () =>
-      Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const title = Locator.inside(Locator.className("rr-dialog"), Locator.tag("h2"));
-        yield* play.click(HtmlLocator.role("button", { name: "Add Fri 2" }));
-        yield* play.expect(title).toHaveText("Plan a run");
-        yield* inOtherTab(null);
-        yield* play.expect(title).toBeAbsent();
-        yield* inOtherTab("user-1");
-        yield* play.expect(title).toHaveText("Plan a run");
       }),
     );
 
@@ -441,7 +428,7 @@ describe("a session that ends while a page is open", () => {
     ["gets the focus", TestGlobalEvents.fire("window", "focus")],
   ];
 
-  layer(appTest("/plan"), { buildPerTest: true })("/plan in a background tab", (it) => {
+  layer(appTest("/plan/race"), { buildPerTest: true })("/plan/race in a background tab", (it) => {
     for (const [name, comeBack] of RETURNS) {
       it.effect(`drops the draft of the user before when the page ${name}`, () =>
         Effect.gen(function* () {
@@ -498,6 +485,19 @@ describe("a session that ends while a page is open", () => {
   const NO_ANSWERS = ["fails", "hangs"] as const;
 
   layer(appTest("/plan"), { buildPerTest: true })("/plan with a run of today", (it) => {
+    it.effect("closes the open sheet of the week with its page", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const title = Locator.inside(Locator.className("rr-dialog"), Locator.tag("h2"));
+        yield* play.click(HtmlLocator.role("button", { name: "Add Fri 2" }));
+        yield* play.expect(title).toHaveText("Plan a run");
+        yield* inOtherTab(null);
+        yield* play.expect(title).toBeAbsent();
+        yield* inOtherTab("user-1");
+        yield* play.expect(title).toHaveText("Plan a run");
+      }),
+    );
+
     it.effect("reads the result of the run again after the session came back", () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(sampleRun.startedAt);
@@ -511,7 +511,7 @@ describe("a session that ends while a page is open", () => {
     );
   });
 
-  layer(appTest("/plan"), { buildPerTest: true })("/plan with a new session marker", (it) => {
+  layer(appTest("/plan/race"), { buildPerTest: true })("race with a new marker", (it) => {
     for (const mode of NO_ANSWERS) {
       it.effect(`hides the page of the user before while the check ${mode}`, () =>
         Effect.gen(function* () {
@@ -621,8 +621,8 @@ describe("a session that ends while a page is open", () => {
       yield* TestHost.settle;
     });
 
-  layer(appTest("/plan"), { buildPerTest: true })("/plan and a navigation", (it) => {
-    const plan = AppRoute.Plan();
+  layer(appTest("/plan/race"), { buildPerTest: true })("/plan/race and a navigation", (it) => {
+    const plan = AppRoute.Race();
 
     /** Ends the session with an unsaved goal, and goes through `routes`. */
     const leaveWithDraft = (routes: ReadonlyArray<AppRoute>) =>
@@ -808,7 +808,7 @@ describe("a session that ends while a page is open", () => {
     });
   }
 
-  layer(appTest("/plan"), { buildPerTest: true })("/plan kept behind another page", (it) => {
+  layer(appTest("/plan/race"), { buildPerTest: true })("race kept behind another page", (it) => {
     it.effect("reads its data when the runner opens it, and not before", () =>
       Effect.gen(function* () {
         const play = yield* editGoal;
@@ -821,7 +821,7 @@ describe("a session that ends while a page is open", () => {
         expect(browser.reads).not.toContain("/plan");
 
         browser.reads = [];
-        yield* goTo(AppRoute.Plan());
+        yield* goTo(AppRoute.Race());
         expect(readsOf("/plan")).toBe(1);
         expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
       }),
@@ -1121,7 +1121,7 @@ describe("a session that ends while a page is open", () => {
     });
   }
 
-  layer(appTest("/plan"), { buildPerTest: true })("/plan with an old plan", (it) => {
+  layer(appTest("/plan/race"), { buildPerTest: true })("race with an old plan", (it) => {
     it.effect("sends no plan that it computes from the old one, and keeps the new goal", () =>
       Effect.gen(function* () {
         const play = yield* editGoal;
@@ -1165,7 +1165,7 @@ describe("a session that ends while a page is open", () => {
     );
   });
 
-  layer(appTest("/plan"), { buildPerTest: true })("/plan after a new sign-in", (it) => {
+  layer(appTest("/plan/race"), { buildPerTest: true })("/plan/race after a new sign-in", (it) => {
     it.effect("keeps the draft of the new user when the answer of the earlier one arrives", () =>
       Effect.gen(function* () {
         const play = yield* editGoal;

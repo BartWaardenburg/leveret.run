@@ -70,7 +70,7 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/runs", "tempo.fit"],
   ["/runs/trash", "Days left"],
   ["/prepare", "River loop"],
-  ["/plan", "Race power plan"],
+  ["/plan", "Finish range"],
   ["/settings", "Power zones"],
   ["/signin", "Go to runs"],
   ["/import", "FIT files"],

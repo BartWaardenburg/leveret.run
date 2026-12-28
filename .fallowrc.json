@@ -159,7 +159,6 @@
       { "files": ["apps/web/test/apiFake.ts"], "maxFileLines": 877 },
       { "files": ["packages/ui/test/components.test.ts"], "maxFileLines": 877 },
       { "files": ["apps/web/src/app/pages/settings/ZonesEditor.ts"], "maxFileLines": 854 },
-      { "files": ["apps/web/src/app/pages/PlanPage.ts"], "maxFileLines": 851 },
       { "files": ["apps/web/src/app/pages/RunsPage.ts"], "maxFileLines": 843 },
       { "files": ["apps/web/test/prepareAndSettings.test.ts"], "maxFileLines": 836 },
       { "files": ["apps/api/test/stretchMatching.test.ts"], "maxFileLines": 818 },

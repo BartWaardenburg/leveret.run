@@ -27,6 +27,7 @@ import {
 } from "./apiFake.ts";
 import { type LibraryServer, libraryServer } from "./libraryFake.ts";
 import { type PlanServer, planServer, workoutOf } from "./planFake.ts";
+import { goToPage } from "./support/pageMoves.ts";
 
 const NO_ANSWER = "Leveret does not answer.";
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -107,6 +108,7 @@ describe("the first save of a plan", () => {
     },
     (play, server, api) =>
       Effect.gen(function* () {
+        yield* goToPage("/plan/race");
         yield* play.click(button("Add goal"));
         yield* play.type(HtmlLocator.label("Race"), "Mine");
         yield* play.change(HtmlLocator.label("Race date"), "2027-04-11");
@@ -221,26 +223,22 @@ describe("a workout for today", () => {
 
 describe("the open goal form", () => {
   planTest(
-    "keeps its draft, because no other change of the plan can start",
+    "keeps its draft when the runner stays, because the changes of the plan are on another page",
     () => undefined,
     (play, server) =>
       Effect.gen(function* () {
-        yield* play.click(button("Preview change"));
+        yield* goToPage("/plan/race");
         yield* play.click(button("Edit goal"));
         yield* play.type(HtmlLocator.label("Target time"), "1:35:00");
-        yield* play
-          .expect(Locator.and(button("Apply plan change"), Locator.attr("disabled", "")))
-          .toExist();
-        yield* play
-          .expect(Locator.and(button("Build plan"), Locator.attr("disabled", "")))
-          .toExist();
+        yield* goToPage("/plan");
+        yield* play.click(button("Stay"));
+        yield* play.expect(button("Preview change")).toBeAbsent();
         expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Target time")))).toBe("1:35:00");
         expect(server.plan).toStrictEqual(samplePlan);
         const form = HtmlLocator.role("form", { name: "Race goal" });
         yield* play.click(Locator.inside(form, button("Cancel")));
-        yield* play
-          .expect(Locator.and(button("Apply plan change"), Locator.attr("disabled", "")))
-          .toBeAbsent();
+        yield* goToPage("/plan");
+        yield* play.expect(button("Preview change")).toExist();
       }),
   );
 });

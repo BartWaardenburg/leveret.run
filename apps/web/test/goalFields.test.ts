@@ -14,7 +14,7 @@ import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, prepareRoutes } from "./apiFake.ts";
 
 const services = Layer.mergeAll(
-  Router.memory({ routes: AppRoute, url: "/plan" }),
+  Router.memory({ routes: AppRoute, url: "/plan/race" }),
   AtomRegistry.layer,
   apiRoutes(prepareRoutes).layer,
   Layer.succeed(DeviceTimeZone, "UTC"),

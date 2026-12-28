@@ -10,7 +10,7 @@ import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { clockText, numberText, signedClock } from "../../format.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
-import { type PredictionGap, rangeTextOf } from "../../prediction.ts";
+import type { PredictionGap } from "../../prediction.ts";
 import {
   type PacedRace,
   type RaceCourse,
@@ -36,34 +36,12 @@ interface RaceView {
   readonly display: PowerDisplay;
 }
 
-/** The text of a card without a model. */
-const GAP_TEXTS: Readonly<Record<Exclude<PredictionGap, "loading">, string>> = {
-  failed: "Not loaded",
-  "no-cp": "No CP",
-  "too-few-runs": "Needs 3 runs with power",
-};
-
-/** What the model says about a goal that the runner cannot hold, in numbers. */
-const goalNote = ({ verdict, goal }: RacePlan, model: RaceModel | null, unit: DistanceUnit) => {
-  switch (verdict) {
-    case "unknown":
-    case "held":
-      return null;
-    case "empty":
-      return `W' empty at ${distanceNumber(goal.emptyAtM, unit, 1)} ${unit}`;
-    case "faster":
-      return model === null
-        ? null
-        : `${signedClock(goal.seconds - model.prediction.lowSeconds)} from range`;
-  }
-};
-
 /** One fact of the race: its name, its value, and a detail after the value. */
 interface RaceFact {
   readonly name: string;
   readonly value: string;
   readonly detail: string | null;
-  readonly tone?: "over";
+  readonly tone?: "over" | "fuel";
 }
 
 const courseFact = (course: RaceCourse | null): ReadonlyArray<RaceFact> => {
@@ -81,26 +59,37 @@ const courseFact = (course: RaceCourse | null): ReadonlyArray<RaceFact> => {
   ];
 };
 
-const goalFact = (plan: RacePlan, { model, unit }: RaceView): RaceFact => {
-  const detail = goalNote(plan, model, unit);
-  return {
-    name: "Goal",
-    value: clockText(plan.goal.seconds),
-    detail,
-    ...(detail === null ? {} : { tone: "over" }),
-  };
+/** What the model says about a goal that the runner cannot hold. The goal card shows the goal and the range. */
+const goalFact = (
+  { verdict, goal }: RacePlan,
+  { model, unit }: RaceView,
+): ReadonlyArray<RaceFact> => {
+  switch (verdict) {
+    case "unknown":
+    case "held":
+      return [];
+    case "empty":
+      return [
+        {
+          name: "W' empty at",
+          value: `${distanceNumber(goal.emptyAtM, unit, 1)} ${unit}`,
+          detail: null,
+          tone: "over",
+        },
+      ];
+    case "faster":
+      return model === null
+        ? []
+        : [
+            {
+              name: "Goal from range",
+              value: signedClock(goal.seconds - model.prediction.lowSeconds),
+              detail: null,
+              tone: "over",
+            },
+          ];
+  }
 };
-
-const rangeFact = ({ model, gap }: RaceView): RaceFact => ({
-  name: "Finish range",
-  value:
-    model !== null
-      ? rangeTextOf(model.prediction)
-      : gap === null || gap === "loading"
-        ? "No prediction"
-        : GAP_TEXTS[gap],
-  detail: null,
-});
 
 const fuelFact = ({ goal }: RacePlan, unit: DistanceUnit): ReadonlyArray<RaceFact> => {
   const gels = Arr.map(
@@ -114,33 +103,31 @@ const fuelFact = ({ goal }: RacePlan, unit: DistanceUnit): ReadonlyArray<RaceFac
           name: "Fuel plan",
           value: `${gels.length} ${gels.length === 1 ? "gel" : "gels"}`,
           detail: `at ${Arr.join(gels, ", ")}`,
+          tone: "fuel",
         },
       ];
 };
 
-/** The facts of the race in one row: the course, the goal, the range of the finish and the gels. */
-const raceFacts = <M>(h: Html.H<M>, view: RaceView, plan: RacePlan) =>
-  h.dl
-    .class("rr-race-facts")
-    .children(
-      Arr.map(
-        [
-          ...courseFact(view.course),
-          goalFact(plan, view),
-          rangeFact(view),
-          ...fuelFact(plan, view.unit),
-        ],
-        ({ name, value, detail, tone }) =>
-          h.div
-            .key(name)
-            .children(
-              h.dt(name),
-              h.dd
-                .attr("data-tone", tone)
-                .children(h.b(value), detail === null ? null : [" ", h.span(detail)]),
-            ),
-      ),
-    );
+/** The facts of the race in one row: the course, a goal out of reach and the gels. `null` without a fact. */
+const raceFacts = <M>(h: Html.H<M>, view: RaceView, plan: RacePlan) => {
+  const facts = [...courseFact(view.course), ...goalFact(plan, view), ...fuelFact(plan, view.unit)];
+  return facts.length === 0
+    ? null
+    : h.dl
+        .class("rr-race-facts")
+        .children(
+          Arr.map(facts, ({ name, value, detail, tone }) =>
+            h.div
+              .key(name)
+              .children(
+                h.dt(name),
+                h.dd
+                  .attr("data-tone", tone)
+                  .children(h.b(value), detail === null ? null : [" ", h.span(detail)]),
+              ),
+          ),
+        );
+};
 
 /** The goal against the time of the model, for a goal that the runner cannot hold. */
 const goalAgainstModel = <M>(
@@ -228,6 +215,7 @@ export const raceCard = <M>(h: Html.H<M>, view: RaceView): View.Content<M> | nul
   return plan === null
     ? null
     : h.section
+        .key("race-plan")
         .class("rr-card", "rr-plan-splits")
         .attrs({
           "aria-label": "Race power plan",

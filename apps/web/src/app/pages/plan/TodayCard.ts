@@ -455,11 +455,13 @@ export const TodayCard = Html.component({
                   cardHeading(h, "Today"),
                   dayRuns === null || dayRuns.length === 0
                     ? todayContent(h, today, state)
-                    : Arr.map(dayRuns, (run) =>
-                        TodayRun(h, {
-                          key: run.key,
-                          props: { userId: h.props.userId, run, ...units },
-                        }),
+                    : h.div.class("rr-today-runs").children(
+                        Arr.map(dayRuns, (run) =>
+                          TodayRun(h, {
+                            key: run.key,
+                            props: { userId: h.props.userId, run, ...units },
+                          }),
+                        ),
                       ),
                   failedAdd(h, write),
                 ),

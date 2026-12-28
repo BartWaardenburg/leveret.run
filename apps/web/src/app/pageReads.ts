@@ -66,6 +66,7 @@ export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.T
     ListWorkouts,
     ListRoutes,
   ],
+  Race: [...RIBBON, GetPlan, GetPrediction, ListScheduledRuns, ListRoutes],
   Settings: [
     ...RIBBON,
     ListShoes,

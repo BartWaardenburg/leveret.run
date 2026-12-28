@@ -21,6 +21,7 @@ import { apiRoutes, sampleSettings, sampleShoe, workoutDetail, workoutRoutes } f
 import { blockWeeks } from "./blockWeeks.ts";
 import { planServer } from "./planFake.ts";
 import { seasonRoutes } from "./seasonFake.ts";
+import { goToPage } from "./support/pageMoves.ts";
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -333,11 +334,12 @@ describe("QA polish across web pages", () => {
           const status = HtmlLocator.role("status");
           const store = HtmlLocator.role("button", { name: "Save goal" });
           yield* play.expect(status).toHaveText("Saved");
-          yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
           yield* play.expect(Locator.text("W4, deload")).toExist();
           yield* play.expect(Locator.text("B-race")).toExist();
           yield* play.expect(Locator.attr("aria-label", "Week 12, Race, budget 170")).toExist();
 
+          yield* goToPage("/plan/race");
+          yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
           const powerPlan = HtmlLocator.role("region", { name: "Race power plan" });
           yield* play.expect(powerPlan).toHaveText(/1:30:00/u);
 

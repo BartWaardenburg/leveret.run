@@ -16,6 +16,7 @@ import { goalSeconds } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { type ApiFake, apiRoutes, bodiesOf, prepareRoutes, samplePlan, sent } from "./apiFake.ts";
 import { type PlanServer, planServer } from "./planFake.ts";
+import { goToPage } from "./support/pageMoves.ts";
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const time = HtmlLocator.label("Target time");
@@ -49,11 +50,13 @@ const openPlan = Effect.gen(function* () {
 
 type Play = Effect.Success<typeof openPlan>;
 
-/** Opens the goal form, types a goal time and sends it. */
-const storeGoal = (play: Play, text: string) =>
+/** Opens the goal form on the race page, types a goal time and sends it. `before` runs while the form is open. */
+const storeGoal = (play: Play, text: string, before: () => void = () => undefined) =>
   Effect.gen(function* () {
+    yield* goToPage("/plan/race");
     yield* play.click(button("Edit goal"));
     yield* play.type(time, text);
+    before();
     yield* play.click(button("Save goal"));
   });
 
@@ -104,8 +107,9 @@ const baseRevisions = (api: ApiFake) =>
 describe("a plan that another device changed first", () => {
   planTest("stays as it is, and the runner can use it", (play, server, api) =>
     Effect.gen(function* () {
-      server.plan = newerPlan;
-      yield* storeGoal(play, "1:35:00");
+      yield* storeGoal(play, "1:35:00", () => {
+        server.plan = newerPlan;
+      });
       yield* play.expect(conflict).toExist();
       yield* play.expect(conflict).toBeFocused();
       expect(server.plan).toStrictEqual(newerPlan);
@@ -125,8 +129,9 @@ describe("a plan that another device changed first", () => {
 
   planTest("takes the goal of the runner and keeps its own weeks", (play, server, api) =>
     Effect.gen(function* () {
-      server.plan = newerPlan;
-      yield* storeGoal(play, "1:35:00");
+      yield* storeGoal(play, "1:35:00", () => {
+        server.plan = newerPlan;
+      });
       yield* play.click(button("Use my change"));
       yield* play.expect(status).toHaveText("Saved");
       yield* play.expect(conflict).toBeAbsent();
@@ -150,8 +155,9 @@ describe("a plan that another device changed first", () => {
 
   planTest("asks again when it changes once more", (play, server) =>
     Effect.gen(function* () {
-      server.plan = newerPlan;
-      yield* storeGoal(play, "1:35:00");
+      yield* storeGoal(play, "1:35:00", () => {
+        server.plan = newerPlan;
+      });
       const third = { ...newerPlan, revision: 6, updatedAt: 1 };
       server.plan = third;
       yield* play.click(button("Use my change"));
@@ -164,6 +170,7 @@ describe("a plan that another device changed first", () => {
     "is a conflict for a first plan too",
     (play, server) =>
       Effect.gen(function* () {
+        yield* goToPage("/plan/race");
         yield* play.click(button("Add goal"));
         yield* play.type(time, "1:35:00");
         yield* play.change(HtmlLocator.label("Race date"), "2027-03-07");
@@ -232,10 +239,11 @@ describe("the goal of the ribbon", () => {
       Effect.gen(function* () {
         yield* play.expect(ribbonValue("goal")).toHaveText("-");
         yield* play.expect(HtmlLocator.role("heading", { name: "No goal" })).toExist();
-        yield* play.expect(HtmlLocator.role("table", { name: "Predictions" })).toExist();
         yield* play.expect(button("Build plan")).toBeAbsent();
         yield* play.expect(button("Preview change")).toBeAbsent();
 
+        yield* goToPage("/plan/race");
+        yield* play.expect(HtmlLocator.role("table", { name: "Predictions" })).toExist();
         yield* play.click(button("Add goal"));
         yield* play.type(time, "1:35:00");
         yield* play.change(HtmlLocator.label("Race date"), "2027-03-07");
@@ -244,6 +252,7 @@ describe("the goal of the ribbon", () => {
         yield* play.expect(ribbonValue("goal")).toHaveText("Half marathon");
         yield* play.expect(ribbonValue("target")).toHaveText("1:35:00");
         expect(server.plan?.goalRace?.name).toBe("Half marathon");
+        yield* goToPage("/plan");
         yield* play.expect(button("Build plan")).toExist();
       }),
     null,
@@ -251,6 +260,7 @@ describe("the goal of the ribbon", () => {
 
   planTest("goes away with a deleted goal", (play, server) =>
     Effect.gen(function* () {
+      yield* goToPage("/plan/race");
       yield* play.click(button("Edit goal"));
       yield* play.click(button("Delete goal"));
       yield* play.expect(ribbonValue("goal")).toHaveText("-");
