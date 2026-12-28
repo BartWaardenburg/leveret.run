@@ -159,6 +159,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /routes/router`.
     /// - Remark: Generated from `#/paths//routes/router/get(routes.router)`.
     func routes_router(_ input: Operations.Routes_router.Input) async throws -> Operations.Routes_router.Output
+    /// - Remark: HTTP `GET /routes/{routeId}/pack`.
+    /// - Remark: Generated from `#/paths//routes/{routeId}/pack/get(routes.pack)`.
+    func routes_pack(_ input: Operations.Routes_pack.Input) async throws -> Operations.Routes_pack.Output
     /// - Remark: HTTP `PATCH /routes/{routeId}`.
     /// - Remark: Generated from `#/paths//routes/{routeId}/patch(routes.update)`.
     func routes_update(_ input: Operations.Routes_update.Input) async throws -> Operations.Routes_update.Output
@@ -704,6 +707,17 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//routes/router/get(routes.router)`.
     public func routes_router(headers: Operations.Routes_router.Input.Headers = .init()) async throws -> Operations.Routes_router.Output {
         try await routes_router(Operations.Routes_router.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /routes/{routeId}/pack`.
+    /// - Remark: Generated from `#/paths//routes/{routeId}/pack/get(routes.pack)`.
+    public func routes_pack(
+        path: Operations.Routes_pack.Input.Path,
+        headers: Operations.Routes_pack.Input.Headers = .init()
+    ) async throws -> Operations.Routes_pack.Output {
+        try await routes_pack(Operations.Routes_pack.Input(
+            path: path,
+            headers: headers
+        ))
     }
     /// - Remark: HTTP `PATCH /routes/{routeId}`.
     /// - Remark: Generated from `#/paths//routes/{routeId}/patch(routes.update)`.

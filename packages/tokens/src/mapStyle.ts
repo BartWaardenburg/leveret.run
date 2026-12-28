@@ -118,6 +118,43 @@ export const MAP_MARKS_SOURCE = "leveret-marks";
 /** The highest zoom of the tile archive. */
 export const MAP_MAX_TILE_ZOOM = 15;
 
+/** The Protomaps `landuse` kinds that render as woods in the route pack. */
+export const MAP_WOODS_KINDS: ReadonlyArray<string> = ["forest", "wood"];
+
+/** The Protomaps `landuse` kinds that render as open green land in the route pack. */
+export const MAP_OPEN_GREEN_KINDS: ReadonlyArray<string> = [
+  "national_park",
+  "park",
+  "cemetery",
+  "protected_area",
+  "nature_reserve",
+  "golf_course",
+  "scrub",
+  "grassland",
+  "grass",
+  "allotments",
+  "village_green",
+  "playground",
+];
+
+/** The Protomaps `landuse` kinds that render as green in the base map style. */
+export const MAP_GREEN_KINDS: ReadonlyArray<string> = [
+  "national_park",
+  "park",
+  "cemetery",
+  "protected_area",
+  "nature_reserve",
+  "forest",
+  "golf_course",
+  "wood",
+  "scrub",
+  "grassland",
+  "grass",
+  "allotments",
+  "village_green",
+  "playground",
+];
+
 /** The inputs of `leveretMapStyle`. */
 export interface MapStyleOptions {
   readonly theme: MapThemeName;
@@ -249,22 +286,7 @@ const baseLayers = (theme: MapTheme): Array<LayerSpecification> => {
       type: "fill",
       source: MAP_BASE_SOURCE,
       "source-layer": "landuse",
-      filter: kindIn([
-        "national_park",
-        "park",
-        "cemetery",
-        "protected_area",
-        "nature_reserve",
-        "forest",
-        "golf_course",
-        "wood",
-        "scrub",
-        "grassland",
-        "grass",
-        "allotments",
-        "village_green",
-        "playground",
-      ]),
+      filter: kindIn(MAP_GREEN_KINDS),
       paint: { "fill-color": theme.green },
     },
     {

@@ -235,3 +235,26 @@ export {
 } from "./RaceBalance.ts";
 
 export { climbPerPart } from "./RouteClimb.ts";
+
+export {
+  bytesToHex,
+  decodeRoutePack,
+  encodeRoutePack,
+  hexToBytes8,
+  ringAreaM2,
+  ROUTE_PACK_CLASS_CODE,
+  ROUTE_PACK_COORD_SCALE,
+  ROUTE_PACK_FLAG_DROPPED_CLASSES,
+  ROUTE_PACK_FORMAT_VERSION,
+  ROUTE_PACK_MAGIC,
+  routePackBoundsE5,
+  simplifyRing,
+  type RoutePack,
+  type RoutePackBoundsE5,
+  type RoutePackClass,
+  type RoutePackGeometry,
+  type RoutePackLayer,
+  type RoutePackLineLayer,
+  type RoutePackLod,
+  type RoutePackPolygonLayer,
+} from "./RoutePack.ts";

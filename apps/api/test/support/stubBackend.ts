@@ -11,6 +11,7 @@ import { AccountsStoreError } from "../../src/auth/store.ts";
 import type { ApiBackend } from "../../src/http/backend.ts";
 import { makeApiRoutes } from "../../src/http/routes.ts";
 import { noMapTiles } from "../../src/maps/backend.ts";
+import { noRoutePack } from "../../src/maps/routePack/service.ts";
 import { makeRouteService } from "../../src/routing/service.ts";
 import { noWeather } from "../../src/weather/WeatherKit.ts";
 
@@ -170,6 +171,7 @@ const unauthenticatedBackend: ApiBackend = {
   },
   weather: noWeather,
   tiles: noMapTiles,
+  routePack: noRoutePack,
   routing: makeRouteService({ valhalla: null }),
 };
 
