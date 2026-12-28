@@ -4,6 +4,8 @@ import type { TodaySuggestionDocument } from "@leveret/contract/Generation";
 import type { PreparedStep } from "@leveret/contract/PreparedRun";
 import type { RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
+import type { Workout } from "@leveret/contract/Workout";
+import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -150,6 +152,33 @@ const pageTest = <E>(
 
 const planned = plannedRun("plan-today", TODAY, "reps-threshold", { steps });
 
+/** 80 repeats of 30 s with a target in watts above the CP of 288 W. */
+const hills: Workout = {
+  ...workoutOf("reps-threshold"),
+  elements: [
+    {
+      type: "repeat",
+      count: 80,
+      steps: [
+        {
+          type: "step",
+          name: "Hill",
+          kind: "work",
+          end: { type: "seconds", seconds: 30 },
+          target: { type: "watts", minWatts: 315, maxWatts: 330 },
+        },
+        {
+          type: "step",
+          name: "Recovery",
+          kind: "recovery",
+          end: { type: "seconds", seconds: 30 },
+          target: { type: "none" },
+        },
+      ],
+    },
+  ],
+};
+
 describe("the planned run of today", () => {
   pageTest(
     "shows the steps with their targets and the last time beside the plan",
@@ -243,6 +272,25 @@ describe("the planned run of today", () => {
       play
         .expect(inCard(Locator.className("rr-today-strip")))
         .toHaveText("Warm-up 10 min12345Cool-down 10 min"),
+  );
+
+  pageTest("keeps the gaps of a strip with few segments", { scheduled: [planned] }, (play) =>
+    play.expect(inCard(Locator.className("rr-today-strip"))).toHaveAttribute("data-dense", "false"),
+  );
+
+  pageTest(
+    "draws each segment of 80 repeats without gaps, in the colour of work above CP",
+    { scheduled: [plannedRun("hills", TODAY, "reps-threshold", { workout: hills })] },
+    (play) =>
+      Effect.gen(function* () {
+        const strip = inCard(Locator.className("rr-today-strip"));
+        yield* play.expect(strip).toHaveAttribute("data-dense", "true");
+        const work = play.root.all(Locator.inside(strip, Locator.attr("data-kind", "work")));
+        expect(work).toHaveLength(80);
+        expect(Arr.dedupe(Arr.map(work, ({ attrs }) => attrs?.["style"]))).toStrictEqual([
+          `background:${palette.deepHeather};flex-grow:30`,
+        ]);
+      }),
   );
 
   pageTest("says that there is no last time", { scheduled: [planned] }, (play) =>

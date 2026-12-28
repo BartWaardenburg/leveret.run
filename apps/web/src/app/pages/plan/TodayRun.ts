@@ -357,7 +357,9 @@ export const TodayRun = Html.component({
                 readBanner(h, h.queries),
                 mode === "compare" || rows.length === 0 ? null : readouts(h, rows),
               ),
-            scheduled === null ? null : todayStrip(h, scheduled.workout, unit),
+            scheduled === null
+              ? null
+              : todayStrip(h, scheduled.workout, { unit, cpWatts: display.cpWatts }),
             mode === "compare"
               ? h.div.class("rr-today-measures").children(measureTable(h, columns, rows))
               : null,

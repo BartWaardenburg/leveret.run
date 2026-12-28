@@ -11,14 +11,16 @@ export const todayStyle = `
 .rr-today-layout { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(3, auto) 1fr; gap: 12px; }
 .rr-today-layout > * { min-width: 0; }
 .rr-today-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.rr-today-run h3 { margin: 0; font-family: var(--font-serif); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
-.rr-today-run h3 a { color: inherit; text-decoration-color: var(--color-tick); text-underline-offset: 4px; }
+.rr-today-run h3 { margin: 0; font-family: var(--font-serif); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; overflow-wrap: anywhere; }
+.rr-today-run h3 a { min-width: 0; color: inherit; text-decoration-color: var(--color-tick); text-underline-offset: 4px; }
 .rr-today-readouts { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 0; }
 .rr-today-readouts > div { display: grid; gap: 4px; }
 .rr-today-readouts dt { color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-today-readouts dd { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.182; font-variant-numeric: var(--font-numeric); }
 .rr-today-strip { display: flex; gap: 2px; height: 22px; }
 .rr-today-strip i { display: grid; place-items: center; flex: 1 1 0; min-width: 0; overflow: hidden; border-radius: 3px; container-type: inline-size; color: var(--color-ink); font-size: 9px; font-style: normal; font-weight: 600; line-height: 11px; font-variant-numeric: var(--font-numeric); }
+.rr-today-strip[data-dense="true"] { gap: 0; }
+.rr-today-strip[data-dense="true"] i { border-radius: 0; }
 .rr-today-strip i[data-kind="work"] { color: #FFFFFF; }
 .rr-today-strip span { display: none; letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
 @container (min-width: 12px) { .rr-today-strip i[data-kind="work"] span { display: block; } }
