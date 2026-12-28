@@ -1,5 +1,5 @@
 /**
- * The goal race of the plan page: the card with the predicted range and what
+ * The goal race of the race page: the card with the predicted range and what
  * the goal needs, the form that changes the goal, and the choice after
  * another device changed the plan first.
  */
@@ -14,7 +14,7 @@ import * as Str from "effect/String";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
-import { dateText } from "../../dateText.ts";
+import { dateText, weekdayDateText } from "../../dateText.ts";
 import {
   clockText,
   numberText,
@@ -84,7 +84,7 @@ export const CONFLICT_REF = Html.ref("PlanConflict", "section");
 type PredictionView<M> = View.Content<M, AtomRegistry.AtomRegistry | HttpClient.HttpClient>;
 
 /** What the goal card shows. */
-interface GoalView {
+export interface GoalView {
   readonly race: GoalRace | null;
   readonly document: PredictionDocument | null;
   readonly gap: PredictionGap | null;
@@ -116,44 +116,46 @@ export const gapView = <M>(h: Html.H<M>, gap: PredictionGap | null): PredictionV
 };
 
 /** The days to a race, or `null` without today and after the race. */
-const daysLeftOf = (race: GoalRace, today: string | null): number | null => {
+export const daysLeftOf = (race: GoalRace, today: string | null): number | null => {
   const days = today === null ? null : daysBetween(today, race.date);
   return days === null || days < 0 ? null : days;
 };
 
+/** A number of days in words, such as `48 days`. */
+export const daysText = (days: number): string => `${days} ${days === 1 ? "day" : "days"}`;
+
+/** The tag of the race with the days to go. */
+const goalTags = <M>(h: Html.H<M>, race: GoalRace, today: string | null) => {
+  const daysLeft = daysLeftOf(race, today);
+  return h.div
+    .class("rr-plan-goal-tags")
+    .children(
+      h.span.class("rr-plan-tag").children("A race"),
+      daysLeft === null ? null : h.span.class("rr-micro").children(`${daysText(daysLeft)} to go`),
+    );
+};
+
 /** The head of the card: the days to go, the race and its date, and the button of the form. */
-const goalHead = <M>(h: Html.H<M>, { race, today, blocked }: GoalView, send: Send<M>) => {
-  const daysLeft = race === null ? null : daysLeftOf(race, today);
-  return h.div.class("rr-plan-card-head").children(
-    h.div.children(
-      race === null
-        ? null
-        : h.div
-            .class("rr-plan-goal-tags")
-            .children(
-              h.span.class("rr-plan-tag").children("A race"),
-              daysLeft === null
-                ? null
-                : h.span
-                    .class("rr-micro")
-                    .children(`${daysLeft} ${daysLeft === 1 ? "day" : "days"} to go`),
-            ),
+const goalHead = <M>(h: Html.H<M>, { race, today, blocked }: GoalView, send: Send<M>) =>
+  h.div
+    .class("rr-plan-goal-head")
+    .attr("data-goal", race === null ? "none" : undefined)
+    .children(
+      race === null ? null : goalTags(h, race, today),
       h.div
         .class("rr-plan-goal-name")
         .children(
           h.h2(race === null ? "No goal" : race.name),
-          race === null ? null : h.span(dateText(race.date)),
+          race === null ? null : h.span(weekdayDateText(race.date)),
         ),
-    ),
-    h.button
-      .ref(EDIT_GOAL_REF)
-      .class("rr-button", race !== null && "rr-button-quiet", "rr-button-sm")
-      .attr("type", "button")
-      .disabled(blocked)
-      .on("click", send(GoalMessage.Opened()))
-      .children(race === null ? "Add goal" : "Edit goal"),
-  );
-};
+      h.button
+        .ref(EDIT_GOAL_REF)
+        .class("rr-button", race !== null && "rr-button-quiet")
+        .attr("type", "button")
+        .disabled(blocked)
+        .on("click", send(GoalMessage.Opened()))
+        .children(race === null ? "Add goal" : "Edit goal"),
+    );
 
 /** The cells of a time now and for the goal, in whole seconds. */
 const clockCells = (now: number | null, goal: number): ReadonlyArray<string> =>
@@ -312,47 +314,67 @@ const rangeSource = <M>(
   );
 };
 
-/** The predicted range of the goal race in large numbers. */
-const rangeValue = <M>(h: Html.H<M>, race: GoalRace, prediction: RacePrediction) => {
+/** The goal time and the predicted range in large numbers. The range is olive when the goal is inside it. */
+const goalReadouts = <M>(h: Html.H<M>, race: GoalRace, prediction: RacePrediction | null) => {
   const goal = goalSeconds(race);
-  const isInside = goal >= prediction.lowSeconds && goal <= prediction.highSeconds;
+  const isInside =
+    prediction !== null && goal >= prediction.lowSeconds && goal <= prediction.highSeconds;
   return h.dl.class("rr-plan-goal-stats").children(
-    h.div.children(
-      h.dt("Predicted"),
-      h.dd
-        .class("rr-plan-goal-value")
-        .attr("data-tone", isInside ? "in" : undefined)
-        .children(
-          clockText(prediction.lowSeconds),
-          h.small(" to "),
-          clockText(prediction.highSeconds),
+    h.div.children(h.dt("Goal"), h.dd.class("rr-plan-goal-value").children(clockText(goal))),
+    prediction === null
+      ? null
+      : h.div.children(
+          h.dt("Predicted"),
+          h.dd
+            .class("rr-plan-goal-value")
+            .attr("data-tone", isInside ? "in" : undefined)
+            .children(
+              clockText(prediction.lowSeconds),
+              h.small(" to "),
+              clockText(prediction.highSeconds),
+            ),
         ),
-    ),
   );
 };
 
-/** The prediction of the goal race with its tables. */
+/** The range on its axis with its source, or why there is no range. */
+const goalRange = <M>(
+  h: Html.H<M>,
+  view: GoalView,
+  race: GoalRace,
+  prediction: RacePrediction | null,
+  send: Send<M>,
+): ReadonlyArray<PredictionView<M> | null> => {
+  if (prediction !== null) {
+    return [rangeTrack(h, prediction, goalSeconds(race)), rangeSource(h, view, prediction, send)];
+  }
+  return view.gap === null
+    ? [h.p.class("rr-plan-gap", "rr-muted").children("No prediction")]
+    : [gapView(h, view.gap)];
+};
+
+/** The goal and its prediction beside the tables, and the own races below both. */
 const goalBody = <M>(h: Html.H<M>, view: GoalView, race: GoalRace, send: Send<M>) => {
   const { document, unit } = view;
   const prediction = predictionFor(document, race.distanceKm * 1000);
   return [
-    prediction === null
-      ? document === null || document.refusal !== undefined
-        ? null
-        : h.p.key("none").class("rr-plan-gap", "rr-muted").children("No prediction")
-      : h.div
-          .key("range")
-          .children(
-            rangeValue(h, race, prediction),
-            rangeTrack(h, prediction, goalSeconds(race)),
-            rangeSource(h, view, prediction, send),
-          ),
     h.div
-      .key("tables")
-      .class("rr-plan-goal-tables")
+      .key("goal")
+      .class("rr-plan-goal-columns")
       .children(
-        needsTable(h, race, document, prediction, unit),
-        prediction === null ? null : methodsTable(h, prediction),
+        h.div
+          .class("rr-plan-goal-main")
+          .children(
+            goalHead(h, view, send),
+            goalReadouts(h, race, prediction),
+            goalRange(h, view, race, prediction, send),
+          ),
+        h.div
+          .class("rr-plan-goal-tables")
+          .children(
+            needsTable(h, race, document, prediction, unit),
+            prediction === null ? null : methodsTable(h, prediction),
+          ),
       ),
     prediction !== null && document !== null && view.racesOpen
       ? racesTable(h, document, unit)
@@ -385,13 +407,15 @@ export const goalCard = <M>(h: Html.H<M>, view: GoalView, send: Send<M>): Predic
     .class("rr-card", "rr-plan-goal")
     .attr("aria-label", "Race goal")
     .children(
-      goalHead(h, view, send),
-      gapView(h, gap),
       race !== null
         ? goalBody(h, view, race, send)
-        : document === null || document.standard.length === 0
-          ? null
-          : standardTable(h, document, unit),
+        : [
+            goalHead(h, view, send),
+            gapView(h, gap),
+            document === null || document.standard.length === 0
+              ? null
+              : standardTable(h, document, unit),
+          ],
     );
 };
 

@@ -35,6 +35,8 @@ export const AppRoute = Route.union({
   Plan: Route.make("/plan", {
     search: { route: Schema.optional(Schema.String), workout: Schema.optional(Schema.String) },
   }),
+  /** The goal race of the plan, with its prediction and its splits. */
+  Race: Route.make("/plan/race"),
   Settings: Route.make("/settings"),
   Watch: Route.make("/watch"),
   SignIn: Route.make("/signin"),

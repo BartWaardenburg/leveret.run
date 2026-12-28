@@ -197,7 +197,7 @@ describe("the split targets of the goal race", () => {
     ["have only the share of CP", "percent_cp", false],
     ["have the watts and the share", "watts", true],
   ] as const) {
-    layer(appTest("/plan", routesOf(setting, history)))((it) => {
+    layer(appTest("/plan/race", routesOf(setting, history)))((it) => {
       it.effect(name, () =>
         Effect.gen(function* () {
           const play = yield* open;

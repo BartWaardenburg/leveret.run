@@ -12,6 +12,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, samplePlan, workoutRoutes } from "./apiFake.ts";
+import { goToPage } from "./support/pageMoves.ts";
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -108,6 +109,7 @@ describe("the plan page", () => {
     it.effect("shows the goal fields only after Edit goal", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* goToPage("/plan/race");
         const edit = HtmlLocator.role("button", { name: "Edit goal" });
         const goal = HtmlLocator.label("Target time");
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
@@ -128,6 +130,7 @@ describe("the plan page", () => {
     it.effect("keeps the range axis to a few ticks for a 5:30:00 marathon goal", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* goToPage("/plan/race");
         yield* play.expect(HtmlLocator.role("img", { name: /^Predicted / })).toExist();
         const ticks = play.root.all(Locator.className("rr-plan-range-tick"));
         const major = play.root.all(
@@ -158,6 +161,10 @@ describe("the plan page", () => {
     it.effect("shows a short label without a prediction", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("region", { name: "A race" }))
+          .toHaveText(/Finish rangeNeeds 3 runs with power/u);
+        yield* goToPage("/plan/race");
         yield* play.expect(Locator.className("rr-plan-gap")).toHaveText("Needs 3 runs with power");
         yield* play.expect(HtmlLocator.role("img", { name: /^Predicted / })).toBeAbsent();
       }),
@@ -193,6 +200,7 @@ describe("the plan page", () => {
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         yield* play.expect(ribbonDot("Synced")).toExist();
 
+        yield* goToPage("/plan/race");
         const goal = HtmlLocator.label("Target time");
         yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         yield* play.type(goal, "5:20:00");

@@ -63,7 +63,7 @@ const down: Answer = {
 const ready: Answer = { status: 200, body: samplePrediction };
 
 describe("the prediction of the goal race", () => {
-  layer(services("/plan", planApi(ready)), { buildPerTest: true })((it) => {
+  layer(services("/plan/race", planApi(ready)), { buildPerTest: true })((it) => {
     it.effect("shows the range, what the goal needs, the methods and the own races", () =>
       Effect.gen(function* () {
         const play = yield* open;
@@ -91,7 +91,7 @@ describe("the prediction of the goal race", () => {
     );
   });
 
-  layer(services("/plan", planApi(refused("no-cp"))), { buildPerTest: true })((it) => {
+  layer(services("/plan/race", planApi(refused("no-cp"))), { buildPerTest: true })((it) => {
     it.effect("links to the start CP without a CP", () =>
       Effect.gen(function* () {
         const play = yield* open;
@@ -103,7 +103,7 @@ describe("the prediction of the goal race", () => {
     );
   });
 
-  layer(services("/plan", planApi(refused("too-few-runs"))), { buildPerTest: true })((it) => {
+  layer(services("/plan/race", planApi(refused("too-few-runs"))), { buildPerTest: true })((it) => {
     it.effect("names the runs that it needs", () =>
       Effect.gen(function* () {
         const play = yield* open;
@@ -112,7 +112,7 @@ describe("the prediction of the goal race", () => {
     );
   });
 
-  layer(services("/plan", planApi(pending)), { buildPerTest: true })((it) => {
+  layer(services("/plan/race", planApi(pending)), { buildPerTest: true })((it) => {
     it.effect("shows a busy place while it loads", () =>
       Effect.gen(function* () {
         const play = yield* open;
@@ -123,7 +123,7 @@ describe("the prediction of the goal race", () => {
     );
   });
 
-  layer(services("/plan", planApi([down, ready])), { buildPerTest: true })((it) => {
+  layer(services("/plan/race", planApi([down, ready])), { buildPerTest: true })((it) => {
     it.effect("reads again on Retry", () =>
       Effect.gen(function* () {
         const play = yield* open;

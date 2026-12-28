@@ -1,7 +1,8 @@
 /**
  * One run of today on the plan page. Before the run it shows the workout with
  * its steps and targets, beside the last time of the same workout. After the
- * run it shows the result too.
+ * run it shows the result too. The largest table has its own column on a wide
+ * card. One value column is no comparison, so its values are readouts.
  */
 import type {
   RunDetailDocument,
@@ -30,7 +31,6 @@ import {
   shownRuns,
   shownValue,
 } from "../../leveret.ts";
-import { miniStrip } from "../../miniStrip.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import { AppRoute } from "../../routes.ts";
 import { isEstimatedLoad } from "../../runStats.ts";
@@ -44,7 +44,8 @@ import {
   workResultOf,
 } from "../../todayRun.ts";
 import { distanceNumber, type PowerDisplay, PowerDisplayProps, powerIn } from "../../units.ts";
-import { familyBadge, oldBanner, type ValueText } from "../../view.ts";
+import { ariaFlag, familyBadge, oldBanner, type ValueText, valueText } from "../../view.ts";
+import { todayStrip } from "./todayStrip.ts";
 import { plannedName, savedWorkoutsOf } from "../../plannedName.ts";
 
 /** The target of the first work step in watts, for a workout with power targets. */
@@ -103,16 +104,22 @@ const known = (value: number | null, text: (value: number) => string): string =>
 const powerUnitOf = ({ cpWatts }: Column, unit: PowerDisplay["unit"]): PowerDisplay["unit"] =>
   cpWatts !== null && cpWatts > 0 ? unit : "W";
 
+/** One measure with a text for each column. An empty text is no value. */
+interface MeasureRow {
+  readonly key: string;
+  readonly name: string;
+  readonly cells: ReadonlyArray<string | ValueText>;
+}
+
 /**
  * The measures of the columns. A measure without a value in each column has no
  * row. A power has a row for each unit that a column has.
  */
-const measureTable = <M>(
-  h: Html.H<M>,
+const measureRows = (
   columns: ReadonlyArray<Column>,
   unit: DistanceUnit,
   power: PowerDisplay["unit"],
-) => {
+): ReadonlyArray<MeasureRow> => {
   const row = (name: string, cell: (column: Column) => string | ValueText) => ({
     key: name,
     name,
@@ -139,13 +146,33 @@ const measureTable = <M>(
     ...powers("Work done", ({ doneWatts }) => doneWatts),
     row("Work in target %", ({ work }) => known(work?.inTargetPct ?? null, numberText)),
   ];
-  return compareTable(h, {
+  return Arr.filter(rows, ({ cells }) => Arr.some(cells, (cell) => cell !== ""));
+};
+
+/** The measures of two or more columns beside each other. */
+const measureTable = <M>(
+  h: Html.H<M>,
+  columns: ReadonlyArray<Column>,
+  rows: ReadonlyArray<MeasureRow>,
+) =>
+  compareTable(h, {
     label: "Run of today",
     columns: ["Measure", ...Arr.map(columns, ({ name }) => name)],
     strong: [0, 1],
-    rows: Arr.filter(rows, ({ cells }) => Arr.some(cells, (cell) => cell !== "")),
+    rows,
   });
-};
+
+/** The measures of one column as large values with their names. */
+const readouts = <M>(h: Html.H<M>, rows: ReadonlyArray<MeasureRow>) =>
+  h.dl
+    .class("rr-today-readouts")
+    .children(
+      Arr.map(rows, ({ key, name, cells: [cell = ""] }) =>
+        h.div
+          .key(key)
+          .children(h.dt(name), h.dd(typeof cell === "string" ? cell : valueText(h, cell))),
+      ),
+    );
 
 /** The steps with a pair of columns for each unit that a target has. */
 const stepsTable = <M>(h: Html.H<M>, rows: ReadonlyArray<StepRow>) => {
@@ -310,28 +337,42 @@ export const TodayRun = Html.component({
       const { scheduled } = run;
       const last = lastOf(run, h.queries.before);
       const columns = columnsOf(run, last, h.queries, display.cpWatts);
-      return h.div
-        .class("rr-today-run")
-        .children(
-          runName(
-            h,
-            run,
-            runOf(shownRuns(h.queries.runs), run.runId),
-            savedWorkoutsOf(h.queries.workouts),
-            unit,
+      const mode = columns.length > 1 ? "compare" : "single";
+      const rows = measureRows(columns, unit, display.unit);
+      return h.div.class("rr-today-run").children(
+        h.div
+          .class("rr-today-layout")
+          .attrs({ "data-mode": mode, "data-steps": ariaFlag(scheduled !== null) })
+          .children(
+            h.div
+              .class("rr-today-head")
+              .children(
+                runName(
+                  h,
+                  run,
+                  runOf(shownRuns(h.queries.runs), run.runId),
+                  savedWorkoutsOf(h.queries.workouts),
+                  unit,
+                ),
+                readBanner(h, h.queries),
+                mode === "compare" || rows.length === 0 ? null : readouts(h, rows),
+              ),
+            scheduled === null
+              ? null
+              : todayStrip(h, scheduled.workout, { unit, cpWatts: display.cpWatts }),
+            mode === "compare"
+              ? h.div.class("rr-today-measures").children(measureTable(h, columns, rows))
+              : null,
+            scheduled === null
+              ? null
+              : h.div
+                  .class("rr-today-plan")
+                  .children(
+                    stepsTable(h, stepRows(scheduled.workout, scheduled.steps, { display, unit })),
+                  ),
+            last === null ? null : lastTimeLine(h, last),
           ),
-          readBanner(h, h.queries),
-          scheduled === null ? null : miniStrip(h, scheduled.workout),
-          h.div
-            .class("rr-today-tables")
-            .children(
-              scheduled === null
-                ? null
-                : stepsTable(h, stepRows(scheduled.workout, scheduled.steps, { display, unit })),
-              columns.length === 0 ? null : measureTable(h, columns, unit, display.unit),
-            ),
-          last === null ? null : lastTimeLine(h, last),
-        );
+      );
     },
   })
   .pipe(

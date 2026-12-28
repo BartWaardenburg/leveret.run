@@ -347,10 +347,9 @@ describe("the plan page", () => {
   const api = apiRoutes({ ...workoutRoutes, ...planServer([]).routes });
 
   layer(appTest("/plan", api.layer), { buildPerTest: true })("/plan", (it) => {
-    it.effect("shows the predicted range, the season and the fuel marks of the race plan", () =>
+    it.effect("shows the season without a week of the race", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.expect(Locator.attr("aria-label", /^Predicted \d/u)).toExist();
         const season = HtmlLocator.role("list", { name: "12-week season" });
         yield* play
           .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 12, Peak, budget \d/u)))
@@ -358,9 +357,6 @@ describe("the plan page", () => {
         yield* play
           .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 13,/u)))
           .toBeAbsent();
-        const plan = HtmlLocator.role("table", { name: "Race power plan" });
-        yield* play.expect(Locator.inside(plan, Locator.text("Gel 1 at 7 km"))).toExist();
-        yield* play.expect(Locator.inside(plan, Locator.text("Gel 2 at 14 km"))).toExist();
       }),
     );
 
@@ -538,7 +534,7 @@ describe("the pages with a manual CP", () => {
     );
   });
 
-  layer(appTest("/plan", api.layer), { buildPerTest: true })("/plan", (it) => {
+  layer(appTest("/plan/race", api.layer), { buildPerTest: true })("/plan/race", (it) => {
     it.effect("shows the CP of the prediction and the split powers as a share of it", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));

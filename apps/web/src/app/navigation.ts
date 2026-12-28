@@ -24,7 +24,7 @@ export const FOOT_LINKS: ReadonlyArray<RailLink> = [
 
 /**
  * The rail link that a route highlights. A run review and the FIT import
- * belong to the runs. The watch pairing belongs to the settings.
+ * belong to the runs. The race belongs to the plan. The watch pairing belongs to the settings.
  */
 export const currentLink = (route: AppRoute): string =>
   AppRoute.match(route, {
@@ -38,6 +38,7 @@ export const currentLink = (route: AppRoute): string =>
     RouteBuilder: () => AppRoute.Prepare.href(),
     RouteEditor: () => AppRoute.Prepare.href(),
     Plan: () => AppRoute.Plan.href(),
+    Race: () => AppRoute.Plan.href(),
     Settings: () => AppRoute.Settings.href(),
     Watch: () => AppRoute.Settings.href(),
     SignIn: () => AppRoute.SignIn.href(),
@@ -57,6 +58,7 @@ export const pageTitle = (route: AppRoute): string =>
     RouteBuilder: () => "New route",
     RouteEditor: () => "Edit route",
     Plan: () => "Plan",
+    Race: () => "Race",
     Settings: () => "Settings",
     Watch: () => "Watch",
     SignIn: () => "Sign in",

@@ -41,6 +41,7 @@ import {
   workoutRoutes,
   workoutRun,
 } from "./apiFake.ts";
+import { goToPage } from "./support/pageMoves.ts";
 
 /** What the entry module provides: the Router at `url`, the API client and a fake of the downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -640,14 +641,15 @@ describe("the persisted plan", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const goal = HtmlLocator.label("Target time");
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
-        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
-        expect(HtmlLocator.value(play.root.get(goal))).toBe("1:40:00");
         expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 3"]);
         yield* play.expect(seasonWeek("Week 3, Base, budget 320")).toExist();
         yield* play
           .expect(HtmlLocator.role("button", { name: "Remove Vacation, week 3" }))
           .toBeAbsent();
 
+        yield* goToPage("/plan/race");
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("1:40:00");
         yield* play.click(HtmlLocator.role("button", { name: "10 km" }));
         yield* play.type(goal, "45:00");
         yield* play.click(HtmlLocator.role("button", { name: "Save goal" }));
@@ -686,12 +688,13 @@ describe("the persisted plan", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           const goal = HtmlLocator.label("Target time");
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
-          yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
-          expect(HtmlLocator.value(play.root.get(goal))).toBe("2:52:30");
           yield* play.expect(seasonWeek("Week 1, Base, budget 320")).toExist();
           yield* play.expect(seasonWeek("Week 12, Race, budget 180")).toExist();
           expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 3"]);
 
+          yield* goToPage("/plan/race");
+          yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+          expect(HtmlLocator.value(play.root.get(goal))).toBe("2:52:30");
           yield* play.type(goal, "2:48:00");
           yield* play.click(HtmlLocator.role("button", { name: "Save goal" }));
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
@@ -712,43 +715,6 @@ describe("the persisted plan", () => {
             },
           ]);
         }),
-    );
-  });
-
-  const invalidGoalApi = apiRoutes({ ...workoutRoutes, ...planServer([]).routes });
-
-  layer(appTest("/plan", invalidGoalApi.layer), { buildPerTest: true })("/plan", (it) => {
-    it.effect("sends no goal while the goal time does not parse, and keeps the plan changes", () =>
-      Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const goal = HtmlLocator.label("Target time");
-        const status = HtmlLocator.role("status");
-        const store = HtmlLocator.role("button", { name: "Save goal" });
-        yield* play.expect(status).toHaveText("Saved");
-        yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-        yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
-        yield* play.expect(status).toHaveText("Saved");
-
-        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
-        yield* play.expect(store).toHaveAttribute("disabled", "");
-        yield* play.type(goal, "xx");
-        yield* play.expect(Locator.text("Use h:mm:ss")).toExist();
-        yield* play.expect(goal).toHaveAttribute("aria-invalid", "true");
-        yield* play.expect(store).toHaveAttribute("disabled", "");
-        expect(yield* putBodies(invalidGoalApi)).toHaveLength(1);
-        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-
-        yield* play.click(HtmlLocator.role("button", { name: "Remove Vacation, week 5" }));
-        yield* play.expect(status).toHaveText("Saved");
-        const bodies = yield* putBodies(invalidGoalApi);
-        expect(bodies).toHaveLength(2);
-        expect(bodies[1]).toStrictEqual({
-          goalRace: samplePlan.goalRace,
-          blockWeeks: samplePlan.blockWeeks,
-          adaptations: samplePlan.adaptations,
-          baseRevision: 5,
-        });
-      }),
     );
   });
 

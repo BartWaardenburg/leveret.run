@@ -48,6 +48,7 @@ import { FitnessPage } from "./pages/FitnessPage.ts";
 import { HomePage } from "./pages/HomePage.ts";
 import { ImportPage } from "./pages/ImportPage.ts";
 import { PlanPage } from "./pages/PlanPage.ts";
+import { RacePage } from "./pages/RacePage.ts";
 import { PreparePage } from "./pages/PreparePage.ts";
 import { RunReviewPage } from "./pages/RunReviewPage.ts";
 import { RunRibbon } from "./pages/review/RunRibbon.ts";
@@ -301,6 +302,7 @@ const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
     case "Settings":
       return null;
     case "Plan":
+    case "Race":
       return PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } });
     case "RunReview":
       return RunRibbon(h, {
@@ -440,6 +442,7 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
           shown,
         },
       }),
+    Race: () => RacePage(h, { key, props: { userId, shown } }),
     Settings: () => SettingsPage(h, { key, props: { userId, shown } }),
     Watch: () => WatchPage(h, { key, props }),
     SignIn: () => null,

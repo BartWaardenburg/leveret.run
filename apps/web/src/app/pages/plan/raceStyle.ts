@@ -9,6 +9,7 @@ export const raceStyle = `
 .rr-plan-splits:has(> .rr-table-wrap:focus-visible) { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-plan-splits-head { display: flex; align-items: center; min-height: 38px; padding: 0.6em 18px; border-bottom: 1px solid var(--color-hairline); }
 .rr-plan-splits-head h2, .rr-race-splits-title { margin: 0; color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
+.rr-plan-splits-head + :not(.rr-race-facts) { border-top: 0; }
 .rr-race-splits-title { padding: 14px 18px 8px; border-top: 1px solid var(--color-hairline); }
 .rr-race-splits-title span { color: var(--color-muted); font-variant-numeric: var(--font-numeric); }
 .rr-race-loading { padding: 18px; }
@@ -17,7 +18,8 @@ export const raceStyle = `
 .rr-race-facts dt { color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-race-facts dd { margin: 0; color: var(--color-muted); font-size: 14px; font-weight: 500; line-height: 1.429; font-variant-numeric: var(--font-numeric); overflow-wrap: anywhere; }
 .rr-race-facts b { margin-right: 6px; color: var(--color-ink); font-weight: 600; }
-.rr-race-facts dd[data-tone="over"] span { color: var(--color-deep-heather); font-weight: 600; }
+.rr-race-facts dd[data-tone="fuel"]::before { content: ""; display: inline-block; width: 3px; height: 12px; margin-right: 8px; border-radius: 1px; background: var(--color-ochre); vertical-align: -1px; }
+.rr-race-facts dd[data-tone="over"] b { color: var(--color-deep-heather); font-weight: 600; }
 .rr-race-against { padding: 4px 18px 14px; border-top: 1px solid var(--color-hairline); }
 .rr-race-against .rr-compare { max-width: 460px; }
 .rr-race-against .rr-compare thead th { padding-top: 10px; }

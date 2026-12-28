@@ -4,6 +4,8 @@ import type { TodaySuggestionDocument } from "@leveret/contract/Generation";
 import type { PreparedStep } from "@leveret/contract/PreparedRun";
 import type { RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
+import type { Workout } from "@leveret/contract/Workout";
+import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -29,6 +31,7 @@ const TODAY = "2026-12-22";
 const LAST = "2026-12-11";
 const card = HtmlLocator.role("region", { name: "Today" });
 const inCard = (target: Locator.Locator) => Locator.inside(card, target);
+const readouts = inCard(Locator.className("rr-today-readouts"));
 const table = (name: string) => inCard(HtmlLocator.role("table", { name }));
 
 const step = (name: string, kind: PreparedStep["kind"], minWatts: number, maxWatts: number) =>
@@ -149,6 +152,33 @@ const pageTest = <E>(
 
 const planned = plannedRun("plan-today", TODAY, "reps-threshold", { steps });
 
+/** 80 repeats of 30 s with a target in watts above the CP of 288 W. */
+const hills: Workout = {
+  ...workoutOf("reps-threshold"),
+  elements: [
+    {
+      type: "repeat",
+      count: 80,
+      steps: [
+        {
+          type: "step",
+          name: "Hill",
+          kind: "work",
+          end: { type: "seconds", seconds: 30 },
+          target: { type: "watts", minWatts: 315, maxWatts: 330 },
+        },
+        {
+          type: "step",
+          name: "Recovery",
+          kind: "recovery",
+          end: { type: "seconds", seconds: 30 },
+          target: { type: "none" },
+        },
+      ],
+    },
+  ],
+};
+
 describe("the planned run of today", () => {
   pageTest(
     "shows the steps with their targets and the last time beside the plan",
@@ -200,6 +230,69 @@ describe("the planned run of today", () => {
       }),
   );
 
+  pageTest(
+    "shows the values of a plan without a last time as readouts and not as a table",
+    { scheduled: [plannedRun("sparse", TODAY, "reps-threshold", { totals: { seconds: 3000 } })] },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(readouts).toHaveText("Time50:00");
+        yield* play.expect(table("Run of today")).toBeAbsent();
+        yield* play.expect(table("Steps")).toExist();
+      }),
+  );
+
+  pageTest(
+    "shows a table and no readouts when the plan has a run to compare with",
+    { scheduled: [planned, donePlan], runs: [lastRun] },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(table("Run of today")).toExist();
+        yield* play.expect(readouts).toBeAbsent();
+      }),
+  );
+
+  pageTest(
+    "gives each run of the day its own part with its own readouts",
+    { scheduled: [planned, plannedRun("second", TODAY, "easy")] },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(table("Run of today")).toBeAbsent();
+        const parts = play.root.all(
+          Locator.inside(Locator.className("rr-today-runs"), Locator.className("rr-today-run")),
+        );
+        expect(parts).toHaveLength(2);
+        expect(play.root.all(readouts)).toHaveLength(2);
+      }),
+  );
+
+  pageTest(
+    "numbers the work in the strip and names the parts around it",
+    { scheduled: [planned] },
+    (play) =>
+      play
+        .expect(inCard(Locator.className("rr-today-strip")))
+        .toHaveText("Warm-up 10 min12345Cool-down 10 min"),
+  );
+
+  pageTest("keeps the gaps of a strip with few segments", { scheduled: [planned] }, (play) =>
+    play.expect(inCard(Locator.className("rr-today-strip"))).toHaveAttribute("data-dense", "false"),
+  );
+
+  pageTest(
+    "draws each segment of 80 repeats without gaps, in the colour of work above CP",
+    { scheduled: [plannedRun("hills", TODAY, "reps-threshold", { workout: hills })] },
+    (play) =>
+      Effect.gen(function* () {
+        const strip = inCard(Locator.className("rr-today-strip"));
+        yield* play.expect(strip).toHaveAttribute("data-dense", "true");
+        const work = play.root.all(Locator.inside(strip, Locator.attr("data-kind", "work")));
+        expect(work).toHaveLength(80);
+        expect(Arr.dedupe(Arr.map(work, ({ attrs }) => attrs?.["style"]))).toStrictEqual([
+          `background:${palette.deepHeather};flex-grow:30`,
+        ]);
+      }),
+  );
+
   pageTest("says that there is no last time", { scheduled: [planned] }, (play) =>
     play
       .expect(inCard(Locator.className("rr-today-last")))
@@ -233,8 +326,10 @@ describe("the planned run of today", () => {
 
   pageTest("shows a recorded run without a plan", { scheduled: [], runs: [todayRun] }, (play) =>
     Effect.gen(function* () {
-      yield* play.expect(table("Run of today")).toHaveText(/MeasureDoneTime51:40/u);
+      yield* play.expect(readouts).toHaveText(/^Time51:40Distance km10\.10Load61/u);
+      yield* play.expect(table("Run of today")).toBeAbsent();
       yield* play.expect(table("Steps")).toBeAbsent();
+      yield* play.expect(inCard(Locator.className("rr-today-strip"))).toBeAbsent();
     }),
   );
 });

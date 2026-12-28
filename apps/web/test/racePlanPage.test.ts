@@ -1,4 +1,4 @@
-/** The race plan on the plan page for made-up runners: one who can hold the goal, one who cannot, and one without a CP. */
+/** The race plan on the race page for made-up runners: one who can hold the goal, one who cannot, and one without a CP. */
 import { describe, expect, layer } from "@effect/vitest";
 import type { PredictionDocument } from "@leveret/contract/Prediction";
 import type { UserSettings } from "@leveret/contract/Settings";
@@ -25,6 +25,7 @@ import {
 import { plannedRun, planServer } from "./planFake.ts";
 
 const card = HtmlLocator.role("region", { name: "Race power plan" });
+const goalCard = HtmlLocator.role("region", { name: "Race goal" });
 const inCard = (target: Locator.Locator) => Locator.inside(card, target);
 const splits = HtmlLocator.role("table", { name: "Race power plan" });
 const against = HtmlLocator.role("table", { name: "Goal and model" });
@@ -61,7 +62,7 @@ const isAnswer = (value: PredictionDocument | Answer): value is Answer => "statu
 const openPlan = Effect.gen(function* () {
   yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10));
   const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-  yield* play.expect(HtmlLocator.role("heading", { name: "Training plan" })).toExist();
+  yield* play.expect(HtmlLocator.role("heading", { name: /^Race$/u })).toExist();
   return play;
 });
 
@@ -84,7 +85,7 @@ const pageTest = <E>(
     goalRace: race === null ? null : { ...race, targetMinSec: goalSec, targetMaxSec: goalSec },
   };
   const services = Layer.mergeAll(
-    Router.memory({ routes: AppRoute, url: "/plan" }),
+    Router.memory({ routes: AppRoute, url: "/plan/race" }),
     AtomRegistry.layer,
     apiRoutes({
       ...prepareRoutes,
@@ -138,6 +139,7 @@ describe("the race plan of a goal that the runner can hold", () => {
     (play) =>
       Effect.gen(function* () {
         yield* play.expect(splits).toHaveText(/Total and average.*1:40:00/su);
+        yield* play.expect(splits).toHaveText(/Gel 1 at 7 km.*Gel 2 at 14 km/su);
         expect(headsOf(play)).toStrictEqual([
           "Segment",
           "Fuel",
@@ -150,7 +152,7 @@ describe("the race plan of a goal that the runner can hold", () => {
         ]);
         yield* play.expect(splits).toHaveText(/18\.0/u);
         yield* play.expect(against).toBeAbsent();
-        yield* play.expect(card).toHaveText(/Finish range1:38:37 to 1:44:43/u);
+        yield* play.expect(goalCard).toHaveText(/Goal1:40:00Predicted1:38:37 to 1:44:43/u);
         yield* play
           .expect(inCard(HtmlLocator.role("img", { name: "W' at 1:40:00: 18.0 kJ at the finish" })))
           .toExist();
@@ -188,7 +190,7 @@ describe("the race plan of a goal that the runner cannot hold", () => {
     { goalSec: 5100, wPrimeJoules: 18_000 },
     (play) =>
       Effect.gen(function* () {
-        yield* play.expect(card).toHaveText(/Goal1:25:00 W' empty at \d+\.\d km/u);
+        yield* play.expect(card).toHaveText(/W' empty at\d+\.\d km/u);
         yield* play.expect(against).toHaveText(/Time1:25:001:41:40/u);
         yield* play.expect(against).toHaveText(/W' at finish kJ0\.018\.0/u);
         yield* play.expect(splits).toHaveText(/1:41:40/u);
@@ -206,7 +208,7 @@ describe("the race plan of a goal that the runner cannot hold", () => {
     },
     (play) =>
       Effect.gen(function* () {
-        yield* play.expect(card).toHaveText(/W' empty at \d+\.\d mi/u);
+        yield* play.expect(card).toHaveText(/W' empty at\d+\.\d mi/u);
         yield* play.expect(against).toHaveText(/Pace \/mi/u);
         expect(Locator.textOf(play.root.get(against))).not.toContain("Mean power W");
         expect(headsOf(play)).not.toContain("Target W");
@@ -216,7 +218,7 @@ describe("the race plan of a goal that the runner cannot hold", () => {
 
   pageTest("has the distance to the range when the W' lasts", { goalSec: 5700 }, (play) =>
     Effect.gen(function* () {
-      yield* play.expect(card).toHaveText(/Goal1:35:00 \u22123:37 from range/u);
+      yield* play.expect(card).toHaveText(/Goal from range\u22123:37/u);
       yield* play.expect(splits).toHaveText(/1:41:40/u);
     }),
   );
@@ -230,7 +232,7 @@ describe("the race plan without a prediction", () => {
     { prediction: { ...rest, standard: [], refusal: "no-cp" } },
     (play) =>
       Effect.gen(function* () {
-        yield* play.expect(card).toHaveText(/Finish rangeNo CP/u);
+        yield* play.expect(goalCard).toHaveText(/Goal1:40:00No CP/u);
         yield* play.expect(splits).toHaveText(/1:40:00/u);
         expect(headsOf(play)).toStrictEqual([
           "Segment",
@@ -249,7 +251,7 @@ describe("the race plan without a prediction", () => {
     },
     (play) =>
       Effect.gen(function* () {
-        yield* play.expect(card).toHaveText(/Finish rangeNot loaded/u);
+        yield* play.expect(goalCard).toHaveText(/Prediction not loaded/u);
         yield* play.expect(splits).toBeAbsent();
       }),
   );
@@ -279,7 +281,7 @@ describe("the W' of the race plan", () => {
     (play) =>
       Effect.gen(function* () {
         yield* play.expect(inCard(Locator.text("Not loaded"))).toExist();
-        yield* play.expect(card).toHaveText(/Finish range1:38:37 to 1:44:43/u);
+        yield* play.expect(goalCard).toHaveText(/Goal1:40:00Predicted1:38:37 to 1:44:43/u);
         yield* play.expect(splits).toBeAbsent();
         yield* play.click(inCard(HtmlLocator.role("button", { name: "Retry" })));
         yield* play.expect(splits).toHaveText(/1:40:00/u);
