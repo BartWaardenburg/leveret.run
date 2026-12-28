@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import LeveretCore
 import Observation
 
 /// The GPS lock for the pre-run checks and the position of each sample.
@@ -29,32 +30,50 @@ final class LocationTracker {
 
     private var session: CLServiceSession?
     private var task: Task<Void, Never>?
+    private var wanted = false
+    private var backoff = RestartBackoff()
 
     /// Asks for the location permission when needed and starts the updates.
     func start() {
+        wanted = true
         guard task == nil else { return }
         lock = .searching
         session = CLServiceSession(authorization: .whenInUse)
         task = Task { [weak self] in
-            do {
-                for try await update in CLLocationUpdate.liveUpdates(.fitness) {
-                    guard let self, !Task.isCancelled else { return }
-                    self.receive(update)
-                }
-            } catch {
-                self?.lock = .off
-            }
+            await self?.run()
         }
     }
 
     /// Stops the updates and forgets the last fix.
     func stop() {
+        wanted = false
+        backoff.succeeded()
         task?.cancel()
         task = nil
         session?.invalidate()
         session = nil
         last = nil
         lock = .off
+    }
+
+    private func run() async {
+        defer {
+            if !Task.isCancelled { task = nil }
+        }
+        while wanted, !Task.isCancelled, lock != .denied {
+            do {
+                for try await update in CLLocationUpdate.liveUpdates(.fitness) {
+                    guard wanted, !Task.isCancelled else { return }
+                    receive(update)
+                }
+            } catch {
+                // Retry below while the tracker is wanted and has permission.
+            }
+            guard wanted, !Task.isCancelled, lock != .denied else { return }
+            lock = .searching
+            let wait = backoff.failed()
+            try? await Task.sleep(for: .seconds(wait))
+        }
     }
 
     /// The last fix when it is fresh at `now` and accurate enough for the recording, otherwise `nil`.
@@ -90,6 +109,7 @@ final class LocationTracker {
             lock = .searching
             return
         }
+        backoff.succeeded()
         last = location
         let accurate = location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= Self.lockAccuracyM
         lock = accurate ? .locked : .searching

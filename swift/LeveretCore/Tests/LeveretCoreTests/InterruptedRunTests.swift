@@ -515,3 +515,50 @@ private func powerSample(_ second: Int, hasPower: Bool) -> WatchRunSample {
         #expect(hidden.elapsedSec == 60 && hidden.sampleCount == 9 && hidden.url.lastPathComponent == "new.journal")
     }
 }
+
+@Suite struct InterruptedOfferTests {
+    private func sampleRun() -> InterruptedRun {
+        InterruptedRun(
+            url: URL(fileURLWithPath: "/made/new.journal"), identity: identity("new", startedAt: 1), steps: steps, name: "Reps",
+            sampleCount: 9, elapsedSec: 60, distanceM: 200, route: WatchRouteFile(routeId: "r", hash: "d1783bdef45cfcee")
+        )
+    }
+
+    @Test func aResumeThatStartsClearsTheOffer() {
+        let run = sampleRun()
+        var offer = InterruptedOffer.offered(run)
+        offer.beginResume()
+        offer.endResume(started: true)
+        #expect(offer == .none)
+        #expect(offer.run == nil)
+    }
+
+    @Test func aResumeThatFailsOffersTheSameRunAgain() {
+        let run = sampleRun()
+        var offer = InterruptedOffer.offered(run)
+        offer.beginResume()
+        offer.endResume(started: false)
+        #expect(offer == .offered(run))
+        #expect(offer.run == run)
+    }
+
+    @Test func endResumeWithoutBeginResumeChangesNothing() {
+        let run = sampleRun()
+        var offered = InterruptedOffer.offered(run)
+        offered.endResume(started: true)
+        #expect(offered == .offered(run))
+
+        var empty = InterruptedOffer.none
+        empty.endResume(started: false)
+        #expect(empty == .none)
+    }
+
+    @Test func theOfferedRunIsNilWhileAResumeRuns() {
+        let run = sampleRun()
+        var offer = InterruptedOffer.offered(run)
+        #expect(offer.run == run)
+        offer.beginResume()
+        #expect(offer == .resuming(run))
+        #expect(offer.run == nil)
+    }
+}

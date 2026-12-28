@@ -52,6 +52,8 @@ final class WatchModel {
         case failed(String)
         /// The watch has a token in the Keychain.
         case paired
+        /// The Keychain does not answer now. The watch keeps each stored item.
+        case keychainLocked
     }
 
     /// The state of the prepared runs fetch.
@@ -98,7 +100,8 @@ final class WatchModel {
     /// The upload queue of the paired account, or `nil` without a pairing or an application folder.
     private(set) var queue: UploadQueue?
     /// The newest run that stopped without a finish, until the runner resumes it or saves it as is.
-    private var interrupted: InterruptedRun?
+    private var offer: InterruptedOffer = .none
+    private var interrupted: InterruptedRun? { offer.run }
     /// The number of interrupted runs that the model saved without a choice of the runner.
     private(set) var savedWithoutChoice = 0
     /// `true` when the last save as is of ``interrupted`` failed. The journal then stays on disk.
@@ -186,7 +189,21 @@ final class WatchModel {
             return
         }
         service = WatchService(serverURL: serverURL, token: { [tokens] in tokens.read() })
-        switch StoredWatchPairing(hasToken: tokens.read() != nil, owner: tokens.readOwner()) {
+        pairing = .keychainLocked
+        loadPairing()
+    }
+
+    /// Reads the stored pairing again after the watch unlocks.
+    func retryPairingIfLocked() {
+        guard pairing == .keychainLocked else { return }
+        loadPairing()
+        if pairing != .keychainLocked {
+            linkStateDidChange()
+        }
+    }
+
+    private func loadPairing() {
+        switch StoredWatchPairing(token: tokens.readToken(), owner: tokens.readOwnerSecret()) {
         case let .paired(owner):
             pairing = .paired
             activate(owner: owner)
@@ -208,12 +225,14 @@ final class WatchModel {
             pairing = .unpaired
             removePlan()
             reloadUploads()
+        case .unavailable:
+            pairing = .keychainLocked
         }
     }
 
     /// Asks for a pairing code and polls every 3 seconds until a runner claims it or it expires.
     func startPairing() {
-        guard let service else { return }
+        guard let service, pairing != .keychainLocked else { return }
         pairingTask?.cancel()
         pairingAttempt += 1
         let attempt = pairingAttempt
@@ -240,7 +259,7 @@ final class WatchModel {
         pairingTask = nil
         switch pairing {
         case .showing, .requesting, .failed: pairing = withoutToken
-        case .noServer, .unpaired, .sessionEnded, .paired: break
+        case .noServer, .unpaired, .sessionEnded, .paired, .keychainLocked: break
         }
     }
 
@@ -426,7 +445,7 @@ final class WatchModel {
         }
         switch RunJournal.save(run, into: queue) {
         case .queued, .empty:
-            interrupted = nil
+            offer = .none
             interruptedSaveFailed = false
             recordingQueued()
             return true
@@ -436,10 +455,18 @@ final class WatchModel {
         }
     }
 
-    /// Forgets the interrupted run after a resume took over its journal.
-    func clearInterrupted() {
-        interrupted = nil
+    /// Hides the offered run while a resume starts.
+    func beginResume() {
+        offer.beginResume()
+    }
+
+    /// Ends a resume attempt. A failed resume offers the run again, or saves it if another account is on the iPhone.
+    func endResume(started: Bool) {
+        offer.endResume(started: started)
         interruptedSaveFailed = false
+        if !started {
+            saveForOwner()
+        }
     }
 
     /// The interrupted run that the watch shows, or `nil`.
@@ -491,7 +518,7 @@ final class WatchModel {
         // A held run is complete in memory. Its journal can lack samples, so it is not an interrupted run.
         let runs = RunJournal.interrupted(in: queue.journalDirectory).filter { run in !held.contains { $0.runId == run.identity.runId } }
         let choice = InterruptedRunChoice(runs, phone: phoneAccount.presence)
-        interrupted = choice.offered
+        offer = choice.offered.map(InterruptedOffer.offered) ?? .none
         for run in choice.saved { RunJournal.save(run, into: queue) }
         if phoneAccount.presence == .other, !choice.saved.isEmpty { savedWithoutChoice += 1 }
         reloadUploads()
@@ -539,6 +566,7 @@ final class WatchModel {
     ///
     /// A success cancels a running code poll, opens the queue of the account and starts a fetch and an upload.
     func adopt(_ handoff: WatchCredentialHandoff) -> WatchCredentialResult.Outcome {
+        guard pairing != .keychainLocked else { return .keychainFailed }
         let build = WatchFiles.buildAPIBaseURL()?.absoluteString
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         if let outcome = WatchPairingPlan.check(handoff, buildServer: build, ownerId: isPaired ? owner : nil, unpairedAtMs: unpairedAtMs, nowMs: nowMs) { return outcome }
@@ -635,7 +663,7 @@ final class WatchModel {
     func linkStatus(deviceLabel: String, appliedSettingsSeq: Int?) -> WatchLinkStatus {
         WatchLinkStatus(
             ownerId: pairing == .paired ? owner : nil,
-            needsCredential: pairing != .paired && !unpairedByRunner,
+            needsCredential: pairing != .paired && pairing != .keychainLocked && !unpairedByRunner,
             heldRunIds: runs.compactMap(\.preparedRunId),
             heldGeneratedAtMs: pairing == .paired ? planAcceptedAtMs : nil,
             pendingUploads: uploads.count,
@@ -697,7 +725,7 @@ final class WatchModel {
     private func activate(owner: String) {
         self.owner = owner
         queue = WatchFiles.uploadRoot().flatMap { try? UploadQueue.forOwner(owner, root: $0) }
-        interrupted = nil
+        offer = .none
         interruptedSaveFailed = false
         uploadStates = [:]
         relayedRunIds = []
@@ -725,7 +753,7 @@ final class WatchModel {
     /// The watch forgets them at once. The server ends the session now, or later when no answer comes. Returns `false`
     /// and keeps the pairing when the Keychain does not store the session for that logout.
     func unpair() -> Bool {
-        guard activeRunId == nil, let serverURL else { return false }
+        guard activeRunId == nil, pairing != .keychainLocked, let serverURL else { return false }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         guard tokens.unpair(serverURL: serverURL, nowMs: nowMs) else { return false }
         unpairedByRunner = true
@@ -737,7 +765,7 @@ final class WatchModel {
         removePlan()
         owner = nil
         queue = nil
-        interrupted = nil
+        offer = .none
         interruptedSaveFailed = false
         uploadStates = [:]
         relayedRunIds = []

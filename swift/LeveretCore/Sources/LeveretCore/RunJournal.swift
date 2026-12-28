@@ -85,6 +85,27 @@ public struct InterruptedRunChoice: Hashable, Sendable {
     }
 }
 
+/// The interrupted run that the watch holds, and what the runner does with it.
+public enum InterruptedOffer: Hashable, Sendable {
+    case none
+    /// The run waits for the choice of the runner.
+    case offered(InterruptedRun)
+    /// A resume of the run started. The run is not in a recording yet.
+    case resuming(InterruptedRun)
+
+    /// The run that the watch can show and save, or `nil` while a resume runs.
+    public var run: InterruptedRun? { if case let .offered(run) = self { run } else { nil } }
+
+    /// A resume of the offered run starts.
+    public mutating func beginResume() { if case let .offered(run) = self { self = .resuming(run) } }
+
+    /// The resume ended. A resume that did not start the run offers the run again.
+    public mutating func endResume(started: Bool) {
+        guard case let .resuming(run) = self else { return }
+        self = started ? .none : .offered(run)
+    }
+}
+
 /// The place of the runner at one moving second of a run.
 public struct RunPosition: Hashable, Sendable {
     public let elapsedSec: Double

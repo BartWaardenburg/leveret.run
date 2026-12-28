@@ -40,11 +40,16 @@ struct RootView: View {
         .background(Tokens.Watch.ground)
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
+            let wasLocked = model.pairing == .keychainLocked
+            model.retryPairingIfLocked()
+            if wasLocked, model.pairing != .keychainLocked, !model.hasInterruptedRun {
+                Task { await WorkoutRecovery.endUnusedSession { run == nil } }
+            }
             model.refreshAtFront(runOnScreen: run?.isOver == false)
         }
         .onAppear {
             // Before the first command, so the recovery never finds the session of a new run.
-            if !model.hasInterruptedRun {
+            if model.pairing != .keychainLocked, !model.hasInterruptedRun {
                 Task { await WorkoutRecovery.endUnusedSession { run == nil } }
             }
             RunCommandRouter.shared.connect { handle($0) }
@@ -74,9 +79,12 @@ struct RootView: View {
                 model: model,
                 store: settings
             )
-            model.clearInterrupted()
+            model.beginResume()
             run = session
-            Task { await session.resumeInterrupted() }
+            Task {
+                await session.resumeInterrupted()
+                model.endResume(started: session.phase == .running)
+            }
         } catch {
             model.saveInterrupted()
             Task { await WorkoutRecovery.finishRecoveredSession() }
@@ -457,6 +465,12 @@ struct PairingView: View {
                         .multilineTextAlignment(.center)
                     Text("Open Leveret on iPhone to pair.")
                         .watchFont(.text(.regular), size: 13)
+                        .foregroundStyle(Tokens.Watch.label)
+                        .multilineTextAlignment(.center)
+                case .keychainLocked:
+                    LeveretMark().frame(width: 36, height: 36)
+                    Text("Unlock the watch")
+                        .watchFont(.text(.semibold), size: 17)
                         .foregroundStyle(Tokens.Watch.label)
                         .multilineTextAlignment(.center)
                 case .unpaired, .sessionEnded, .paired:

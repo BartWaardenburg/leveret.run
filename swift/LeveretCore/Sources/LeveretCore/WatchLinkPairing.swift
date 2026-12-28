@@ -65,12 +65,23 @@ public struct WatchPairingFacts: Hashable, Sendable {
     }
 }
 
+/// The result of a read of one stored secret.
+public enum StoredSecret: Hashable, Sendable {
+    case value(String)
+    /// The store has no such item.
+    case absent
+    /// The store does not answer now, for example before the first unlock. The item can still exist.
+    case unavailable
+}
+
 /// The pairing that the watch finds in its own storage at a launch.
 public enum StoredWatchPairing: Hashable, Sendable {
     case paired(owner: String)
     /// The session of the account ended. The recordings of `owner` wait on the watch for a pairing with that account.
     case sessionEnded(owner: String)
     case unpaired
+    /// The store does not answer now. The watch changes nothing and reads again later.
+    case unavailable
 
     /// A token without its account comes from an older build. The watch must pair again.
     public init(hasToken: Bool, owner: String?) {
@@ -79,6 +90,22 @@ public enum StoredWatchPairing: Hashable, Sendable {
             return
         }
         self = hasToken ? .paired(owner: owner) : .sessionEnded(owner: owner)
+    }
+
+    /// Reads the pairing from two stored secrets. An unavailable secret keeps the pairing unavailable.
+    public init(token: StoredSecret, owner: StoredSecret) {
+        switch (token, owner) {
+        case (.unavailable, _), (_, .unavailable):
+            self = .unavailable
+        case let (.value, .value(ownerValue)):
+            self.init(hasToken: true, owner: ownerValue)
+        case let (.absent, .value(ownerValue)):
+            self.init(hasToken: false, owner: ownerValue)
+        case (.value, .absent):
+            self.init(hasToken: true, owner: nil)
+        case (.absent, .absent):
+            self.init(hasToken: false, owner: nil)
+        }
     }
 }
 
