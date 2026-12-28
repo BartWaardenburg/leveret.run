@@ -65,7 +65,6 @@ final class LocationTracker {
                 for try await update in CLLocationUpdate.liveUpdates(.fitness) {
                     guard wanted, !Task.isCancelled else { return }
                     receive(update)
-                    if lock == .denied { return }
                 }
             } catch {
                 // Retry below while the tracker is wanted and has permission.

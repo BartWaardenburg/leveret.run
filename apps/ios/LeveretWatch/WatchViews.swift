@@ -40,12 +40,16 @@ struct RootView: View {
         .background(Tokens.Watch.ground)
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
+            let wasLocked = model.pairing == .keychainLocked
             model.retryPairingIfLocked()
+            if wasLocked, model.pairing != .keychainLocked, !model.hasInterruptedRun {
+                Task { await WorkoutRecovery.endUnusedSession { run == nil } }
+            }
             model.refreshAtFront(runOnScreen: run?.isOver == false)
         }
         .onAppear {
             // Before the first command, so the recovery never finds the session of a new run.
-            if !model.hasInterruptedRun {
+            if model.pairing != .keychainLocked, !model.hasInterruptedRun {
                 Task { await WorkoutRecovery.endUnusedSession { run == nil } }
             }
             RunCommandRouter.shared.connect { handle($0) }

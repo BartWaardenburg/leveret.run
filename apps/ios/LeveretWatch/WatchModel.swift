@@ -197,6 +197,9 @@ final class WatchModel {
     func retryPairingIfLocked() {
         guard pairing == .keychainLocked else { return }
         loadPairing()
+        if pairing != .keychainLocked {
+            linkStateDidChange()
+        }
     }
 
     private func loadPairing() {
@@ -457,10 +460,13 @@ final class WatchModel {
         offer.beginResume()
     }
 
-    /// Ends a resume attempt. A failed resume offers the run again.
+    /// Ends a resume attempt. A failed resume offers the run again, or saves it if another account is on the iPhone.
     func endResume(started: Bool) {
         offer.endResume(started: started)
         interruptedSaveFailed = false
+        if !started {
+            saveForOwner()
+        }
     }
 
     /// The interrupted run that the watch shows, or `nil`.

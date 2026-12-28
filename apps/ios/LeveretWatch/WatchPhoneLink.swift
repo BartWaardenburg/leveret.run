@@ -111,7 +111,7 @@ final class WatchPhoneLink {
     }
 
     private func modelChanged() {
-        guard let model else { return }
+        guard let model, model.pairing != .keychainLocked else { return }
         relay.setOwner(model.ownerId, queue: model.queue)
         relay.titles = model.preparedRunTitles
         settings?.follow(owner: model.ownerId)
@@ -119,7 +119,7 @@ final class WatchPhoneLink {
     }
 
     private func offerDueRecordings() {
-        guard let model else { return }
+        guard let model, model.pairing != .keychainLocked else { return }
         relay.setOwner(model.ownerId, queue: model.queue)
         let offered = relay.offerDue(direct: model.directUploadStates, isPaired: model.isPaired)
         model.markRelayed(offered)
@@ -127,7 +127,7 @@ final class WatchPhoneLink {
 
     /// Sends the status as the application context when it changed.
     private func sendStatus() {
-        guard let model, session.state.isActivated else { return }
+        guard let model, model.pairing != .keychainLocked, session.state.isActivated else { return }
         let status = model.linkStatus(deviceLabel: deviceLabel, appliedSettingsSeq: settings?.account?.changeSeq)
         var comparable = status
         comparable.generatedAtMs = 0
