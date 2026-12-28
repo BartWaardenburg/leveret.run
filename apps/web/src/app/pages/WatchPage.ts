@@ -5,10 +5,13 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { fieldError, formAlert } from "../alertView.ts";
+import { focusWhenLost } from "../focus.ts";
 import { LeveretClient } from "../leveret.ts";
 import { Writer } from "../pageUser.ts";
 import { send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
+import { ariaFlag } from "../view.ts";
 import { stepCard, watchEmblem } from "./onboardingView.ts";
 
 /** The length of a watch pairing code. */
@@ -42,6 +45,7 @@ type PairingState = typeof PairingState.Type;
 const WatchMessage = UiSchema.TaggedEnum({
   UpdatedCode: { text: Schema.String },
   SubmittedCode: {},
+  ClickedPairAnother: {},
   Claimed: { deviceLabel: Schema.String },
   RejectedCode: {},
   RateLimited: {},
@@ -76,25 +80,114 @@ class ClaimWatchCode extends Command.Service<ClaimWatchCode>()("leveret/ClaimWat
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The alert text of each failed state, or `null` for a state without an alert. */
-const alertText = (state: PairingState): string | null => {
+/** Why a pairing failed: the code is wrong, or the request did not get through. */
+type Problem =
+  | { readonly at: "code"; readonly text: string }
+  | { readonly at: "form"; readonly text: string };
+
+/** The problem of each failed state, or `null` for a state without one. */
+const problemOf = (state: PairingState): Problem | null => {
   switch (state._tag) {
     case "Invalid":
-      return "Code not valid or expired.";
+      return { at: "code", text: "Code not valid or expired." };
     case "Malformed":
-      return `Enter the ${WATCH_CODE_LENGTH} characters that the watch shows.`;
+      return {
+        at: "code",
+        text: `Enter the ${WATCH_CODE_LENGTH} characters that the watch shows.`,
+      };
     case "RateLimited":
-      return "Too many attempts. Wait one minute and try again.";
+      return { at: "form", text: "Too many attempts. Wait one minute and try again." };
     case "SignedOut":
-      return "Signed out.";
+      return { at: "form", text: "Signed out." };
     case "Unavailable":
-      return "Leveret does not answer.";
+      return { at: "form", text: "Leveret does not answer." };
     case "Idle":
     case "Claiming":
     case "Paired":
       return null;
   }
 };
+
+/** The ids of the hint and of the error that describe the code field. */
+const CODE_HINT = "watch-code-hint";
+const CODE_ERROR = "watch-code-error";
+
+/** The code field, which takes the focus when the runner pairs another watch. */
+const CODE_REF = Html.ref("WatchCode", "input");
+
+/** The link to the runs, which takes the focus when the form goes away. */
+const RUNS_REF = Html.ref("WatchPairedRuns", "a");
+
+/** The form for the code that the watch shows. */
+const pairingForm = (
+  h: Html.H<typeof WatchMessage.Type>,
+  { code, state }: { readonly code: string; readonly state: PairingState },
+) => {
+  const problem = problemOf(state);
+  const claiming = state._tag === "Claiming";
+  const wrongCode = problem?.at === "code";
+  return h.form
+    .key("form")
+    .class("rr-onb-code")
+    .attrs({ "aria-label": "Pair watch", novalidate: "" })
+    .on("submit", () => WatchMessage.SubmittedCode())
+    .children(
+      h.p
+        .attr("id", CODE_HINT)
+        .class("rr-onb-hint")
+        .children(`Enter the ${WATCH_CODE_LENGTH}-character code shown on your Watch`),
+      h.label.class("rr-onb-code-panel").children(
+        h.span.class("rr-onb-code-label").children("Pairing code"),
+        h.input
+          .ref(CODE_REF)
+          .class("rr-onb-code-input")
+          .attrs({
+            type: "text",
+            name: "code",
+            autocomplete: "off",
+            autocapitalize: "characters",
+            spellcheck: "false",
+            placeholder: "______",
+            "aria-invalid": ariaFlag(wrongCode),
+            "aria-describedby": wrongCode ? `${CODE_ERROR} ${CODE_HINT}` : CODE_HINT,
+          })
+          .value(code)
+          .on("input", ({ value }) => WatchMessage.UpdatedCode({ text: value })),
+      ),
+      problem === null
+        ? null
+        : problem.at === "code"
+          ? fieldError(h, CODE_ERROR, problem.text)
+          : formAlert(h, problem.text),
+      h.button
+        .attr("type", "submit")
+        .class("rr-onb-primary")
+        .disabled(claiming)
+        .children(claiming ? "Pairing" : "Pair watch"),
+    );
+};
+
+/** What the card shows after a pairing: the watch, the way to the runs, and another pairing. */
+const pairedView = (h: Html.H<typeof WatchMessage.Type>, deviceLabel: string) =>
+  h.div
+    .key("paired")
+    .class("rr-onb-code")
+    .children(
+      h.p
+        .attrs({ id: "watch-paired", role: "status" })
+        .class("rr-onb-paired")
+        .children(h.i.attr("aria-hidden", "true"), `Paired: ${deviceLabel}`),
+      h.a
+        .ref(RUNS_REF)
+        .attrs({ href: AppRoute.Runs.href(), "aria-describedby": "watch-paired" })
+        .class("rr-onb-primary")
+        .children("Go to runs"),
+      h.button
+        .attr("type", "button")
+        .class("rr-onb-secondary")
+        .on("click", WatchMessage.ClickedPairAnother())
+        .children("Pair another watch"),
+    );
 
 /**
  * The pairing of an Apple Watch: the runner types the code that the watch
@@ -125,64 +218,30 @@ export const WatchPage = Html.component({
           : $.evolve({ state: PairingState.Malformed() });
       },
       Claimed: ($, { deviceLabel }) =>
-        $.evolve({ code: "", state: PairingState.Paired({ deviceLabel }) }),
+        $.evolve({ code: "", state: PairingState.Paired({ deviceLabel }) }).run(
+          focusWhenLost(RUNS_REF),
+        ),
+      ClickedPairAnother: ($) =>
+        $.evolve({ code: "", state: PairingState.Idle() }).run(focusWhenLost(CODE_REF)),
       RejectedCode: ($) => $.evolve({ state: PairingState.Invalid() }),
       RateLimited: ($) => $.evolve({ state: PairingState.RateLimited() }),
       SignedOut: ($) => $.evolve({ state: PairingState.SignedOut() }),
       FailedClaim: ($) => $.evolve({ state: PairingState.Unavailable() }),
     },
     head: () => [Head.title("Watch")],
-    view: (h, model) => {
-      const alert = alertText(model.state);
-      const claiming = model.state._tag === "Claiming";
-      const paired = model.state._tag === "Paired" ? model.state.deviceLabel : null;
-      return h.section.class("rr-page", "rr-onb", "rr-onb-single").children(
+    view: (h, model) =>
+      h.section.class("rr-page", "rr-onb", "rr-onb-single").children(
         stepCard(h, {
           step: 3,
           heading: "h1",
-          state: paired === null ? "todo" : "done",
+          state: model.state._tag === "Paired" ? "done" : "todo",
           emblem: watchEmblem(h),
           title: "Pair your Watch",
-          body: [
-            h.form
-              .class("rr-onb-code")
-              .attrs({ "aria-label": "Pair watch", novalidate: "" })
-              .on("submit", () => WatchMessage.SubmittedCode())
-              .children(
-                h.label.class("rr-onb-code-panel").children(
-                  h.span.class("rr-onb-code-label").children("Pairing code"),
-                  h.input
-                    .class("rr-onb-code-input")
-                    .attrs({
-                      type: "text",
-                      name: "code",
-                      autocomplete: "off",
-                      autocapitalize: "characters",
-                      spellcheck: "false",
-                      placeholder: "482973",
-                      "aria-invalid": `${alert !== null && model.state._tag !== "SignedOut"}`,
-                    })
-                    .value(model.code)
-                    .on("input", ({ value }) => WatchMessage.UpdatedCode({ text: value })),
-                  paired === null
-                    ? null
-                    : h.span
-                        .attr("role", "status")
-                        .class("rr-onb-paired")
-                        .children(h.i.attr("aria-hidden", "true"), `Paired: ${paired}`),
-                ),
-                h.button
-                  .attr("type", "submit")
-                  .class("rr-onb-primary")
-                  .disabled(claiming)
-                  .children(claiming ? "Pairing" : "Pair watch"),
-              ),
-            alert === null ? null : h.p.attr("role", "alert").class("rr-onb-alert").children(alert),
-          ],
-          foot:
-            paired === null ? null : h.a.attr("href", AppRoute.Runs.href()).children("Go to runs"),
+          body:
+            model.state._tag === "Paired"
+              ? pairedView(h, model.state.deviceLabel)
+              : pairingForm(h, model),
         }),
-      );
-    },
+      ),
   })
   .pipe(Component.provide(ClaimWatchCode.layer));

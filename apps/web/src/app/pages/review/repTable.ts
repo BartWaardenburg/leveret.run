@@ -117,8 +117,8 @@ const changeCell = <M>(h: Html.H<M>, now: number | null, before: number | null) 
     .children(delta === null ? "-" : signedWhole(delta));
 };
 
-/** The card of the reps of a run against the reps of an equal session. */
-export const repTable = <M>(
+/** The rows of the comparison: each rep with its power in both runs, the change and a bar. */
+export const repRows = <M>(
   h: Html.H<M>,
   now: Session,
   before: Session,
@@ -126,6 +126,67 @@ export const repTable = <M>(
 ): View.Content<M> => {
   const domain = repDomain(now, before, powerUnit);
   const [today, day] = runNames(now.startedAt, before.startedAt);
+  return h.table
+    .class("rr-rv-compare-rows")
+    .attr("aria-label", `Rep power in ${powerUnit}`)
+    .children(
+      h.thead(
+        h.tr(
+          h.th.attr("scope", "col").children(h.span.class("rr-visually-hidden").children("Rep")),
+          h.th.attrs({ scope: "col", "data-run": "now" }).children(today),
+          h.th.attrs({ scope: "col", "data-run": "before" }).children(day),
+          h.th.attr("scope", "col").children("Change"),
+          h.td.attr("aria-hidden", "true"),
+        ),
+      ),
+      h.tbody(
+        Arr.map(now.reps, (rep, index) => {
+          const old = before.reps[index];
+          const oldPower = old?.power ?? null;
+          return h.tr
+            .key(String(index))
+            .children(
+              h.th.attr("scope", "row").children(shortName(rep)),
+              repCell(h, rep),
+              repCell(h, old),
+              changeCell(h, fullPower(rep), fullPower(old)),
+              h.td.children(
+                domain === null ? null : repBar(h, domain, rep.target, rep.power, oldPower),
+              ),
+            );
+        }),
+      ),
+      h.tfoot(
+        h.tr.children(
+          h.th.attr("scope", "row").children("Average"),
+          h.td.children(numberText(now.power)),
+          h.td.children(numberText(before.power)),
+          hasSameReps(now, before) ? changeCell(h, now.power, before.power) : h.td.children("-"),
+          h.td(),
+        ),
+        now.hasTarget || before.hasTarget
+          ? h.tr
+              .attr("data-row", "target")
+              .children(
+                h.th.attr("scope", "row").children("Target"),
+                h.td.children(targetText(now)),
+                h.td.children(targetText(before)),
+                h.td(),
+                h.td(),
+              )
+          : null,
+      ),
+    );
+};
+
+/** The card of the reps of a run against the reps of an equal session. */
+export const repTable = <M>(
+  h: Html.H<M>,
+  now: Session,
+  before: Session,
+  powerUnit: PowerUnit,
+): View.Content<M> => {
+  const [, day] = runNames(now.startedAt, before.startedAt);
   return h.section
     .class("rr-card", "rr-rv-compare")
     .attr("aria-label", `Reps against ${day}`)
@@ -143,60 +204,6 @@ export const repTable = <M>(
             ),
           h.span.class("rr-rv-compare-unit").children(`Power ${powerUnit}`),
         ),
-      h.table
-        .class("rr-rv-compare-rows")
-        .attr("aria-label", `Rep power in ${powerUnit}`)
-        .children(
-          h.thead(
-            h.tr(
-              h.th
-                .attr("scope", "col")
-                .children(h.span.class("rr-visually-hidden").children("Rep")),
-              h.th.attrs({ scope: "col", "data-run": "now" }).children(today),
-              h.th.attrs({ scope: "col", "data-run": "before" }).children(day),
-              h.th.attr("scope", "col").children("Change"),
-              h.td.attr("aria-hidden", "true"),
-            ),
-          ),
-          h.tbody(
-            Arr.map(now.reps, (rep, index) => {
-              const old = before.reps[index];
-              const oldPower = old?.power ?? null;
-              return h.tr
-                .key(String(index))
-                .children(
-                  h.th.attr("scope", "row").children(shortName(rep)),
-                  repCell(h, rep),
-                  repCell(h, old),
-                  changeCell(h, fullPower(rep), fullPower(old)),
-                  h.td.children(
-                    domain === null ? null : repBar(h, domain, rep.target, rep.power, oldPower),
-                  ),
-                );
-            }),
-          ),
-          h.tfoot(
-            h.tr.children(
-              h.th.attr("scope", "row").children("Average"),
-              h.td.children(numberText(now.power)),
-              h.td.children(numberText(before.power)),
-              hasSameReps(now, before)
-                ? changeCell(h, now.power, before.power)
-                : h.td.children("-"),
-              h.td(),
-            ),
-            now.hasTarget || before.hasTarget
-              ? h.tr
-                  .attr("data-row", "target")
-                  .children(
-                    h.th.attr("scope", "row").children("Target"),
-                    h.td.children(targetText(now)),
-                    h.td.children(targetText(before)),
-                    h.td(),
-                    h.td(),
-                  )
-              : null,
-          ),
-        ),
+      repRows(h, now, before, powerUnit),
     );
 };

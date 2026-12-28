@@ -320,8 +320,8 @@ test(
 
     const page = yield* sendText(HttpClientRequest.get(`${webUrl}/`));
     expect(page.status).toBe(200);
-    expect(page.text).toMatch(/<nav [^>]*aria-label="Main"/u);
-    expect(page.text).toContain('data-state="signed-out"');
+    expect(page.text).toContain('data-page="home"');
+    expect(page.text).toContain('href="/signin"');
     expect(page.text).toContain("--color-sand: #F7EFE2;");
   }),
 );

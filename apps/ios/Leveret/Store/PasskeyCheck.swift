@@ -26,7 +26,7 @@ enum PasskeyCheckProblem: Hashable, Sendable {
         switch self {
         case .required: "Passkey check needed"
         case .dismissed: "Stopped"
-        case .refused: "Passkey not accepted"
+        case .refused: "The passkey was not accepted."
         case .tooMany: "Too many passkey checks. Try again later, or sign out and sign in again."
         case .noPasskey: "This account has no passkey."
         case let .unavailable(reason): "\(reason) Use the web."

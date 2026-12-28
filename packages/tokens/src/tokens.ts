@@ -126,6 +126,33 @@ export const watchPalette: Readonly<Record<WatchColorName, string>> = {
   label: "#E3D6C1",
 };
 
+/** The parts of the drawn Apple Watch that are not text. */
+export type WatchPartName =
+  | "hairline"
+  | "action"
+  | "glass"
+  | "caseLight"
+  | "caseMid"
+  | "caseDark"
+  | "bandLight"
+  | "bandDark";
+
+/**
+ * The colours of the Apple Watch drawing on the web: the hairline between the
+ * rows of the screen, the Action button, the glass, the titanium case and the
+ * band. No text uses them, so they are apart from `watchPalette`.
+ */
+export const watchPartColors: Readonly<Record<WatchPartName, string>> = {
+  hairline: "#1F2421",
+  action: "#F0641E",
+  glass: "#060606",
+  caseLight: "#DDD9D0",
+  caseMid: "#BDB8AE",
+  caseDark: "#918C82",
+  bandLight: "#3A4130",
+  bandDark: "#2A2F22",
+};
+
 /** The block colour of each step kind in the workout strip on the watch. */
 export const watchStepColors: Readonly<Record<StepKind, WatchColorName>> = {
   warmUp: "under",
@@ -229,7 +256,15 @@ export const radii: Readonly<Record<RadiusStep, number>> = {
 export const CONTROL_EDGE = "#8E8578";
 
 /** The levels of elevation on the web. */
-export type ElevationStep = "card" | "control" | "field" | "button" | "thumb" | "well" | "knob";
+export type ElevationStep =
+  | "card"
+  | "control"
+  | "field"
+  | "fieldError"
+  | "button"
+  | "thumb"
+  | "well"
+  | "knob";
 
 /**
  * The shadows of the Paper design file, as CSS `box-shadow` values in ink
@@ -239,6 +274,7 @@ export type ElevationStep = "card" | "control" | "field" | "button" | "thumb" | 
  *   shadows.
  * - `control` is the edge of a quiet button, a chip and the box around a switch.
  * - `field` is the edge of an input, a select and a search.
+ * - `fieldError` is the edge and the heather ring of a field with an error.
  * - `button` is the edge of a solid deep olive button.
  * - `thumb` is the selected segment of a segmented control.
  * - `well` is the inset edge of the track of a segmented control.
@@ -251,6 +287,7 @@ export const elevations: Readonly<Record<ElevationStep, string>> = {
   card: "0 0 0 1px #1F1D1A12, 0 1px 1px #1F1D1A08, 0 3px 6px -2px #1F1D1A0D, 0 10px 24px -12px #1F1D1A1F",
   control: "0 1px 2px #1F1D1A1A, 0 0 0 1px #1F1D1A1F",
   field: `0 1px 2px #1F1D1A1A, 0 0 0 1px ${CONTROL_EDGE}`,
+  fieldError: `0 1px 2px #1F1D1A1A, 0 0 0 1px ${palette.deepHeather}, 0 0 0 4px ${palette.heather}66`,
   button: "inset 0 1px 0 #FFFFFF1F, 0 1px 2px #1F1D1A29",
   thumb: "0 1px 2px #1F1D1A1A, 0 0 0 0.5px #1F1D1A14",
   well: "inset 0 0 0 1px #1F1D1A0A",

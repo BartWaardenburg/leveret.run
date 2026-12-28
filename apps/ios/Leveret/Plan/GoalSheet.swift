@@ -145,7 +145,7 @@ struct GoalSheet: View {
         }
     }
 
-    private func problem(_ text: String) -> some View { ProblemLabel(text) }
+    private func problem(_ text: String) -> some View { FieldProblem(text) }
 
     private var race: GoalRace? { edit?.race(today: model.today, unit: model.units) }
 

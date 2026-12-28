@@ -1,11 +1,10 @@
 import { Unauthorized } from "@leveret/contract/Errors";
 import { AppShell } from "@leveret/ui/components/AppShell";
-import { icon, type RailIconName } from "@leveret/ui/components/icons";
+import { icon } from "@leveret/ui/components/icons";
 import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
@@ -15,7 +14,6 @@ import { focusWhenLost } from "./focus.ts";
 import { afterGuard, leaveDialog, LeaveGuard, UnsavedForms, WaitForGuard } from "./leaveGuard.ts";
 import {
   askSession,
-  endedInRender,
   GetSession,
   LeveretClient,
   noSession,
@@ -47,6 +45,7 @@ import {
   withoutAnswer,
 } from "./pageOwner.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
+import { HomePage } from "./pages/HomePage.ts";
 import { ImportPage } from "./pages/ImportPage.ts";
 import { PlanPage } from "./pages/PlanPage.ts";
 import { PreparePage } from "./pages/PreparePage.ts";
@@ -57,11 +56,20 @@ import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { TrashPage } from "./pages/TrashPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
+import { currentLink, FOOT_LINKS, NAV_LINKS, pageTitle } from "./navigation.ts";
 import { PageFocus } from "./pageFocus.ts";
 import { PAGE_READS } from "./pageReads.ts";
 import { SessionReplies } from "./pageUser.ts";
 import { AppRoute } from "./routes.ts";
 import { changesSession, isNewerThanPage, onMarkerEvent, readMarker } from "./sessionMarker.ts";
+import {
+  type FramedPage,
+  framedPage,
+  lastAnswer,
+  sessionEnded,
+  type SessionResult,
+  shownUser,
+} from "./shownPage.ts";
 import { PlanRibbon } from "./PlanRibbon.ts";
 import { SignInAgain } from "./SignInAgain.ts";
 import { TelemetryRibbon } from "./TelemetryRibbon.ts";
@@ -69,48 +77,6 @@ import { TimeZoneSync } from "./TimeZoneSync.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
-
-/** One link of the icon rail. */
-interface RailLink {
-  readonly href: string;
-  readonly label: string;
-  readonly icon: RailIconName;
-}
-
-/** The links at the top of the icon rail, in the order of the Paper design. */
-const NAV_LINKS: ReadonlyArray<RailLink> = [
-  { href: AppRoute.Plan.href(), label: "Plan", icon: "plan" },
-  { href: AppRoute.Prepare.href(), label: "Prepare", icon: "routes" },
-  { href: AppRoute.Runs.href(), label: "Runs", icon: "runs" },
-  { href: AppRoute.Fitness.href(), label: "Fitness", icon: "fitness" },
-];
-
-/** The link at the foot of the rail: the watch glyph opens the settings, as in the Paper design. */
-const FOOT_LINKS: ReadonlyArray<RailLink> = [
-  { href: AppRoute.Settings.href(), label: "Settings", icon: "watch" },
-];
-
-/**
- * The rail link that a route highlights. A run review and the FIT import
- * belong to the runs. The watch pairing belongs to the settings.
- */
-const currentLink = (route: AppRoute): string =>
-  AppRoute.match(route, {
-    Home: () => AppRoute.Runs.href(),
-    Runs: () => AppRoute.Runs.href(),
-    Trash: () => AppRoute.Runs.href(),
-    RunReview: () => AppRoute.Runs.href(),
-    Import: () => AppRoute.Runs.href(),
-    Fitness: () => AppRoute.Fitness.href(),
-    Prepare: () => AppRoute.Prepare.href(),
-    RouteBuilder: () => AppRoute.Prepare.href(),
-    RouteEditor: () => AppRoute.Prepare.href(),
-    Plan: () => AppRoute.Plan.href(),
-    Settings: () => AppRoute.Settings.href(),
-    Watch: () => AppRoute.Settings.href(),
-    SignIn: () => AppRoute.SignIn.href(),
-    NotFound: () => "",
-  });
 
 /** The state of the sign-out button. A failure keeps the session and offers a retry. */
 const SignOutState = UiSchema.TaggedEnum({
@@ -312,25 +278,6 @@ const lateAnswer = Subscription.make(
   ),
 );
 
-/** The title of each page. A run review replaces it with the name of the run. */
-const pageTitle = (route: AppRoute): string =>
-  AppRoute.match(route, {
-    Home: () => "Runs",
-    Runs: () => "Runs",
-    Trash: () => "Trash",
-    RunReview: () => "Run",
-    Import: () => "Import",
-    Fitness: () => "Fitness",
-    Prepare: () => "Prepare",
-    RouteBuilder: () => "New route",
-    RouteEditor: () => "Edit route",
-    Plan: () => "Plan",
-    Settings: () => "Settings",
-    Watch: () => "Watch",
-    SignIn: () => "Sign in",
-    NotFound: () => "Not found",
-  });
-
 /** The routes of the prepare page, which has its own ribbons. */
 const PREPARE_ROUTES: ReadonlySet<AppRoute["_tag"]> = new Set([
   "Prepare",
@@ -376,41 +323,12 @@ const timeZoneSync = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) =
     ? TimeZoneSync(h, { key: `time-zone-${userId}`, props: { userId } })
     : null;
 
-/** The session of the browser as the `session` query holds it. */
-type SessionResult = AsyncResult.AsyncResult<
-  typeof GetSession.success.Type,
-  typeof GetSession.error.Type
->;
-
-/** The session of the last answer, or `null` before it. */
-const lastAnswer = (session: SessionResult): SessionAnswer | null =>
-  Option.getOrNull(AsyncResult.value(session));
-
 /** The user and the marker of an answer about the session that arrives now. */
 const sessionSeen = (answer: SessionAnswer): SessionSeen => ({
   userId: sessionUserId(answer),
   marker: answer.marker,
   now: readMarker(),
 });
-
-/**
- * The user whose pages show, or `null` while no page of a user may show. A
- * check that gets no answer keeps the user of the last answer, so a page
- * stays open while the device is offline.
- */
-const shownUser = (owner: PageOwner, session: SessionResult): string | null => {
-  const answer = lastAnswer(session);
-  return isHidden(owner) || answer === null ? null : sessionUserId(answer);
-};
-
-/**
- * Tells if a session ended while its page was open: after the page opened in
- * this tab, or during the server render. The runner then signs in on the page.
- */
-const sessionEnded = (owner: PageOwner, session: SessionResult): boolean => {
-  const answer = lastAnswer(session);
-  return ownerId(owner) !== null || (answer !== null && endedInRender(answer));
-};
 
 /** The banner of a page that stays hidden because the API does not tell whose session it is. */
 const checkBanner = (h: Html.H<typeof AppMessage.Type>) =>
@@ -712,10 +630,31 @@ const leavingStatus = (h: Html.H<typeof AppMessage.Type>, leaving: boolean) =>
         .children("Signing out")
     : null;
 
-/** The onboarding at the sign-in route: the top bar and the sign-in page. */
+/** The content of the onboarding frame. A check without an answer has its own banner. */
+const framedContent = (
+  h: Html.H<typeof AppMessage.Type>,
+  page: FramedPage,
+  route: AppRoute,
+  owner: PageOwner,
+) => {
+  switch (page) {
+    case "home":
+      return HomePage(h, { key: "home", props: {} });
+    case "loading":
+      return owner._tag === "Checking" && owner.phase !== "waiting" ? null : loading(h);
+    case "sign-in":
+      return SignInPage(h, {
+        key: AppRoute.printPath(route),
+        props: { checking: owner._tag === "Checking" },
+      });
+  }
+};
+
+/** The onboarding frame: the top bar and one page without a rail. */
 const onboarding = (
   h: Html.H<typeof AppMessage.Type>,
   view: {
+    readonly page: FramedPage;
     readonly route: AppRoute;
     readonly owner: PageOwner;
     readonly navigations: number;
@@ -726,7 +665,7 @@ const onboarding = (
   h.div
     .key("onboarding")
     .class("rr-onb-frame")
-    .attr("inert", inertWhile(view.leaving))
+    .attrs({ inert: inertWhile(view.leaving), "data-page": view.page })
     .children(
       onboardingBar(h, view.action),
       h.main
@@ -734,12 +673,22 @@ const onboarding = (
         .onMount(PageFocus({ navigations: view.navigations }))
         .children(
           view.owner._tag === "Checking" && view.owner.phase !== "waiting" ? checkBanner(h) : null,
-          SignInPage(h, {
-            key: AppRoute.printPath(view.route),
-            props: { checking: view.owner._tag === "Checking" },
-          }),
+          framedContent(h, view.page, view.route, view.owner),
         ),
     );
+
+/** The action in the top bar of the frame: the sign-in for a visitor, or the sign-out of a user. */
+const frameAction = (
+  h: Html.H<typeof AppMessage.Type>,
+  page: FramedPage,
+  shown: string | null,
+  signOut: typeof SignOutState.Type,
+) => {
+  if (page === "home") {
+    return h.a.attr("href", AppRoute.SignIn.href()).class("rr-home-signin").children("Sign in");
+  }
+  return shown === null ? null : signOutAction(h, signOut, "rr-onb-signout");
+};
 
 /**
  * The root of the web application: the icon rail shell around the page of
@@ -851,33 +800,36 @@ export const App = Html.component({
     head: ({ model, queries }) => {
       const { owner, route } = model;
       const shown = isProtected(route) && shownUser(owner, queries.session) !== null;
+      const framed = framedPage(owner, queries.session, route);
       return [
         Head.titleTemplate((text) => `Leveret: ${text}`),
         HtmlHead.lang("en"),
-        ...(shown || route._tag === "SignIn" ? [] : [Head.title(pageTitle(route))]),
+        ...(framed === "loading" ? [Head.title("Leveret")] : []),
+        ...(shown || framed !== null ? [] : [Head.title(pageTitle(route))]),
       ];
     },
     view: (h, { route, signOut, owner, navigations }) => {
       const session = h.queries.session;
       const shown = shownUser(owner, session);
-      const signingIn = route._tag === "SignIn";
+      const framed = framedPage(owner, session, route);
       const leaving = isLeaving(signOut, shown);
       return h.div.children(
-        signingIn
+        framed !== null
           ? onboarding(h, {
+              page: framed,
               route,
               owner,
               navigations,
               leaving,
-              action: shown === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
+              action: frameAction(h, framed, shown, signOut),
             })
           : null,
         timeZoneSync(h, shown, route),
-        signingIn && keptPages(owner).length === 0
+        framed !== null && keptPages(owner).length === 0
           ? null
           : h.div
               .key("shell")
-              .attrs({ hidden: signingIn ? "" : undefined, inert: inertWhile(leaving) })
+              .attrs({ hidden: framed !== null ? "" : undefined, inert: inertWhile(leaving) })
               .children(
                 AppShell(h, {
                   props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },

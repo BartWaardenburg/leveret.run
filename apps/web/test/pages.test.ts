@@ -240,7 +240,7 @@ describe("the server render", () => {
 
   it.effect("renders the sign-in link when the browser has no session", () =>
     Effect.gen(function* () {
-      const page = yield* send("/", apiRoutes(signedOutRoutes).layer);
+      const page = yield* send("/runs", apiRoutes(signedOutRoutes).layer);
       expect(page.status).toBe(200);
       expect(page.body).toContain('data-state="signed-out"');
       expect(page.body).toContain('href="/signin"');

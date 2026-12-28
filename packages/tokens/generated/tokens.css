@@ -42,6 +42,14 @@
   --watch-over: #E3A6CF;
   --watch-under: #E9B45C;
   --watch-label: #E3D6C1;
+  --watch-part-hairline: #1F2421;
+  --watch-part-action: #F0641E;
+  --watch-part-glass: #060606;
+  --watch-part-case-light: #DDD9D0;
+  --watch-part-case-mid: #BDB8AE;
+  --watch-part-case-dark: #918C82;
+  --watch-part-band-light: #3A4130;
+  --watch-part-band-dark: #2A2F22;
   --series-pace: var(--color-ochre);
   --series-heart-rate: var(--color-deep-heather);
   --series-power: var(--color-olive);
@@ -72,6 +80,7 @@
   --shadow-card: 0 0 0 1px #1F1D1A12, 0 1px 1px #1F1D1A08, 0 3px 6px -2px #1F1D1A0D, 0 10px 24px -12px #1F1D1A1F;
   --shadow-control: 0 1px 2px #1F1D1A1A, 0 0 0 1px #1F1D1A1F;
   --shadow-field: 0 1px 2px #1F1D1A1A, 0 0 0 1px #8E8578;
+  --shadow-field-error: 0 1px 2px #1F1D1A1A, 0 0 0 1px #7D4470, 0 0 0 4px #C9A9C066;
   --shadow-button: inset 0 1px 0 #FFFFFF1F, 0 1px 2px #1F1D1A29;
   --shadow-thumb: 0 1px 2px #1F1D1A1A, 0 0 0 0.5px #1F1D1A14;
   --shadow-well: inset 0 0 0 1px #1F1D1A0A;

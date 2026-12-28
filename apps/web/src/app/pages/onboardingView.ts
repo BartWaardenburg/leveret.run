@@ -32,13 +32,11 @@ interface StepCardProps<M> {
   readonly emblem: Slot<M>;
   readonly title: string;
   readonly body: Slot<M>;
-  readonly foot?: Slot<M>;
 }
 
 /**
  * One card of the onboarding as in the Paper design: the step label with
- * three progress segments, an emblem, a serif title, the action, and an
- * optional foot line at the bottom of the card.
+ * three progress segments, an emblem, a serif title and the action.
  */
 export const stepCard = <M>(h: H<M>, props: StepCardProps<M>): Article<M> =>
   h.article
@@ -66,9 +64,6 @@ export const stepCard = <M>(h: H<M>, props: StepCardProps<M>): Article<M> =>
             .children(props.title),
         ),
       h.div.class("rr-onb-action").children(props.body),
-      props.foot === undefined || props.foot === null
-        ? null
-        : h.p.class("rr-onb-foot").children(props.foot),
     );
 
 /** The sync emblem of the second step: two arcs with arrow heads. */

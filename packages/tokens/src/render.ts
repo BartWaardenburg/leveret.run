@@ -27,6 +27,7 @@ import {
   typeScale,
   type WatchColorName,
   watchPalette,
+  watchPartColors,
   watchStepColors,
 } from "./tokens.ts";
 import { leveretMapStyle } from "./mapStyle.ts";
@@ -73,6 +74,7 @@ export const cssText = (): string =>
     ...cssEntries("step", stepKindColors, colorReference),
     ...cssEntries("step-text", stepKindTextColors, colorReference),
     ...cssEntries("watch", watchPalette, (hex) => hex),
+    ...cssEntries("watch-part", watchPartColors, (hex) => hex),
     ...cssEntries("series", seriesColors, colorReference),
     `  --font-serif: ${fontStack("serif")};`,
     `  --font-sans: ${fontStack("sans")};`,
