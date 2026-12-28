@@ -1,6 +1,8 @@
 import LeveretAPI
 import LeveretCore
+import LeveretDevice
 import SwiftUI
+import WatchKit
 
 /// The root of the watch application: the pairing screen, the recovery of an interrupted run,
 /// the home launcher, or the active run.
@@ -287,15 +289,37 @@ struct WatchButtonStyle: ButtonStyle {
     }
 }
 
+extension WatchHapticPlayer {
+    func play(_ pattern: HoldHapticPattern) {
+        let type: WKHapticType
+        switch pattern {
+        case .start: type = .click
+        case .confirmed: type = .success
+        }
+        Task { @MainActor in WKInterfaceDevice.current().play(type) }
+    }
+}
+
+extension EnvironmentValues {
+    /// The player for the haptics of a view.
+    @Entry var hapticPlayer: any HapticPlayer = WatchHapticPlayer()
+}
+
 /// A full-width button that acts only after the runner holds it for ``holdSeconds``.
 ///
-/// A ring fills during the hold. A release before the end resets the ring. Use it for an action that
-/// cannot be undone, so a tap in motion never starts it. VoiceOver offers the action directly.
+/// During the hold, the inverse colours fill the button from the leading edge and a ring fills with them. The button
+/// also shrinks a little, and a haptic marks the start, because a thumb can cover the button. A release before the end
+/// resets the fill. Use it for an action that cannot be undone, so a tap in motion never starts it. VoiceOver offers
+/// the action directly.
 struct HoldToConfirmButton: View {
     /// The hold that ends a run. The recording stays.
     static let finishSeconds = 1.0
     /// The hold that deletes a run.
     static let discardSeconds = 2.0
+    /// The distance in points that a thumb can move during a hold. The default of the system is 10, which an arm in
+    /// motion can exceed. The distance is less than half the height of the button, so a slide from its middle to the
+    /// next button cancels the hold.
+    private static let maximumDistance: CGFloat = 20
 
     let title: String
     let holdSeconds: Double
@@ -304,35 +328,62 @@ struct HoldToConfirmButton: View {
     /// `true` for a button of a screen that does not scroll. The text stays on two lines of live text, and the edge of
     /// the button fills instead of a ring, so the text has the full width.
     var isPinned = false
+    /// `false` when ``action`` plays its own haptic for the result, so one hold never ends with two haptics.
+    var playsSuccess = true
     let accessibilityHint: String
     let action: () -> Void
     @State private var progress = 0.0
+    /// The system resets this state when the gesture ends and also when another gesture cancels it.
+    @GestureState private var isPressing = false
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.hapticPlayer) private var haptics
 
     var body: some View {
-        label
+        label(ink: ink, fill: fill)
+            // The inverse colours keep the contrast of the text the same on both sides of the fill edge.
+            .overlay {
+                label(ink: fill, fill: ink)
+                    .mask { Rectangle().scaleEffect(x: progress, anchor: .leading) }
+            }
+            .scaleEffect(isPressing ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: isPressing)
             .contentShape(shape)
-            .onLongPressGesture(minimumDuration: holdSeconds) {
-                action()
-            } onPressingChanged: { pressing in
+            // The hold takes precedence over the gestures of the button content. A page swipe or a scroll around the
+            // button can still cancel it, and then `isPressing` resets.
+            .highPriorityGesture(hold)
+            .onChange(of: isPressing) { _, pressing in
                 if pressing {
+                    haptics.play(.start)
                     withAnimation(.linear(duration: holdSeconds)) { progress = 1 }
                 } else {
                     withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
                 }
             }
+            // A view that leaves the screen during a hold can come back, and it must not show the old fill.
+            .onDisappear { progress = 0 }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
             .accessibilityHint(accessibilityHint)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
+            .accessibilityAction { confirm() }
     }
 
-    @ViewBuilder private var label: some View {
-        if isPinned { pinnedLabel } else { ringLabel }
+    private var hold: some Gesture {
+        LongPressGesture(minimumDuration: holdSeconds, maximumDistance: Self.maximumDistance)
+            .updating($isPressing) { pressing, state, _ in state = pressing }
+            .onEnded { _ in confirm() }
     }
 
-    private var pinnedLabel: some View {
+    private func confirm() {
+        if playsSuccess { haptics.play(.confirmed) }
+        action()
+    }
+
+    @ViewBuilder private func label(ink: Color, fill: Color) -> some View {
+        if isPinned { pinnedLabel(ink: ink, fill: fill) } else { ringLabel(ink: ink, fill: fill) }
+    }
+
+    private func pinnedLabel(ink: Color, fill: Color) -> some View {
         Text(title)
             .watchFont(.text(.bold), size: 15, role: .live)
             .foregroundStyle(ink)
@@ -347,7 +398,7 @@ struct HoldToConfirmButton: View {
             .overlay(shape.inset(by: 1).trim(from: 0, to: progress).stroke(ink, style: StrokeStyle(lineWidth: 3, lineCap: .round)))
     }
 
-    private var ringLabel: some View {
+    private func ringLabel(ink: Color, fill: Color) -> some View {
         layout {
             ZStack {
                 Circle().stroke(ink.opacity(0.3), lineWidth: 3)

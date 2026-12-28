@@ -11,7 +11,7 @@ import Testing
     #expect(!low.offersSaveNow)
 }
 
-@Test func saveNowShowsAtTenPercentOrLower() {
+@Test func theFinishHighlightShowsAtTenPercentOrLower() {
     let status = WatchBatteryStatus(level: 0.1, lowPowerMode: false)
     #expect(status.offersSaveNow)
     #expect(status.chipText == "Watch 10%")
