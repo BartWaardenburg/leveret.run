@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { formAlert } from "../../alertView.ts";
 import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole, standardDistance, wholeChange } from "../../format.ts";
 import { GetDeleteEffect, GetSettings, keptResult, userQueryArgs } from "../../leveret.ts";
@@ -87,7 +88,7 @@ const changesOf = (
 
 /**
  * The values of the runner that change when a run goes to Trash. The delete
- * does not wait for them, so a failed read shows a short note.
+ * does not wait for them, so a failed read shows an alert only.
  */
 export const DeleteEffect = Html.component({
   name: "DeleteEffect",
@@ -114,7 +115,7 @@ export const DeleteEffect = Html.component({
       h.div.class("rr-delete-effect").children(
         AsyncResult.match(keptResult(h.queries.effect), {
           onInitial: () => loading(h),
-          onFailure: () => h.p.class("rr-muted").children("Changes not available."),
+          onFailure: () => formAlert(h, "Changes not available."),
           onSuccess: ({ value }) => {
             const changes = changesOf(value, h.props.shoeDistanceM, unitOf(h.queries.settings));
             return changes.length === 0
