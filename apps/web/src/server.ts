@@ -1,6 +1,8 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Alchemy from "alchemy";
 import * as Command from "alchemy/Command";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
+import * as Config from "effect/Config";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -60,12 +62,18 @@ const clientBundle = Command.Build("WebClient", {
  */
 export default class Web extends Cloudflare.Worker<Web>()(
   "Web",
-  Effect.map(clientBundle, (client) => ({
-    main: import.meta.url,
-    assets: { directory: client.outdir, hash: client.hash.output },
-    dev: { port: LOCAL_WEB_PORT },
-  })),
   Effect.gen(function* () {
+    const client = yield* clientBundle;
+    const stage = yield* Alchemy.Stage;
+    return {
+      main: import.meta.url,
+      assets: { directory: client.outdir, hash: client.hash.output },
+      dev: { port: LOCAL_WEB_PORT },
+      ...(stage === "prod" ? { domain: "leveret.run" } : {}),
+    };
+  }),
+  Effect.gen(function* () {
+    const appleTeamId = yield* Config.String("APPLE_TEAM_ID").pipe(Config.withDefault(""));
     const fetchFrom = yield* Cloudflare.Workers.Fetch;
     // At runtime, `Worker.ref("Api")` resolves the service binding without bundling `Api`.
     const api = yield* globalThis.__ALCHEMY_RUNTIME__
@@ -85,7 +93,7 @@ export default class Web extends Cloudflare.Worker<Web>()(
       ).pipe(HttpClient.mapRequestInput(HttpClientRequest.prependUrl(API_ORIGIN)));
     return {
       fetch: Effect.flatMap(Effect.context<RuntimeContext>(), (context) =>
-        handleWebRequest(apiClient(context)),
+        handleWebRequest(apiClient(context), appleTeamId),
       ),
     };
   }).pipe(Effect.provide(Cloudflare.Workers.FetchBinding)),

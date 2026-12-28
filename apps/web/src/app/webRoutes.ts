@@ -4,10 +4,11 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import type * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
-import type * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
+import * as Str from "effect/String";
 import { apiPathOf, handleApiProxy } from "./apiProxy.ts";
 import { withPageHeaders } from "./pageHeaders.ts";
 import { pages } from "./pages.ts";
@@ -48,18 +49,58 @@ const answerPage = (client: HttpClient.HttpClient) =>
       : page;
   });
 
+/** The well-known path for the Apple App Site Association file. */
+const APPLE_APP_SITE_ASSOCIATION_PATH = "/.well-known/apple-app-site-association";
+
+/** The iOS app bundle identifier bound to native passkey webcredentials. */
+const APPLE_BUNDLE_ID = "run.leveret.app";
+
+/** Returns the Apple App Site Association JSON when `teamId` is set, or 404 when empty. */
+const appleAppSiteAssociation = (
+  teamId: string,
+  method: "GET" | "HEAD",
+): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+  const trimmed = Str.trim(teamId);
+  if (trimmed === "") {
+    return Effect.succeed(HttpServerResponse.empty({ status: 404 }));
+  }
+  if (method === "HEAD") {
+    return Effect.succeed(
+      HttpServerResponse.empty({
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "cache-control": "public, max-age=3600",
+        },
+      }),
+    );
+  }
+  return HttpServerResponse.json(
+    { webcredentials: { apps: [`${trimmed}.${APPLE_BUNDLE_ID}`] } },
+    { status: 200, headers: { "cache-control": "public, max-age=3600" } },
+  ).pipe(Effect.orDie);
+};
+
 /**
  * Answers one request of the web Worker. The routes call the API through
  * `client` with the `cookie` header of the request.
  */
 export const handleWebRequest = (
   client: HttpClient.HttpClient,
+  appleTeamId: string = "",
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   HttpServerError.HttpServerError,
   HttpServerRequest.HttpServerRequest | Scope.Scope
 > =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      new URL(Str.replace(/^[/\\]+/u, "/")(request.url), "http://web.invalid").pathname ===
+        APPLE_APP_SITE_ASSOCIATION_PATH
+    ) {
+      return appleAppSiteAssociation(appleTeamId, request.method);
+    }
     const api = requestApiClient(client, request.headers["cookie"]);
     const proxied = handleApiProxy(api, request);
     if (proxied !== null) {
