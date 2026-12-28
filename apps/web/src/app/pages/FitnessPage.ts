@@ -20,6 +20,7 @@ import { clockSubscription } from "../clock.ts";
 import { compareTable } from "../compareTable.ts";
 import { effectiveCp } from "../criticalPower.ts";
 import { dayIn, runDay, timeZoneOf } from "../days.ts";
+import { dayMonthText } from "../dateText.ts";
 import { clockText, finite, numberText, standardDistance } from "../format.ts";
 import {
   GetFitness,
@@ -62,7 +63,6 @@ import {
   newestFitted,
   cpByDay,
   cpSparkPoints,
-  dayMonthText,
   isoDayMs,
   reportCpRows,
   type SparkPoint,
