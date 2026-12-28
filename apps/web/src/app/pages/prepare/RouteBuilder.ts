@@ -98,7 +98,7 @@ import {
   waypointDistancesM,
 } from "./builderState.ts";
 import { elevationStrip } from "./ElevationStrip.ts";
-import { builderRibbon } from "./PrepareRibbon.ts";
+import { builderHeader } from "./PrepareHeader.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 import {
@@ -997,7 +997,7 @@ const keptBuilder = (model: BuilderModel): BuilderModel => ({
 });
 
 /**
- * The route builder: the ribbon of the draft, the map with its toolbar,
+ * The route builder: the header of the draft, the map with its toolbar,
  * legend and keyboard host, the router state, the elevation strip, the
  * inspector, and the export dialog.
  */
@@ -1233,7 +1233,7 @@ export const RouteBuilder = Html.component({
       const serviceDown = isServiceDown(route, h.queries.router);
       const share = route === null ? null : snappedShare(route);
       return h.div.class("rr-builder-shell").children(
-        builderRibbon(h, {
+        builderHeader(h, {
           name: routeName(model.name),
           waypoints: model.builder.draft.waypoints.length,
           snappedPct: share === null ? null : Math.round(share * 100),

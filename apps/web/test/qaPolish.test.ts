@@ -266,11 +266,11 @@ describe("QA polish across web pages", () => {
   layer(appTest("/fitness", apiRoutes(manualSeasonRoutes).layer), { buildPerTest: true })(
     "/fitness manual CP",
     (it) => {
-      it.effect("uses effectiveCp in TelemetryRibbon and Fitness hero", () =>
+      it.effect("uses effectiveCp in TrainingHeader and Fitness hero", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
+            .expect(HtmlLocator.role("region", { name: "Training status" }))
             .toHaveText(/CP298 W/u);
           yield* play
             .expect(HtmlLocator.role("group", { name: "Critical power" }))

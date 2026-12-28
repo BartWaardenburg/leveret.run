@@ -22,13 +22,18 @@ The reference study is `design/study/`. It is not in git, because its pages show
 
 The Paper design file "Leveret: Precision Instrument" is the source of the web look. Read each value from Paper (`get_jsx`, `get_computed_styles`), not from a screenshot. Do not add an element, a colour, a shadow, an accent stripe, a badge or copy that Paper does not show. The page "Design System & Components" holds the shared parts. `packages/tokens/src/tokens.ts` holds the Paper tokens.
 
-- The page ground is `ground`. The rail, the ribbon, the cards and the controls are white.
+- The page ground is `ground`. The rail, the header, the cards and the controls are white.
 - A card has a 12 px radius and the `card` shadow: a 1 px ink edge at a low alpha and two soft shadows. There is no other card shadow, no gradient and no highlight.
 - The rail is 56 px wide and white, with a `border` line on its right. An item is 36 px with an 18 px glyph at a 1.5 stroke in `label`. The current item sits in the `railActive` well with an ink glyph. There is no bar on the edge of the rail. The settings link is the watch glyph at the foot.
-- The telemetry ribbon is 36 px tall and white, with a `border` line below it. A cell has an uppercase micro label in `label` and a value in ink, both 10 px with 0.08em tracking. A `hairline` separates the cells. The first cell carries the live dot. Paper gives each page its own ribbon cells: the runs list shows the last seven days, the run review shows the run.
+- The workspace header is 48 px tall and white, with a `border` line below it. The text is 13 px in sentence case with tabular figures.
+  - The left side shows the place of the page: the section, and the page after a chevron. The section is a link when the page is not the first page of the section. A quiet note, such as a date, can follow the page.
+  - The right side shows the readouts of the page: a label in `muted` and a value in ink, weight 600. The most important readout is first. A readout without a value does not show, so the header never shows `-`.
+  - The sync state shows only while it matters: `Saving`, `Offline` or `Not saved`, with a 6 px dot. There is no permanent live dot.
+  - Each page has its own readouts. The runs list shows the last seven days, and the run review shows the run.
+- At 860 px and below, one 52 px bar replaces the rail and the header. It holds the mark, the section in Source Serif 4, the readouts that fit, and a button that opens the menu. On a phone, the sync state replaces the readouts.
 - A page title is Source Serif 4, 30 px, weight 600. A card title is an uppercase micro label.
 - A control (input, select, switch, quiet button) is 34 px tall with an 8 px radius. A quiet button has the `control` shadow. An input, a select and a search have the `field` shadow. Its edge is `#8E8578`, which has 3:1 contrast on white, on the ground and on paper. A switch, a settings well and a zone number have the same edge. A select shows the quiet name in `muted` and the choice in ink. A solid button is deep olive with paper text.
-- A segmented control is a `well` track with a 9 px radius and a 2 px inset. The chosen segment is white with the `thumb` shadow.
+- A segmented control is a `well` track with a 9 px radius and a 2 px inset. The chosen segment is white with the `thumb` shadow. In the Start CP card, the track also has the `#8E8578` edge, and the chosen segment has a check mark and a stronger shadow.
 - A family tag is 18 px tall with a 4 px radius, and uppercase 9.5 px text with 0.08em tracking on the solid family colour.
 - The runs list is a card per week under one column head. A row is 56 px. A hovered or focused row takes the `#F7F5F0` tint and a 2 px ink edge on the left.
 - A result pill is 22 px tall: olive for in target, ochre on wheat for under the target and for a best, deep heather on heather for over the target and for a CP result.
@@ -37,7 +42,7 @@ The Paper design file "Leveret: Precision Instrument" is the source of the web l
 - An alert of a failed form action stands above the button of that action. Its surface is 22% heather over white with a 1 px deep heather edge and no shadow. A deep heather disc with a paper exclamation mark comes before the text. The text is ink, weight 600.
 - A field with an error has the `fieldError` shadow. Its reason stands below the field in deep heather, with a small error mark. The iPhone app draws the alert and the field error the same way.
 - A banner is a white card row with a 12 px radius and a `well` tile with the glyph of its state. It has no stripe on an edge.
-- The homepage shows to a visitor without a session at `/`, without the rail and the ribbon. It shows one made-up run in the parts of the product: prepare, run and review. Never use the data of a person there. `apps/web/test/homeFixture.test.ts` checks that its numbers agree.
+- The homepage shows to a visitor without a session at `/`, without the rail and the header. It shows one made-up run in the parts of the product: prepare, run and review. Never use the data of a person there. `apps/web/test/homeFixture.test.ts` checks that its numbers agree.
 - The logo is in `design/logo-final/`. Use the small cuts below 40 px.
 
 ### Logo: A1 Heavy Tracks

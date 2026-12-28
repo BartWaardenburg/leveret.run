@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import { restFitness } from "@leveret/models/Fitness";
-import { ribbonReadouts } from "../src/app/TelemetryRibbon.ts";
+import { trainingReadouts } from "../src/app/TrainingHeader.ts";
 import { relativeWeekName } from "../src/app/runStats.ts";
 import { seasonRuns } from "./seasonFake.ts";
 
@@ -51,26 +51,23 @@ const fitness: FitnessReportDocument = {
   cpHistory: [],
 };
 
-describe("the telemetry ribbon", () => {
+describe("the training header", () => {
   it("sums the runs and the load of the seven days up to now", () => {
     const runs = [
       runAt(0, 1, 10_000, 3600, 30),
       runAt(1, 6.9, 5_000, 1800, 32),
       runAt(2, 7.1, 20_000, 7200, 90),
     ];
-    expect(ribbonReadouts(runs, fitness, null, NOW)).toStrictEqual({
+    expect(trainingReadouts(runs, fitness, null, NOW)).toStrictEqual({
       weekDistance: "15.0 km",
-      weekTime: "1h 30m",
       cp: "305 W",
-      weekRuns: "2",
       weekLoad: { text: "62", estimated: false },
       form: "\u22127",
-      lastRun: "16 Dec 2026",
     });
   });
 
   it("counts the load of a run in the same window as its distance", () => {
-    const readouts = ribbonReadouts([runAt(0, 6.75, 10_000, 3600, 90)], fitness, null, NOW);
+    const readouts = trainingReadouts([runAt(0, 6.75, 10_000, 3600, 90)], fitness, null, NOW);
     expect([readouts.weekDistance, readouts.weekLoad]).toStrictEqual([
       "10.0 km",
       { text: "90", estimated: false },
@@ -82,10 +79,14 @@ describe("the telemetry ribbon", () => {
       runAt(0, 1, 10_000, 3600, 30),
       { ...runAt(1, 2, 5_000, 1800, 32), loadBasis: "other-source" as const },
     ];
-    expect(ribbonReadouts(runs, fitness, null, NOW).weekLoad).toStrictEqual({
+    expect(trainingReadouts(runs, fitness, null, NOW).weekLoad).toStrictEqual({
       text: "62",
       estimated: true,
     });
+  });
+
+  it("has no CP value without a manual or a fitted CP", () => {
+    expect(trainingReadouts([], { ...fitness, latestCpWatts: null }, null, NOW).cp).toBe("-");
   });
 
   it("decays the form of the newest day to today after rest days", () => {
@@ -95,17 +96,16 @@ describe("the telemetry ribbon", () => {
     };
     const expected = restFitness({ fitness: 40, fatigue: 50 }, 7).form;
     expect(Math.round(expected)).toBe(15);
-    expect(ribbonReadouts([], rested, null, NOW).form).toBe("15");
+    expect(trainingReadouts([], rested, null, NOW).form).toBe("15");
   });
 
   it("shows no week readouts before the clock is read", () => {
-    const readouts = ribbonReadouts([runAt(0, 1, 10_000, 3600)], null, null, null);
-    expect([
-      readouts.weekDistance,
-      readouts.weekRuns,
-      readouts.weekLoad.text,
-      readouts.cp,
-    ]).toStrictEqual(["-", "-", "-", "-"]);
+    const readouts = trainingReadouts([runAt(0, 1, 10_000, 3600)], null, null, null);
+    expect([readouts.weekDistance, readouts.weekLoad.text, readouts.cp]).toStrictEqual([
+      "-",
+      "-",
+      "-",
+    ]);
   });
 });
 

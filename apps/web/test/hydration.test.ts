@@ -100,7 +100,7 @@ describe("the hydration of each page", () => {
  * component. Without a ready Atom registry the client drops the component.
  */
 const ATOM_READERS: ReadonlyArray<readonly [string, string]> = [
-  ["/plan", "rr-ribbon"],
+  ["/plan", "rr-workspace-header"],
   ["/settings", "rr-set-zone-table"],
 ];
 

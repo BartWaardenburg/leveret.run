@@ -191,10 +191,10 @@ export const sendChange = (
   );
 
 /**
- * The state of the write as the ribbon shows it, with a key that names it. A
+ * The state of the write as the header shows it, with a key that names it. A
  * conflict shows the goal race of the stored plan, as the page does.
  */
-export const ribbonWrite = (
+export const headerWrite = (
   userId: string,
   write: PlanWrite,
   saved: TrainingPlan | null,

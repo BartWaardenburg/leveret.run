@@ -192,8 +192,8 @@ describe("the app on the test host", () => {
           .toHaveText("Critical power288W+7 W since 1 Oct");
         yield* play.expect(HtmlLocator.role("group", { name: "Form" })).toHaveText("Form\u221217");
         yield* play
-          .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-          .toHaveText("CP288 W +7 WLast 7 days0.0 kmRuns0Last test-");
+          .expect(HtmlLocator.role("region", { name: "Training status" }))
+          .toHaveText("FitnessCP288 W +7 W7-day distance0.0 km7-day load0");
         const history = play.root.get(HtmlLocator.role("table", { name: "Critical power" }));
         yield* play
           .expect(HtmlLocator.role("table", { name: "Prediction" }))

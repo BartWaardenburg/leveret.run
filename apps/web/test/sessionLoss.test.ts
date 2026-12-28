@@ -520,7 +520,7 @@ describe("a session that ends while a page is open", () => {
           yield* inOtherTab("user-2");
           expect(isShown(play)).toBe(false);
           yield* play.expect(signOut).toBeAbsent();
-          yield* play.expect(HtmlLocator.role("region", { name: "Plan telemetry" })).toBeAbsent();
+          yield* play.expect(HtmlLocator.role("region", { name: "Plan status" })).toBeAbsent();
 
           yield* TestClock.adjust("3 seconds");
           yield* TestHost.settle;

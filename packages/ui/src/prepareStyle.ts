@@ -17,8 +17,6 @@ const LATEST_ATTEMPT = "#EEF1E3";
 
 /** The rules of the prepare page. */
 export const prepareStyle = `
-.rr-ribbon-cell[data-order="value"] > dt { order: 2; }
-
 .rr-prep-routes { gap: 16px; }
 .rr-prep-import { display: flex; align-items: center; gap: 12px; }
 .rr-prep-drop { display: flex; flex: 1 1 auto; align-items: center; gap: 16px; min-width: 0; min-height: 60px; padding: 0 16px; border: 1px dashed #B9B0A2; border-radius: var(--radius-lg); background: var(--color-surface); }

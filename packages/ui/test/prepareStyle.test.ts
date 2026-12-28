@@ -43,8 +43,8 @@ describe("the layout of long names on a narrow screen", () => {
     );
   });
 
-  it("keeps the hidden rail tip inside the rail on a narrow screen", () => {
-    const tip = Arr.join(rulesOf(narrowBlock(), ".rr-rail-tip"), ";");
+  it("keeps the hidden name of the mark inside the bar on a narrow screen", () => {
+    const tip = Arr.join(rulesOf(narrowBlock(), ".rr-brand .rr-rail-tip"), ";");
     expect(tip).toContain("left: 0");
     expect(tip).toContain("top: 0");
   });

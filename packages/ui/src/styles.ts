@@ -2,8 +2,8 @@
  * The Reed Rhythm base stylesheet of the web pages. It follows the Paper
  * design file, which is the source of the web look: white cards with a thin
  * edge and soft shadows on the `ground` colour, a 56 px white icon rail, a
- * 36 px telemetry ribbon with uppercase micro labels, Source Serif 4 for the
- * titles of pages, and Figtree with tabular figures for the rest.
+ * 48 px workspace header, Source Serif 4 for the titles of pages, and Figtree
+ * with tabular figures for the rest.
  *
  * It reads the colours, fonts, radii and shadows from the custom properties
  * that `cssText` of `@leveret/tokens/render` writes, so a page must include
@@ -13,17 +13,24 @@
 
 import { CONTROL_EDGE } from "@leveret/tokens/tokens";
 import { prepareStyle } from "./prepareStyle.ts";
+import {
+  BAR_HEIGHT,
+  HEADER_HEIGHT,
+  narrowShellStyle,
+  phoneShellStyle,
+  shellStyle,
+} from "./shellStyle.ts";
 
 /** The width of the icon rail on a wide screen, in pixels. */
 export const RAIL_WIDTH = 56;
 
 /**
  * The height that the browser keeps free at the top when it scrolls to the
- * focus, in pixels. The sticky bar there is the ribbon, or the rail on a
- * narrow screen, and the focus ring needs space below it.
+ * focus, in pixels. The sticky bar there is the workspace header, or the top
+ * bar on a narrow screen, and the focus ring needs space below it.
  */
-const STICKY_TOP = 48;
-const STICKY_TOP_NARROW = 68;
+const STICKY_TOP = HEADER_HEIGHT + 12;
+const STICKY_TOP_NARROW = BAR_HEIGHT + 12;
 
 /** The size of one item of the icon rail, in pixels. */
 const RAIL_ITEM = 36;
@@ -130,29 +137,13 @@ th { font-weight: 500; }
 [inert] :is(.rr-brand, .rr-nav, .rr-main) { opacity: 0.5; transition: opacity 120ms ease 400ms; }
 @keyframes rr-late { from { opacity: 0; } }
 
-.rr-ribbon { position: sticky; top: 0; z-index: 5; display: flex; align-items: stretch; height: 36px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
-.rr-ribbon::-webkit-scrollbar { display: none; }
-.rr-ribbon dl { display: flex; align-items: stretch; flex: 0 0 auto; margin: 0; }
-.rr-ribbon-cell { display: flex; align-items: center; flex: 0 0 auto; gap: 7px; padding: 0 16px; border-right: 1px solid var(--color-hairline); font-size: var(--text-micro); letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
-.rr-ribbon-cell dt { display: inline-flex; align-items: center; gap: 7px; color: var(--color-label); font-weight: 500; }
-.rr-ribbon-cell dd { margin: 0; color: var(--color-ink); font-weight: 600; font-variant-numeric: var(--font-numeric); }
-.rr-ribbon .rr-ribbon-end { margin-left: auto; }
-.rr-ribbon-end .rr-ribbon-cell { border-right: 0; border-left: 1px solid var(--color-hairline); }
-.rr-live { align-self: center; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--color-olive); box-shadow: 0 0 0 3px #56633F29; }
-.rr-live[data-state="waiting"] { background: var(--color-ochre); box-shadow: 0 0 0 3px #B08A3E29; }
-.rr-live[data-state="offline"] { background: var(--color-deep-heather); box-shadow: 0 0 0 3px #7D447029; }
-.rr-main { min-width: 0; }
+${shellStyle}.rr-main { min-width: 0; }
 .rr-page { padding: 20px 28px 40px; max-width: 1384px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 .rr-page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px var(--spacing-md); margin: 0 0 4px; }
 .rr-page-title { margin: 0; font-size: 30px; line-height: 32px; letter-spacing: var(--tracking-tight); }
 .rr-page-count { color: var(--color-muted); font-size: 13px; }
 .rr-muted { color: var(--color-muted); }
 .rr-unreadable { margin: 0; color: var(--color-deep-heather); font-size: 13px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere; }
-
-.rr-crumbs { display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: 13px; color: var(--color-muted); }
-.rr-crumbs a { color: var(--color-muted); text-decoration: none; }
-.rr-crumbs a:hover { color: var(--color-ink); text-decoration: underline; }
-.rr-crumbs [aria-current="page"] { color: var(--color-ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .rr-card { position: relative; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .rr-card-pad { padding: 20px 24px 22px; }
@@ -361,7 +352,7 @@ textarea.rr-input { padding: 8px 12px; }
   100% { --rr-fade-start: 48px; --rr-fade-end: 0px; }
 }
 @supports (animation-timeline: scroll(self inline)) {
-  .rr-ribbon, .rr-chart-scroll {
+  .rr-chart-scroll {
     -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--rr-fade-start), #000 calc(100% - var(--rr-fade-end)), transparent);
     mask-image: linear-gradient(to right, transparent, #000 var(--rr-fade-start), #000 calc(100% - var(--rr-fade-end)), transparent);
     animation: rr-scroll-cue linear both;
@@ -374,8 +365,7 @@ textarea.rr-input { padding: 8px 12px; }
   }
 }
 @supports not (animation-timeline: scroll(self inline)) {
-  .rr-ribbon, .rr-chart-scroll { scrollbar-width: thin; }
-  .rr-ribbon::-webkit-scrollbar { display: block; height: 4px; }
+  .rr-chart-scroll { scrollbar-width: thin; }
 }
 .rr-aligned svg { display: block; width: 100%; height: auto; }
 .rr-chart-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 10px; min-height: 20px; }
@@ -703,19 +693,7 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-plan-goal-stats { display: grid; grid-template-columns: auto 1fr; }
   .rr-plan-goal-stats .rr-plan-goal-value { font-size: 20px; line-height: 1.2; }
   .rr-plan-goal-stats > div:nth-child(3) { grid-column: 1 / -1; }
-  .rr-shell { display: block; }
-  .rr-rail { position: sticky; top: 0; z-index: 10; height: auto; flex-direction: row; align-items: center; gap: 6px; padding: 8px 10px; background: var(--color-surface); border-right: 0; border-bottom: 1px solid var(--color-border); }
-  .rr-nav { flex: 1 1 auto; min-width: 0; }
-  .rr-nav ul { display: flex; justify-content: center; gap: 4px; }
-  .rr-brand, .rr-nav a, .rr-rail-action { width: 44px; height: 40px; }
-  .rr-rail-tip { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; opacity: 1; transform: none; box-shadow: none; }
-  .rr-brand { margin-bottom: 0; }
-  .rr-rail-foot { display: flex; align-items: center; gap: 4px; margin: 0; }
-  .rr-rail-foot .rr-nav { flex: none; }
-  .rr-rail-alert { left: auto; right: 0; top: calc(100% + 8px); bottom: auto; }
-  .rr-ribbon { position: static; }
-  .rr-ribbon-cell { padding: 0 12px; }
-  .rr-page { padding: 16px 16px 32px; }
+${narrowShellStyle}  .rr-page { padding: 16px 16px 32px; }
   .rr-page-title { font-size: 28px; }
   ${RUN_CARDS}
   .rr-route-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -754,15 +732,7 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-records > * { padding: 2px 12px; }
   .rr-records > :nth-child(odd) { padding-left: 0; box-shadow: none; }
   .rr-tabs { display: flex; }
-  .rr-tab { flex: 1 1 auto; padding: 6px 8px; }
-  .rr-ribbon-cell[data-cell="form"], .rr-ribbon-cell[data-cell="runs"] { display: none; }
-}
-
-@media (max-width: 400px) {
-  .rr-rail { gap: 2px; padding: 6px; }
-  .rr-nav ul { gap: 2px; }
-  .rr-brand, .rr-nav a, .rr-rail-action { width: 40px; height: 40px; flex: none; }
-}
+  .rr-tab { flex: 1 1 auto; padding: 6px 8px; }${phoneShellStyle}}
 
 /* Forced colours remove each shadow and each background, so a field and a switch need another edge and focus. */
 @media (forced-colors: active) {
@@ -774,6 +744,6 @@ textarea.rr-input { padding: 8px 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
-  *:not(.rr-ribbon, .rr-chart-scroll), *::before, *::after { animation: none !important; }
+  *:not(.rr-chart-scroll), *::before, *::after { animation: none !important; }
 }
 ${prepareStyle}`;

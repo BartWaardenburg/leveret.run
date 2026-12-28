@@ -74,7 +74,12 @@ describe("the watch pairing page", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         assert.strictEqual(play.root.head().title, "Leveret: Watch");
         // The watch pairing belongs to the settings, so the rail marks Settings.
-        const nav = play.root.get(HtmlLocator.role("link", { name: "Settings" }));
+        const nav = play.root.get(
+          Locator.inside(
+            HtmlLocator.role("navigation", { name: "Device and settings" }),
+            HtmlLocator.role("link", { name: "Settings" }),
+          ),
+        );
         expect(nav.attrs?.["href"]).toBe("/settings");
         expect(nav.attrs?.["aria-current"]).toBe("page");
 

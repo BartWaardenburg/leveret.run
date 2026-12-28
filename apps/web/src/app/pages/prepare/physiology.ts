@@ -7,7 +7,7 @@ import { shownRuns, shownSettings, shownValue } from "../../leveret.ts";
 import { finite } from "../../format.ts";
 import { mainPrediction, speedPerWatt } from "../../prediction.ts";
 
-/** The CP inputs of the workout builder and of the workouts ribbon. */
+/** The CP inputs of the workout builder and of the workouts header. */
 export interface RunnerPhysiology {
   /** The runs of the runner, or `null` while they load. */
   readonly runs: ReadonlyArray<RunSummary> | null;

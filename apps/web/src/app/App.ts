@@ -51,7 +51,6 @@ import { PlanPage } from "./pages/PlanPage.ts";
 import { RacePage } from "./pages/RacePage.ts";
 import { PreparePage } from "./pages/PreparePage.ts";
 import { RunReviewPage } from "./pages/RunReviewPage.ts";
-import { RunRibbon } from "./pages/review/RunRibbon.ts";
 import { RunsPage } from "./pages/RunsPage.ts";
 import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
@@ -59,6 +58,7 @@ import { TrashPage } from "./pages/TrashPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
 import { currentLink, FOOT_LINKS, NAV_LINKS, pageTitle } from "./navigation.ts";
 import { PageFocus } from "./pageFocus.ts";
+import { headerFor } from "./pageHeader.ts";
 import { PAGE_READS } from "./pageReads.ts";
 import { SessionReplies } from "./pageUser.ts";
 import { AppRoute } from "./routes.ts";
@@ -71,9 +71,7 @@ import {
   type SessionResult,
   shownUser,
 } from "./shownPage.ts";
-import { PlanRibbon } from "./PlanRibbon.ts";
 import { SignInAgain } from "./SignInAgain.ts";
-import { TelemetryRibbon } from "./TelemetryRibbon.ts";
 import { TimeZoneSync } from "./TimeZoneSync.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
@@ -278,46 +276,6 @@ const lateAnswer = Subscription.make(
     Effect.delay(Effect.succeed(AppMessage.UnansweredSession({ phase: "late" })), LATE_ANSWER),
   ),
 );
-
-/** The routes of the prepare page, which has its own ribbons. */
-const PREPARE_ROUTES: ReadonlySet<AppRoute["_tag"]> = new Set([
-  "Prepare",
-  "RouteBuilder",
-  "RouteEditor",
-]);
-
-/**
- * The telemetry ribbon of a page that shows the data of one user, or
- * `null` on a public page, without a session, and on the settings, whose
- * head shows the CP instead. The plan page and the review of a run have
- * their own ribbons, and the Fitness page has the fitness cells, as in the
- * Paper design. The prepare page and the route builder render their own
- * ribbons, because their cells follow the chosen tab and the draft.
- */
-const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
-  if (userId === null || !isProtected(route) || PREPARE_ROUTES.has(route._tag)) {
-    return null;
-  }
-  switch (route._tag) {
-    case "Settings":
-      return null;
-    case "Plan":
-    case "Race":
-      return PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } });
-    case "RunReview":
-      return RunRibbon(h, {
-        key: `ribbon-${userId}-${route.params.runId}`,
-        props: { userId, runId: route.params.runId },
-      });
-    case "Fitness":
-      return TelemetryRibbon(h, {
-        key: `ribbon-${userId}`,
-        props: { userId, variant: "fitness" },
-      });
-    default:
-      return TelemetryRibbon(h, { key: `ribbon-${userId}`, props: { userId } });
-  }
-};
 
 /** The time zone of the browser goes to the settings of the user whose pages show. */
 const timeZoneSync = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) =>
@@ -695,8 +653,7 @@ const frameAction = (
 
 /**
  * The root of the web application: the icon rail shell around the page of
- * the current route, with the telemetry ribbon above a page of a signed-in
- * user. The entry module provides only the platform services: the Router,
+ * the current route, with the workspace header above the page. The entry module provides only the platform services: the Router,
  * the `HttpClient` and the Atom registry. A component that reads an Atom,
  * such as the save state of the plan, fails when the registry is not ready at its
  * mount. A Layer that the App provides is still in build at that time on a
@@ -838,7 +795,7 @@ export const App = Html.component({
                   props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },
                   slots: {
                     actions: railAction(h, owner, session, signOut),
-                    ribbon: ribbonFor(h, shown, route),
+                    header: headerFor(h, shown, route),
                     content: pageArea(h, { owner, session, route, navigations, leaving }),
                   },
                 }),
