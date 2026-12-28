@@ -18,7 +18,7 @@ export type PlanSaveState = typeof PlanSaveState.Type;
 
 /**
  * The open write of the plan page of each user. The page writes it and the
- * plan ribbon reads it, so both show the same goal race.
+ * plan header reads it, so both show the same goal race.
  */
 const planSaveAtom = Atom.family((_userId: string) =>
   Atom.make<PlanSaveState>(null).pipe(Atom.keepAlive),
@@ -27,7 +27,7 @@ const planSaveAtom = Atom.family((_userId: string) =>
 export const PlanSave = UiAtom.family(planSaveAtom, { name: "PlanSave", schema: PlanSaveState });
 
 /**
- * Shows an open write in the ribbon as long as the subscription runs. The
+ * Shows an open write in the header as long as the subscription runs. The
  * page owns it, so a page that closes leaves no write behind. `key` names the
  * write and its state.
  */

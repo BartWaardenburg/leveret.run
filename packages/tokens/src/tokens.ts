@@ -35,11 +35,11 @@ export type ColorName =
  * tokens of the Paper design file, which is the source of the web look.
  *
  * - `ground` is the page ground and `surface` the white of the rail, the
- *   ribbon, the cards and the controls.
+ *   header, the cards and the controls.
  * - `well` is the track of a segmented control, a switch and an empty pip.
  *   `railActive` is the well of the current rail item.
- * - `border` is the edge of the rail and the ribbon. `hairline` is the line
- *   between the rows of a card and between the ribbon cells.
+ * - `border` is the edge of the rail and the header. `hairline` is the line
+ *   between the rows and the parts of a card.
  * - `label` is the colour of the uppercase micro labels and `tick` the
  *   colour of a missing value and an axis tick.
  * - `sand` is the page ground of the phone only. The web does not use it.

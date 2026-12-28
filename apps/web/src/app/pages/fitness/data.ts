@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { CP_CHANGE_MIN_W } from "../../criticalPower.ts";
+import { dayMonthText } from "../../dateText.ts";
 import { runDay } from "../../days.ts";
 import { finite, rowDayText } from "../../format.ts";
 import {
@@ -95,10 +96,6 @@ export const changeText = (value: number): string => {
 
 /** The start of an ISO day `YYYY-MM-DD` in epoch milliseconds, UTC. */
 export const isoDayMs = (iso: string): number => Date.parse(`${iso}T00:00:00.000Z`);
-
-/** An ISO day as `5 Nov`. */
-export const dayMonthText = (iso: string): string =>
-  Arr.join(Arr.drop(Str.split(" ")(rowDayText(isoDayMs(iso))), 1), " ");
 
 /** An ISO day as `Thu 3 Dec`. */
 export const weekdayText = (iso: string): string => rowDayText(isoDayMs(iso));

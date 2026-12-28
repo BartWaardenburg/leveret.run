@@ -1,5 +1,5 @@
 /**
- * Whose page the browser tab shows, and if it may show. The rail, the ribbon
+ * Whose page the browser tab shows, and if it may show. The rail, the header
  * and the pages of the App all follow this one state.
  */
 import * as Arr from "effect/Array";

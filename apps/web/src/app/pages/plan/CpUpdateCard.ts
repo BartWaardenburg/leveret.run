@@ -16,6 +16,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { type CpChange, cpChange } from "../../criticalPower.ts";
 import { compareTable } from "../../compareTable.ts";
+import { dayMonthText } from "../../dateText.ts";
 import { finite, numberText } from "../../format.ts";
 import {
   GetFitness,
@@ -38,7 +39,6 @@ import {
   changeText,
   type CpEffort,
   type CpFit,
-  dayMonthText,
   newestEfforts,
   newestFitted,
   reportCpRows,

@@ -1,7 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { RailIconName, railIcon } from "./icons.ts";
 import { leveretMark } from "./LeveretMark.ts";
 
@@ -34,12 +34,41 @@ const CONTENT_REF = Html.ref("AppShellContent", "main");
 /** The id of the page beside the rail, so the skip link works before the page has its scripts. */
 const CONTENT_ID = "content";
 
-const ShellMessage = UiSchema.TaggedEnum({ SkippedRail: {} });
+/** The button that opens the menu on a narrow screen. */
+const MENU_BUTTON = Html.ref("AppShellMenuButton", "button");
+
+/** The id of the menu that the button controls. */
+const MENU_ID = "rail-menu";
+
+const ShellMessage = UiSchema.TaggedEnum({
+  SkippedRail: {},
+  ToggledMenu: {},
+  ClosedMenu: {},
+  PressedEscape: {},
+});
+
+type ShellMessage = typeof ShellMessage.Type;
+
+/** The three lines of the menu button. */
+const menuGlyph = (h: Html.H<ShellMessage>) =>
+  h.svg
+    .attrs({
+      viewBox: "0 0 22 22",
+      width: "22",
+      height: "22",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.6",
+      "stroke-linecap": "round",
+      "aria-hidden": "true",
+    })
+    .children(h.path.attr("d", "M4 7h14M4 11h14M4 15h14"));
 
 /** One link of the rail: the glyph, and the name in a tooltip and as the accessible name. */
-const railLink = <M>(h: Html.H<M>, link: typeof NavLink.Type, current: string) =>
+const railLink = (h: Html.H<ShellMessage>, link: typeof NavLink.Type, current: string) =>
   h.li.key(link.href).children(
     h.a
+      .on("click", ShellMessage.ClosedMenu())
       .attrs({
         href: link.href,
         "aria-current": link.href === current ? "page" : undefined,
@@ -50,25 +79,36 @@ const railLink = <M>(h: Html.H<M>, link: typeof NavLink.Type, current: string) =
 /**
  * The frame of each web page: a 56 px white icon rail on the left with the
  * hare mark at the top, the navigation, and the foot links and account
- * actions at the foot, and the page with an optional telemetry ribbon above
- * it. The first link of the page skips the rail. Each rail link shows its name in a tooltip on hover and on keyboard
- * focus, and the name stays the accessible name of the link. The current
- * link sits in the rail-active well with an ink glyph. On a narrow screen
- * the rail becomes a bar above the page. The classes come from
- * `reedRhythmStyle` in `../styles.ts`.
+ * actions at the foot, and the page with its workspace header above it. The
+ * first link of the page skips the rail. Each rail link shows its name in a
+ * tooltip on hover and on keyboard focus, and the name stays the accessible
+ * name of the link. The current link sits in the rail-active well with an ink
+ * glyph. On a narrow screen the rail becomes a bar that also holds the
+ * header, and a button opens the links as a menu below it. The classes come
+ * from `reedRhythmStyle` in `../styles.ts`.
  */
 export const AppShell = Html.component({
   name: "AppShell",
   props: AppShellProps,
-  model: Schema.Null,
+  /** Tells if the menu of a narrow screen is open. */
+  model: Schema.Struct({ menu: Schema.Boolean }),
   message: ShellMessage,
-  slots: ["content", "actions", "ribbon"],
+  slots: ["content", "actions", "header"],
+  restore: () => ({ menu: false }),
 }).make({
-  init: () => null,
+  init: () => ({ menu: false }),
   update: {
-    SkippedRail: ($) => $.set($.model).run(HtmlCommand.focus(CONTENT_REF, () => Component.noop)),
+    SkippedRail: ($) => $.evolve({}).run(HtmlCommand.focus(CONTENT_REF, () => Component.noop)),
+    ToggledMenu: ($) => $.evolve({ menu: (open) => !open }),
+    ClosedMenu: ($) => $.evolve({ menu: false }),
+    PressedEscape: ($) =>
+      $.evolve({ menu: false }).run(HtmlCommand.focus(MENU_BUTTON, () => Component.noop)),
   },
-  view: (h) =>
+  subscriptions: ({ model }) => [
+    model.menu &&
+      HtmlSubscription.shortcuts([{ key: "Escape", message: ShellMessage.PressedEscape() }]),
+  ],
+  view: (h, { menu }) =>
     h.div.class("rr-shell").children(
       h.a
         .class("rr-skip")
@@ -79,25 +119,46 @@ export const AppShell = Html.component({
         h.a
           .class("rr-brand")
           .attr("href", "/")
+          .on("click", ShellMessage.ClosedMenu())
           .children(leveretMark(h, MARK_SIZE), h.span.class("rr-rail-tip").children("Leveret")),
-        h.nav
-          .class("rr-nav")
-          .attr("aria-label", "Main")
-          .children(h.ul(Arr.map(h.props.links, (link) => railLink(h, link, h.props.current)))),
-        h.div.class("rr-rail-foot").children(
-          h.nav
-            .class("rr-nav")
-            .attr("aria-label", "Device and settings")
-            .children(
-              h.ul(Arr.map(h.props.footLinks, (link) => railLink(h, link, h.props.current))),
+        h.button
+          .ref(MENU_BUTTON)
+          .class("rr-rail-toggle")
+          .attrs({
+            type: "button",
+            "aria-label": "Menu",
+            "aria-expanded": menu ? "true" : "false",
+            "aria-controls": MENU_ID,
+          })
+          .on("click", ShellMessage.ToggledMenu())
+          .children(menuGlyph(h)),
+        h.div
+          .class("rr-rail-menu")
+          .attrs({ id: MENU_ID, "data-open": menu ? "true" : undefined })
+          .children(
+            h.nav
+              .class("rr-nav")
+              .attr("aria-label", "Main")
+              .children(h.ul(Arr.map(h.props.links, (link) => railLink(h, link, h.props.current)))),
+            h.div.class("rr-rail-foot").children(
+              h.nav
+                .class("rr-nav")
+                .attr("aria-label", "Device and settings")
+                .children(
+                  h.ul(Arr.map(h.props.footLinks, (link) => railLink(h, link, h.props.current))),
+                ),
+              h.slots.actions,
             ),
-          h.slots.actions,
-        ),
+          ),
+        // A press outside the open menu closes it.
+        h.div.class("rr-rail-scrim").on("click", ShellMessage.ClosedMenu()),
       ),
       h.main
         .ref(CONTENT_REF)
         .class("rr-main")
         .attrs({ id: CONTENT_ID, tabindex: "-1" })
-        .children(h.slots.ribbon, h.slots.content),
+        // The open menu covers the page, so it closes when the focus goes there.
+        .on("focusin", ShellMessage.ClosedMenu())
+        .children(h.slots.header, h.slots.content),
     ),
 });

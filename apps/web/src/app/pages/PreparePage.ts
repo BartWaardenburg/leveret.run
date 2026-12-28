@@ -5,7 +5,7 @@ import { Command, Component, Head, Router, Subscription, UiSchema } from "effect
 import { Html, HtmlCommand } from "effect/ui/html";
 import { AppRoute, PrepareTab } from "../routes.ts";
 import { ariaFlag, pageHeading } from "../view.ts";
-import { PrepareRibbon } from "./prepare/PrepareRibbon.ts";
+import { PrepareHeader } from "./prepare/PrepareHeader.ts";
 import { RouteBuilder } from "./prepare/RouteBuilder.ts";
 import { RouteEditor } from "./prepare/RouteEditor.ts";
 import { RoutesLibrary } from "./prepare/RoutesLibrary.ts";
@@ -114,7 +114,7 @@ const onTab = (
  * The prepare workspace: the saved routes with their surface breakdown
  * and a GPX import, the Personal Stretches with their attempts,
  * and the workout catalogue with the W' builder. The page title and the
- * telemetry ribbon above the page follow the chosen tab, as the separate
+ * workspace header above the page follow the chosen tab, as the separate
  * screens of the Paper design show them. With `builder`, the page shows the
  * route builder in place of the tabs, for a new route or for the saved route
  * of `routeId`. `saved` names a route that the
@@ -169,7 +169,7 @@ export const PreparePage = Html.component({
     const keptTab = (tab: PrepareTab) =>
       h.div.key(tab).attr("hidden", model.tab === tab ? undefined : "");
     return h.div.children(
-      PrepareRibbon(h, { key: `prepare-ribbon-${userId}`, props: { userId, tab: model.tab } }),
+      PrepareHeader(h, { key: `prepare-header-${userId}`, props: { userId, tab: model.tab } }),
       h.section
         .class("rr-page", "rr-prepare")
         .attr("data-tab", model.tab)

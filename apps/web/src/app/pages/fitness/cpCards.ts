@@ -10,6 +10,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { compareTable } from "../../compareTable.ts";
+import { dayMonthText } from "../../dateText.ts";
 import { finite, numberText } from "../../format.ts";
 import { AppRoute } from "../../routes.ts";
 import type { CpRunSource } from "../../runStats.ts";
@@ -22,7 +23,6 @@ import {
   type HistoryCpSource,
   cpOf,
   cpRange,
-  dayMonthText,
   historyDateText,
   historySource,
 } from "./data.ts";

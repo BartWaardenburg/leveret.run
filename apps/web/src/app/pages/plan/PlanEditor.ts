@@ -60,7 +60,7 @@ import {
   PlanMessage,
   PlanModel,
   revisionOf,
-  ribbonWrite,
+  headerWrite,
   sendChange,
   shownPlan,
   type StoredPlan,
@@ -403,7 +403,7 @@ export const PlanEditor = Html.component({
     },
     subscriptions: ({ model, props }) => [
       clockSubscription((now) => PlanMessage.ReadClock({ now })),
-      ribbonWrite(props.userId, model.write, props.saved),
+      headerWrite(props.userId, model.write, props.saved),
       !props.old &&
         isStoredPlan(model.write, props.saved) &&
         Subscription.make(

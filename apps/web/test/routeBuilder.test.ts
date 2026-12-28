@@ -120,9 +120,9 @@ describe("the route builder", () => {
         expect(bodies[0]?.waypoints).toHaveLength(3);
         expect(bodies[0]?.snapToPaths).toBe(true);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Route 1.00 km, +12 m climb");
-        const ribbon = HtmlLocator.role("region", { name: "Route draft" });
-        yield* play.expect(Locator.inside(ribbon, Locator.text("100%"))).toExist();
-        yield* play.expect(Locator.inside(ribbon, Locator.text("3"))).toExist();
+        const header = HtmlLocator.role("region", { name: "Route draft" });
+        yield* play.expect(Locator.inside(header, Locator.text("100%"))).toExist();
+        yield* play.expect(Locator.inside(header, Locator.text("3"))).toExist();
         yield* play.expect(Locator.text("+12 m climb, -4 m descent")).toExist();
         yield* play.expect(Locator.text("Route service unavailable.")).toBeAbsent();
       }),
@@ -310,9 +310,9 @@ describe("the route builder without a route service", () => {
         yield* play.keydown(MAP, "Enter");
         yield* play.keydown(MAP, "Enter");
         yield* passWait;
-        const ribbon = HtmlLocator.role("region", { name: "Route draft" });
-        yield* play.expect(Locator.inside(ribbon, Locator.text("Down"))).toExist();
-        yield* play.expect(Locator.inside(ribbon, Locator.text("0%"))).toExist();
+        const header = HtmlLocator.role("region", { name: "Route draft" });
+        yield* play.expect(Locator.inside(header, Locator.text("Down"))).toExist();
+        yield* play.expect(Locator.inside(header, Locator.text("0%"))).toExist();
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Route 1.00 km");
         yield* play.expect(Locator.text("Elevation profile, synthetic")).toExist();
         yield* play.expect(Locator.text("+12 m climb, -4 m descent")).toBeAbsent();

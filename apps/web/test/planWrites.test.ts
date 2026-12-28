@@ -23,7 +23,10 @@ const time = HtmlLocator.label("Target time");
 const status = HtmlLocator.role("status");
 const conflict = HtmlLocator.role("region", { name: "Changed elsewhere" });
 const failed = Locator.attr("data-save", "failed");
-const ribbonValue = (cell: string) =>
+/** The goal race in the header of the race page, and the time to it. */
+const headerGoal = Locator.className("rr-workspace-detail");
+const headerRaceIn = Locator.className("rr-workspace-note");
+const headerValue = (cell: string) =>
   Locator.inside(Locator.attr("data-cell", cell), Locator.tag("dd"));
 const noTime = TestClock.adjust("30 seconds");
 
@@ -38,7 +41,7 @@ const newerPlan: TrainingPlan = {
   ),
 };
 
-/** The target time of the stored plan, which the ribbon shows during a conflict. */
+/** The target time of the stored plan, which the header shows during a conflict. */
 const storedTarget = clockText(newerPlan.goalRace === null ? 0 : goalSeconds(newerPlan.goalRace));
 
 const openPlan = Effect.gen(function* () {
@@ -116,8 +119,9 @@ describe("a plan that another device changed first", () => {
       expect(yield* baseRevisions(api)).toStrictEqual([4]);
       yield* play.expect(conflict).toHaveText(/Phone half marathon/u);
       yield* play.expect(conflict).toHaveText(/1:35:00/u);
-      yield* play.expect(ribbonValue("goal")).toHaveText("Half marathon");
-      yield* play.expect(ribbonValue("target")).toHaveText(storedTarget);
+      yield* play.expect(headerGoal).toHaveText("Phone half marathon");
+      yield* play.expect(headerRaceIn).toHaveText("in 10 weeks");
+      yield* play.expect(headerValue("target")).toHaveText(storedTarget);
 
       yield* play.click(button("Use newer plan"));
       yield* play.expect(conflict).toBeAbsent();
@@ -232,12 +236,12 @@ describe("a plan write without an answer", () => {
   );
 });
 
-describe("the goal of the ribbon", () => {
+describe("the goal of the header", () => {
   planTest(
     "is absent as on the page, and appears with the first goal",
     (play, server) =>
       Effect.gen(function* () {
-        yield* play.expect(ribbonValue("goal")).toHaveText("-");
+        yield* play.expect(headerGoal).toBeAbsent();
         yield* play.expect(HtmlLocator.role("heading", { name: "No goal" })).toExist();
         yield* play.expect(button("Build plan")).toBeAbsent();
         yield* play.expect(button("Preview change")).toBeAbsent();
@@ -249,8 +253,9 @@ describe("the goal of the ribbon", () => {
         yield* play.change(HtmlLocator.label("Race date"), "2027-03-07");
         yield* play.click(button("Save goal"));
         yield* play.expect(status).toHaveText("Saved");
-        yield* play.expect(ribbonValue("goal")).toHaveText("Half marathon");
-        yield* play.expect(ribbonValue("target")).toHaveText("1:35:00");
+        yield* play.expect(headerGoal).toHaveText("Half marathon");
+        yield* play.expect(headerRaceIn).toHaveText("in 10 weeks");
+        yield* play.expect(headerValue("target")).toHaveText("1:35:00");
         expect(server.plan?.goalRace?.name).toBe("Half marathon");
         yield* goToPage("/plan");
         yield* play.expect(button("Build plan")).toExist();
@@ -263,7 +268,7 @@ describe("the goal of the ribbon", () => {
       yield* goToPage("/plan/race");
       yield* play.click(button("Edit goal"));
       yield* play.click(button("Delete goal"));
-      yield* play.expect(ribbonValue("goal")).toHaveText("-");
+      yield* play.expect(headerGoal).toBeAbsent();
       expect(server.plan?.goalRace).toBeNull();
       expect(server.plan?.blockWeeks).toStrictEqual(samplePlan.blockWeeks);
     }),

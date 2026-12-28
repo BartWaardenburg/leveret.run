@@ -133,15 +133,13 @@ describe("the season on the test host", () => {
         }),
       );
 
-      it.effect("shows the week, CP, form and the sync state in the telemetry ribbon", () =>
+      it.effect("shows the week, CP and form in the workspace header, and no sync state", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-            .toHaveText(
-              /^Last 7 days[\d.]+ kmTime\S+CP301 WRuns\d+Load\d+Form\u2212?\d+Last run16 Dec 2026$/u,
-            );
-          yield* play.expect(HtmlLocator.role("img", { name: "Synced" })).toExist();
+            .expect(HtmlLocator.role("region", { name: "Training status" }))
+            .toHaveText(/^Runs7-day distance[\d.]+ km7-day load\d+CP301 WForm\u2212?\d+$/u);
+          yield* play.expect(Locator.className("rr-workspace-sync")).toBeAbsent();
         }),
       );
     },
@@ -211,15 +209,15 @@ describe("the season on the test host", () => {
         }),
       );
 
-      it.effect("shows the same CP change in the ribbon as in the hero", () =>
+      it.effect("shows the same CP change in the header as in the hero", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
             .expect(HtmlLocator.role("group", { name: "Critical power" }))
             .toHaveText(/^Critical power301W\+5 W since /u);
           yield* play
-            .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-            .toHaveText("CP301 W +5 WLast 7 days0.0 kmRuns0Last testThu 3 Dec");
+            .expect(HtmlLocator.role("region", { name: "Training status" }))
+            .toHaveText("FitnessCP301 W +5 W7-day distance0.0 km7-day load0Last testThu 3 Dec");
         }),
       );
 
@@ -274,7 +272,7 @@ describe("the season on the test host", () => {
   layer(appTest("/fitness", apiRoutes({ ...seasonRoutes, "/fitness": noFitness }).layer), {
     buildPerTest: true,
   })("the fitness page before a CP fit", (it) => {
-    it.effect("says that CP is not fitted and shows the efforts that the fit needs", () =>
+    it.effect("shows no CP in the header and shows the efforts that the fit needs", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.expect(HtmlLocator.role("region", { name: "Start CP" })).toExist();
@@ -282,8 +280,8 @@ describe("the season on the test host", () => {
           .expect(HtmlLocator.role("table", { name: "Efforts in 90 days" }))
           .toHaveText(/3 min.*5 min.*12 min/u);
         yield* play
-          .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-          .toHaveText("CPNot fittedLast 7 days0.0 kmRuns0Last testThu 3 Dec");
+          .expect(HtmlLocator.role("region", { name: "Training status" }))
+          .toHaveText("Fitness7-day distance0.0 km7-day load0Last testThu 3 Dec");
       }),
     );
   });

@@ -81,7 +81,7 @@ describe("the prediction of the goal race", () => {
       }),
     );
 
-    it.effect("shows the same range in the ribbon", () =>
+    it.effect("shows the same range in the header", () =>
       Effect.gen(function* () {
         const play = yield* open;
         yield* play

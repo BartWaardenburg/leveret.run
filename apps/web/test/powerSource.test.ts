@@ -206,9 +206,12 @@ describe("the power source of a run", () => {
       it.effect("is in the review with the mark of an estimated load, and can change", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          const ribbon = HtmlLocator.role("region", { name: "Run telemetry" });
-          yield* play.expect(Locator.inside(ribbon, Locator.text("Watch"))).toExist();
-          yield* play.expect(Locator.inside(ribbon, Locator.text("~61"))).toExist();
+          const header = HtmlLocator.role("region", { name: "Run status" });
+          yield* play.expect(Locator.inside(header, Locator.text("Watch"))).toExist();
+          yield* play.expect(Locator.inside(header, Locator.text("~61"))).toExist();
+          yield* play
+            .expect(Locator.inside(header, HtmlLocator.role("link", { name: "Runs" })))
+            .toHaveAttribute("href", "/runs");
           yield* play.click(HtmlLocator.role("button", { name: "Edit run" }));
           yield* play.change(HtmlLocator.label("Power source"), "pod");
           yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));

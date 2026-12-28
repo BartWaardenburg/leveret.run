@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { GoalRace } from "@leveret/contract/Plan";
 import type { FitnessReportDocument } from "@leveret/contract/Runs";
-import { planReadouts } from "../src/app/PlanRibbon.ts";
+import { planReadouts } from "../src/app/PlanHeader.ts";
 import { daysBetween } from "../src/app/plan.ts";
 import { samplePrediction } from "./apiFake.ts";
 
@@ -24,11 +24,11 @@ const fitness: FitnessReportDocument = {
   cpHistory: [],
 };
 
-describe("the plan ribbon", () => {
+describe("the plan header", () => {
   it("shows the goal race, the weeks to the race, the target, the range and the CP", () => {
     const values = planReadouts(race, samplePrediction, fitness, null, NOW);
-    expect(values.goal).toBe("Half marathon");
-    expect(values.raceIn).toBe("8 weeks");
+    expect(values.goal).toBe("Amsterdam Half Marathon");
+    expect(values.raceIn).toBe("in 8 weeks");
     expect(values.target).toBe("1:25:00");
     expect(values.predicted).toBe("1:38:37 to 1:44:43");
     expect(values.cp).toBe("305 W");
@@ -36,15 +36,16 @@ describe("the plan ribbon", () => {
 
   it("counts days in the last week and hides the time before the clock and after the race", () => {
     const sixDaysBefore = Date.UTC(2027, 1, 8, 12);
-    expect(planReadouts(race, null, null, null, sixDaysBefore).raceIn).toBe("6 days");
-    expect(planReadouts(race, null, null, null, null).raceIn).toBe("-");
-    expect(planReadouts(race, null, null, null, Date.UTC(2027, 1, 15)).raceIn).toBe("-");
+    expect(planReadouts(race, null, null, null, sixDaysBefore).raceIn).toBe("in 6 days");
+    expect(planReadouts(race, null, null, null, Date.UTC(2027, 1, 14, 12)).raceIn).toBe("today");
+    expect(planReadouts(race, null, null, null, null).raceIn).toBeNull();
+    expect(planReadouts(race, null, null, null, Date.UTC(2027, 1, 15)).raceIn).toBeNull();
   });
 
-  it("shows dashes without a plan and without data", () => {
+  it("has no values without a plan and without data", () => {
     expect(planReadouts(null, null, null, null, NOW)).toStrictEqual({
-      goal: "-",
-      raceIn: "-",
+      goal: null,
+      raceIn: null,
       target: "-",
       predicted: "-",
       cp: "-",

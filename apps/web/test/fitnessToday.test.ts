@@ -26,12 +26,12 @@ const appTest = (url: string) =>
 
 describe("the form five days after the last run", () => {
   layer(appTest("/runs"), { buildPerTest: true })("/runs", (it) => {
-    it.effect("shows the form of today in the ribbon", () =>
+    it.effect("shows the form of today in the header", () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play
-          .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
+          .expect(HtmlLocator.role("region", { name: "Training status" }))
           .toHaveText(/Form8$|Form8\D/u);
       }),
     );

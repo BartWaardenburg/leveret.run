@@ -11,7 +11,8 @@ import * as Str from "effect/String";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { finite } from "../../format.ts";
-import { dayMonthText, isoDayMs, wholeText } from "./data.ts";
+import { dayMonthText } from "../../dateText.ts";
+import { isoDayMs, wholeText } from "./data.ts";
 
 /** The layout of the chart in the units of its view box. */
 const CHART = {

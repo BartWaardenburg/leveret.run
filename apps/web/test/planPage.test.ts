@@ -73,13 +73,13 @@ const serverError = {
   body: { _tag: "@leveret/contract/InternalError", message: "Store offline." },
 };
 
-const ribbon = HtmlLocator.role("region", { name: "Plan telemetry" });
+const header = HtmlLocator.role("region", { name: "Plan status" });
 
-/** The dot of the plan ribbon with the save state `name`. */
-const ribbonDot = (name: string) => Locator.inside(ribbon, HtmlLocator.role("img", { name }));
+/** The sync state of the plan header, which shows only while it matters. */
+const headerSync = Locator.inside(header, Locator.className("rr-workspace-sync"));
 
-/** The value of one cell of the plan ribbon. */
-const ribbonValue = (cell: string) =>
+/** The value of one readout of the plan header. */
+const headerValue = (cell: string) =>
   Locator.inside(Locator.attr("data-cell", cell), Locator.tag("dd"));
 
 describe("the plan page", () => {
@@ -182,23 +182,22 @@ describe("the plan page", () => {
     ),
     { buildPerTest: true },
   )("/plan", (it) => {
-    it.effect("shows a failed save and the unsaved goal in the ribbon until a save works", () =>
+    it.effect("shows a failed save and the unsaved goal in the header until a save works", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const retry = HtmlLocator.role("button", { name: "Retry" });
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
-        yield* play.expect(ribbonDot("Synced")).toExist();
-        yield* play.expect(ribbonValue("target")).toHaveText("5:30:00");
+        yield* play.expect(headerSync).toBeAbsent();
+        yield* play.expect(headerValue("target")).toHaveText("5:30:00");
 
         yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
         yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
         yield* play.expect(retry).toExist();
-        yield* play.expect(ribbonDot("Not saved")).toExist();
-        yield* play.expect(ribbonDot("Synced")).toBeAbsent();
+        yield* play.expect(headerSync).toHaveText("Not saved");
 
         yield* play.click(retry);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
-        yield* play.expect(ribbonDot("Synced")).toExist();
+        yield* play.expect(headerSync).toBeAbsent();
 
         yield* goToPage("/plan/race");
         const goal = HtmlLocator.label("Target time");
@@ -206,8 +205,8 @@ describe("the plan page", () => {
         yield* play.type(goal, "5:20:00");
         yield* play.click(HtmlLocator.role("button", { name: "Save goal" }));
         yield* play.expect(retry).toExist();
-        yield* play.expect(ribbonDot("Not saved")).toExist();
-        yield* play.expect(ribbonValue("target")).toHaveText("5:20:00");
+        yield* play.expect(headerSync).toHaveText("Not saved");
+        yield* play.expect(headerValue("target")).toHaveText("5:20:00");
       }),
     );
   });
