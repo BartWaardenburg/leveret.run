@@ -59,10 +59,12 @@ struct SignInView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private static let noLocalPasskeyText = "No passkey on this iPhone."
+
     @ViewBuilder private var passkeyActions: some View {
         VStack(spacing: 12) {
             if noLocalPasskey {
-                Text("No passkey on this iPhone.")
+                Text(Self.noLocalPasskeyText)
                     .scaledFont(14)
                     .foregroundStyle(Tokens.Colour.deepHeather)
                     .frame(maxWidth: .infinity)
@@ -135,10 +137,12 @@ struct SignInView: View {
             case .noLocalPasskey:
                 notice = nil
                 noLocalPasskey = true
+                announceProblem(Self.noLocalPasskeyText)
             case .cancelled:
                 break
             case let .unavailable(text), let .failed(text):
                 notice = text
+                announceProblem(text)
             }
         }
     }

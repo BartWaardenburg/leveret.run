@@ -1,6 +1,10 @@
 import LeveretCore
 import SwiftUI
 
+/// Tells a problem that appears on the screen to VoiceOver. The focus can be on another element at that time.
+@MainActor
+func announceProblem(_ text: String) { AccessibilityNotification.Announcement(text).post() }
+
 extension View {
     /// Shows the error of a failed save above the fields of this form.
     ///
@@ -53,7 +57,7 @@ private struct PinnedProblem: ViewModifier {
                 }
             }
             .onChange(of: problem) { _, problem in
-                if let problem { AccessibilityNotification.Announcement(problem.announcement).post() }
+                if let problem { announceProblem(problem.announcement) }
             }
     }
 }

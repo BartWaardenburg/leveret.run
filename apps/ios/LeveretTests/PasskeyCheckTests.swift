@@ -144,6 +144,15 @@ import Testing
         }
     }
 
+    /// The sign-in uses the text of the passkey check for a passkey that the server refuses.
+    @Test func aRefusedSignInShowsTheTextOfTheCheck() async throws {
+        try await withPhone { phone, server async throws in
+            server.failures["POST /auth/passkey/login/verify"] = .status(401)
+            let outcome = await phone.model.signInWithPasskey(immediateOnly: false)
+            #expect(outcome == .failed("The passkey was not accepted."))
+        }
+    }
+
     @Test(arguments: [(429, "Too many passkey checks. Try again later, or sign out and sign in again."), (401, "Session expired"), (404, "Server error 404")])
     func aRefusedChallengeShowsNoSheet(status: Int, text: String) async throws {
         try await onAccountPage { phone, server, page async throws in
