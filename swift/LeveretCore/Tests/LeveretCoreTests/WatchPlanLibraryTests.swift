@@ -71,9 +71,74 @@ private func plan(_ text: String, serverMs: Int64? = nil, routes: [WatchRouteDoc
         #expect(await library.receiveRoute(at: makeFolder(), metadata: metadata, epoch: 0) == nil)
     }
 
+    @Test func aRoutePackFileValidatesSavesPrunesAndClears() async throws {
+        let folder = makeFolder()
+        let library = WatchPlanLibrary(folder: folder)
+        let request = await library.startRequest()
+        _ = await library.acceptAnswer(plan("A", serverMs: 10, routes: [route], files: [file]), request: request, nowMs: 50, epoch: 0)
+
+        let packMetadata = try #require(WatchRoutePackFile(hash: route.hash, tilesetHash: "0123456789abcdef").encoded())
+        let packData = makeMinimalPack(hashHex: route.hash)
+        let packURL = try writeData(packData)
+
+        let change = try #require(await library.receiveRoutePack(at: packURL, metadata: packMetadata, epoch: 0))
+        #expect(change.packHashes == [route.hash])
+        #expect(!FileManager.default.fileExists(atPath: packURL.path))
+        #expect(library.routeStore.packData(hash: route.hash) == packData)
+        #expect(WatchPlanLibrary(folder: folder).held().packHashes == [route.hash])
+
+        // Reject invalid pack bytes and still remove the temporary file.
+        let badURL = try writeData(Data("not a pack".utf8))
+        #expect(await library.receiveRoutePack(at: badURL, metadata: packMetadata, epoch: 0) == nil)
+        #expect(!FileManager.default.fileExists(atPath: badURL.path))
+
+        // Reject mismatched metadata kind.
+        let routeMetadata = try #require(file.encoded())
+        let wrongKindURL = try writeData(packData)
+        #expect(await library.receiveRoutePack(at: wrongKindURL, metadata: routeMetadata, epoch: 0) == nil)
+        #expect(!FileManager.default.fileExists(atPath: wrongKindURL.path))
+
+        // A new plan without the route prunes both the route and the pack.
+        let pruned = try #require(await library.acceptContext(plan("B", serverMs: 20, routes: [], files: []), contextMs: 60, epoch: 0))
+        #expect(pruned.packHashes.isEmpty)
+        #expect(library.routeStore.packData(hash: route.hash) == nil)
+
+        // A stale epoch pack is rejected and deleted.
+        await library.clear(epoch: 1)
+        let staleURL = try writeData(packData)
+        #expect(await library.receiveRoutePack(at: staleURL, metadata: packMetadata, epoch: 0) == nil)
+        #expect(!FileManager.default.fileExists(atPath: staleURL.path))
+    }
+
     private func write(_ route: WatchRouteDocument) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
         try JSONEncoder().encode(route).write(to: url)
         return url
+    }
+
+    private func writeData(_ data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).lrp")
+        try data.write(to: url)
+        return url
+    }
+
+    private func makeMinimalPack(hashHex: String) -> Data {
+        var bytes: [UInt8] = RoutePack.magic
+        bytes.append(1)
+        bytes.append(0)
+        bytes.append(contentsOf: [0xEE, 0x02])
+        bytes.append(contentsOf: [0x70, 0xBF, 0x3A, 0x00])
+        bytes.append(contentsOf: [0x20, 0x96, 0x48, 0xFF])
+        bytes.append(contentsOf: [0x50, 0xC3, 0x00, 0x00])
+        bytes.append(contentsOf: [0x80, 0x38, 0x01, 0x00])
+        let chars = Array(hashHex.utf8)
+        for index in stride(from: 0, to: 16, by: 2) {
+            let hi = chars[index] <= 57 ? chars[index] - 48 : chars[index] - 87
+            let lo = chars[index + 1] <= 57 ? chars[index + 1] - 48 : chars[index + 1] - 87
+            bytes.append((hi << 4) | lo)
+        }
+        bytes.append(contentsOf: [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF])
+        bytes.append(0)
+        return Data(bytes)
     }
 }

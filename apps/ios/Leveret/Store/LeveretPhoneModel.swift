@@ -3024,7 +3024,9 @@ final class LeveretPhoneModel {
         freeDeviceBytes = Self.freeBytes()
         guard let api else { return }
         guard let manifest = try? await api.mapManifest(), epoch == sessionEpoch else { return }
+        let tilesetChanged = mapManifest?.tilesetId != manifest.tilesetId
         mapManifest = manifest
+        if tilesetChanged { bridges?.accountDocumentsChanged() }
     }
 
     /// Removes the pack and stops the download of each route that is not in `routeIds`.

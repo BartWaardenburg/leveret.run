@@ -64,6 +64,16 @@ struct ScheduledRunChange: Decodable, Sendable {
     var deletedIds: [String]
 }
 
+/// The answer of `GET /routes/:routeId/pack`.
+enum RoutePackAnswer: Equatable, Sendable {
+    /// A binary `LRP1` route pack with its optional server `ETag`.
+    case pack(Data, etag: String?)
+    /// The server matched `If-None-Match` (HTTP 304).
+    case notModified(etag: String?)
+    /// No route pack is available for this route or server (HTTP 204).
+    case empty
+}
+
 /// The requests of the phone application.
 ///
 /// The generated client of `LeveretAPI` sends the requests for prepared runs, run and route removal,
@@ -146,6 +156,25 @@ struct PhoneAPI: Sendable {
     /// The phone decodes the copy in `LeveretCore`, because that copy ignores an unknown key.
     func mapManifest() async throws(PhoneAPIError) -> MapTileManifest {
         try await request("GET", "/map/manifest")
+    }
+
+    /// `GET /routes/:id/pack`: the binary `LRP1` route pack for the watch.
+    func routePack(id: String, ifNoneMatch: String? = nil) async throws(PhoneAPIError) -> RoutePackAnswer {
+        let packClient = RoutePackClient(baseURL: baseURL, session: session, token: { token })
+        let result: RoutePackFetchResult
+        do {
+            result = try await packClient.fetch(routeId: id, ifNoneMatch: ifNoneMatch, maxBytes: RoutePack.maximumBytes)
+        } catch {
+            throw Self.classify(error)
+        }
+        switch result {
+        case let .ok(data, etag): return .pack(data, etag: etag)
+        case let .notModified(etag): return .notModified(etag: etag)
+        case .empty: return .empty
+        case .unauthorized: throw .unauthorized
+        case .notFound: throw .notFound
+        case let .serverError(status): throw .unavailable("Server error \(status)")
+        }
     }
 
     /// `POST /auth/watch/claim` with the code that the watch shows.

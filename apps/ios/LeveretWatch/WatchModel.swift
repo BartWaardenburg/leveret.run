@@ -90,6 +90,8 @@ final class WatchModel {
     private(set) var runs: [RunPlan] = []
     /// The names and the lengths of the routes on the watch.
     private(set) var routes = WatchRouteIndex()
+    /// The sorted hashes of the route packs on the watch.
+    private(set) var routePackHashes: [String] = []
     private(set) var fetch: Fetch = .idle
     private(set) var uploads: [UploadQueueEntry] = []
     private(set) var uploadStates: [String: UploadState] = [:]
@@ -214,6 +216,7 @@ final class WatchModel {
                 let held = library.held()
                 runs = WatchPreparedRunFiles.runs(held)
                 routes = held.routes
+                routePackHashes = held.packHashes
                 planAcceptedAtMs = held.acceptedAtMs
             }
         case let .sessionEnded(owner):
@@ -624,6 +627,18 @@ final class WatchModel {
         linkStateDidChange()
     }
 
+    /// Stores the route pack file at `url`, and removes that file.
+    func receiveRoutePack(at url: URL, metadata: Data) async {
+        guard pairing == .paired, !phoneAccount.hidesPlan else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        let epoch = planEpoch
+        guard let change = await library.receiveRoutePack(at: url, metadata: metadata, epoch: epoch) else { return }
+        show(change, epoch: epoch)
+        linkStateDidChange()
+    }
+
     /// The route with the line of `file`, read away from the main actor.
     nonisolated func route(_ file: WatchRouteFile) -> WatchRouteDocument? {
         library.routeStore.load(id: file.routeId, hash: file.hash)
@@ -676,7 +691,8 @@ final class WatchModel {
             deviceLabel: deviceLabel,
             generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
             routeHashes: routes.hashes,
-            preparedRunSetIds: runs.compactMap(\.preparedRunId)
+            preparedRunSetIds: runs.compactMap(\.preparedRunId),
+            routePackHashes: routePackHashes
         )
     }
 
@@ -837,6 +853,7 @@ final class WatchModel {
         guard epoch == planEpoch, change.revision > shownRoutesRevision else { return }
         shownRoutesRevision = change.revision
         routes = change.routes
+        routePackHashes = change.packHashes
         planAcceptedAtMs = change.acceptedAtMs
     }
 
@@ -847,6 +864,7 @@ final class WatchModel {
         planEpoch += 1
         runs = []
         routes = WatchRouteIndex()
+        routePackHashes = []
         planAcceptedAtMs = nil
         Task { [library, planEpoch] in await library.clear(epoch: planEpoch) }
     }
