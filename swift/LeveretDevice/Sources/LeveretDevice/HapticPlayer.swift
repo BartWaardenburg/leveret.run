@@ -16,16 +16,27 @@ public enum HapticPattern: Hashable, Sendable {
     case underTarget
 }
 
+/// A short haptic pattern of a button that the runner holds.
+public enum HoldHapticPattern: Hashable, Sendable {
+    /// The hold started.
+    case start
+    /// The hold was long enough, and the action of the button runs.
+    case confirmed
+}
+
 /// Plays haptic patterns, for example the Taptic Engine of the watch.
 public protocol HapticPlayer: Sendable {
     /// Plays `pattern` one time.
     func play(_ pattern: HapticPattern)
+    /// Plays the hold `pattern` one time.
+    func play(_ pattern: HoldHapticPattern)
 }
 
 /// A haptic player that keeps the patterns in order, for tests and previews.
 public final class FakeHapticPlayer: HapticPlayer, @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [HapticPattern] = []
+    private var recordedHolds: [HoldHapticPattern] = []
 
     public init() {}
 
@@ -34,7 +45,16 @@ public final class FakeHapticPlayer: HapticPlayer, @unchecked Sendable {
         lock.withLock { recorded }
     }
 
+    /// The hold patterns that the player received, in order.
+    public var playedHolds: [HoldHapticPattern] {
+        lock.withLock { recordedHolds }
+    }
+
     public func play(_ pattern: HapticPattern) {
         lock.withLock { recorded.append(pattern) }
+    }
+
+    public func play(_ pattern: HoldHapticPattern) {
+        lock.withLock { recordedHolds.append(pattern) }
     }
 }

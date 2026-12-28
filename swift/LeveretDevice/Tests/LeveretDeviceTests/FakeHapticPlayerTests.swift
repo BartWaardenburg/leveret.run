@@ -7,3 +7,11 @@ import Testing
     player.play(.workoutEnd)
     #expect(player.played == [.stepChange, .workoutEnd])
 }
+
+@Test func fakeHapticPlayerKeepsTheHoldPatternsInOrder() {
+    let player = FakeHapticPlayer()
+    player.play(.start)
+    player.play(.confirmed)
+    #expect(player.playedHolds == [.start, .confirmed])
+    #expect(player.played.isEmpty)
+}

@@ -1,10 +1,10 @@
 import Foundation
 
-/// The battery of the watch during a run, and what the live screen shows for it.
+/// The battery of the watch during a run, and what the live screen and the controls page show for it.
 public struct WatchBatteryStatus: Hashable, Sendable {
     /// At this level or lower, the live screen shows the battery chip.
     public static let chipPercent = 20
-    /// At this level or lower, the live screen offers to save the run now.
+    /// At this level or lower, the controls page highlights the finish button.
     public static let saveNowPercent = 10
 
     /// The battery level in percent, or `nil` when the watch does not know it.
@@ -27,7 +27,7 @@ public struct WatchBatteryStatus: Hashable, Sendable {
     /// `true` when the live screen shows the battery chip.
     public var showsChip: Bool { percent.map { $0 <= Self.chipPercent } ?? false }
 
-    /// `true` when the live screen offers to save the run now.
+    /// `true` when the controls page highlights the finish button, so the runner can save the run in time.
     public var offersSaveNow: Bool { percent.map { $0 <= Self.saveNowPercent } ?? false }
 
     /// The battery chip, such as `Watch 15%`, or `nil` above ``chipPercent``.

@@ -33,7 +33,6 @@ struct ActiveRunView: View {
                             LiveRunView(session: session)
                         }
                     }
-                    .overlay(alignment: .bottom) { saveNow }
                     .tag(1)
                     if let follower = session.follower {
                         RouteView(
@@ -53,7 +52,6 @@ struct ActiveRunView: View {
                                     .padding(.horizontal, 6)
                             }
                         }
-                        .overlay(alignment: .bottom) { saveNow }
                         .tag(2)
                     }
                 }
@@ -82,19 +80,6 @@ struct ActiveRunView: View {
                 page = 1
                 confirmDiscard = false
             }
-        }
-    }
-
-    @ViewBuilder private var saveNow: some View {
-        if session.battery.offersSaveNow {
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                SaveNowPill(battery: session.battery) {
-                    Task { await session.end() }
-                }
-            }
-            // The live rows reach the bottom edge of the screen, and the button covers only the last one.
-            .ignoresSafeArea(edges: .bottom)
         }
     }
 }
@@ -1108,6 +1093,7 @@ private struct MarkerFlashCard: View {
 
 /// The controls page left of the live screen: pause, lap or marker, and finish. The Paper board is A5-02, screen 1.
 ///
+/// At a battery of 10% or lower, the finish button is amber.
 /// The three buttons fit each case size at each text size. A warning under them can need a scroll.
 private struct ControlsPage: View {
     let session: RunSession
@@ -1151,7 +1137,7 @@ private struct ControlsPage: View {
                 .buttonStyle(WatchButtonStyle.pinned(.secondary))
                 .handGestureShortcut(.primaryAction)
             }
-            HoldToFinishButton(session: session)
+            HoldToFinishButton(session: session, lowBatteryPercent: session.battery.offersSaveNow ? session.battery.percent : nil)
                 .padding(.top, 6)
             ForEach(warnings, id: \.self) { warning in
                 Text(warning)
@@ -1171,14 +1157,27 @@ private struct ControlsPage: View {
 /// Ends and saves the run after a hold of 1 second. A tap does nothing, so a touch by accident never ends a run.
 private struct HoldToFinishButton: View {
     let session: RunSession
+    /// The battery level that turns the button amber, or `nil` for the standard grey button.
+    var lowBatteryPercent: Int?
 
     var body: some View {
         HoldToConfirmButton(
-            title: "Hold to finish", holdSeconds: HoldToConfirmButton.finishSeconds, fill: Tokens.Watch.raised, isPinned: true,
-            accessibilityHint: "Ends the run and saves it."
+            title: "Hold to finish", holdSeconds: HoldToConfirmButton.finishSeconds,
+            fill: lowBatteryPercent == nil ? Tokens.Watch.raised : Tokens.Watch.under,
+            ink: lowBatteryPercent == nil ? .white : Tokens.Watch.ground,
+            isPinned: true,
+            // The session plays the result of the save: success, or failure when the recording is not on disk.
+            playsSuccess: false,
+            accessibilityHint: hint
         ) {
             Task { await session.end() }
         }
+    }
+
+    private var hint: String {
+        let standard = "Ends the run and saves it."
+        guard let lowBatteryPercent else { return standard }
+        return "\(standard) The watch battery is at \(lowBatteryPercent)%."
     }
 }
 
@@ -1200,24 +1199,6 @@ private struct BatteryChip: View {
         .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
-    }
-}
-
-/// The offer to finish and save the run at a low battery. It does not block the live screen: the run goes on
-/// until the runner holds it for 1 second, the same as on the controls page.
-private struct SaveNowPill: View {
-    let battery: WatchBatteryStatus
-    let save: () -> Void
-
-    var body: some View {
-        HoldToConfirmButton(
-            title: "Hold to finish", holdSeconds: HoldToConfirmButton.finishSeconds, fill: Tokens.Watch.under,
-            ink: Tokens.Watch.ground, isPinned: true,
-            accessibilityHint: battery.percent.map { "The watch battery is at \($0)%." } ?? "The watch battery is low.",
-            action: save
-        )
-        .padding(.horizontal, 12)
-        .padding(.bottom, 2)
     }
 }
 
@@ -1330,8 +1311,8 @@ private struct ReasonBadge: View {
     }
 }
 
-/// The confirmation of a discard. The runner holds the button for 2 seconds while the ring fills.
-/// A release before the end resets the ring. Keep run goes back to the paused screen.
+/// The confirmation of a discard. The runner holds the button for 2 seconds while its colour fills.
+/// A release before the end resets the fill. Keep run goes back to the paused screen.
 private struct HoldToDiscardView: View {
     let session: RunSession
     let keep: () -> Void

@@ -142,6 +142,8 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - When the storage is full, the pre-run screen, the live screen and the controls page show that the run has no backup.
 - A step change fills the screen for 3 seconds with one short haptic. It shows the name of the new step, its length as the largest number and its target. The bottom line keeps the power, the pace and the heart rate of the step that ended. The Paper board is A3-03, screen 2. The ground is black, so the always-on screen shows the same picture with less light. A touch or the lap button closes the signal and does not end the new step.
 - The work steps of a workout have one count, such as `REP 2 / 4`, on the watch and in the reviews. Work steps with different names keep their names. One single work step is no rep.
+- A hold button fills from left to right with its inverse colours, and it shrinks a little during the hold. A haptic marks the start and the end of the hold, because a thumb can cover the button.
+- At a battery of 10% or lower, the `Hold to finish` button on the controls page is amber. No button for a low battery covers the live screen or the route page.
 - The controls page shows no step signal. A lap of an open run and the end of the last step show a card over the lower rows for 4 seconds.
 - No illustration during a run.
 - The target of the step shows in full at each case size and text size, and its numbers never shrink. When space is short, the target bar gets shorter first, then the word `Under`, `In` or `Over` gets smaller, and then the bar goes away. A low battery replaces the bar. When the battery has no space, its text shortens to the percentage, and then the arrow and its colour show the zone without the word.
