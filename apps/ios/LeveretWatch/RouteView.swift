@@ -36,14 +36,20 @@ private enum RouteColour {
     /// Heather for a line on black, `#9C6A8F`.
     static let done = Color(hex: 0x9C6A8F)
     static let warning = Tokens.Watch.under
+    /// The dark colours of the ground, from ``RoutePackStyle``.
+    static let ground: [RoutePackClass: Color] = RoutePackClass.allCases.reduce(into: [:]) { colours, kind in
+        colours[kind] = UInt32(RoutePackStyle.hexColor(of: kind).dropFirst(), radix: 16).map(Color.init(hex:))
+    }
 }
 
-/// The route page of a run: the state, the distance left, the route with the runner, and the pace, power and distance.
+/// The route page of a run: the state, the distance left, the route with the runner on its ground, and the pace, power and distance.
 ///
 /// The page takes values and no session, so it can draw any state. The Digital Crown sets the part of the route
 /// on the map. The runner stays at one place and the map turns, so the direction of the run is up.
 struct RouteView: View {
     let line: RouteLine
+    /// The ground around the route, or `nil` for a map with only the route on black.
+    let pack: RoutePack?
     let guidance: RouteGuidance
     let metrics: RouteMetrics
     @Binding var crown: Double
@@ -56,8 +62,10 @@ struct RouteView: View {
         GeometryReader { geometry in
             let unit = geometry.size.width / WatchTypeScale.referenceWidth
             ZStack(alignment: .top) {
-                RouteMap(line: line, guidance: guidance, zoom: zoom, distanceUnit: metrics.display.unit, isDimmed: isDimmed)
-                    .accessibilityHidden(true)
+                RouteMap(
+                    line: line, pack: pack, guidance: guidance, zoom: zoom, distanceUnit: metrics.display.unit, isDimmed: isDimmed
+                )
+                .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     if isOff {
                         OffRouteBanner(distanceM: guidance.offRouteM, display: metrics.display, unit: unit, isDimmed: isDimmed)
@@ -250,9 +258,10 @@ private struct RouteProgressBar: View {
     }
 }
 
-/// The route and the runner on plain black, in one canvas. The page draws it one time per sample.
+/// The ground, the route and the runner on black, in one canvas. The page draws it one time per sample.
 private struct RouteMap: View {
     let line: RouteLine
+    let pack: RoutePack?
     let guidance: RouteGuidance
     let zoom: RouteZoom
     let distanceUnit: DistanceUnitChoice
@@ -261,7 +270,7 @@ private struct RouteMap: View {
     var body: some View {
         Canvas { context, size in
             var drawing = RouteDrawing(
-                context: context, size: size, line: line, guidance: guidance, distanceUnit: distanceUnit, isDimmed: isDimmed
+                context: context, size: size, line: line, pack: pack, guidance: guidance, distanceUnit: distanceUnit, isDimmed: isDimmed
             )
             drawing.draw(zoom: zoom)
         }
@@ -273,6 +282,7 @@ private struct RouteDrawing {
     var context: GraphicsContext
     let size: CGSize
     let line: RouteLine
+    let pack: RoutePack?
     let guidance: RouteGuidance
     let distanceUnit: DistanceUnitChoice
     let isDimmed: Bool
@@ -282,7 +292,9 @@ private struct RouteDrawing {
 
     mutating func draw(zoom: RouteZoom) {
         guard size.width > 0, size.height > 0 else { return }
-        let map = transform(zoom: zoom)
+        let view = view(zoom: zoom)
+        let map = transform(view)
+        drawGround(map, view: view)
         let along = guidance.alongM
         let split = line.segment(at: along)
         let place = line.point(at: along)
@@ -315,26 +327,101 @@ private struct RouteDrawing {
         mark(at: runner, map: map)
     }
 
-    /// The map for the state: the whole route before the first fix, the course up on the route, and the runner
-    /// with the nearest point of the route off the route.
-    private func transform(zoom: RouteZoom) -> RouteMapTransform {
+    /// The part of the route on the map.
+    private enum MapView {
+        case wholeRoute
+        /// The runner on the route, with a fixed number of meters across the screen.
+        case fixed(position: RoutePoint, spanM: Double)
+        /// The runner off the route, with the nearest point of the route.
+        case offRoute(position: RoutePoint)
+    }
+
+    /// The view for the state. The whole route shows before the first fix, at each zoom.
+    private func view(zoom: RouteZoom) -> MapView {
+        guard let position = guidance.position else { return .wholeRoute }
+        if isOff { return .offRoute(position: position) }
+        return zoom.spanM.map { .fixed(position: position, spanM: $0) } ?? .wholeRoute
+    }
+
+    /// The map of `view`: north up for the whole route, else the course up.
+    private func transform(_ view: MapView) -> RouteMapTransform {
         let heading = guidance.courseDegrees ?? 0
-        guard let position = guidance.position, zoom.spanM != nil || isOff else {
+        switch view {
+        case .wholeRoute:
             return .fitting(
                 line, minX: 24 * unit, minY: size.height * 0.4, width: size.width - 48 * unit, height: size.height * 0.3
             )
-        }
-        if isOff {
+        case let .offRoute(position):
             // The nearest point of the route sits at most 44 points from the runner, inside the free part of the map.
             return RouteMapTransform(
                 center: position, headingDegrees: heading, metersPerPoint: max(guidance.offRouteM / (44 * unit), 0.5),
                 anchor: RoutePoint(x: size.width / 2, y: size.height * 0.53)
             )
+        case let .fixed(position, spanM):
+            return RouteMapTransform(
+                center: position, headingDegrees: heading, metersPerPoint: spanM / size.width,
+                anchor: RoutePoint(x: size.width / 2, y: size.height * 0.62)
+            )
         }
-        return RouteMapTransform(
-            center: position, headingDegrees: heading, metersPerPoint: (zoom.spanM ?? 600) / size.width,
-            anchor: RoutePoint(x: size.width / 2, y: size.height * 0.62)
+    }
+
+    /// The water, the woods, the open land, the roads and the paths of the pack, with one path per class.
+    ///
+    /// The index limits the points of a frame. The always-on screen draws only paths and major roads.
+    private func drawGround(_ map: RouteMapTransform, view: MapView) {
+        guard let pack else { return }
+        let isWholeRoute: Bool, spanM: Double
+        switch view {
+        case .wholeRoute: (isWholeRoute, spanM) = (true, 0)
+        case let .fixed(_, span): (isWholeRoute, spanM) = (false, span)
+        // The style counts in points of the reference screen, and one of them is `unit` points here.
+        case .offRoute: (isWholeRoute, spanM) = (false, RoutePackStyle.spanM(metersPerPoint: map.metersPerPoint * unit))
+        }
+        let visible = pack.index.features(
+            in: map.window(width: size.width, height: size.height), lod: RoutePackStyle.lod(isWholeRoute: isWholeRoute),
+            visibleClasses: RoutePackStyle.visibleClasses(spanM: spanM, isWholeRoute: isWholeRoute, isDimmed: isDimmed)
         )
+        let affine = RouteMapTransform.Affine(map)
+        for kind in RoutePackStyle.drawOrder {
+            guard let indices = visible[kind], let colour = RouteColour.ground[kind],
+                  let width = RoutePackStyle.width(of: kind, spanM: spanM, isWholeRoute: isWholeRoute, isDimmed: isDimmed)
+            else { continue }
+            var path = Path()
+            for index in indices {
+                let feature = pack.features[index]
+                for (number, ring) in feature.rings.enumerated() {
+                    let points = ring.map { point in
+                        let place = affine.apply(point)
+                        return CGPoint(x: place.x, y: place.y)
+                    }
+                    if feature.isPolygon {
+                        add(ring: points, isHole: number > 0, to: &path)
+                    } else {
+                        path.addLines(points)
+                    }
+                }
+            }
+            if kind.isPolygon {
+                context.fill(path, with: .color(colour))
+            } else {
+                stroke(path, colour, width)
+            }
+        }
+    }
+
+    /// Adds one ring of a polygon. The first ring of a polygon is its outline and the other rings are holes.
+    ///
+    /// Each outline turns one way and each hole turns the other way. The nonzero fill rule then keeps the holes open
+    /// and fills the area where two polygons overlap, such as grass in a park. The even-odd rule leaves that area black.
+    private func add(ring: [CGPoint], isHole: Bool, to path: inout Path) {
+        guard var previous = ring.last else { return }
+        var area = 0.0
+        for point in ring {
+            area += previous.x * point.y - point.x * previous.y
+            previous = point
+        }
+        path.addLines((area < 0) == isHole ? ring : ring.reversed())
+        path.closeSubpath()
     }
 
     private func point(_ place: RoutePoint, _ map: RouteMapTransform) -> CGPoint {

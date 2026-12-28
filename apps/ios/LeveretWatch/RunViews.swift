@@ -37,6 +37,7 @@ struct ActiveRunView: View {
                     if let follower = session.follower {
                         RouteView(
                             line: follower.line,
+                            pack: session.routePack,
                             guidance: follower.guidance,
                             metrics: RouteMetrics(
                                 pace: session.display.paceText(speed: session.speed),
