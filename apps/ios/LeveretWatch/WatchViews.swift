@@ -75,9 +75,12 @@ struct RootView: View {
                 model: model,
                 store: settings
             )
-            model.clearInterrupted()
+            model.beginResume()
             run = session
-            Task { await session.resumeInterrupted() }
+            Task {
+                await session.resumeInterrupted()
+                model.endResume(started: session.phase == .running)
+            }
         } catch {
             model.saveInterrupted()
             Task { await WorkoutRecovery.finishRecoveredSession() }

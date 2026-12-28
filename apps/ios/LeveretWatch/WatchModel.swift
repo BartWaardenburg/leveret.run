@@ -100,7 +100,8 @@ final class WatchModel {
     /// The upload queue of the paired account, or `nil` without a pairing or an application folder.
     private(set) var queue: UploadQueue?
     /// The newest run that stopped without a finish, until the runner resumes it or saves it as is.
-    private var interrupted: InterruptedRun?
+    private var offer: InterruptedOffer = .none
+    private var interrupted: InterruptedRun? { offer.run }
     /// The number of interrupted runs that the model saved without a choice of the runner.
     private(set) var savedWithoutChoice = 0
     /// `true` when the last save as is of ``interrupted`` failed. The journal then stays on disk.
@@ -441,7 +442,7 @@ final class WatchModel {
         }
         switch RunJournal.save(run, into: queue) {
         case .queued, .empty:
-            interrupted = nil
+            offer = .none
             interruptedSaveFailed = false
             recordingQueued()
             return true
@@ -451,9 +452,14 @@ final class WatchModel {
         }
     }
 
-    /// Forgets the interrupted run after a resume took over its journal.
-    func clearInterrupted() {
-        interrupted = nil
+    /// Hides the offered run while a resume starts.
+    func beginResume() {
+        offer.beginResume()
+    }
+
+    /// Ends a resume attempt. A failed resume offers the run again.
+    func endResume(started: Bool) {
+        offer.endResume(started: started)
         interruptedSaveFailed = false
     }
 
@@ -506,7 +512,7 @@ final class WatchModel {
         // A held run is complete in memory. Its journal can lack samples, so it is not an interrupted run.
         let runs = RunJournal.interrupted(in: queue.journalDirectory).filter { run in !held.contains { $0.runId == run.identity.runId } }
         let choice = InterruptedRunChoice(runs, phone: phoneAccount.presence)
-        interrupted = choice.offered
+        offer = choice.offered.map(InterruptedOffer.offered) ?? .none
         for run in choice.saved { RunJournal.save(run, into: queue) }
         if phoneAccount.presence == .other, !choice.saved.isEmpty { savedWithoutChoice += 1 }
         reloadUploads()
@@ -713,7 +719,7 @@ final class WatchModel {
     private func activate(owner: String) {
         self.owner = owner
         queue = WatchFiles.uploadRoot().flatMap { try? UploadQueue.forOwner(owner, root: $0) }
-        interrupted = nil
+        offer = .none
         interruptedSaveFailed = false
         uploadStates = [:]
         relayedRunIds = []
@@ -753,7 +759,7 @@ final class WatchModel {
         removePlan()
         owner = nil
         queue = nil
-        interrupted = nil
+        offer = .none
         interruptedSaveFailed = false
         uploadStates = [:]
         relayedRunIds = []
