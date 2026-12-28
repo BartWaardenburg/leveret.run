@@ -9,14 +9,13 @@
 import type { InternalError } from "@leveret/contract/Errors";
 import type { MapManifest } from "@leveret/contract/Maps";
 import { MAP_FONTS } from "@leveret/tokens/mapStyle";
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Rec from "effect/Record";
-import * as Str from "effect/String";
+import { etagMatches, quotedEtag } from "./etag.ts";
 
 /** The bytes of a tile or a glyph range, with its etag. */
 export interface TileBytes {
@@ -81,34 +80,6 @@ const failed = (): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
  */
 const ALLOW_ANY_ORIGIN = { "access-control-allow-origin": "*" } as const;
 
-/** A quoted entity tag. */
-const quoted = (etag: string): string => `"${etag}"`;
-
-/** One entity tag of an `if-none-match` list. The quotes of a tag can hold a comma. */
-const ENTITY_TAG = /(?:W\/)?"[^"]*"/gu;
-
-/** An entity tag without the weak prefix `W/`. */
-const opaqueTag = (tag: string): string => (Str.startsWith("W/")(tag) ? Str.slice(2)(tag) : tag);
-
-/**
- * Tells if `if-none-match` matches the entity tag of stored bytes. The match
- * is the weak comparison of RFC 9110 section 13.1.2, so `W/"x"` matches
- * `"x"`, and `*` matches all stored bytes.
- */
-const notModified = (request: HttpServerRequest.HttpServerRequest, etag: string): boolean => {
-  const header = request.headers["if-none-match"];
-  if (header === undefined) {
-    return false;
-  }
-  return (
-    Str.trim(header) === "*" ||
-    Arr.some(
-      Arr.fromIterable(Str.matchAll(ENTITY_TAG)(header)),
-      ([tag]) => opaqueTag(tag) === opaqueTag(etag),
-    )
-  );
-};
-
 /** The answer for stored bytes: 304 when the client holds them, else 200. */
 const bytesResponse = (
   request: HttpServerRequest.HttpServerRequest,
@@ -116,9 +87,9 @@ const bytesResponse = (
   contentType: string,
   cacheControl: string,
 ): HttpServerResponse.HttpServerResponse => {
-  const etag = quoted(stored.etag);
+  const etag = quotedEtag(stored.etag);
   const headers = { ...ALLOW_ANY_ORIGIN, etag, "cache-control": cacheControl };
-  return notModified(request, etag)
+  return etagMatches(request.headers["if-none-match"], etag)
     ? HttpServerResponse.empty({ status: 304, headers })
     : HttpServerResponse.uint8Array(stored.bytes, { status: 200, headers, contentType });
 };

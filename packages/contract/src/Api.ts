@@ -76,20 +76,7 @@ import { PreparedRuns } from "./PreparedRun.ts";
 import { PreparedRunSet } from "./PreparedRunV2.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
 import { RecordsDocument } from "./Records.ts";
-import {
-  RouteElevationRequest,
-  RouteElevationResponse,
-  RouterStatus,
-  SnapRouteRequest,
-  SnapRouteResponse,
-} from "./Routing.ts";
-import {
-  CreateRouteRequest,
-  DeleteRouteResponse,
-  RouteListDocument,
-  RouteResponse,
-  UpdateRouteRequest,
-} from "./Routes.ts";
+import { RoutesGroup } from "./RoutesApi.ts";
 import {
   DeleteRunResponse,
   FitnessReportDocument,
@@ -574,71 +561,6 @@ export class ShoesGroup extends HttpApiGroup.make("shoes")
         PayloadTooLargeNoContent,
         InternalError,
       ],
-    }),
-  )
-  .middleware(SessionAuth) {}
-
-/** Saved GPX routes endpoints. */
-export class RoutesGroup extends HttpApiGroup.make("routes")
-  .add(
-    HttpApiEndpoint.get("list", "/routes", {
-      success: RouteListDocument,
-      error: [ForbiddenError, InternalError],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("create", "/routes", {
-      payload: CreateRouteRequest,
-      success: RouteResponse,
-      error: [
-        BadRequestError,
-        ForbiddenError,
-        ConflictError,
-        PayloadTooLargeNoContent,
-        InternalError,
-      ],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("snap", "/routes/snap", {
-      payload: SnapRouteRequest,
-      success: SnapRouteResponse,
-      error: [BadRequestError, ForbiddenError, PayloadTooLargeNoContent, InternalError],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("elevation", "/routes/elevation", {
-      payload: RouteElevationRequest,
-      success: RouteElevationResponse,
-      error: [BadRequestError, ForbiddenError, PayloadTooLargeNoContent, InternalError],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("router", "/routes/router", {
-      success: RouterStatus,
-      error: [BadRequestError, ForbiddenError, InternalError],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.patch("update", "/routes/:routeId", {
-      params: { routeId: Schema.NonEmptyString },
-      payload: UpdateRouteRequest,
-      success: RouteResponse,
-      error: [
-        BadRequestError,
-        ForbiddenError,
-        NotFoundError,
-        ConflictError,
-        PayloadTooLargeNoContent,
-        InternalError,
-      ],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/routes/:routeId", {
-      params: { routeId: Schema.NonEmptyString },
-      success: DeleteRouteResponse,
-      error: [ForbiddenError, NotFoundError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}

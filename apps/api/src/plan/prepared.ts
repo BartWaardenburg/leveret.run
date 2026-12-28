@@ -10,26 +10,19 @@ import {
   type PreparedRuns,
 } from "@leveret/contract/PreparedRun";
 import {
-  MAX_WATCH_ROUTE_POINTS,
   PREPARED_RUN_SET_VERSION,
   type PreparedRunSet,
   type PreparedRunV2,
   type WatchRoute,
 } from "@leveret/contract/PreparedRunV2";
 import type { StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
-import { decodePolyline, encodePolyline, simplifyToLimit } from "@leveret/models/Route";
 import { plannedTotals } from "@leveret/workouts/Totals";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Str from "effect/String";
-import { sha256HexString } from "../auth/crypto.ts";
-import { orInternal } from "../errors/internalError.ts";
 import { preparedRunIdOf } from "../userStore/runLink.ts";
 import type { PlanContext, PlannedRouteLine, PreparedSource } from "../userStore/schema.ts";
 import { compileForRunner, needsCp, withoutPowerTargets } from "./compile.ts";
-
-/** The number of hexadecimal characters of a route hash. */
-const HASH_LENGTH = 16;
+import { watchLineHash, watchLineOf } from "./watchLine.ts";
 
 /** The length of a half marathon in metres, and how far a goal race can be from it, as a share. */
 const HALF_MARATHON_M = 21_097.5;
@@ -93,37 +86,17 @@ export const preparedRunsV1 = (source: PreparedSource): Effect.Effect<PreparedRu
     runs: Arr.map(compiled, (item) => item.run),
   }));
 
-/**
- * The line that the watch draws, or `null` for a route without a line. The
- * stored watch line serves when it is inside the limit. Else the line comes
- * from the full route, so the tolerance holds for each point of the route.
- */
-const watchLineOf = (route: PlannedRouteLine): string | null => {
-  const watchPoints = decodePolyline(route.watchPolyline);
-  if (watchPoints.length > 1 && watchPoints.length <= MAX_WATCH_ROUTE_POINTS) {
-    return route.watchPolyline;
-  }
-  const fullPoints = decodePolyline(route.polyline);
-  const points = fullPoints.length > 1 ? fullPoints : watchPoints;
-  return points.length > 1
-    ? encodePolyline(simplifyToLimit(points, MAX_WATCH_ROUTE_POINTS).points)
-    : null;
-};
-
 const toWatchRoute = (route: PlannedRouteLine): Effect.Effect<WatchRoute | null, InternalError> => {
   const polyline = watchLineOf(route);
   return polyline === null
     ? Effect.succeed(null)
-    : sha256HexString(polyline).pipe(
-        orInternal("plan.watchRoute"),
-        Effect.map((hash) => ({
-          id: route.id,
-          hash: Str.slice(0, HASH_LENGTH)(hash),
-          name: route.name,
-          distanceM: route.distanceM,
-          polyline,
-        })),
-      );
+    : Effect.map(watchLineHash(polyline), (hash) => ({
+        id: route.id,
+        hash,
+        name: route.name,
+        distanceM: route.distanceM,
+        polyline,
+      }));
 };
 
 const toRunV2 = (

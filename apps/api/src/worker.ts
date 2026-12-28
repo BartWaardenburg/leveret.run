@@ -40,6 +40,7 @@ import {
 import { tileRoutes } from "./http/tileRoutes.ts";
 import { makeTileBackend, type MapTilesStore } from "./maps/backend.ts";
 import { mapTilesConfig } from "./maps/config.ts";
+import { makeRoutePackService } from "./maps/routePack/service.ts";
 import { TileArchiveError } from "./maps/TileArchive.ts";
 import { bindMapTilesBucket } from "./MapTilesBucket.ts";
 import { mcpRoutes } from "./mcp/server.ts";
@@ -251,6 +252,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
     const backend: ApiBackend = {
       ...makeStoreBackend(storeOf, runInRequestContext),
       tiles: makeTileBackend(mapTilesStore, tilesConfig),
+      routePack: makeRoutePackService(mapTilesStore, tilesConfig),
       routing,
       auth: makePasskeyAuthService(accountsSql, authConfig, (work) =>
         runInRequestContext(Cloudflare.waitUntil(work)),

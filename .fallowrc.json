@@ -151,7 +151,7 @@
       { "files": ["apps/web/src/app/pages/plan/WeekTable.ts"], "maxFileLines": 1024 },
       { "files": ["apps/web/test/inspectorPages.test.ts"], "maxFileLines": 1016 },
       { "files": ["packages/models/src/Stretch.ts"], "maxFileLines": 985 },
-      { "files": ["packages/contract/src/Api.ts"], "maxFileLines": 934 },
+      { "files": ["packages/contract/src/Api.ts"], "maxFileLines": 856 },
       { "files": ["apps/api/src/userStore/scheduledRuns.ts"], "maxFileLines": 921 },
       { "files": ["apps/web/src/app/pages/RunControls.ts"], "maxFileLines": 881 },
       { "files": ["apps/web/src/app/App.ts"], "maxFileLines": 824 },

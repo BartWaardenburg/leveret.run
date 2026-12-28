@@ -4,6 +4,7 @@ import type { RunDeleteEffect, RunTrashItem, RunWeather } from "@leveret/contrac
 import type * as Effect from "effect/Effect";
 import type { PasskeyAuthService } from "../auth/service.ts";
 import type { AccountsSql } from "../auth/store.ts";
+import type { RoutePackService } from "../maps/routePack/service.ts";
 import type { McpTokenService } from "../mcp/tokens.ts";
 import type { PlanBackend } from "../plan/service.ts";
 import type { RouteService } from "../routing/service.ts";
@@ -243,6 +244,8 @@ export interface ApiBackend {
   readonly weather: WeatherLookup;
   /** The map manifest, the tiles and the glyphs. */
   readonly tiles: TileBackend;
+  /** Builds `LRP1` watch route packs from the map tiles. */
+  readonly routePack: RoutePackService;
   /** The route snapping, the elevation of a line, and the state of the router. */
   readonly routing: RouteService;
 }

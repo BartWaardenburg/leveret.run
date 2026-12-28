@@ -20,6 +20,7 @@ import { type AccountsSql, AccountsStoreError } from "../../src/auth/store.ts";
 import { orInternal } from "../../src/errors/internalError.ts";
 import { type ApiBackend, makeApiRoutes } from "../../src/http/routes.ts";
 import { makeTileBackend } from "../../src/maps/backend.ts";
+import { makeRoutePackService } from "../../src/maps/routePack/service.ts";
 import { TileArchiveError } from "../../src/maps/TileArchive.ts";
 import { mcpRoutes } from "../../src/mcp/server.ts";
 import { UserStoreError, type UserStoreSql } from "../../src/userStore/schema.ts";
@@ -119,6 +120,10 @@ export const openOutageApi = (
         (work) => work,
       ),
       tiles: makeTileBackend(
+        { head: () => tiles, get: () => tiles },
+        { archiveKey: "planet.pmtiles", tilesUrl: null },
+      ),
+      routePack: makeRoutePackService(
         { head: () => tiles, get: () => tiles },
         { archiveKey: "planet.pmtiles", tilesUrl: null },
       ),

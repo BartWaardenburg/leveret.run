@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { ApiBackend } from "../../src/http/backend.ts";
 import { makeStoreBackend } from "../../src/http/storeBackend.ts";
 import { noMapTiles } from "../../src/maps/backend.ts";
+import { noRoutePack } from "../../src/maps/routePack/service.ts";
 import { makeRouteService } from "../../src/routing/service.ts";
 import { refuseWhenClosed } from "../../src/userStore/closed.ts";
 import { updateSettings } from "../../src/userStore/entities.ts";
@@ -254,6 +255,7 @@ export const makeSqliteBackend = (
       (effect) => effect,
     ),
     tiles: noMapTiles,
+    routePack: noRoutePack,
     routing: makeRouteService({ valhalla: null }),
     auth: {
       secureCookie: false,

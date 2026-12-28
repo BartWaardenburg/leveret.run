@@ -9,7 +9,7 @@ import { LeveretApi } from "../src/Api.ts";
 import { documentText } from "../src/Document.ts";
 
 /** Their answer is a file, and a file has no generated type. */
-const FILE_ENDPOINTS = ["runs.export", "account.exportFiles"];
+const FILE_ENDPOINTS = ["runs.export", "routes.pack", "account.exportFiles"];
 
 const strict = { onExcessProperty: "error", errors: "all" } as const;
 

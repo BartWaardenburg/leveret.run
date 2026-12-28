@@ -12,8 +12,10 @@
     "@leveret/models": "workspace:*",
     "@leveret/tokens": "workspace:*",
     "@leveret/workouts": "workspace:*",
+    "@mapbox/vector-tile": "3.0.0",
     "@simplewebauthn/server": "14.1.0",
     "effect": "catalog:",
+    "pbf": "5.2.1",
     "pmtiles": "4.5.0"
   }
 }

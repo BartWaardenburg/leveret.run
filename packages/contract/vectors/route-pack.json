@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "hex": "4c5250310100ee0220e54f00107a0700c80000002c0100000123456789abcdeffedcba9876543210030100020b0000000101041428500000784f000700010c00000001030000c801ac02c801ac02050101080000000102009003900300",
+  "pack": {
+    "version": 1,
+    "flags": 0,
+    "bufferM": 750,
+    "bounds": {
+      "originLatE5": 5236000,
+      "originLonE5": 490000,
+      "extentLatE5": 200,
+      "extentLonE5": 300
+    },
+    "routeHash": "0123456789abcdef",
+    "tilesetHash": "fedcba9876543210",
+    "layers": [
+      {
+        "kind": "waterArea",
+        "lod": 0,
+        "geometry": "polygon",
+        "features": [
+          [
+            [
+              { "lat": 52.3601, "lon": 4.9002 },
+              { "lat": 52.3605, "lon": 4.9002 },
+              { "lat": 52.3605, "lon": 4.9008 },
+              { "lat": 52.3601, "lon": 4.9008 }
+            ]
+          ]
+        ]
+      },
+      {
+        "kind": "path",
+        "lod": 0,
+        "geometry": "line",
+        "features": [
+          [
+            { "lat": 52.36, "lon": 4.9 },
+            { "lat": 52.361, "lon": 4.9015 },
+            { "lat": 52.362, "lon": 4.903 }
+          ]
+        ]
+      },
+      {
+        "kind": "roadMajor",
+        "lod": 1,
+        "geometry": "line",
+        "features": [
+          [
+            { "lat": 52.36, "lon": 4.902 },
+            { "lat": 52.362, "lon": 4.902 }
+          ]
+        ]
+      }
+    ]
+  }
+}
