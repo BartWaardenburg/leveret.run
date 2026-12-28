@@ -277,27 +277,29 @@ layer(appTest(`/runs/${sampleRun.id}`, api.layer), { buildPerTest: true })(
   "the delete confirmation of a run",
   (it) => {
     const opener = Locator.inside(Locator.className("rr-rv-actions"), button("Delete run"));
-    const confirmation = HtmlLocator.role("group", { name: "Delete run" });
+    const confirmation = HtmlLocator.role("dialog", { name: "Delete run" });
 
-    it.effect("tells that it is open, and gives the focus back to its button", () =>
+    it.effect("opens as a dialog, and gives the focus back to its button", () =>
       Effect.gen(function* () {
         const play = yield* open;
-        yield* play.expect(opener).toHaveAttribute("aria-expanded", "false");
+        yield* play.expect(opener).toHaveAttribute("aria-haspopup", "dialog");
+        yield* play.expect(confirmation).toBeAbsent();
         yield* play.click(opener);
-        yield* play.expect(opener).toHaveAttribute("aria-expanded", "true");
+        yield* play.expect(confirmation).toExist();
         yield* play.click(button("Keep run"));
         yield* play.expect(confirmation).toBeAbsent();
         yield* play.expect(opener).toBeFocused();
       }),
     );
 
-    it.effect("closes with the button that opened it", () =>
+    it.effect("closes on Escape, and gives the focus back to its button", () =>
       Effect.gen(function* () {
         const play = yield* open;
         yield* play.click(opener);
         yield* play.expect(confirmation).toExist();
-        yield* play.click(opener);
+        yield* play.fire(confirmation, "cancel", { cancelable: true });
         yield* play.expect(confirmation).toBeAbsent();
+        yield* play.expect(opener).toBeFocused();
       }),
     );
   },

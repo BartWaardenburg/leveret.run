@@ -624,7 +624,7 @@ describe("the run controls of a run review", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play.click(HtmlLocator.role("button", { name: "Delete run" }));
-          const confirm = HtmlLocator.role("group", { name: "Delete run" });
+          const confirm = HtmlLocator.role("dialog", { name: "Delete run" });
           yield* play.click(
             Locator.inside(confirm, HtmlLocator.role("button", { name: "Keep run" })),
           );
@@ -653,7 +653,7 @@ describe("the run controls of a run review", () => {
           yield* play.click(HtmlLocator.role("button", { name: "Delete run" }));
           yield* play.click(
             Locator.inside(
-              HtmlLocator.role("group", { name: "Delete run" }),
+              HtmlLocator.role("dialog", { name: "Delete run" }),
               HtmlLocator.role("button", { name: "Delete run" }),
             ),
           );

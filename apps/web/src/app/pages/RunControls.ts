@@ -1,5 +1,4 @@
 import {
-  RUN_TRASH_DAYS,
   RunDetailDocument,
   RunPowerSource,
   RunSummary,
@@ -40,7 +39,7 @@ import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, POWER_SOURCE_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
-import { DeleteEffect } from "./review/DeleteEffect.ts";
+import { CONFIRM_DELETE_REF, deleteDialog } from "./review/DeleteDialog.ts";
 import { isDeleting, isEditing, isLocked, Panel, type PanelTag } from "./review/runPanel.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
@@ -456,48 +455,6 @@ const editForm = (
       ),
     );
 
-/** What the delete confirmation shows: the run, and the state of the delete. */
-interface DeleteView {
-  readonly userId: string;
-  readonly run: RunSummary;
-  readonly deleting: boolean;
-  readonly old: boolean;
-}
-
-/** The delete confirmation of a run, with the values that the delete changes. */
-const deleteConfirmation = (
-  h: Html.H<ControlsMessage>,
-  { userId, run, deleting, old }: DeleteView,
-) =>
-  h.div
-    .class("rr-card", "rr-delete")
-    .attrs({ role: "group", "aria-label": "Delete run" })
-    .children(
-      h.p.children(`Moves to Trash for ${RUN_TRASH_DAYS} days, then removed for good.`),
-      DeleteEffect(h, {
-        key: `delete-effect-${run.id}`,
-        props: {
-          userId,
-          runId: run.id,
-          shoeDistanceM: run.shoeId === undefined ? null : run.distanceM,
-        },
-      }),
-      h.div.class("rr-dialog-actions").children(
-        h.button
-          .attr("type", "button")
-          .class("rr-button", "rr-button-quiet", "rr-button-sm")
-          .disabled(deleting)
-          .on("click", ControlsMessage.ClosedPanel())
-          .children("Keep run"),
-        h.button
-          .attr("type", "button")
-          .class("rr-button", "rr-button-danger", "rr-button-sm")
-          .disabled(deleting || old)
-          .on("click", ControlsMessage.ConfirmedDelete())
-          .children(deleting ? "Deleting" : "Delete run"),
-      ),
-    );
-
 /** What the head of the controls shows besides the panel. */
 interface HeadView {
   readonly userId: string;
@@ -561,13 +518,10 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
         .children(icon(h, "edit", 14), "Edit run"),
       h.button
         .ref(DELETE_RUN_REF)
-        .attrs({ type: "button", "aria-expanded": ariaFlag(isDeleting(panel)) })
+        .attrs({ type: "button", "aria-haspopup": "dialog" })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .disabled(isLocked(panel))
-        .on(
-          "click",
-          panel === "Confirming" ? ControlsMessage.ClosedPanel() : ControlsMessage.AskedDelete(),
-        )
+        .on("click", ControlsMessage.AskedDelete())
         .children(icon(h, "trash", 14), "Delete run"),
       view.gpx
         ? h.button
@@ -696,19 +650,19 @@ const keptControls = (model: ControlsModel): ControlsModel => {
       panel._tag === "Saving"
         ? Panel.Editing()
         : panel._tag === "Deleting"
-          ? Panel.Confirming()
+          ? Panel.Confirming({ failure: NO_ANSWER })
           : panel,
     restoring: false,
-    failure: NO_ANSWER,
+    failure: panel._tag === "Saving" || restoring ? NO_ANSWER : model.failure,
   };
 };
 
-/** The open part of the controls: the edit form, a conflict, the delete confirmation, or nothing. */
+/** The open part under the buttons: the edit form, a conflict, or nothing. */
 const panelBody = (
   h: Html.H<ControlsMessage>,
   { panel, edit }: ControlsModel,
   shoes: ReadonlyArray<Shoe>,
-  { userId, run, old }: Omit<DeleteView, "deleting">,
+  old: boolean,
 ) => {
   switch (panel._tag) {
     case "Editing":
@@ -718,7 +672,6 @@ const panelBody = (
       return versionsCard(h, edit, panel.newer, shoes);
     case "Confirming":
     case "Deleting":
-      return deleteConfirmation(h, { userId, run, deleting: panel._tag === "Deleting", old });
     case "Closed":
       return null;
   }
@@ -787,7 +740,10 @@ export const RunControls = Html.component({
       ClosedPanel: ($) =>
         isLocked($.model.panel._tag)
           ? $.evolve({})
-          : $.evolve({ panel: Panel.Closed(), failure: null }).run(
+          : $.evolve({
+              panel: Panel.Closed(),
+              failure: isDeleting($.model.panel._tag) ? $.model.failure : null,
+            }).run(
               HtmlCommand.focus(
                 isDeleting($.model.panel._tag) ? DELETE_RUN_REF : EDIT_RUN_REF,
                 () => Component.noop,
@@ -839,7 +795,7 @@ export const RunControls = Html.component({
       AskedDelete: ($) =>
         isLocked($.model.panel._tag)
           ? $.evolve({})
-          : $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
+          : $.evolve({ panel: Panel.Confirming({ failure: null }), failure: null, saved: false }),
       ConfirmedDelete: ($) =>
         $.model.panel._tag === "Deleting"
           ? $.evolve({})
@@ -857,10 +813,11 @@ export const RunControls = Html.component({
           }).pipe(Command.asNoop),
         ),
       Failed: ($, { reason }) =>
-        $.evolve({
-          failure: reason,
-          panel: $.model.panel._tag === "Deleting" ? Panel.Confirming() : Panel.Editing(),
-        }),
+        $.model.panel._tag === "Deleting"
+          ? $.evolve({ panel: Panel.Confirming({ failure: reason }) }).run(
+              focusWhenLost(CONFIRM_DELETE_REF),
+            )
+          : $.evolve({ failure: reason, panel: Panel.Editing() }),
       ClickedExport: ($) => $.evolve({}).emit(ControlsEvents.ExportedGpx()),
       ClickedRestore: ($) =>
         $.model.restoring
@@ -877,6 +834,8 @@ export const RunControls = Html.component({
     },
     view: (h, model) => {
       const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
+      const { userId, run, old, shown } = h.props;
+      const { panel } = model;
       return h.section
         .class("rr-run-controls")
         .attr("aria-label", "Run controls")
@@ -889,7 +848,20 @@ export const RunControls = Html.component({
           }),
           model.panel._tag === "Editing" ? oldBanner(h, [h.queries.shoes]) : null,
           h.props.canRestore ? trimRow(h, h.props.range.trim, model.restoring, h.props.old) : null,
-          panelBody(h, model, shoes, h.props),
+          panelBody(h, model, shoes, old),
+          deleteDialog(
+            h,
+            shown && isDeleting(panel._tag)
+              ? {
+                  userId,
+                  run,
+                  old,
+                  deleting: panel._tag === "Deleting",
+                  failure: panel._tag === "Confirming" ? panel.failure : null,
+                }
+              : null,
+            { keep: ControlsMessage.ClosedPanel(), remove: ControlsMessage.ConfirmedDelete() },
+          ),
           model.failure === null
             ? null
             : h.p.attr("role", "alert").class("rr-alert").children(model.failure),

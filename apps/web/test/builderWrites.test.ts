@@ -149,7 +149,7 @@ describe("a write on its way when the runner leaves the page", () => {
       yield* play.click(savedCard);
       yield* play.click(button("Schedule"));
       server.next = "never arrives";
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* leaveAndBack(play);
       yield* play.click(inSheet("Retry"));
       yield* play.expect(status).toHaveText("Planned");
@@ -468,7 +468,7 @@ describe("a workout that changed elsewhere", () => {
       yield* play.expect(repeats).toHaveValue("10");
       yield* play.expect(name).toHaveValue("10 x 4 min threshold");
       yield* play.click(button("Schedule"));
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* play.expect(status).toHaveText("Planned");
       expect(server.runs[0]?.workout.name).toBe("10 x 4 min threshold");
     }),
@@ -494,10 +494,10 @@ describe("a workout that changed elsewhere", () => {
     Effect.gen(function* () {
       yield* play.click(savedCard);
       yield* play.click(button("Schedule"));
-      yield* play.expect(inSheet("Add to week")).toExist();
+      yield* play.expect(inSheet("Plan run")).toExist();
       server.workouts = [];
       yield* refresh;
-      yield* play.expect(inSheet("Add to week")).toHaveAttribute("disabled", "");
+      yield* play.expect(inSheet("Plan run")).toHaveAttribute("disabled", "");
       yield* play
         .expect(Locator.inside(sheet, HtmlLocator.role("alert")))
         .toHaveText("Changed elsewhere");
@@ -512,7 +512,7 @@ describe("a plan from the builder", () => {
     Effect.gen(function* () {
       yield* play.click(savedCard);
       yield* play.click(button("Schedule"));
-      yield* play.expect(inSheet("Add to week")).toExist();
+      yield* play.expect(inSheet("Plan run")).toExist();
       yield* play.change(date, thursday.date);
       yield* play.click(inSheet("Replace"));
       yield* play.expect(status).toHaveText("Planned");
@@ -572,16 +572,16 @@ describe("a plan from the builder", () => {
       Effect.gen(function* () {
         yield* play.click(savedCard);
         yield* play.click(button("Schedule"));
-        yield* play.expect(inSheet("Add to week")).toExist();
+        yield* play.expect(inSheet("Plan run")).toExist();
         server.next = "loses the answer";
         server.reads = false;
-        yield* play.click(inSheet("Add to week"));
+        yield* play.click(inSheet("Plan run"));
         yield* play.expect(Locator.inside(sheet, HtmlLocator.role("alert"))).toExist();
         keepRuns(server, []);
         server.reads = true;
         yield* refresh;
         yield* play.click(inSheet("Retry"));
-        yield* play.click(inSheet("Add to week"));
+        yield* play.click(inSheet("Plan run"));
         yield* play.expect(status).toHaveText("Planned");
         expect(server.runs).toHaveLength(1);
       }),
@@ -595,7 +595,7 @@ describe("a plan from the builder", () => {
         yield* play.click(savedCard);
         yield* play.click(button("Schedule"));
         server.next = "waits";
-        yield* play.click(inSheet("Add to week"));
+        yield* play.click(inSheet("Plan run"));
         yield* play
           .expect(Locator.inside(sheet, Locator.tag("fieldset")))
           .toHaveAttribute("disabled", "");

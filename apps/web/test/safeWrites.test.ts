@@ -360,7 +360,7 @@ describe("the edit of a run", () => {
     libraryTest("deletes the saved run", url, (play, server, api) =>
       Effect.gen(function* () {
         const { changeSeq } = server.run;
-        const question = HtmlLocator.role("group", { name: "Delete run" });
+        const question = HtmlLocator.role("dialog", { name: "Delete run" });
         yield* saveTitle(play, server);
         yield* play.click(button("Delete run"));
         yield* play.click(Locator.inside(question, button("Delete run")));

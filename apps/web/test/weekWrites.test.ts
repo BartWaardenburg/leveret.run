@@ -118,7 +118,7 @@ describe("the focus after a stored change", () => {
   weekTest("goes to the day of the new run", [], (play) =>
     Effect.gen(function* () {
       yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* play.expect(sheet).toBeAbsent();
       yield* play.expect(Locator.attr("data-date", "2026-12-23")).toBeFocused();
     }),
@@ -281,7 +281,7 @@ describe("a write that failed", () => {
     Effect.gen(function* () {
       yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
       server.next = "loses the answer";
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* play.expect(inDay("2026-12-23", button(easyName))).toExist();
       yield* play.expect(sheet).toBeAbsent();
       yield* play.expect(changed).toHaveText("");
@@ -479,7 +479,7 @@ describe("a new run whose first answer was lost", () => {
       yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
       server.next = "loses the answer";
       server.reads = false;
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* play.expect(alert).toExist();
     });
   const retry = (play: Play, server: PlanServer) =>
@@ -557,7 +557,7 @@ describe("a write on its way", () => {
     Effect.gen(function* () {
       yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
       server.next = "waits";
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* play.click(inSheet("Cancel"));
       yield* play.expect(sheet).toBeAbsent();
       yield* play
@@ -604,7 +604,7 @@ describe("a write on its way when the runner leaves the page", () => {
     Effect.gen(function* () {
       yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
       server.next = "never arrives";
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* leaveAndBack(play);
       yield* play.click(inSheet("Retry"));
       yield* play.expect(sheet).toBeAbsent();
@@ -619,7 +619,7 @@ describe("a write on its way when the runner leaves the page", () => {
     Effect.gen(function* () {
       yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
       server.next = "waits";
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* leaveAndBack(play);
       yield* play.expect(inDay("2026-12-23", button(easyName))).toExist();
       yield* play.expect(sheet).toBeAbsent();
@@ -689,7 +689,7 @@ describe("a new run on a day with a run", () => {
       yield* play.change(date, thursday.date);
       keepRuns(server, []);
       yield* refresh;
-      yield* play.click(inSheet("Add to week"));
+      yield* play.click(inSheet("Plan run"));
       yield* play.expect(sheet).toBeAbsent();
       expect(server.runs).toMatchObject([{ date: thursday.date, source: { templateId: "easy" } }]);
     }),
@@ -707,7 +707,7 @@ describe("a new run on a day with a run", () => {
       Effect.gen(function* () {
         yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
         yield* play.change(date, thursday.date);
-        yield* play.click(inSheet("Add to week"));
+        yield* play.click(inSheet("Plan run"));
         yield* play.expect(sheet).toBeAbsent();
         expect(server.runs).toHaveLength(runs.length + 1);
       }),

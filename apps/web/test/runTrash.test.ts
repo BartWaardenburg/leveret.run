@@ -39,7 +39,7 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
 
 const open = HtmlPlay.make(App, Router.props(AppRoute));
 const button = (name: string) => HtmlLocator.role("button", { name });
-const confirm = HtmlLocator.role("group", { name: "Delete run" });
+const confirm = HtmlLocator.role("dialog", { name: "Delete run" });
 const inConfirm = (name: string) => Locator.inside(confirm, button(name));
 
 const ok = (body: unknown): Answer => ({ status: 200, body });
@@ -128,6 +128,10 @@ describe("the delete of a run", () => {
         yield* play
           .expect(confirm)
           .toHaveText(/Moves to Trash for 30 days, then removed for good\./u);
+        const noteId = play.root.get(confirm).attrs?.["aria-describedby"];
+        yield* play
+          .expect(Locator.attr("id", String(noteId)))
+          .toHaveText("Moves to Trash for 30 days, then removed for good.");
         yield* play.expect(HtmlLocator.role("table", { name: "Changes" })).toExist();
         expect(rowsOf(play, "Changes")).toStrictEqual([
           ["PR (5 km, Half marathon)", "\u22122"],
@@ -264,6 +268,28 @@ for (const { name, after, change } of [
   });
 }
 
+describe("a delete that fails", () => {
+  const api = apiRoutes({ ...deleteRoutes, [`DELETE /runs/${sampleRun.id}`]: conflict });
+  layer(appTest(`/runs/${sampleRun.id}`, api.layer))("the confirmation", (it) => {
+    it.effect("tells why, stays open, and has no old failure when it opens again", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        const alert = HtmlLocator.role("alert");
+        yield* play.click(button("Delete run"));
+        yield* play.click(inConfirm("Delete run"));
+        yield* play.expect(Locator.inside(confirm, alert)).toHaveText("Changed elsewhere");
+        yield* play.expect(inConfirm("Delete run")).toBeDisabled(false);
+        yield* play.expect(inConfirm("Delete run")).toBeFocused();
+        yield* play.click(inConfirm("Keep run"));
+        yield* play.expect(alert).toBeAbsent();
+        yield* play.click(button("Delete run"));
+        yield* play.expect(confirm).toExist();
+        yield* play.expect(alert).toBeAbsent();
+      }),
+    );
+  });
+});
+
 describe("a delete that waits for its answer", () => {
   const api = apiRoutes({
     ...deleteRoutes,
@@ -277,8 +303,10 @@ describe("a delete that waits for its answer", () => {
         yield* play.click(inConfirm("Delete run"));
         yield* play.expect(inConfirm("Deleting")).toBeDisabled();
         yield* play.expect(inConfirm("Keep run")).toBeDisabled();
-        yield* play.expect(button("Edit run")).toBeDisabled();
-        yield* play.expect(button("Delete run")).toBeDisabled();
+        yield* play.fire(confirm, "cancel", { cancelable: true });
+        yield* play.expect(confirm).toExist();
+        // The page behind the modal takes no input.
+        yield* play.expect(button("Edit run")).toBeAbsent();
       }),
     );
   });

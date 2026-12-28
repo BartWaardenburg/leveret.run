@@ -1270,26 +1270,26 @@ describe("a session that ends while a page is open", () => {
       url: "/prepare",
       path: "/routes",
       ask: `Delete ${sampleRoute.name}`,
-      group: `Delete ${sampleRoute.name}`,
+      question: HtmlLocator.role("group", { name: `Delete ${sampleRoute.name}` }),
       confirm: "Delete route",
     },
     {
       url: `/runs/${sampleRun.id}`,
       path: `/runs/${sampleRun.id}`,
       ask: "Delete run",
-      group: "Delete run",
+      question: HtmlLocator.role("dialog", { name: "Delete run" }),
       confirm: "Delete run",
     },
   ];
 
-  for (const { url, path, ask, group, confirm } of OLD_DELETES) {
+  for (const { url, path, ask, question, confirm } of OLD_DELETES) {
     layer(appTest(url), { buildPerTest: true })(`${url} with an old item`, (it) => {
       it.effect("deletes it only after a refresh", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play.click(HtmlLocator.role("button", { name: ask }));
           const button = Locator.inside(
-            HtmlLocator.role("group", { name: group }),
+            question,
             Locator.and(HtmlLocator.role("button", { name: confirm }), Locator.attr("disabled")),
           );
           yield* play.expect(button).toBeAbsent();

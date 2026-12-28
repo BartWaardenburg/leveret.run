@@ -123,7 +123,7 @@ const planText = (view: ScheduleSheet, { today, day, write }: ScheduleContext): 
   const date = plannedDay(view, today);
   return date !== null && AsyncResult.isSuccess(day) && replacedRun(day.value.runs, date) !== null
     ? "Replace"
-    : "Add to week";
+    : "Plan run";
 };
 
 /** The sheet, or a closed sheet without a view. */

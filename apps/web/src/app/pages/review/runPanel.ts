@@ -1,5 +1,6 @@
-/** The panel under the buttons of a run review: closed, the edit form, or the delete confirmation. */
+/** The panel of the run controls: closed, the edit form under the buttons, or the delete dialog. */
 import { RunSummary } from "@leveret/contract/Runs";
+import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 
 /** The panel state. */
@@ -9,7 +10,8 @@ export const Panel = UiSchema.TaggedEnum({
   Saving: {},
   /** Another device changed an edited field first. The runner chooses. */
   Conflicted: { newer: RunSummary },
-  Confirming: {},
+  /** The delete dialog, with the reason of a failed delete. */
+  Confirming: { failure: Schema.NullOr(Schema.String) },
   Deleting: {},
 });
 
