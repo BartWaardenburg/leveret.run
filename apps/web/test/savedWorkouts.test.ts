@@ -241,7 +241,7 @@ describe("a template that becomes a planned run", () => {
         expect(stored?.workout.name).toBe("Track night");
         yield* play.click(button("Schedule"));
         yield* play.change(HtmlLocator.label("Date"), "2026-12-24");
-        yield* play.click(button("Add to week"));
+        yield* play.click(button("Plan run"));
         yield* play.expect(status).toHaveText("Planned");
         expect(server.runs).toMatchObject([
           { date: "2026-12-24", source: { type: "saved", workoutId: stored?.id } },
@@ -394,7 +394,7 @@ describe("the plan of a workout from the builder", () => {
         yield* play.click(button("Schedule"));
         yield* play.change(HtmlLocator.label("Date"), "1970-01-05");
         yield* play.change(HtmlLocator.label("Route"), sampleRoute.id);
-        yield* play.click(button("Add to week"));
+        yield* play.click(button("Plan run"));
         yield* play.expect(HtmlLocator.role("alert")).toHaveText("Leveret does not answer.");
         yield* play.click(button("Retry"));
         yield* play.expect(status).toHaveText("Planned");

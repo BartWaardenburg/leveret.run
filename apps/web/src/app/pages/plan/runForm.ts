@@ -258,7 +258,7 @@ export const operationsOf = (
 export const storeText = (form: RunForm, runs: ReadonlyArray<ScheduledRun>): string => {
   const { fields, run } = form;
   if (run === null) {
-    return replacedRun(runs, fields.date) === null ? "Add to week" : "Replace";
+    return replacedRun(runs, fields.date) === null ? "Plan run" : "Replace";
   }
   if (fields.date !== run.date) {
     return swapPartner(runs, run, fields.date) === null ? "Move" : "Swap";

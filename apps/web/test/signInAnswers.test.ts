@@ -435,8 +435,7 @@ describe("the sign-out", () => {
     it.effect("opens the sheet of a link after the answer, not during the request", () =>
       Effect.gen(function* () {
         const play = yield* openPage;
-        const add = (hidden: boolean) =>
-          HtmlLocator.role("button", { name: "Add to week", hidden });
+        const add = (hidden: boolean) => HtmlLocator.role("button", { name: "Plan run", hidden });
         yield* play.expect(add(true)).toBeAbsent();
         yield* play.click(signOut);
         yield* TestClock.adjust("2 seconds");

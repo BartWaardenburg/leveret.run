@@ -532,8 +532,8 @@ describe("Schedule CP test", () => {
     (play, { server }) =>
       Effect.gen(function* () {
         yield* play.expect(inDialog(HtmlLocator.label("Date"))).toHaveValue("2026-12-23");
-        yield* play.click(inDialog(button("Add to week")));
-        yield* play.expect(inDialog(button("Add to week"))).toBeAbsent();
+        yield* play.click(inDialog(button("Plan run")));
+        yield* play.expect(inDialog(button("Plan run"))).toBeAbsent();
         expect(
           Arr.map(
             Arr.filter(server.runs, ({ id }) => id !== "a"),
@@ -557,7 +557,7 @@ describe("Schedule CP test", () => {
         yield* play.expect(date).toHaveValue("");
         yield* play.expect(inDialog(Locator.text("No free day in 4 weeks"))).toExist();
         yield* play.expect(date).toHaveAttribute("aria-describedby", "run-date-note");
-        yield* play.expect(inDialog(button("Add to week"))).toBeDisabled();
+        yield* play.expect(inDialog(button("Plan run"))).toBeDisabled();
         yield* play.expect(inDialog(button("Replace"))).toBeAbsent();
       }),
   );
@@ -567,8 +567,8 @@ describe("Schedule CP test", () => {
     { url: "/plan?workout=gone" },
     (play, { server }) =>
       Effect.gen(function* () {
-        yield* play.click(inDialog(button("Add to week")));
-        yield* play.expect(inDialog(button("Add to week"))).toBeAbsent();
+        yield* play.click(inDialog(button("Plan run")));
+        yield* play.expect(inDialog(button("Plan run"))).toBeAbsent();
         expect(Arr.map(server.runs, ({ workout }) => workout.family)).toStrictEqual(["easy"]);
       }),
   );

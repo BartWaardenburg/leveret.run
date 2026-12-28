@@ -172,7 +172,7 @@ describe("Plan run", () => {
           .toHaveText(
             /RunDistance kmTimeWorkoutestimated ~[\d.]+[\d:]+Route10\.2estimated ~56:40Differenceestimated ~[+\u2212][\d.]+estimated ~[+\u2212][\d:]+$/u,
           );
-        yield* play.click(inDialog(HtmlLocator.role("button", { name: "Add to week" })));
+        yield* play.click(inDialog(HtmlLocator.role("button", { name: "Plan run" })));
         yield* play.expect(fit).toBeAbsent();
         expect(Arr.map(server.runs, ({ date, routeId }) => [date, routeId])).toStrictEqual([
           [TODAY, sampleRoute.id],

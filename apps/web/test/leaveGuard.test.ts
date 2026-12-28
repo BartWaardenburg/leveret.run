@@ -242,7 +242,7 @@ describe("the prepare page with unsaved changes", () => {
         yield* play.click(tab("Workouts"));
         yield* play.click(button("Schedule"));
         server.next = "waits";
-        yield* play.click(Locator.inside(schedule, button("Add to week")));
+        yield* play.click(Locator.inside(schedule, button("Plan run")));
         yield* toFitness;
         yield* play.click(Locator.inside(question, button("Stay")));
         yield* TestClock.adjust("1 second");
