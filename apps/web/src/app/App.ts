@@ -47,6 +47,7 @@ import {
   withoutAnswer,
 } from "./pageOwner.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
+import { HomePage } from "./pages/HomePage.ts";
 import { ImportPage } from "./pages/ImportPage.ts";
 import { PlanPage } from "./pages/PlanPage.ts";
 import { PreparePage } from "./pages/PreparePage.ts";
@@ -352,6 +353,18 @@ const sessionEnded = (owner: PageOwner, session: SessionResult): boolean => {
   return ownerId(owner) !== null || (answer !== null && endedInRender(answer));
 };
 
+/**
+ * Tells if the homepage shows: the runs address of a visitor. An unanswered
+ * check of the session can still find a user, and a session that ended on the
+ * page asks for a sign-in there, so both keep the page of the user.
+ */
+const isVisitorHome = (owner: PageOwner, session: SessionResult, route: AppRoute): boolean =>
+  route._tag === "Home" &&
+  !isHidden(owner) &&
+  AsyncResult.isSuccess(session) &&
+  sessionUserId(session.value) === null &&
+  !sessionEnded(owner, session);
+
 /** The banner of a page that stays hidden because the API does not tell whose session it is. */
 const checkBanner = (h: Html.H<typeof AppMessage.Type>) =>
   h.div
@@ -652,10 +665,18 @@ const leavingStatus = (h: Html.H<typeof AppMessage.Type>, leaving: boolean) =>
         .children("Signing out")
     : null;
 
-/** The onboarding at the sign-in route: the top bar and the sign-in page. */
+/** The page that the onboarding frame shows: the sign-in, or the homepage of a visitor. */
+type FramedPage = "sign-in" | "home";
+
+/** The page in the onboarding frame at a route, or `null` for a page of the shell. */
+const framedPage = (owner: PageOwner, session: SessionResult, route: AppRoute): FramedPage | null =>
+  route._tag === "SignIn" ? "sign-in" : isVisitorHome(owner, session, route) ? "home" : null;
+
+/** The onboarding frame: the top bar, and the sign-in page or the homepage without a rail. */
 const onboarding = (
   h: Html.H<typeof AppMessage.Type>,
   view: {
+    readonly page: FramedPage;
     readonly route: AppRoute;
     readonly owner: PageOwner;
     readonly navigations: number;
@@ -666,7 +687,7 @@ const onboarding = (
   h.div
     .key("onboarding")
     .class("rr-onb-frame")
-    .attr("inert", inertWhile(view.leaving))
+    .attrs({ inert: inertWhile(view.leaving), "data-page": view.page })
     .children(
       onboardingBar(h, view.action),
       h.main
@@ -674,12 +695,27 @@ const onboarding = (
         .onMount(PageFocus({ navigations: view.navigations }))
         .children(
           view.owner._tag === "Checking" && view.owner.phase !== "waiting" ? checkBanner(h) : null,
-          SignInPage(h, {
-            key: AppRoute.printPath(view.route),
-            props: { checking: view.owner._tag === "Checking" },
-          }),
+          view.page === "home"
+            ? HomePage(h, { key: "home", props: {} })
+            : SignInPage(h, {
+                key: AppRoute.printPath(view.route),
+                props: { checking: view.owner._tag === "Checking" },
+              }),
         ),
     );
+
+/** The action in the top bar of the frame: the sign-in on the homepage, or the sign-out of a user. */
+const frameAction = (
+  h: Html.H<typeof AppMessage.Type>,
+  page: FramedPage,
+  shown: string | null,
+  signOut: typeof SignOutState.Type,
+) => {
+  if (page === "home") {
+    return h.a.attr("href", AppRoute.SignIn.href()).class("rr-home-signin").children("Sign in");
+  }
+  return shown === null ? null : signOutAction(h, signOut, "rr-onb-signout");
+};
 
 /**
  * The root of the web application: the icon rail shell around the page of
@@ -794,30 +830,33 @@ export const App = Html.component({
       return [
         Head.titleTemplate((text) => `Leveret: ${text}`),
         HtmlHead.lang("en"),
-        ...(shown || route._tag === "SignIn" ? [] : [Head.title(pageTitle(route))]),
+        ...(shown || framedPage(owner, queries.session, route) !== null
+          ? []
+          : [Head.title(pageTitle(route))]),
       ];
     },
     view: (h, { route, signOut, owner, navigations }) => {
       const session = h.queries.session;
       const shown = shownUser(owner, session);
-      const signingIn = route._tag === "SignIn";
+      const framed = framedPage(owner, session, route);
       const leaving = isLeaving(signOut, shown);
       return h.div.children(
-        signingIn
+        framed !== null
           ? onboarding(h, {
+              page: framed,
               route,
               owner,
               navigations,
               leaving,
-              action: shown === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
+              action: frameAction(h, framed, shown, signOut),
             })
           : null,
         timeZoneSync(h, shown, route),
-        signingIn && keptPages(owner).length === 0
+        framed !== null && keptPages(owner).length === 0
           ? null
           : h.div
               .key("shell")
-              .attrs({ hidden: signingIn ? "" : undefined, inert: inertWhile(leaving) })
+              .attrs({ hidden: framed !== null ? "" : undefined, inert: inertWhile(leaving) })
               .children(
                 AppShell(h, {
                   props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },

@@ -14,6 +14,7 @@ import { App } from "./App.ts";
 import { mapCanvasStyle } from "./map/mapCss.ts";
 import { fitnessStyle } from "./pages/fitness/styles.ts";
 import { cpUpdateStyle } from "./pages/plan/cpUpdateStyle.ts";
+import { homeStyle } from "./pages/home/homeStyle.ts";
 import { planStyle } from "./pages/plan/planStyle.ts";
 import { raceStyle } from "./pages/plan/raceStyle.ts";
 import { weekStyle } from "./pages/plan/weekStyle.ts";
@@ -30,7 +31,7 @@ export const CLIENT_SCRIPT = "/client.js";
 
 /** The stylesheet of the Reed Rhythm fonts: Source Serif 4 and Figtree. */
 const FONTS_STYLESHEET =
-  "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap";
+  "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600&display=swap";
 
 /**
  * The favicon: `design/logo-final/favicon.svg`. It switches to light
@@ -43,7 +44,7 @@ const FAVICON_SVG =
 const FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`;
 
 /** The Reed Rhythm tokens as CSS custom properties, the base stylesheet, and the page styles. */
-const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${weekStyle}${planStyle}${raceStyle}${reviewStyle}${setupStyle}${alertStyle}${mapCanvasStyle}${builderStyle}`;
+const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${weekStyle}${planStyle}${raceStyle}${reviewStyle}${setupStyle}${alertStyle}${mapCanvasStyle}${builderStyle}${homeStyle}`;
 
 /**
  * The HTML document around a rendered page. The `state` script carries the

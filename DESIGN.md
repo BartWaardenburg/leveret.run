@@ -34,6 +34,10 @@ The Paper design file "Leveret: Precision Instrument" is the source of the web l
 - A result pill is 22 px tall: olive for in target, ochre on wheat for under the target and for a best, deep heather on heather for over the target and for a CP result.
 - The load meter is four 6 px pips: olive for 1 and 2, ochre for 3, deep heather for 4. The heart rate micro-bar is 24 px by 2 px on a `well` track.
 - A run without a name from a person gets a title from the part of the day and the family, such as "Morning reps". A file name that a person chose stays, without its extension.
+- An alert of a failed form action stands above the button of that action. Its surface is 22% heather over white with a 1 px deep heather edge and no shadow. A deep heather disc with a paper exclamation mark comes before the text. The text is ink, weight 600.
+- A field with an error has the `fieldError` shadow. Its reason stands below the field in deep heather, with a small error mark. The iPhone app draws the alert and the field error the same way.
+- A banner is a white card row with a 12 px radius and a `well` tile with the glyph of its state. It has no stripe on an edge.
+- The homepage shows to a visitor without a session at `/`, without the rail and the ribbon. It shows one made-up run in the parts of the product: prepare, run and review. Never use the data of a person there. `apps/web/test/homeFixture.test.ts` checks that its numbers agree.
 - The logo is in `design/logo-final/`. Use the small cuts below 40 px.
 
 ### Logo: A1 Heavy Tracks

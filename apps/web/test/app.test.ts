@@ -99,7 +99,7 @@ describe("the app on the test host", () => {
     },
   );
 
-  layer(appTest("/", apiRoutes(signedOutRoutes).layer), { buildPerTest: true })(
+  layer(appTest("/runs", apiRoutes(signedOutRoutes).layer), { buildPerTest: true })(
     "the runs page without a session",
     (it) => {
       it.effect("shows the sign-in link in the page and in the sidebar", () =>
@@ -493,6 +493,9 @@ describe("the app on the test host", () => {
           yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
           const router = yield* Router.Router;
           yield* router.navigate(AppRoute.Home.href());
+          yield* play.expect(Locator.className("rr-home")).toExist();
+          yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toBeAbsent();
+          yield* router.navigate(AppRoute.Runs.href());
           yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
           yield* play.expect(Locator.text("Signed out.", { exact: false })).toExist();
           yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toBeAbsent();
