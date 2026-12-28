@@ -15,6 +15,8 @@ import {
   ROUTE_PACK_CLASS_CODE,
   ROUTE_PACK_COORD_SCALE,
   ROUTE_PACK_FLAG_DROPPED_CLASSES,
+  ROUTE_PACK_MAX_FEATURES,
+  ROUTE_PACK_MAX_POINTS,
   type RoutePackClass,
   type RoutePackLayer,
   type RoutePackLod,
@@ -23,7 +25,7 @@ import {
 } from "@leveret/models/RoutePack";
 import * as Arr from "effect/Array";
 import { clipLineToTile, clipRingToTile, tilePointToGeo } from "./clip.ts";
-import { makeRouteCorridor, type RouteCorridor } from "./corridor.ts";
+import { makeRouteCorridor, MAX_CORRIDOR_ROUTE_M, type RouteCorridor } from "./corridor.ts";
 import { decodeMvtTile } from "./mvt.ts";
 
 /** One uncompressed MVT tile ready for the builder. */
@@ -41,6 +43,8 @@ interface BuildRoutePackInput {
   readonly routeHash: string;
   readonly tilesetHash: string;
   readonly maxBytes?: number;
+  readonly maxFeatures?: number;
+  readonly maxPoints?: number;
 }
 
 interface CandidateLine {
@@ -195,7 +199,7 @@ const extractCandidates = (
   return { lines, polygons };
 };
 
-/** Keeps contiguous runs of segments with at least one endpoint inside `bufferM`. */
+/** Keeps contiguous runs of segments that pass within `bufferM` of the route. */
 const filterLineToCorridor = (
   points: ReadonlyArray<GeoPoint>,
   corridor: RouteCorridor,
@@ -204,7 +208,6 @@ const filterLineToCorridor = (
   if (points.length < 2) {
     return [];
   }
-  const inBand = Arr.map(points, (pt) => corridor.distanceToRouteM(pt, bufferM) <= bufferM);
   const runs: Array<Array<GeoPoint>> = [];
   let current: Array<GeoPoint> = [];
 
@@ -214,7 +217,7 @@ const filterLineToCorridor = (
     if (a === undefined || b === undefined) {
       continue;
     }
-    if (inBand[i - 1] === true || inBand[i] === true) {
+    if (corridor.segmentDistanceToRouteM(a, b, bufferM) <= bufferM) {
       if (current.length === 0) {
         current.push(a);
       }
@@ -239,8 +242,14 @@ const polygonInCorridor = (
   if (outer === undefined || outer.length < 3) {
     return false;
   }
-  for (const pt of outer) {
-    if (corridor.distanceToRouteM(pt, bufferM) <= bufferM) {
+  for (let i = 0; i < outer.length; i += 1) {
+    const a = outer[i];
+    const b = outer[(i + 1) % outer.length];
+    if (
+      a !== undefined &&
+      b !== undefined &&
+      corridor.segmentDistanceToRouteM(a, b, bufferM) <= bufferM
+    ) {
       return true;
     }
   }
@@ -475,9 +484,121 @@ const simplifyPolygonRings = (
   return out;
 };
 
+const featurePointCount = (layer: RoutePackLayer, index: number): number => {
+  if (layer.geometry === "line") {
+    return layer.features[index]?.length ?? 0;
+  }
+  const rings = layer.features[index];
+  if (rings === undefined) {
+    return 0;
+  }
+  let total = 0;
+  for (const ring of rings) {
+    total += ring.length;
+  }
+  return total;
+};
+
+const countLayers = (
+  layers: ReadonlyArray<RoutePackLayer>,
+): { readonly features: number; readonly points: number } => {
+  let features = 0;
+  let points = 0;
+  for (const layer of layers) {
+    features += layer.features.length;
+    for (let i = 0; i < layer.features.length; i += 1) {
+      points += featurePointCount(layer, i);
+    }
+  }
+  return { features, points };
+};
+
+/** Priority order for keeping layers when trimming to the feature or point cap. */
+const LAYER_KEEP_PRIORITY: Readonly<Record<RoutePackClass, number>> = {
+  path: 0,
+  roadMajor: 1,
+  waterArea: 2,
+  waterLine: 3,
+  roadMinor: 4,
+  woods: 5,
+  open: 6,
+};
+
+const trimLayerToBudget = (
+  layer: RoutePackLayer,
+  budget: { features: number; points: number },
+): RoutePackLayer | null => {
+  let keep = 0;
+  for (let i = 0; i < layer.features.length; i += 1) {
+    const pts = featurePointCount(layer, i);
+    if (budget.features < 1 || budget.points < pts) {
+      break;
+    }
+    budget.features -= 1;
+    budget.points -= pts;
+    keep += 1;
+  }
+  if (keep === 0) {
+    return null;
+  }
+  return layer.geometry === "line"
+    ? { ...layer, features: layer.features.slice(0, keep) }
+    : { ...layer, features: layer.features.slice(0, keep) };
+};
+
+const trimLayersToCaps = (
+  layers: ReadonlyArray<RoutePackLayer>,
+  maxFeatures: number,
+  maxPoints: number,
+): ReadonlyArray<RoutePackLayer> => {
+  const prioritized = [...layers].sort((a, b) =>
+    a.lod !== b.lod ? a.lod - b.lod : LAYER_KEEP_PRIORITY[a.kind] - LAYER_KEEP_PRIORITY[b.kind],
+  );
+  const budget = { features: maxFeatures, points: maxPoints };
+  const kept: Array<RoutePackLayer> = [];
+  for (const layer of prioritized) {
+    const trimmed = trimLayerToBudget(layer, budget);
+    if (trimmed !== null) {
+      kept.push(trimmed);
+    }
+  }
+  return kept.sort((a, b) =>
+    a.lod !== b.lod ? a.lod - b.lod : ROUTE_PACK_CLASS_CODE[a.kind] - ROUTE_PACK_CLASS_CODE[b.kind],
+  );
+};
+
+const encodeIfWithinLimits = (
+  layers: ReadonlyArray<RoutePackLayer>,
+  line: ReadonlyArray<GeoPoint>,
+  step: LadderStep,
+  flags: number,
+  routeHash: string,
+  tilesetHash: string,
+  limits: { readonly maxBytes: number; readonly maxFeatures: number; readonly maxPoints: number },
+): Uint8Array | null => {
+  if (layers.length === 0) {
+    return null;
+  }
+  const counts = countLayers(layers);
+  if (counts.features > limits.maxFeatures || counts.points > limits.maxPoints) {
+    return null;
+  }
+  const bytes = encodeRoutePack({
+    version: ROUTE_PACK_VERSION,
+    flags,
+    bufferM: step.bufferM,
+    bounds: routePackBoundsE5(layers, line),
+    routeHash,
+    tilesetHash,
+    layers,
+  });
+  return bytes !== null && bytes.length <= limits.maxBytes ? bytes : null;
+};
+
 /**
  * Pure route pack builder. Returns encoded `LRP1` bytes or `null` when there
- * are no features or even the narrowest cap-ladder step exceeds `maxBytes`.
+ * are no features, the route exceeds `MAX_CORRIDOR_ROUTE_M`, or even the
+ * narrowest cap-ladder step exceeds `maxBytes`.
  */
 export const buildRoutePack = ({
   line,
@@ -485,8 +606,10 @@ export const buildRoutePack = ({
   routeHash,
   tilesetHash,
   maxBytes = MAX_ROUTE_PACK_BYTES,
+  maxFeatures = ROUTE_PACK_MAX_FEATURES,
+  maxPoints = ROUTE_PACK_MAX_POINTS,
 }: BuildRoutePackInput): Uint8Array | null => {
-  if (line.length < 2 || tiles.length === 0) {
+  if (line.length < 2 || tiles.length === 0 || pathDistanceM(line) > MAX_CORRIDOR_ROUTE_M) {
     return null;
   }
   const candidates = extractCandidates(tiles);
@@ -494,24 +617,43 @@ export const buildRoutePack = ({
     return null;
   }
   const corridor = makeRouteCorridor(line);
+  const limits = { maxBytes, maxFeatures, maxPoints };
+  let lastLayers: ReadonlyArray<RoutePackLayer> = [];
+  let lastStep = LADDER[LADDER.length - 1];
 
   for (const step of LADDER) {
     const layers = buildLayersForStep(candidates, corridor, step);
     if (layers.length === 0) {
       return null;
     }
-    const bytes = encodeRoutePack({
-      version: ROUTE_PACK_VERSION,
-      flags: step.flags,
-      bufferM: step.bufferM,
-      bounds: routePackBoundsE5(layers, line),
+    lastLayers = layers;
+    lastStep = step;
+    const encoded = encodeIfWithinLimits(
+      layers,
+      line,
+      step,
+      step.flags,
       routeHash,
       tilesetHash,
-      layers,
-    });
-    if (bytes !== null && bytes.length <= maxBytes) {
-      return bytes;
+      limits,
+    );
+    if (encoded !== null) {
+      return encoded;
     }
+  }
+
+  // Final fallback: trim lowest-priority features to meet feature/point caps with bit 0 set.
+  if (lastStep !== undefined && lastLayers.length > 0) {
+    const trimmed = trimLayersToCaps(lastLayers, maxFeatures, maxPoints);
+    return encodeIfWithinLimits(
+      trimmed,
+      line,
+      lastStep,
+      ROUTE_PACK_FLAG_DROPPED_CLASSES,
+      routeHash,
+      tilesetHash,
+      limits,
+    );
   }
 
   return null;

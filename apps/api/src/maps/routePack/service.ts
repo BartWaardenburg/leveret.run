@@ -68,70 +68,87 @@ export const makeRoutePackService = (
 
   const orPackError = orInternal("maps.routePack");
 
-  return {
-    build: (watchPolyline, routeHash, ifNoneMatch) =>
-      Effect.gen(function* () {
-        const line = decodePolyline(watchPolyline);
-        if (line.length < 2) {
-          return { status: "empty" } as const;
-        }
+  const attemptBuild = (
+    line: ReturnType<typeof decodePolyline>,
+    routeHash: string,
+    ifNoneMatch: string | undefined,
+    allowRetry: boolean,
+  ): Effect.Effect<RoutePackBuildOutcome, InternalError> =>
+    Effect.gen(function* () {
+      const object = yield* orPackError(store.head(config.archiveKey));
+      if (object === null) {
+        return { status: "empty" } as const;
+      }
 
-        const object = yield* orPackError(store.head(config.archiveKey));
-        if (object === null) {
-          return { status: "empty" } as const;
-        }
+      const summary = yield* orPackError(archive.summary(object.etag));
+      if (summary === null) {
+        return { status: "empty" } as const;
+      }
 
-        const summary = yield* orPackError(archive.summary(object.etag));
-        if (summary === null) {
-          return { status: "empty" } as const;
-        }
+      const maxBufferM = ROUTE_PACK_BUFFERS_M[0] ?? 750;
+      const routeBox = corridorBounds(line, maxBufferM);
+      if (routeBox === null || !boundsOverlap(routeBox, summary.bounds)) {
+        return { status: "empty" } as const;
+      }
 
-        const maxBufferM = ROUTE_PACK_BUFFERS_M[0] ?? 750;
-        const routeBox = corridorBounds(line, maxBufferM);
-        if (routeBox === null || !boundsOverlap(routeBox, summary.bounds)) {
-          return { status: "empty" } as const;
-        }
+      const tilesetHash = Str.slice(
+        0,
+        TILESET_HASH_LENGTH,
+      )(yield* orPackError(sha256HexString(summary.etag)));
+      const etag = `${routeHash}-${tilesetHash}-${ROUTE_PACK_VERSION}`;
+      if (etagMatches(ifNoneMatch, quotedEtag(etag))) {
+        return { status: "not_modified", etag } as const;
+      }
 
-        const tilesetHash = Str.slice(
-          0,
-          TILESET_HASH_LENGTH,
-        )(yield* orPackError(sha256HexString(summary.etag)));
-        const etag = `${routeHash}-${tilesetHash}-${ROUTE_PACK_VERSION}`;
-        if (etagMatches(ifNoneMatch, quotedEtag(etag))) {
-          return { status: "not_modified", etag } as const;
-        }
+      const coords = corridorTiles(line, ROUTE_PACK_TILE_ZOOM, maxBufferM, summary.bounds);
+      if (coords.length === 0) {
+        return { status: "empty" } as const;
+      }
 
-        const coords = corridorTiles(line, ROUTE_PACK_TILE_ZOOM, maxBufferM, summary.bounds);
-        if (coords.length === 0) {
-          return { status: "empty" } as const;
-        }
-
-        const readResults = yield* Effect.forEach(
-          coords,
-          (coord) =>
-            orPackError(archive.tile(coord.z, coord.x, coord.y)).pipe(
-              Effect.map((stored): RawMvtTile | null =>
-                stored === null
-                  ? null
-                  : { z: coord.z, x: coord.x, y: coord.y, bytes: stored.bytes },
-              ),
+      const readResults = yield* Effect.forEach(
+        coords,
+        (coord) =>
+          orPackError(archive.tile(coord.z, coord.x, coord.y)).pipe(
+            Effect.map((stored) =>
+              stored === null
+                ? null
+                : { z: coord.z, x: coord.x, y: coord.y, bytes: stored.bytes, etag: stored.etag },
             ),
-          { concurrency: TILE_READ_CONCURRENCY },
-        );
+          ),
+        { concurrency: TILE_READ_CONCURRENCY },
+      );
 
-        const tiles = Arr.filter(readResults, (tile): tile is RawMvtTile => tile !== null);
-        if (tiles.length === 0) {
-          return { status: "empty" } as const;
-        }
+      const rotated = Arr.some(readResults, (tile) => tile !== null && tile.etag !== summary.etag);
+      if (rotated) {
+        return allowRetry
+          ? yield* attemptBuild(line, routeHash, ifNoneMatch, false)
+          : ({ status: "empty" } as const);
+      }
 
-        const bytes = yield* Effect.try({
-          try: () => buildRoutePack({ line, tiles, routeHash, tilesetHash }),
-          catch: (cause) => new TileArchiveError({ message: describeError(cause) }),
-        }).pipe(orPackError);
+      const tiles: ReadonlyArray<RawMvtTile> = Arr.map(
+        Arr.filter(readResults, (tile): tile is NonNullable<typeof tile> => tile !== null),
+        ({ z, x, y, bytes }) => ({ z, x, y, bytes }),
+      );
+      if (tiles.length === 0) {
+        return { status: "empty" } as const;
+      }
 
-        return bytes === null
-          ? ({ status: "empty" } as const)
-          : ({ status: "ok", bytes, etag } as const);
-      }),
+      const bytes = yield* Effect.try({
+        try: () => buildRoutePack({ line, tiles, routeHash, tilesetHash }),
+        catch: (cause) => new TileArchiveError({ message: describeError(cause) }),
+      }).pipe(orPackError);
+
+      return bytes === null
+        ? ({ status: "empty" } as const)
+        : ({ status: "ok", bytes, etag } as const);
+    });
+
+  return {
+    build: (watchPolyline, routeHash, ifNoneMatch) => {
+      const line = decodePolyline(watchPolyline);
+      return line.length < 2
+        ? Effect.succeed({ status: "empty" } as const)
+        : attemptBuild(line, routeHash, ifNoneMatch, true);
+    },
   };
 };

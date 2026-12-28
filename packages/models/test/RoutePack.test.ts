@@ -1,3 +1,4 @@
+import routePackVector from "../../contract/vectors/route-pack.json" with { type: "json" };
 import {
   bytesToHex,
   decodeRoutePack,
@@ -253,6 +254,83 @@ describe("RoutePack LRP1 codec", () => {
         return;
       }
       expect(decodeRoutePack(encoded)).toEqual(pack);
+    }
+  });
+
+  it("matches the shared golden vector file in packages/contract/vectors/route-pack.json", () => {
+    expect(routePackVector.hex).toBe(GOLDEN_HEX);
+    const decoded = decodeRoutePack(
+      Uint8Array.from(
+        Array.from({ length: routePackVector.hex.length / 2 }, (_, i) =>
+          Number.parseInt(
+            `${routePackVector.hex[i * 2] ?? ""}${routePackVector.hex[i * 2 + 1] ?? ""}`,
+            16,
+          ),
+        ),
+      ),
+    );
+    expect(decoded).toEqual(routePackVector.pack);
+    if (decoded === null) {
+      return;
+    }
+    const reencoded = encodeRoutePack(decoded);
+    expect(reencoded).not.toBeNull();
+    if (reencoded !== null) {
+      expect(bytesToHex(reencoded)).toBe(routePackVector.hex);
+    }
+  });
+
+  it("refuses mismatched class geometry, lines with fewer than 2 points, and rings with fewer than 3 points", () => {
+    const encoded = encodeRoutePack(GOLDEN_PACK);
+    expect(encoded).not.toBeNull();
+    if (encoded === null) {
+      return;
+    }
+
+    // Layer 1 is waterArea (class 1, polygon = 2). Flip geometry byte at offset 43 to 1 (line).
+    const wrongGeometry = encoded.slice();
+    wrongGeometry[43] = 1;
+    expect(decodeRoutePack(wrongGeometry)).toBeNull();
+
+    // Line with 1 point.
+    const shortLine = encodeRoutePack({
+      ...GOLDEN_PACK,
+      layers: [
+        {
+          kind: "path",
+          lod: 0,
+          geometry: "line",
+          features: [[{ lat: 52.36, lon: 4.9 }]],
+        },
+      ],
+    });
+    expect(shortLine).not.toBeNull();
+    if (shortLine !== null) {
+      expect(decodeRoutePack(shortLine)).toBeNull();
+    }
+
+    // Polygon ring with 2 points.
+    const shortRing = encodeRoutePack({
+      ...GOLDEN_PACK,
+      layers: [
+        {
+          kind: "waterArea",
+          lod: 0,
+          geometry: "polygon",
+          features: [
+            [
+              [
+                { lat: 52.3601, lon: 4.9002 },
+                { lat: 52.3605, lon: 4.9002 },
+              ],
+            ],
+          ],
+        },
+      ],
+    });
+    expect(shortRing).not.toBeNull();
+    if (shortRing !== null) {
+      expect(decodeRoutePack(shortRing)).toBeNull();
     }
   });
 

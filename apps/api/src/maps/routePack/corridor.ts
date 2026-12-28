@@ -2,7 +2,7 @@
  * Route corridor spatial index in local metres and z14 tile enumeration.
  */
 import type { MapBounds } from "@leveret/contract/Maps";
-import { EARTH_RADIUS_M, type GeoPoint, haversineM } from "@leveret/models/Route";
+import { EARTH_RADIUS_M, type GeoPoint, haversineM, pathDistanceM } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 
 /** Slippy map tile coordinate. */
@@ -24,11 +24,24 @@ interface PlaneSegment {
   readonly by: number;
 }
 
+interface GridBounds {
+  minCx: number;
+  maxCx: number;
+  minCy: number;
+  maxCy: number;
+}
+
 /** Spatial grid cell size in metres. */
 const GRID_CELL_M = 256;
 
 /** Sample spacing along the watch line for tile enumeration and polygon containment, in metres. */
 const SAMPLE_STEP_M = 100;
+
+/** Maximum route length accepted by the route pack builder, in metres (250 km). */
+export const MAX_CORRIDOR_ROUTE_M = 250_000;
+
+/** Maximum z14 tiles enumerated for one route corridor. */
+const MAX_CORRIDOR_TILES = 128;
 
 const DEG_TO_RAD = Math.PI / 180;
 const METRES_PER_DEG_LAT = EARTH_RADIUS_M * DEG_TO_RAD;
@@ -44,6 +57,44 @@ const segmentDistanceSq = (px: number, py: number, seg: PlaneSegment): number =>
   const rx = px - (seg.ax + t * dx);
   const ry = py - (seg.ay + t * dy);
   return rx * rx + ry * ry;
+};
+
+const cross2 = (ox: number, oy: number, ax: number, ay: number, bx: number, by: number): number =>
+  (ax - ox) * (by - oy) - (ay - oy) * (bx - ox);
+
+const onBox = (px: number, py: number, seg: PlaneSegment): boolean =>
+  px >= Math.min(seg.ax, seg.bx) - 1e-9 &&
+  px <= Math.max(seg.ax, seg.bx) + 1e-9 &&
+  py >= Math.min(seg.ay, seg.by) - 1e-9 &&
+  py <= Math.max(seg.ay, seg.by) + 1e-9;
+
+const segmentsIntersect = (s1: PlaneSegment, s2: PlaneSegment): boolean => {
+  const d1 = cross2(s2.ax, s2.ay, s2.bx, s2.by, s1.ax, s1.ay);
+  const d2 = cross2(s2.ax, s2.ay, s2.bx, s2.by, s1.bx, s1.by);
+  const d3 = cross2(s1.ax, s1.ay, s1.bx, s1.by, s2.ax, s2.ay);
+  const d4 = cross2(s1.ax, s1.ay, s1.bx, s1.by, s2.bx, s2.by);
+
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  return (
+    (d1 === 0 && onBox(s1.ax, s1.ay, s2)) ||
+    (d2 === 0 && onBox(s1.bx, s1.by, s2)) ||
+    (d3 === 0 && onBox(s2.ax, s2.ay, s1)) ||
+    (d4 === 0 && onBox(s2.bx, s2.by, s1))
+  );
+};
+
+const segmentsDistanceSq = (s1: PlaneSegment, s2: PlaneSegment): number => {
+  if (segmentsIntersect(s1, s2)) {
+    return 0;
+  }
+  return Math.min(
+    segmentDistanceSq(s1.ax, s1.ay, s2),
+    segmentDistanceSq(s1.bx, s1.by, s2),
+    segmentDistanceSq(s2.ax, s2.ay, s1),
+    segmentDistanceSq(s2.bx, s2.by, s1),
+  );
 };
 
 /** Samples `line` at most every `stepM` metres, always including vertices and endpoints. */
@@ -77,8 +128,8 @@ const sampleLineM = (
 
 /** A spatial index of a route's segments in local metres. */
 export interface RouteCorridor {
-  /** Exact distance from `point` to the nearest route segment, or `Infinity` if beyond `maxDistanceM`. */
-  readonly distanceToRouteM: (point: GeoPoint, maxDistanceM: number) => number;
+  /** Exact distance from segment `(a, b)` to the nearest route segment, or `Infinity` if beyond `maxDistanceM`. */
+  readonly segmentDistanceToRouteM: (a: GeoPoint, b: GeoPoint, maxDistanceM: number) => number;
   /** Returns `true` when any sampled route point lies inside the open polygon `ring`. */
   readonly ringContainsRoutePoint: (ring: ReadonlyArray<GeoPoint>) => boolean;
 }
@@ -123,30 +174,45 @@ const geoExtent = (
   return { minLat, maxLat, minLon, maxLon };
 };
 
-const insertSegmentInGrid = (
+const addToCell = (
   grid: Map<string, Array<number>>,
-  seg: PlaneSegment,
+  bounds: GridBounds,
+  cx: number,
+  cy: number,
   segIdx: number,
 ): void => {
-  const cx0 = Math.floor(Math.min(seg.ax, seg.bx) / GRID_CELL_M);
-  const cx1 = Math.floor(Math.max(seg.ax, seg.bx) / GRID_CELL_M);
-  const cy0 = Math.floor(Math.min(seg.ay, seg.by) / GRID_CELL_M);
-  const cy1 = Math.floor(Math.max(seg.ay, seg.by) / GRID_CELL_M);
-  for (let cx = cx0; cx <= cx1; cx += 1) {
-    for (let cy = cy0; cy <= cy1; cy += 1) {
-      const key = cellKey(cx, cy);
-      const bucket = grid.get(key);
-      if (bucket === undefined) {
-        grid.set(key, [segIdx]);
-      } else {
-        bucket.push(segIdx);
-      }
-    }
+  if (cx < bounds.minCx) bounds.minCx = cx;
+  if (cx > bounds.maxCx) bounds.maxCx = cx;
+  if (cy < bounds.minCy) bounds.minCy = cy;
+  if (cy > bounds.maxCy) bounds.maxCy = cy;
+  const key = cellKey(cx, cy);
+  const bucket = grid.get(key);
+  if (bucket === undefined) {
+    grid.set(key, [segIdx]);
+  } else if (bucket[bucket.length - 1] !== segIdx) {
+    bucket.push(segIdx);
   }
 };
 
-const minBucketDistanceSq = (
-  p: PlanePoint,
+/** Walks only the grid cells touched by `seg` (O(length / cellSize) instead of full bbox). */
+const insertSegmentInGrid = (
+  grid: Map<string, Array<number>>,
+  bounds: GridBounds,
+  seg: PlaneSegment,
+  segIdx: number,
+): void => {
+  const len = Math.hypot(seg.bx - seg.ax, seg.by - seg.ay);
+  const steps = Math.max(1, Math.ceil(len / (GRID_CELL_M * 0.5)));
+  for (let s = 0; s <= steps; s += 1) {
+    const t = s / steps;
+    const x = seg.ax + (seg.bx - seg.ax) * t;
+    const y = seg.ay + (seg.by - seg.ay) * t;
+    addToCell(grid, bounds, Math.floor(x / GRID_CELL_M), Math.floor(y / GRID_CELL_M), segIdx);
+  }
+};
+
+const minBucketSegmentDistanceSq = (
+  query: PlaneSegment,
   segments: ReadonlyArray<PlaneSegment>,
   bucket: ReadonlyArray<number> | undefined,
   bestSq: number,
@@ -158,9 +224,12 @@ const minBucketDistanceSq = (
   for (const segIdx of bucket) {
     const seg = segments[segIdx];
     if (seg !== undefined) {
-      const dSq = segmentDistanceSq(p.x, p.y, seg);
+      const dSq = segmentsDistanceSq(query, seg);
       if (dSq < current) {
         current = dSq;
+        if (current === 0) {
+          return 0;
+        }
       }
     }
   }
@@ -182,6 +251,12 @@ export const makeRouteCorridor = (line: ReadonlyArray<GeoPoint>): RouteCorridor 
 
   const segments: Array<PlaneSegment> = [];
   const grid = new Map<string, Array<number>>();
+  const gridBounds: GridBounds = {
+    minCx: Infinity,
+    maxCx: -Infinity,
+    minCy: Infinity,
+    maxCy: -Infinity,
+  };
 
   for (let i = 1; i < line.length; i += 1) {
     const aGeo = line[i - 1];
@@ -192,26 +267,47 @@ export const makeRouteCorridor = (line: ReadonlyArray<GeoPoint>): RouteCorridor 
     const a = project(aGeo);
     const b = project(bGeo);
     const seg: PlaneSegment = { ax: a.x, ay: a.y, bx: b.x, by: b.y };
-    insertSegmentInGrid(grid, seg, segments.length);
+    insertSegmentInGrid(grid, gridBounds, seg, segments.length);
     segments.push(seg);
   }
 
   const sampledPlane: ReadonlyArray<PlanePoint> = Arr.map(sampleLineM(line), project);
 
-  const distanceToRouteM = (point: GeoPoint, maxDistanceM: number): number => {
+  const segmentDistanceToRouteM = (a: GeoPoint, b: GeoPoint, maxDistanceM: number): number => {
     if (segments.length === 0) {
       return Infinity;
     }
-    const p = project(point);
+    const pa = project(a);
+    const pb = project(b);
+    const query: PlaneSegment = { ax: pa.x, ay: pa.y, bx: pb.x, by: pb.y };
     const radiusCells = Math.ceil(maxDistanceM / GRID_CELL_M);
-    const cxCenter = Math.floor(p.x / GRID_CELL_M);
-    const cyCenter = Math.floor(p.y / GRID_CELL_M);
+    const cx0 = Math.max(
+      gridBounds.minCx,
+      Math.floor(Math.min(pa.x, pb.x) / GRID_CELL_M) - radiusCells,
+    );
+    const cx1 = Math.min(
+      gridBounds.maxCx,
+      Math.floor(Math.max(pa.x, pb.x) / GRID_CELL_M) + radiusCells,
+    );
+    const cy0 = Math.max(
+      gridBounds.minCy,
+      Math.floor(Math.min(pa.y, pb.y) / GRID_CELL_M) - radiusCells,
+    );
+    const cy1 = Math.min(
+      gridBounds.maxCy,
+      Math.floor(Math.max(pa.y, pb.y) / GRID_CELL_M) + radiusCells,
+    );
+    if (cx0 > cx1 || cy0 > cy1) {
+      return Infinity;
+    }
     const maxSq = maxDistanceM * maxDistanceM;
     let bestSq = Infinity;
-
-    for (let cx = cxCenter - radiusCells; cx <= cxCenter + radiusCells; cx += 1) {
-      for (let cy = cyCenter - radiusCells; cy <= cyCenter + radiusCells; cy += 1) {
-        bestSq = minBucketDistanceSq(p, segments, grid.get(cellKey(cx, cy)), bestSq);
+    for (let cx = cx0; cx <= cx1; cx += 1) {
+      for (let cy = cy0; cy <= cy1; cy += 1) {
+        bestSq = minBucketSegmentDistanceSq(query, segments, grid.get(cellKey(cx, cy)), bestSq);
+        if (bestSq === 0) {
+          return 0;
+        }
       }
     }
     return bestSq <= maxSq ? Math.sqrt(bestSq) : Infinity;
@@ -225,7 +321,7 @@ export const makeRouteCorridor = (line: ReadonlyArray<GeoPoint>): RouteCorridor 
     return Arr.some(sampledPlane, (sample) => pointInRing(sample.x, sample.y, planeRing));
   };
 
-  return { distanceToRouteM, ringContainsRoutePoint };
+  return { segmentDistanceToRouteM, ringContainsRoutePoint };
 };
 
 const clampLat = (lat: number): number => Math.max(-85.05112878, Math.min(85.05112878, lat));
@@ -283,7 +379,7 @@ const addSampleTiles = (
   bufferM: number,
   dLat: number,
   archiveBounds: MapBounds | null,
-): void => {
+): boolean => {
   const cosLat = Math.max(1e-6, Math.cos(sample.lat * DEG_TO_RAD));
   const dLon = bufferM / (METRES_PER_DEG_LAT * cosLat);
   const x0 = lonToTileX(sample.lon - dLon, zoom);
@@ -298,15 +394,20 @@ const addSampleTiles = (
         !seen.has(key) &&
         (archiveBounds === null || boundsOverlap(tileBounds(zoom, x, y), archiveBounds))
       ) {
+        if (seen.size >= MAX_CORRIDOR_TILES) {
+          return false;
+        }
         seen.set(key, { z: zoom, x, y });
       }
     }
   }
+  return true;
 };
 
 /**
  * Samples `line` every 100 m and returns all tiles at `zoom` touched by the
  * `bufferM` corridor around it, optionally filtered to tiles overlapping `archiveBounds`.
+ * Returns `[]` when the route exceeds `MAX_CORRIDOR_ROUTE_M` or `MAX_CORRIDOR_TILES`.
  */
 export const corridorTiles = (
   line: ReadonlyArray<GeoPoint>,
@@ -314,11 +415,16 @@ export const corridorTiles = (
   bufferM: number,
   archiveBounds: MapBounds | null = null,
 ): ReadonlyArray<TileCoord> => {
+  if (line.length < 2 || pathDistanceM(line) > MAX_CORRIDOR_ROUTE_M) {
+    return [];
+  }
   const samples = sampleLineM(line, SAMPLE_STEP_M);
   const seen = new Map<string, TileCoord>();
   const dLat = bufferM / METRES_PER_DEG_LAT;
   for (const sample of samples) {
-    addSampleTiles(seen, sample, zoom, bufferM, dLat, archiveBounds);
+    if (!addSampleTiles(seen, sample, zoom, bufferM, dLat, archiveBounds)) {
+      return [];
+    }
   }
   return Array.from(seen.values()).sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
 };

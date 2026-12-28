@@ -23,11 +23,11 @@ const HEADER_BYTES = 41;
 /** The layer header size in bytes: class (1) + lod (1) + geometry (1) + byteLength (4). */
 const LAYER_HEADER_BYTES = 7;
 
-/** Maximum features decoded from one pack. */
-const MAX_DECODE_FEATURES = 20_000;
+/** Maximum features allowed in one `LRP1` pack (enforced by builder and decoder). */
+export const ROUTE_PACK_MAX_FEATURES = 20_000;
 
-/** Maximum points decoded from one pack. */
-const MAX_DECODE_POINTS = 200_000;
+/** Maximum points allowed in one `LRP1` pack (enforced by builder and decoder). */
+export const ROUTE_PACK_MAX_POINTS = 200_000;
 
 /** Feature class identifiers on the wire. */
 export const ROUTE_PACK_CLASS_CODE = {
@@ -103,6 +103,16 @@ const CODE_TO_CLASS: ReadonlyMap<number, RoutePackClass> = new Map([
   [6, "roadMinor"],
   [7, "path"],
 ]);
+
+const CLASS_GEOMETRY_CODE: Readonly<Record<RoutePackClass, 1 | 2>> = {
+  waterArea: 2,
+  waterLine: 1,
+  woods: 2,
+  open: 2,
+  roadMajor: 1,
+  roadMinor: 1,
+  path: 1,
+};
 
 const HEX_CHARS = "0123456789abcdef";
 
@@ -345,7 +355,7 @@ const decodePointSequence = (
   readonly lastLonE5: number;
 } | null => {
   budget.points += pointCount;
-  if (budget.points > MAX_DECODE_POINTS) {
+  if (budget.points > ROUTE_PACK_MAX_POINTS) {
     return null;
   }
   const points: Array<GeoPoint> = [];
@@ -379,7 +389,7 @@ const decodeLineFeatures = (
   const features: Array<ReadonlyArray<GeoPoint>> = [];
   for (let f = 0; f < featureCount; f += 1) {
     const pointCount = readVarint(bytes, cursor, end);
-    if (pointCount === null) {
+    if (pointCount === null || pointCount < 2) {
       return null;
     }
     const seq = decodePointSequence(
@@ -411,7 +421,7 @@ const decodePolygonFeatures = (
   const features: Array<ReadonlyArray<ReadonlyArray<GeoPoint>>> = [];
   for (let f = 0; f < featureCount; f += 1) {
     const ringCount = readVarint(bytes, cursor, end);
-    if (ringCount === null) {
+    if (ringCount === null || ringCount < 1) {
       return null;
     }
     const rings: Array<ReadonlyArray<GeoPoint>> = [];
@@ -419,7 +429,7 @@ const decodePolygonFeatures = (
     let lonE5 = originLonE5;
     for (let r = 0; r < ringCount; r += 1) {
       const pointCount = readVarint(bytes, cursor, end);
-      if (pointCount === null) {
+      if (pointCount === null || pointCount < 3) {
         return null;
       }
       const seq = decodePointSequence(bytes, cursor, end, pointCount, latE5, lonE5, budget);
@@ -461,7 +471,7 @@ const decodeOneLayer = (
   if (kind === undefined || lod === null) {
     return { layer: null, nextOffset: layerEnd };
   }
-  if (geometryCode !== 1 && geometryCode !== 2) {
+  if (geometryCode !== CLASS_GEOMETRY_CODE[kind]) {
     return null;
   }
 
@@ -471,7 +481,7 @@ const decodeOneLayer = (
     return null;
   }
   budget.features += featureCount;
-  if (budget.features > MAX_DECODE_FEATURES) {
+  if (budget.features > ROUTE_PACK_MAX_FEATURES) {
     return null;
   }
 
