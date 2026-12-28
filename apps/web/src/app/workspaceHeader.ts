@@ -54,7 +54,9 @@ interface WorkspaceHeader {
   /** The name of the header for assistive technology. */
   readonly label: string;
   readonly place: HeaderPlace;
-  /** A quiet note after the name of the page, such as a date. */
+  /** The subject of the page after its name, such as the goal race. It shortens when the space is small. */
+  readonly detail?: string | null;
+  /** A short quiet note at the end of the place, such as a date. It never shortens. */
   readonly note?: string | null;
   readonly readouts: ReadonlyArray<HeaderReadout>;
   readonly sync?: HeaderSync | null;
@@ -90,7 +92,7 @@ const readoutView = <M>(h: Html.H<M>, { key, label, value, change }: HeaderReado
 /** The header. The first readouts are the most important, because a narrow screen shows only those that fit. */
 export const workspaceHeader = <M>(
   h: Html.H<M>,
-  { label, place, note, readouts, sync }: WorkspaceHeader,
+  { label, place, detail, note, readouts, sync }: WorkspaceHeader,
 ): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
   const shown = Arr.filter(
     readouts,
@@ -104,6 +106,9 @@ export const workspaceHeader = <M>(
         .class("rr-workspace-place")
         .children(
           placeView(h, place),
+          detail === undefined || detail === null
+            ? null
+            : h.span.class("rr-workspace-detail").children(detail),
           note === undefined || note === null
             ? null
             : h.span.class("rr-workspace-note").children(note),

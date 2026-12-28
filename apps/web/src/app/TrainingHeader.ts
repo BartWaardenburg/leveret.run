@@ -23,7 +23,7 @@ import {
 } from "./leveret.ts";
 import { clockSubscription } from "./clock.ts";
 import { newestCpChange } from "./pages/fitness/data.ts";
-import { isEstimatedLoad } from "./runStats.ts";
+import { runLoads, sumLoads } from "./runStats.ts";
 import { distanceText } from "./units.ts";
 import type { ValueText } from "./view.ts";
 import { HeaderPlace, readSync, workspaceHeader } from "./workspaceHeader.ts";
@@ -78,14 +78,26 @@ const lastTestText = (runs: ReadonlyArray<RunSummary>): string => {
   return newest === null ? MISSING : rowDayText(runClock(newest));
 };
 
-/** The sum of the loads of the recent runs, with the mark of an estimate. */
-const recentLoad = (recent: ReadonlyArray<RunSummary> | null): ValueText =>
-  recent === null
+/**
+ * The sum of the known loads of the recent runs, with the mark of an estimate.
+ * `runs` holds all runs, because the runs of one day share the load of that
+ * day. A week without runs has the load 0. A week in which no run has a known
+ * load has no value.
+ */
+const recentLoad = (
+  runs: ReadonlyArray<RunSummary>,
+  recent: ReadonlyArray<RunSummary>,
+  fitness: FitnessReportDocument | null,
+): ValueText => {
+  if (recent.length === 0) {
+    return { text: "0", estimated: false };
+  }
+  const loads = runLoads(runs, fitness?.series ?? []);
+  const sum = sumLoads(Arr.map(recent, (run) => loads.get(run.id)));
+  return sum === null
     ? { text: MISSING, estimated: false }
-    : {
-        text: numberText(Arr.reduce(recent, 0, (sum, run) => sum + (finite(run.load) ?? 0))),
-        estimated: Arr.some(recent, isEstimatedLoad),
-      };
+    : { text: numberText(sum.value), estimated: sum.estimated };
+};
 
 /**
  * The readouts of the loaded runs, fitness report, and settings. The first
@@ -112,7 +124,10 @@ export const trainingReadouts = (
   return {
     weekDistance:
       metres === null ? MISSING : distanceText(metres, settings?.distanceUnit ?? "km", 1),
-    weekLoad: recentLoad(recent),
+    weekLoad:
+      runs === null || recent === null
+        ? { text: MISSING, estimated: false }
+        : recentLoad(runs, recent, fitness),
     cp: activeCp === null ? MISSING : `${numberText(activeCp.watts)} W`,
     form: fitness === null ? MISSING : wholeText(todayForm(fitness, now, timeZoneOf(settings))),
   };

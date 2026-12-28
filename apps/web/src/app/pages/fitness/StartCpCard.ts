@@ -42,6 +42,7 @@ import {
 } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
+import { fieldError, formAlert } from "../../alertView.ts";
 import { AppRoute } from "../../routes.ts";
 import { FAMILY_NAMES, onActiveScale, POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
@@ -117,21 +118,21 @@ const isChanged = ({ watts, source }: StartCpModel, settings: UserSettings): boo
   (watts !== null && watts !== String(settings.manualCpWatts ?? "")) ||
   (source !== null && source !== settings.manualCpSource);
 
-/** The text of a save that needs the runner, or `null`. */
-const problemText = (save: Save): string | null => {
-  switch (save._tag) {
-    case "Problem":
-      return save.field === "watts"
-        ? `Use ${MIN_MANUAL_CP_WATTS} to ${MAX_MANUAL_CP_WATTS} W`
-        : "Choose Pod or Watch";
-    case "Failed":
-      return `Not saved. ${save.reason}`;
-    default:
-      return null;
-  }
-};
+/** The id and the text of the error of each field. */
+const FIELD_ERRORS = {
+  watts: {
+    id: "start-cp-watts-error",
+    text: `Use ${MIN_MANUAL_CP_WATTS} to ${MAX_MANUAL_CP_WATTS} W`,
+  },
+  source: { id: "start-cp-source-error", text: "Choose Pod or Watch" },
+} as const;
 
-const NOTE_ID = "start-cp-note";
+/** The error of a field that stopped the save, or `null`. */
+const errorOf = (save: Save, field: keyof typeof FIELD_ERRORS) =>
+  save._tag === "Problem" && save.field === field ? FIELD_ERRORS[field] : null;
+
+/** The id of the CP field, for its label. */
+const WATTS_ID = "start-cp-watts";
 
 /** One of the three ways to a CP: its name with what it needs, and its action at the foot of the column. */
 const way = <M>(
@@ -163,12 +164,18 @@ const way = <M>(
     );
 
 /** The power source control. No source is chosen until the runs or the runner tell it. */
-const sourceControl = (h: Html.H<StartCpMessage>, chosen: PowerSource | null) =>
-  h.div.class("rr-field").children(
+const sourceControl = (h: Html.H<StartCpMessage>, chosen: PowerSource | null, save: Save) => {
+  const error = errorOf(save, "source");
+  return h.div.class("rr-field").children(
     h.span("Power source"),
     h.div
       .class("rr-tabs")
-      .attrs({ role: "group", "aria-label": "Power source" })
+      .attrs({
+        role: "group",
+        "aria-label": "Power source",
+        "aria-describedby": error?.id,
+        "data-wrong": error === null ? undefined : "true",
+      })
       .children(
         Arr.map(PowerSource.literals, (source) =>
           h.button
@@ -179,7 +186,9 @@ const sourceControl = (h: Html.H<StartCpMessage>, chosen: PowerSource | null) =>
             .children(source === chosen ? icon(h, "check", 12) : null, POWER_SOURCE_NAMES[source]),
         ),
       ),
+    error === null ? null : fieldError(h, error.id, error.text),
   );
+};
 
 /** The way with a known CP: the form of the start CP with its power source. */
 const knownWay = (
@@ -188,8 +197,7 @@ const knownWay = (
   save: Save,
   blocked: boolean,
 ) => {
-  const problem = problemText(save);
-  const isWattsWrong = save._tag === "Problem" && save.field === "watts";
+  const wattsError = errorOf(save, "watts");
   return h.form
     .key("known")
     .attrs({ "aria-label": "Start CP", novalidate: "" })
@@ -198,32 +206,27 @@ const knownWay = (
       way(h, "known", "Enter a known CP", {
         body: [
           h.div.class("rr-fit-way-fields").children(
-            h.label.class("rr-field").children(
-              "Critical power W",
+            h.div.class("rr-field").children(
+              h.label.attr("for", WATTS_ID).children("Critical power W"),
               h.input
                 .class("rr-input")
                 .attrs({
+                  id: WATTS_ID,
                   type: "text",
                   inputmode: "numeric",
                   autocomplete: "off",
-                  "aria-label": "Critical power W",
-                  "aria-invalid": isWattsWrong ? "true" : undefined,
-                  "aria-describedby": problem === null ? undefined : NOTE_ID,
+                  "aria-invalid": wattsError === null ? undefined : "true",
+                  "aria-describedby": wattsError?.id,
                 })
                 .value(form.watts)
                 .on("input", ({ value }) => StartCpMessage.TypedWatts({ text: value })),
+              wattsError === null ? null : fieldError(h, wattsError.id, wattsError.text),
             ),
-            sourceControl(h, form.source),
+            sourceControl(h, form.source, save),
           ),
         ],
         action: [
-          problem === null
-            ? null
-            : h.p
-                .key("problem")
-                .attrs({ id: NOTE_ID, role: "alert" })
-                .class("rr-alert")
-                .children(problem),
+          save._tag === "Failed" ? formAlert(h, `Not saved. ${save.reason}`) : null,
           h.button
             .key("save")
             .attr("type", "submit")

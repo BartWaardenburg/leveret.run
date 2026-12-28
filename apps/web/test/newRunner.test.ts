@@ -471,11 +471,18 @@ describe("the start CP on the fitness page", () => {
       }),
   );
 
+  const sourceError = inStart(Locator.className("rr-field-error"));
+
   pageTest("asks for a power source", { url: "/fitness" }, (play, { api }) =>
     Effect.gen(function* () {
       yield* play.type(watts, "280");
       yield* play.click(save);
-      yield* play.expect(inStart(HtmlLocator.role("alert"))).toHaveText("Choose Pod or Watch");
+      yield* play.expect(sourceError).toHaveText("Choose Pod or Watch");
+      const source = inStart(HtmlLocator.role("group", { name: "Power source" }));
+      yield* play
+        .expect(source)
+        .toHaveAttribute("aria-describedby", play.root.get(sourceError).attrs?.["id"]);
+      expect(play.root.get(watts).attrs?.["aria-invalid"]).toBeUndefined();
       expect(sent(api, "PATCH")).toStrictEqual([]);
     }),
   );
@@ -488,6 +495,12 @@ describe("the start CP on the fitness page", () => {
         yield* play.click(save);
         yield* play.expect(inStart(HtmlLocator.role("alert"))).toHaveText("Use 50 to 1000 W");
         yield* play.expect(watts).toHaveAttribute("aria-invalid", "true");
+        yield* play
+          .expect(watts)
+          .toHaveAttribute(
+            "aria-describedby",
+            play.root.get(Locator.className("rr-field-error")).attrs?.["id"],
+          );
         expect(sent(api, "PATCH")).toStrictEqual([]);
       }),
     );

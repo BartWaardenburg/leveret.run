@@ -85,6 +85,18 @@ describe("the training header", () => {
     });
   });
 
+  it("takes the load of the day for a run without a stored load", () => {
+    const { load: _load, ...run } = runAt(0, 1, 10_000, 3600);
+    const legacy = { ...run, localDate: "2026-12-16" };
+    const day = { ...fitness, series: [point("2026-12-16", 61)] };
+    expect(trainingReadouts([legacy], day, null, NOW).weekLoad).toStrictEqual({
+      text: "61",
+      estimated: false,
+    });
+    expect(trainingReadouts([legacy], { ...day, series: [] }, null, NOW).weekLoad.text).toBe("-");
+    expect(trainingReadouts([], day, null, NOW).weekLoad.text).toBe("0");
+  });
+
   it("has no CP value without a manual or a fitted CP", () => {
     expect(trainingReadouts([], { ...fitness, latestCpWatts: null }, null, NOW).cp).toBe("-");
   });

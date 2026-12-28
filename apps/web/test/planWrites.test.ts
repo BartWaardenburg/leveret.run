@@ -23,8 +23,9 @@ const time = HtmlLocator.label("Target time");
 const status = HtmlLocator.role("status");
 const conflict = HtmlLocator.role("region", { name: "Changed elsewhere" });
 const failed = Locator.attr("data-save", "failed");
-/** The goal race in the note of the header of the race page. */
-const headerGoal = Locator.className("rr-workspace-note");
+/** The goal race in the header of the race page, and the time to it. */
+const headerGoal = Locator.className("rr-workspace-detail");
+const headerRaceIn = Locator.className("rr-workspace-note");
 const headerValue = (cell: string) =>
   Locator.inside(Locator.attr("data-cell", cell), Locator.tag("dd"));
 const noTime = TestClock.adjust("30 seconds");
@@ -118,7 +119,8 @@ describe("a plan that another device changed first", () => {
       expect(yield* baseRevisions(api)).toStrictEqual([4]);
       yield* play.expect(conflict).toHaveText(/Phone half marathon/u);
       yield* play.expect(conflict).toHaveText(/1:35:00/u);
-      yield* play.expect(headerGoal).toHaveText("Phone half marathon in 10 weeks");
+      yield* play.expect(headerGoal).toHaveText("Phone half marathon");
+      yield* play.expect(headerRaceIn).toHaveText("in 10 weeks");
       yield* play.expect(headerValue("target")).toHaveText(storedTarget);
 
       yield* play.click(button("Use newer plan"));
@@ -251,7 +253,8 @@ describe("the goal of the header", () => {
         yield* play.change(HtmlLocator.label("Race date"), "2027-03-07");
         yield* play.click(button("Save goal"));
         yield* play.expect(status).toHaveText("Saved");
-        yield* play.expect(headerGoal).toHaveText("Half marathon in 10 weeks");
+        yield* play.expect(headerGoal).toHaveText("Half marathon");
+        yield* play.expect(headerRaceIn).toHaveText("in 10 weeks");
         yield* play.expect(headerValue("target")).toHaveText("1:35:00");
         expect(server.plan?.goalRace?.name).toBe("Half marathon");
         yield* goToPage("/plan");

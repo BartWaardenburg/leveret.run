@@ -31,11 +31,17 @@ p.rr-workspace-section { color: var(--color-ink); font-weight: 600; }
 .rr-workspace-section a { display: inline-block; padding: 3px 0; color: inherit; text-decoration: underline 1px var(--color-tick); text-underline-offset: 3px; }
 .rr-workspace-section a:hover { color: var(--color-ink); text-decoration-color: currentColor; }
 .rr-workspace-page { min-width: 0; padding-left: 28px; overflow: hidden; background: ${CHEVRON} no-repeat 8px center; color: var(--color-ink); font-weight: 600; text-overflow: ellipsis; }
+.rr-workspace-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The detail gives up its width before the breadcrumb does. */
+.rr-workspace-place > nav:has(+ .rr-workspace-detail) { flex: none; }
+.rr-workspace-detail + .rr-workspace-note { margin-left: -8px; }
 .rr-workspace-note { flex: none; font-variant-numeric: var(--font-numeric); }
 /* A readout that does not fit goes to the next line, which the header does not show. */
 .rr-workspace-header dl { display: flex; flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; gap: 18px 28px; min-width: 0; height: 18px; overflow: hidden; font-variant-numeric: var(--font-numeric); }
-.rr-workspace-header dl > div { display: flex; gap: 4px; }
-.rr-workspace-header dd { color: var(--color-ink); font-weight: 600; }
+.rr-workspace-header dl > div { display: flex; gap: 4px; min-width: 0; max-width: 100%; }
+/* A readout wider than the space shortens its label, so its value stays whole. */
+.rr-workspace-header dt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rr-workspace-header dd { flex: none; color: var(--color-ink); font-weight: 600; }
 .rr-workspace-header [data-cell="service"] dd { color: var(--color-deep-heather); }
 .rr-workspace-sync { display: flex; flex: none; align-items: center; gap: 6px; font-weight: 500; }
 .rr-workspace-sync::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--color-deep-heather); }
@@ -53,7 +59,7 @@ export const narrowShellStyle = `
   .rr-rail-toggle { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--color-ink); }
   .rr-rail-toggle:is(:hover, [aria-expanded="true"]) { background: var(--color-rail-active); }
   .rr-rail-menu { position: absolute; top: calc(100% + 1px); right: 0; left: 0; display: none; align-items: stretch; gap: 4px; width: auto; max-height: calc(100dvh - ${BAR_HEIGHT}px); padding: 8px; overflow-y: auto; background: var(--color-surface); border-bottom: 1px solid var(--color-border); box-shadow: 0 12px 24px -12px #1F1D1A33; }
-  .rr-rail-menu:is([data-open="true"], :has(.rr-rail-alert)) { display: flex; }
+  .rr-rail-menu[data-open="true"] { display: flex; }
   .rr-rail-menu[data-open="true"] ~ .rr-rail-scrim { position: fixed; inset: ${BAR_HEIGHT}px 0 0; z-index: -1; display: block; }
   .rr-nav ul { gap: 4px; }
   .rr-nav a, .rr-rail-action { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: 44px; padding: 0 12px; font-size: 15px; font-weight: 500; }
@@ -65,7 +71,7 @@ export const narrowShellStyle = `
   .rr-workspace-header a { pointer-events: auto; }
   .rr-workspace-section, p.rr-workspace-section { color: var(--color-ink); font-family: var(--font-serif); font-size: 18px; font-weight: 600; line-height: 22px; }
   .rr-workspace-page { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); }
-  .rr-workspace-note { display: none; }
+  .rr-workspace-detail, .rr-workspace-note { display: none; }
   .rr-workspace-header dl { gap: 18px 16px; }
 `;
 

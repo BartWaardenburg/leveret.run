@@ -90,15 +90,21 @@ const ReadClock = Command.make("leveret/PlanHeaderReadClock", {}, () =>
 
 /**
  * The place of a plan page. The plan page takes the name of its goal race.
- * The race page has a name, so the race comes in its note.
+ * The race page has a name, so the race comes after it as the detail.
  */
 const planPlace = (
   place: HeaderPlace,
   { goal, raceIn }: PlanReadouts,
-): { readonly place: HeaderPlace; readonly note: string | null } =>
-  place.page === null
-    ? { place: { ...place, page: goal }, note: goal === null ? null : raceIn }
-    : { place, note: goal === null || raceIn === null ? goal : `${goal} ${raceIn}` };
+): {
+  readonly place: HeaderPlace;
+  readonly detail: string | null;
+  readonly note: string | null;
+} => {
+  const note = goal === null ? null : raceIn;
+  return place.page === null
+    ? { place: { ...place, page: goal }, detail: null, note }
+    : { place, detail: goal, note };
+};
 
 /**
  * The workspace header of the plan page and of the race page, as in the Paper

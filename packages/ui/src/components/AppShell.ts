@@ -157,6 +157,8 @@ export const AppShell = Html.component({
         .ref(CONTENT_REF)
         .class("rr-main")
         .attrs({ id: CONTENT_ID, tabindex: "-1" })
+        // The open menu covers the page, so it closes when the focus goes there.
+        .on("focusin", ShellMessage.ClosedMenu())
         .children(h.slots.header, h.slots.content),
     ),
 });

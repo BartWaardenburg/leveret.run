@@ -27,7 +27,7 @@ const ShellPage = Html.component({
         ],
         footLinks: [{ href: "/settings", label: "Settings", icon: "watch" }],
       },
-      slots: { content: h.h1("Runs") },
+      slots: { content: h.a.attr("href", "/runs/1").children("Tempo") },
     }),
 });
 
@@ -46,6 +46,18 @@ layer(services, { buildPerTest: true })("the menu of the shell", (it) => {
       yield* play.expect(button).toBeFocused();
       yield* play.click(button);
       yield* play.click(HtmlLocator.role("link", { name: "Routes" }));
+      yield* play.expect(button).toHaveAttribute("aria-expanded", "false");
+    }),
+  );
+
+  it.effect("closes its menu when the focus goes to the page behind it, and not within it", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ShellPage, { current: "/runs" });
+      const button = HtmlLocator.role("button", { name: "Menu" });
+      yield* play.click(button);
+      yield* play.focus(HtmlLocator.role("link", { name: "Settings" }));
+      yield* play.expect(button).toHaveAttribute("aria-expanded", "true");
+      yield* play.focus(HtmlLocator.role("link", { name: "Tempo" }));
       yield* play.expect(button).toHaveAttribute("aria-expanded", "false");
     }),
   );
