@@ -128,6 +128,10 @@ describe("the delete of a run", () => {
         yield* play
           .expect(confirm)
           .toHaveText(/Moves to Trash for 30 days, then removed for good\./u);
+        const noteId = play.root.get(confirm).attrs?.["aria-describedby"];
+        yield* play
+          .expect(Locator.attr("id", String(noteId)))
+          .toHaveText("Moves to Trash for 30 days, then removed for good.");
         yield* play.expect(HtmlLocator.role("table", { name: "Changes" })).toExist();
         expect(rowsOf(play, "Changes")).toStrictEqual([
           ["PR (5 km, Half marathon)", "\u22122"],

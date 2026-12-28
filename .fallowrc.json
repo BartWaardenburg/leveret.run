@@ -153,7 +153,7 @@
       { "files": ["packages/models/src/Stretch.ts"], "maxFileLines": 985 },
       { "files": ["packages/contract/src/Api.ts"], "maxFileLines": 934 },
       { "files": ["apps/api/src/userStore/scheduledRuns.ts"], "maxFileLines": 921 },
-      { "files": ["apps/web/src/app/pages/RunControls.ts"], "maxFileLines": 909 },
+      { "files": ["apps/web/src/app/pages/RunControls.ts"], "maxFileLines": 881 },
       { "files": ["apps/web/src/app/App.ts"], "maxFileLines": 912 },
       { "files": ["scripts/sim-run.mjs"], "maxFileLines": 883 },
       { "files": ["apps/web/test/apiFake.ts"], "maxFileLines": 877 },
@@ -165,7 +165,7 @@
       { "files": ["apps/api/test/stretchMatching.test.ts"], "maxFileLines": 818 },
       { "files": ["packages/models/test/Stretch.test.ts"], "maxFileLines": 791 },
       { "files": ["apps/api/src/userStore/generation.ts"], "maxFileLines": 785 },
-      { "files": ["packages/ui/src/styles.ts"], "maxFileLines": 780 },
+      { "files": ["packages/ui/src/styles.ts"], "maxFileLines": 779 },
       { "files": ["apps/web/test/weekWrites.test.ts"], "maxFileLines": 779 },
       { "files": ["apps/web/src/app/pages/FitnessPage.ts"], "maxFileLines": 772 },
       { "files": ["apps/web/test/libraryEdits.test.ts"], "maxFileLines": 770 }

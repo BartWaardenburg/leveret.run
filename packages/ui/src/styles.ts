@@ -522,7 +522,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-run-controls { display: grid; gap: 14px; }
 .rr-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-radius: var(--radius-lg); background: rgba(201, 169, 192, 0.18); font-size: 13px; }
 .rr-confirm b { font-weight: 600; color: var(--color-deep-heather); }
-.rr-delete p { margin: 0; font-size: 13px; font-weight: 500; }
+.rr-delete-note { margin: 0; font-size: 13px; font-weight: 500; }
 .rr-delete-effect:empty { display: none; }
 .rr-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rr-undo p { margin: 0; }
