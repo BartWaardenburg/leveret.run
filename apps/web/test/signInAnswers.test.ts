@@ -181,6 +181,11 @@ describe("the sign-in page", () => {
         const play = yield* openPage;
         yield* play.click(register);
         yield* play.expect(alert).toHaveText("The passkey was not accepted.");
+        // The reason stands above the buttons, so it is in view before the next try.
+        const cards = Arr.map(play.root.all(Locator.className("rr-onb-card")), Locator.textOf);
+        expect(Arr.join(cards, " ")).toMatch(
+          /The passkey was not accepted\..*Sign in with passkey/u,
+        );
       }),
     );
   });

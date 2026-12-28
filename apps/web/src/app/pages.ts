@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import { AtomRegistry } from "effect/reactivity";
 import { HtmlServer } from "effect/ui/html";
 import { layerHttp } from "effect/ui/html/HtmlServerHttp";
+import { alertStyle } from "./alertView.ts";
 import { App } from "./App.ts";
 import { mapCanvasStyle } from "./map/mapCss.ts";
 import { fitnessStyle } from "./pages/fitness/styles.ts";
@@ -42,7 +43,7 @@ const FAVICON_SVG =
 const FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`;
 
 /** The Reed Rhythm tokens as CSS custom properties, the base stylesheet, and the page styles. */
-const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${weekStyle}${planStyle}${raceStyle}${reviewStyle}${setupStyle}${mapCanvasStyle}${builderStyle}`;
+const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${weekStyle}${planStyle}${raceStyle}${reviewStyle}${setupStyle}${alertStyle}${mapCanvasStyle}${builderStyle}`;
 
 /**
  * The HTML document around a rendered page. The `state` script carries the

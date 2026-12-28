@@ -10,7 +10,7 @@ extension View {
     func showsFormErrors(_ title: String? = "Not saved") -> some View { modifier(FormErrors(title: title)) }
 
     /// Keeps `message` in view above the fields of a form, at each scroll position, and tells it to VoiceOver.
-    func pinsProblem(_ message: String?) -> some View { modifier(PinnedProblem(message: message)) }
+    func pinsProblem(_ message: String?) -> some View { modifier(PinnedProblem(problem: message.map { FormProblem(title: nil, reason: $0) })) }
 
     /// Scrolls to the `ConflictSection` of this form when it appears. The button that saves can be far below it.
     func revealsConflict(_ hasConflict: Bool) -> some View { modifier(RevealedConflict(hasConflict: hasConflict)) }
@@ -23,33 +23,37 @@ private struct FormErrors: ViewModifier {
     @State private var form = UUID()
 
     func body(content: Content) -> some View {
-        let message = model.openForms.last == form ? model.errorMessage.map { reason in title.map { "\($0). \(reason)" } ?? reason } : nil
+        let reason = model.openForms.last == form ? model.errorMessage : nil
         content
-            .pinsProblem(message)
+            .modifier(PinnedProblem(problem: reason.map { FormProblem(title: title, reason: $0) }))
             .onAppear { model.formOpened(form) }
             .onDisappear { model.formClosed(form) }
     }
 }
 
+/// A failed action of a form: what did not happen, when the form tells it, and the reason.
+private struct FormProblem: Equatable {
+    let title: String?
+    let reason: String
+
+    var announcement: String { title.map { "\($0). \(reason)" } ?? reason }
+}
+
 private struct PinnedProblem: ViewModifier {
-    let message: String?
+    let problem: FormProblem?
 
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let message {
-                    ProblemLabel(message)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                if let problem {
+                    ProblemLabel(problem.title ?? problem.reason, detail: problem.title == nil ? nil : problem.reason)
                         .padding(.horizontal, PhoneLayout.gutter)
                         .padding(.vertical, 12)
-                        .background(Tokens.Colour.surface)
-                        .overlay(alignment: .bottom) { Divider().overlay(Tokens.Colour.line) }
-                        .accessibilityElement(children: .combine)
+                        .background(Tokens.Colour.canvas)
                 }
             }
-            .onChange(of: message) { _, message in
-                if let message { AccessibilityNotification.Announcement(message).post() }
+            .onChange(of: problem) { _, problem in
+                if let problem { AccessibilityNotification.Announcement(problem.announcement).post() }
             }
     }
 }

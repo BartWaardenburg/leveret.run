@@ -50,19 +50,6 @@ struct ConflictSection: View {
     private static let columns = ["Yours", "Newer"]
 }
 
-/// A short problem in a form.
-struct ProblemLabel: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .scaledFont(15)
-            .foregroundStyle(Tokens.Colour.deepHeather)
-    }
-}
-
 /// The number of stored items that the server could not read, on the screen that lacks them. Nothing for zero items.
 struct UnreadableNotice: View {
     let item: UnreadableItem

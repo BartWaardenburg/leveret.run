@@ -134,6 +134,33 @@ describe("the watch pairing page", () => {
     );
   });
 
+  const pairedApi = apiRoutes({ ...signedInRoutes, "/auth/watch/claim": watchClaimed });
+  layer(appTest("/watch", pairedApi.layer), { buildPerTest: true })("after a pairing", (it) => {
+    it.effect("replaces the form with the way to the runs and to another pairing", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const code = HtmlLocator.label("Pairing code");
+        yield* play.type(code, "ABC234");
+        yield* play.click(HtmlLocator.role("button", { name: "Pair watch" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Paired: Apple Watch");
+        yield* play.expect(code).toBeAbsent();
+        const runs = play.root.get(HtmlLocator.role("link", { name: "Go to runs" }));
+        expect(runs.attrs?.["href"]).toBe(AppRoute.Runs.href());
+
+        yield* play.click(HtmlLocator.role("button", { name: "Pair another watch" }));
+        yield* play.expect(HtmlLocator.role("status")).toBeAbsent();
+        expect(play.root.get(code).attrs?.["placeholder"]).toBe("______");
+        yield* play.click(HtmlLocator.role("button", { name: "Pair watch" }));
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Enter the 6 characters that the watch shows.");
+        const wrong = play.root.get(code).attrs;
+        expect(wrong?.["aria-invalid"]).toBe("true");
+        expect(wrong?.["aria-describedby"]).toBe("watch-code-error watch-code-hint");
+      }),
+    );
+  });
+
   it("normalizes a typed code: no spaces or hyphens, capitals, at most 6 characters", () => {
     expect(normalizeWatchCode(" ab c2 34 ")).toBe("ABC234");
     expect(normalizeWatchCode("abcdefgh")).toBe("ABCDEF");

@@ -129,7 +129,7 @@ import Testing
     }
 
     @Test(arguments: Action.allCases, [
-        (400, "Passkey not accepted"),
+        (400, "The passkey was not accepted."),
         (429, "Too many passkey checks. Try again later, or sign out and sign in again."),
         (401, "Session expired"),
         (500, "Server error 500"),

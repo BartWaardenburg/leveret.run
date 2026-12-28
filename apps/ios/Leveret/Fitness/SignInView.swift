@@ -37,10 +37,8 @@ struct SignInView: View {
                     Text("Sign in")
                         .displayFont(24)
                         .foregroundStyle(Tokens.Colour.ink)
+                    if let notice { ProblemLabel(notice) }
                     if PhoneCredentials.device.defaultServerURL != nil { passkeyActions }
-                    if let notice {
-                        ProblemLabel(notice).fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 .frame(maxWidth: .infinity)
                 .leveretCard()

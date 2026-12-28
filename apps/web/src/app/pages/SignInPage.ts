@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { formAlert } from "../alertView.ts";
 import { GetSession, sessionUserId } from "../leveret.ts";
 import { RunPasskeyCeremony } from "../passkeyCeremony.ts";
 import { AppRoute } from "../routes.ts";
@@ -13,7 +14,7 @@ import { optionCard, stepCard, syncEmblem, watchEmblem } from "./onboardingView.
 
 const AppNavigation = Router.navigable(AppRoute);
 
-/** What the sign-in page shows below the buttons. */
+/** The passkey ceremony: a status shows below the buttons, and a failure above them. */
 const SignInModel = UiSchema.TaggedEnum({
   Idle: {},
   Working: { action: Schema.Literals(["register", "signIn"]) },
@@ -35,7 +36,7 @@ const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
         .attr("role", "status")
         .class("rr-onb-status")
         .children(action === "register" ? "Creating account" : "Signing in"),
-    Failed: ({ message }) => h.p.attr("role", "alert").class("rr-onb-alert").children(message),
+    Failed: () => null,
   });
 
 /**
@@ -96,6 +97,7 @@ export const SignInPage = Html.component({
                   onSuccess: ({ value }) =>
                     sessionUserId(value) === null
                       ? [
+                          model._tag === "Failed" ? formAlert(h, model.message) : null,
                           h.button
                             .attr("type", "button")
                             .class("rr-onb-primary")
