@@ -1,7 +1,8 @@
 /**
  * The start card of the Fitness page for a runner without a fitted critical
- * power: the CP that the runner types with its power source, the import, the
- * CP test, and the efforts that the first fit has and misses.
+ * power, with three ways to a CP side by side: the CP that the runner types
+ * with its power source, the import with the efforts that the first fit has
+ * and misses, and the CP test.
  */
 import { PowerSource } from "@leveret/contract/Recording";
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
@@ -18,7 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { dayMonthText } from "../../dateText.ts";
@@ -47,6 +48,7 @@ import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
 import { CP_TEST_HREF, cpEfforts, plannedTest, startWatts } from "../../startCp.ts";
 import { ariaFlag, oldBanner } from "../../view.ts";
 import { NO_ANSWER, writerOf } from "../../write.ts";
+import { weekdayText } from "./data.ts";
 
 /** The state of the save. A problem is a field that the runner must change first. */
 const Save = UiSchema.TaggedEnum({
@@ -131,6 +133,35 @@ const problemText = (save: Save): string | null => {
 
 const NOTE_ID = "start-cp-note";
 
+/** One of the three ways to a CP: its name with what it needs, and its action at the foot of the column. */
+const way = <M>(
+  h: Html.H<M>,
+  key: string,
+  title: string,
+  parts: {
+    readonly note?: string | null;
+    readonly body?: View.Children<M, never>;
+    readonly action: View.Children<M, never>;
+  },
+) =>
+  h.div
+    .key(key)
+    .class("rr-fit-way")
+    .children(
+      h.div
+        .class("rr-fit-way-body")
+        .children(
+          h.div
+            .class("rr-fit-way-head")
+            .children(
+              h.h3(title),
+              parts.note === undefined || parts.note === null ? null : h.span(parts.note),
+            ),
+          ...(parts.body ?? []),
+        ),
+      h.div.class("rr-fit-way-action").children(...parts.action),
+    );
+
 /** The power source control. No source is chosen until the runs or the runner tell it. */
 const sourceControl = (h: Html.H<StartCpMessage>, chosen: PowerSource | null) =>
   h.div.class("rr-field").children(
@@ -145,13 +176,13 @@ const sourceControl = (h: Html.H<StartCpMessage>, chosen: PowerSource | null) =>
             .class("rr-tab")
             .attrs({ type: "button", "aria-pressed": ariaFlag(source === chosen) })
             .on("click", StartCpMessage.ChoseSource({ source }))
-            .children(POWER_SOURCE_NAMES[source]),
+            .children(source === chosen ? icon(h, "check", 12) : null, POWER_SOURCE_NAMES[source]),
         ),
       ),
   );
 
-/** The form of the start CP with its power source. */
-const startForm = (
+/** The way with a known CP: the form of the start CP with its power source. */
+const knownWay = (
   h: Html.H<StartCpMessage>,
   form: ReturnType<typeof formOf>,
   save: Save,
@@ -160,67 +191,56 @@ const startForm = (
   const problem = problemText(save);
   const isWattsWrong = save._tag === "Problem" && save.field === "watts";
   return h.form
-    .class("rr-fit-start-form")
+    .key("known")
     .attrs({ "aria-label": "Start CP", novalidate: "" })
     .on("submit", () => StartCpMessage.Submitted())
     .children(
-      h.label.class("rr-field").children(
-        "Critical power W",
-        h.input
-          .class("rr-input")
-          .attrs({
-            type: "text",
-            inputmode: "numeric",
-            autocomplete: "off",
-            "aria-label": "Critical power W",
-            "aria-invalid": isWattsWrong ? "true" : undefined,
-            "aria-describedby": problem === null ? undefined : NOTE_ID,
-          })
-          .value(form.watts)
-          .on("input", ({ value }) => StartCpMessage.TypedWatts({ text: value })),
-      ),
-      sourceControl(h, form.source),
-      h.button
-        .attr("type", "submit")
-        .class("rr-button")
-        .disabled(blocked || save._tag === "Saving")
-        .children("Save start CP"),
-      problem === null
-        ? null
-        : h.p
-            .key("problem")
-            .attrs({ id: NOTE_ID, role: "alert" })
-            .class("rr-alert")
-            .children(problem),
-      h.p
-        .key("status")
-        .attr("role", "status")
-        .class("rr-status")
-        .children(save._tag === "Saved" ? "Saved" : ""),
+      way(h, "known", "Enter a known CP", {
+        body: [
+          h.div.class("rr-fit-way-fields").children(
+            h.label.class("rr-field").children(
+              "Critical power W",
+              h.input
+                .class("rr-input")
+                .attrs({
+                  type: "text",
+                  inputmode: "numeric",
+                  autocomplete: "off",
+                  "aria-label": "Critical power W",
+                  "aria-invalid": isWattsWrong ? "true" : undefined,
+                  "aria-describedby": problem === null ? undefined : NOTE_ID,
+                })
+                .value(form.watts)
+                .on("input", ({ value }) => StartCpMessage.TypedWatts({ text: value })),
+            ),
+            sourceControl(h, form.source),
+          ),
+        ],
+        action: [
+          problem === null
+            ? null
+            : h.p
+                .key("problem")
+                .attrs({ id: NOTE_ID, role: "alert" })
+                .class("rr-alert")
+                .children(problem),
+          h.button
+            .key("save")
+            .attr("type", "submit")
+            .class("rr-button")
+            .disabled(blocked || save._tag === "Saving")
+            .children("Save start CP"),
+          h.p
+            .key("status")
+            .attr("role", "status")
+            .class("rr-status")
+            .children(save._tag === "Saved" ? "Saved" : ""),
+        ],
+      }),
     );
 };
 
 type ScheduledResult = AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>;
-
-/**
- * The link to the CP test. A planned test shows its date. Before the planned
- * runs load, it is not known if there is a test, so there is no link.
- */
-const testLink = <M>(h: Html.H<M>, scheduled: ScheduledResult) => {
-  const document = shownValue(scheduled);
-  if (document === null) {
-    return isNotLoaded(scheduled) ? null : h.i.key("test").class("rr-skeleton");
-  }
-  const test = plannedTest(document.runs);
-  return h.a
-    .key("test")
-    .class("rr-button", "rr-button-quiet")
-    .attr("href", test === null ? CP_TEST_HREF : AppRoute.Plan.href())
-    .children(
-      icon(h, "calendar", 14),
-      test === null ? "Schedule CP test" : `CP test, ${dayMonthText(test.date)}`,
-    );
-};
 
 /** Retry for a read of the card that gave no value, or the mark of old planned runs. The page marks its own old reads. */
 const readNotice = <M>(
@@ -232,52 +252,85 @@ const readNotice = <M>(
     ? OfflineBanner(h, { key: "not-loaded", props: { loss: "list" } })
     : oldBanner(h, [scheduled]);
 
-/** The links to the import and to the CP test. */
-const startLinks = <M>(h: Html.H<M>, scheduled: ScheduledResult) =>
-  h.div.class("rr-actions").children(
-    h.a
-      .key("import")
-      .class("rr-button", "rr-button-quiet")
-      .attr("href", AppRoute.Import.href())
-      .children(icon(h, "import", 14), "Import runs"),
-    testLink(h, scheduled),
-  );
+/** A quiet link that starts a way. */
+const wayLink = <M>(h: Html.H<M>, glyph: "import" | "calendar", href: string, text: string) =>
+  h.a
+    .key("link")
+    .class("rr-button", "rr-button-quiet")
+    .attr("href", href)
+    .children(icon(h, glyph, 14), text);
 
-/** The best power at each duration of the fit, with the run that holds it, and the number of found ones. */
-const effortsPart = <M>(h: Html.H<M>, runs: ReadonlyArray<RunSummary>) => {
+/** The run of an effort, such as `Reps, 15 Dec`. */
+const effortRunText = (run: RunSummary): string => {
+  const day = dayMonthText(runDay(run) ?? "");
+  return run.family === undefined ? day : `${FAMILY_NAMES[run.family]}, ${day}`;
+};
+
+/**
+ * The way with past runs: the best power at each duration of the fit, with
+ * the run that holds it. `runs` is `null` while the efforts are not known.
+ */
+const importWay = <M>(h: Html.H<M>, runs: ReadonlyArray<RunSummary> | null) => {
+  const action = [wayLink(h, "import", AppRoute.Import.href(), "Import runs")];
+  if (runs === null) {
+    return way(h, "import", "Import past runs", { action });
+  }
   const { efforts, refusal } = cpEfforts(runs);
   const found = Arr.filter(efforts, ({ watts }) => watts !== null).length;
-  return h.div.class("rr-fit-start-efforts").children(
-    h.div
-      .class("rr-fit-start-count")
-      .children(
-        h.h3.class("rr-card-title").children("Efforts in 90 days"),
-        h.span.class("rr-micro").children(`${found} of ${efforts.length}`),
-      ),
-    compareTable(h, {
-      label: "Efforts in 90 days",
-      columns: ["Effort", "Run", "Date", "Power W"],
-      strong: [2],
-      text: [0, 1],
-      rows: Arr.map(efforts, ({ seconds, name, watts, run }) => ({
-        key: String(seconds),
-        name,
-        href: run === null ? undefined : AppRoute.RunReview.href({ params: { runId: run.id } }),
-        cells:
-          run === null || watts === null
-            ? ["", "", ""]
-            : [
-                run.family === undefined ? "" : FAMILY_NAMES[run.family],
-                dayMonthText(runDay(run) ?? ""),
-                String(watts),
-              ],
-      })),
-    }),
-    refusal === null
-      ? null
-      : h.p
-          .class("rr-fit-start-refusal")
-          .children(h.span.class("rr-micro").children("CP fit"), refusal),
+  return way(h, "import", "Import past runs", {
+    note: `${found} of ${efforts.length} efforts in 90 days`,
+    body: [
+      compareTable(h, {
+        label: "Efforts in 90 days",
+        columns: ["Effort", "Run", "Power W"],
+        strong: [1],
+        text: [0],
+        noValue: "",
+        rows: Arr.map(efforts, ({ seconds, name, watts, run }) => ({
+          key: String(seconds),
+          name,
+          href: run === null ? undefined : AppRoute.RunReview.href({ params: { runId: run.id } }),
+          cells:
+            run === null || watts === null ? ["Missing", ""] : [effortRunText(run), String(watts)],
+        })),
+      }),
+      refusal === null
+        ? null
+        : h.p
+            .key("refusal")
+            .class("rr-fit-start-refusal")
+            .children(h.span.class("rr-micro").children("CP fit"), refusal),
+    ],
+    action,
+  });
+};
+
+/**
+ * The way with a CP test. A planned test shows its date. Before the planned
+ * runs load, it is not known if there is a test, so there is no link.
+ */
+const testWay = <M>(h: Html.H<M>, scheduled: ScheduledResult) => {
+  const document = shownValue(scheduled);
+  const test = document === null ? null : plannedTest(document.runs);
+  if (document === null) {
+    return way(h, "test", "Run a CP test", {
+      action: isNotLoaded(scheduled) ? [] : [h.i.key("link").class("rr-skeleton")],
+    });
+  }
+  return way(
+    h,
+    "test",
+    "Run a CP test",
+    test === null
+      ? { action: [wayLink(h, "calendar", CP_TEST_HREF, "Schedule CP test")] }
+      : {
+          body: [
+            h.dl
+              .class("rr-fit-way-date")
+              .children(h.dt.class("rr-micro").children("Planned"), h.dd(weekdayText(test.date))),
+          ],
+          action: [wayLink(h, "calendar", AppRoute.Plan.href(), "Open in plan")],
+        },
   );
 };
 
@@ -344,22 +397,28 @@ export const StartCpCard = Html.component({
         .class("rr-card", "rr-fit-start")
         .attr("aria-label", "Start CP")
         .children(
-          readNotice(h, h.queries.scheduled, [h.queries.settings, h.queries.runs]),
           h.div
-            .class("rr-fit-start-ways")
+            .class("rr-fit-start-head")
             .children(
               h.h2.class("rr-card-title").children("Start CP"),
-              startForm(
+              h.span.class("rr-micro").children("Not fitted"),
+            ),
+          readNotice(h, h.queries.scheduled, [h.queries.settings, h.queries.runs]),
+          h.div
+            .class("rr-fit-ways")
+            .children(
+              knownWay(
                 h,
                 formOf(model, settings, report),
                 model.save,
                 settings === null || isOld(h.queries.settings),
               ),
-              startLinks(h, h.queries.scheduled),
+              importWay(
+                h,
+                runs === null || report === null ? null : onActiveScale(runs, report.powerSource),
+              ),
+              testWay(h, h.queries.scheduled),
             ),
-          runs === null || report === null
-            ? null
-            : effortsPart(h, onActiveScale(runs, report.powerSource)),
           unsavedChanges(h, h.props.shown && settings !== null && isChanged(model, settings)),
         );
     },

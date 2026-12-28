@@ -8,7 +8,7 @@ import type { Html } from "effect/ui/html";
 import { MISSING } from "./format.ts";
 import { type ValueText, valueText } from "./view.ts";
 
-/** One row: its name, an optional note after the name, and one text per value column. An empty text in a body row is no value. */
+/** One row: its name, an optional note after the name, and one text per value column. An empty text in a body row shows as `noValue`. */
 interface CompareRow {
   readonly key: string;
   readonly name: string;
@@ -31,6 +31,8 @@ interface CompareTable {
   readonly strong: ReadonlyArray<number>;
   /** The value columns that hold text, from 0. They go to the left, and numbers go to the right. */
   readonly text?: ReadonlyArray<number> | undefined;
+  /** The text of a body cell without a value. The default is `-`. */
+  readonly noValue?: string | undefined;
 }
 
 /** `true` for a value column that holds text, for its alignment. */
@@ -83,7 +85,9 @@ export const compareTable = <M>(
               ),
             ),
           ),
-          h.tbody(Arr.map(table.rows, (row) => compareRow(h, row, table, MISSING))),
+          h.tbody(
+            Arr.map(table.rows, (row) => compareRow(h, row, table, table.noValue ?? MISSING)),
+          ),
           table.foot === undefined ? null : h.tfoot(compareRow(h, table.foot, table, "")),
         ),
     );

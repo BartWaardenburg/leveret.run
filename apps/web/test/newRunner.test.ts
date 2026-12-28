@@ -363,8 +363,8 @@ describe("the start CP on the fitness page", () => {
       yield* play
         .expect(inStart(link("Schedule CP test")))
         .toHaveAttribute("href", "/plan?workout=cp-test");
-      yield* play.expect(inStart(Locator.text("0 of 3"))).toExist();
-      yield* play.expect(efforts).toHaveText(/3 min---5 min---12 min---$/u);
+      yield* play.expect(inStart(Locator.text("0 of 3 efforts in 90 days"))).toExist();
+      yield* play.expect(efforts).toHaveText(/3 minMissing5 minMissing12 minMissing$/u);
     }),
   );
 
@@ -379,8 +379,10 @@ describe("the start CP on the fitness page", () => {
     },
     (play) =>
       Effect.gen(function* () {
-        yield* play.expect(inStart(Locator.text("2 of 3"))).toExist();
-        yield* play.expect(efforts).toHaveText(/3 minReps12 Dec3105 minEasy14 Dec23012 min---/u);
+        yield* play.expect(inStart(Locator.text("2 of 3 efforts in 90 days"))).toExist();
+        yield* play
+          .expect(efforts)
+          .toHaveText(/3 minReps, 12 Dec3105 minEasy, 14 Dec23012 minMissing$/u);
       }),
   );
 
@@ -437,7 +439,8 @@ describe("the start CP on the fitness page", () => {
         yield* play.expect(inStart(Locator.text("Not loaded"))).toExist();
         yield* play.expect(inStart(link("Schedule CP test"))).toBeAbsent();
         yield* play.click(inStart(button("Retry")));
-        yield* play.expect(inStart(link("CP test, 30 Dec"))).toHaveAttribute("href", "/plan");
+        yield* play.expect(inStart(link("Open in plan"))).toHaveAttribute("href", "/plan");
+        yield* play.expect(inStart(Locator.text("Wed 30 Dec"))).toExist();
         yield* play.expect(inStart(Locator.text("Not loaded"))).toBeAbsent();
       }),
   );
@@ -510,7 +513,7 @@ describe("the start CP on the fitness page", () => {
       Effect.gen(function* () {
         yield* play.expect(start).toExist();
         yield* play.expect(efforts).toBeAbsent();
-        yield* play.expect(inStart(Locator.text("0 of 3"))).toBeAbsent();
+        yield* play.expect(inStart(Locator.text("0 of 3 efforts in 90 days"))).toBeAbsent();
       }),
   );
 
