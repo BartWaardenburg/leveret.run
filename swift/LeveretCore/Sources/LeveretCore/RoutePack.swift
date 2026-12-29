@@ -90,15 +90,41 @@ public struct RoutePack: Hashable, Sendable {
     public let features: [Feature]
     public let index: RoutePackIndex
 
+    /// The validated header fields of a binary `LRP1` route pack.
+    public struct Header: Hashable, Sendable {
+        public let flags: UInt8
+        public let bufferM: UInt16
+        public let routeHash: String
+        public let tilesetHash: String
+
+        public init(flags: UInt8, bufferM: UInt16, routeHash: String, tilesetHash: String) {
+            self.flags = flags
+            self.bufferM = bufferM
+            self.routeHash = routeHash
+            self.tilesetHash = tilesetHash
+        }
+    }
+
     /// Decodes a binary `LRP1` pack for `line` and `routeHash`, or returns `nil` on any invalid or mismatched input.
     public init?(data: Data, line: RouteLine, routeHash: String) {
         guard let decoded = Self.decode(data: data, line: line, expectedRouteHash: routeHash) else { return nil }
         self = decoded
     }
 
+    /// Validates `data` as a well-formed `LRP1` pack for `routeHash` and returns its header, or `nil`.
+    public static func validate(data: Data, routeHash: String) -> Header? {
+        guard let pack = decode(data: data, line: nil, expectedRouteHash: routeHash) else { return nil }
+        return Header(flags: pack.flags, bufferM: pack.bufferM, routeHash: pack.routeHash, tilesetHash: pack.tilesetHash)
+    }
+
     /// Returns `true` when `data` is a well-formed `LRP1` pack for `routeHash`.
     public static func isValid(data: Data, routeHash: String) -> Bool {
-        decode(data: data, line: nil, expectedRouteHash: routeHash) != nil
+        validate(data: data, routeHash: routeHash) != nil
+    }
+
+    /// Returns the 16 lowercase hexadecimal characters of the SHA-256 of `tilesetId`.
+    public static func tilesetHash(of tilesetId: String) -> String {
+        String(SHA256.hex(Data(tilesetId.utf8)).prefix(16))
     }
 
     private static func decode(data: Data, line: RouteLine?, expectedRouteHash: String) -> RoutePack? {

@@ -70,7 +70,11 @@ final class WatchPhoneLink {
         case .message:
             break
         case let .file(url, metadata):
-            await model?.receiveRoute(at: url, metadata: metadata)
+            if WatchRoutePackFile.decode(metadata) != nil {
+                await model?.receiveRoutePack(at: url, metadata: metadata)
+            } else {
+                await model?.receiveRoute(at: url, metadata: metadata)
+            }
         case let .transferProgress(runId, fraction):
             await relay.transferProgress(runId: runId, fraction: fraction)
         case let .transferFinished(runId, error):

@@ -11,6 +11,12 @@ struct FakeAccount {
     /// The scheduled runs that a client deleted. The server accepts no write for them.
     var deletedScheduled: Set<String> = []
     var routes: [RouteRecord] = []
+    /// Optional explicit hashes for `GET /prepared-runs`, by route identifier.
+    var routeHashes: [String: String] = [:]
+    /// Binary `LRP1` route packs served by `GET /routes/:routeId/pack`, by route identifier. Absent routes answer 204.
+    var routePacks: [String: (data: Data, etag: String)] = [:]
+    /// The `tilesetId` reported by `GET /map/manifest`.
+    var mapTilesetId = "tiles-1"
     var shoes: [ShoeRecord] = []
     var stretches: [StretchRecord] = []
     var workouts: [SavedWorkout] = []
@@ -105,6 +111,7 @@ struct FakeRequest: Sendable {
     /// The values after the question mark.
     var query: [String: String] = [:]
     let token: String?
+    var ifNoneMatch: String? = nil
     let body: Data
 
     var key: String { "\(method) \(path)" }
@@ -273,7 +280,7 @@ final class FakeServer: HTTPSending {
         case "GET /prepared-runs":
             preparedAnswers += 1
             let routes = account.routes.filter { !account.unreadable.contains($0.id) }.map {
-                PreparedAnswer.Route(id: $0.id, hash: "hash-\($0.id)", name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline)
+                PreparedAnswer.Route(id: $0.id, hash: account.routeHashes[$0.id] ?? "hash-\($0.id)", name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline)
             }
             let cp = account.targetCp
             return try json(PreparedAnswer(generatedAt: 1_797_930_000_000 + preparedAnswers, today: Sample.today, cpWatts: cp.watts, cpSource: cp.source, runs: account.scheduled.filter {
@@ -382,7 +389,7 @@ final class FakeServer: HTTPSending {
             return try json(AccountDeletionStatus(scheduledFor: account.deletionDate, counts: Self.noCounts))
         case "GET /account/export/archives": return try json(ExportArchives(archives: account.archives))
         case "GET /map/manifest":
-            return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: "tiles-1"))
+            return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: account.mapTilesetId))
         case "GET /scheduled-runs":
             let (from, to) = (request.query["from"] ?? "", request.query["to"] ?? "9999")
             return try list("runs", account.scheduled.filter { from <= $0.date && $0.date <= to }, account)
@@ -404,6 +411,12 @@ final class FakeServer: HTTPSending {
         default: break
         }
         switch (request.method, request.path.split(separator: "/").first ?? "") {
+        case ("GET", "routes") where request.path.hasSuffix("/pack"):
+            guard account.routes.contains(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            guard let pack = account.routePacks[id] else { return (Data(), 204) }
+            headers[request.key] = ["Content-Type": "application/vnd.leveret.route-pack", "ETag": pack.etag]
+            if request.ifNoneMatch == pack.etag { return (Data(), 304) }
+            return (pack.data, 200)
         case ("GET", "runs"):
             guard var detail = account.details[id] else { return (Data("{}".utf8), 404) }
             detail.run = account.served(detail.run)
@@ -674,6 +687,7 @@ extension FakeRequest {
         let header = request.value(forHTTPHeaderField: "Authorization")
         self.init(
             method: request.httpMethod ?? "GET", path: request.url?.path() ?? "", query: Self.query(request.url), token: header.map { String($0.dropFirst("Bearer ".count)) },
+            ifNoneMatch: request.value(forHTTPHeaderField: "If-None-Match"),
             body: request.httpBody ?? request.httpBodyStream.map(Self.read) ?? Data()
         )
     }

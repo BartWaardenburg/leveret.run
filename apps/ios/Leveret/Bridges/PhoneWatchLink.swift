@@ -15,6 +15,8 @@ final class PhoneWatchLink {
     private static let contextLimit = 60_000
     /// The start of the transfer identifier of a route file. A recording has a run identifier without it.
     private static let routeTransferPrefix = "route-"
+    /// The start of the transfer identifier of a route pack file.
+    private static let routePackTransferPrefix = "pack-"
     /// The time that a stored or failed relay stays on the screen.
     private static let relayHold: Duration = .seconds(10)
     /// The shortest time between two automatic pairing attempts.
@@ -34,12 +36,28 @@ final class PhoneWatchLink {
     private var earlyResult: WatchCredentialResult?
     /// The route files that went to the watch in this session. A new session starts with a new ledger.
     private var routeLedger = WatchRouteLedger()
+    /// The route pack files that went to the watch in this session.
+    private var routePackLedger = WatchRouteLedger()
     /// The hash and the file of each route transfer of this session that did not end, by transfer identifier.
     private var routeTransfers: [String: (hash: String, url: URL)] = [:]
+    /// The hash, tileset hash, and file of each route pack transfer of this session that did not end, by transfer identifier.
+    private var packTransfers: [String: (hash: String, tilesetHash: String, url: URL)] = [:]
+    /// Active background fetches of route packs, keyed by route hash with a per-task token.
+    private var packFetchTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
+    /// Last attempt time per `<routeHash>-<tilesetHash>` when refreshing a held pack for a new tileset.
+    private var packRefreshAttemptMs: [String: Int64] = [:]
+    /// Local cache of validated route packs on this iPhone.
+    private let packCache: RoutePackCache
+    /// Incremented on session change so in-flight pack fetches from an earlier session do not write or send.
+    private var packFetchEpoch = 0
 
-    init(session: any WatchLinkSession = WCWatchLinkSession()) {
+    init(
+        session: any WatchLinkSession = WCWatchLinkSession(),
+        packCacheDirectory: URL = PhoneWatchLink.defaultPackCacheDirectory
+    ) {
         self.session = session
         relay = PhoneRelayEngine(session: session)
+        packCache = RoutePackCache(directory: packCacheDirectory)
     }
 
     func start(model: LeveretPhoneModel) {
@@ -77,8 +95,13 @@ final class PhoneWatchLink {
         routeTransfers.keys.forEach { session.cancelTransfer(runId: $0) }
         routeTransfers = [:]
         routeLedger = WatchRouteLedger()
+        packFetchEpoch += 1
+        cancelRoutePackWork(clearDelivered: false)
+        routePackLedger = WatchRouteLedger()
+        packCache.ensureOwner(model?.session?.userId)
         if let status = model?.watchLink.status { reportRoutes(status) }
         removeRouteFiles()
+        removeRoutePackFiles()
         sentContext = nil
         lastAutoPairAttempt = nil
         cancelCredentialsOfOtherAccounts()
@@ -124,6 +147,7 @@ final class PhoneWatchLink {
                 model.setWatchStatus(status)
                 reportRoutes(status)
                 sendRoutes()
+                sendRoutePacks()
                 await withdrawHandoff(after: status)
                 evaluatePairing()
             }
@@ -137,6 +161,7 @@ final class PhoneWatchLink {
             await withBackgroundTime { await self.relay.handleFile(at: url, metadata: metadata) }
         case let .transferFinished(runId, error):
             routeTransferFinished(runId, failed: error != nil)
+            routePackTransferFinished(runId, failed: error != nil)
         case .transferProgress:
             break
         }
@@ -155,10 +180,16 @@ final class PhoneWatchLink {
         )
         switch account {
         case .unknown: return
-        case .signedOut: send(.signedOut)
+        case .signedOut:
+            packFetchEpoch += 1
+            cancelRoutePackWork(clearDelivered: false)
+            packCache.ensureOwner(nil)
+            send(.signedOut)
         case let .signedIn(userId):
+            packCache.ensureOwner(userId)
             send(accountContext(model, userId: userId))
             sendRoutes()
+            sendRoutePacks()
         }
     }
 
@@ -194,10 +225,11 @@ final class PhoneWatchLink {
 
     // MARK: Routes
 
-    /// Gives the receipt of the watch to the ledger. The receipt of a watch of another account does not count.
+    /// Gives the receipt of the watch to the ledgers. The receipt of a watch of another account does not count.
     private func reportRoutes(_ status: WatchLinkStatus) {
         guard let owner = status.ownerId, owner == model?.session?.userId else { return }
         routeLedger.report(status.routeHashes)
+        routePackLedger.report(status.routePackHashes)
     }
 
     /// Sends the route files that the watch does not have, one file for each line of the runs in the sent context.
@@ -233,6 +265,170 @@ final class PhoneWatchLink {
     /// Removes the route files of the earlier session from this iPhone.
     private func removeRouteFiles() {
         try? FileManager.default.removeItem(at: Self.routeFolder)
+    }
+
+    // MARK: Route packs
+
+    /// Fetches, caches, and transfers route packs for routes that the watch already holds.
+    ///
+    /// Older watch builds report `routePackHashes == nil` and receive no packs. Each pack waits until
+    /// the watch reports the route hash in `routeHashes`, so route files never wait behind packs.
+    private func sendRoutePacks() {
+        guard let model, session.state.isActivated, session.state.hasCounterpart else { return }
+        guard model.watchLink.status?.acceptsRoutes(of: model.session?.userId) == true else {
+            cancelRoutePackWork(clearDelivered: model.watchLink.status != nil)
+            return
+        }
+        guard let sentContext, let files = model.watchPlan.runSet?.routeFiles(in: sentContext) else { return }
+
+        let wantedHashes = Set(files.map(\.metadata.hash))
+        for (hash, entry) in packFetchTasks where !wantedHashes.contains(hash) {
+            entry.task.cancel()
+            packFetchTasks.removeValue(forKey: hash)
+        }
+        for (transferId, transfer) in packTransfers where !wantedHashes.contains(transfer.hash) {
+            session.cancelTransfer(runId: transferId)
+            packTransfers.removeValue(forKey: transferId)
+            try? FileManager.default.removeItem(at: transfer.url)
+        }
+        if let allHashes = model.watchPlan.runSet?.routes.map(\.metadata.hash) {
+            packCache.prune(keeping: Set(allHashes))
+        }
+
+        let readyFiles = files.filter { routeLedger.isOnWatch($0.metadata.hash) }
+        guard !readyFiles.isEmpty else { return }
+
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let tilesetId = model.mapManifest?.tilesetId
+        let expectedTilesetHash = tilesetId.flatMap { $0.isEmpty ? nil : RoutePack.tilesetHash(of: $0) }
+        let tilesetKey = expectedTilesetHash ?? ""
+
+        var hashesToSend = Set(routePackLedger.hashesToSend(wanted: readyFiles.map(\.metadata.hash), nowMs: nowMs))
+        var tilesetRefreshHashes: Set<String> = []
+        if model.watchLink.status?.routePackHashes != nil, let expectedTilesetHash {
+            for file in readyFiles {
+                let hash = file.metadata.hash
+                guard routePackLedger.isOnWatch(hash) else { continue }
+                guard packCache.deliveredTileset(hash: hash) != expectedTilesetHash else { continue }
+                if packTransfers.values.contains(where: { $0.hash == hash && $0.tilesetHash == expectedTilesetHash }) {
+                    continue
+                }
+                let refreshKey = "\(hash)-\(expectedTilesetHash)"
+                if let last = packRefreshAttemptMs[refreshKey], abs(nowMs - last) < WatchRouteLedger.resendAfterMs {
+                    continue
+                }
+                hashesToSend.insert(hash)
+                tilesetRefreshHashes.insert(hash)
+            }
+        }
+
+        for file in readyFiles where hashesToSend.contains(file.metadata.hash) {
+            let hash = file.metadata.hash
+            guard packFetchTasks[hash] == nil else { continue }
+
+            if let expectedTilesetHash, let cached = packCache.load(hash: hash, tilesetHash: expectedTilesetHash) {
+                if tilesetRefreshHashes.contains(hash) {
+                    packRefreshAttemptMs["\(hash)-\(expectedTilesetHash)"] = nowMs
+                }
+                transferRoutePack(cached.data, hash: hash, tilesetHash: cached.tilesetHash, nowMs: nowMs)
+                continue
+            }
+
+            if packCache.isMarkedEmpty(hash: hash, tilesetKey: tilesetKey, nowMs: nowMs) {
+                continue
+            }
+
+            guard let api = model.api else { continue }
+            let routeId = file.metadata.routeId
+            let ifNoneMatch = packCache.etag(hash: hash)
+            let epoch = packFetchEpoch
+            let cache = packCache
+            let isTilesetRefresh = tilesetRefreshHashes.contains(hash)
+            routePackLedger.markSent(hash, nowMs: nowMs)
+            if isTilesetRefresh, let expectedTilesetHash {
+                packRefreshAttemptMs["\(hash)-\(expectedTilesetHash)"] = nowMs
+            }
+
+            let taskId = UUID()
+            let task = Task { [weak self] in
+                defer {
+                    if self?.packFetchTasks[hash]?.id == taskId {
+                        self?.packFetchTasks.removeValue(forKey: hash)
+                    }
+                }
+                do {
+                    let answer = try await api.routePack(id: routeId, ifNoneMatch: ifNoneMatch)
+                    guard !Task.isCancelled, let self, self.packFetchEpoch == epoch else { return }
+                    let finishMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    switch answer {
+                    case let .pack(data, etag):
+                        guard let saved = cache.save(data, hash: hash, etag: etag) else { return }
+                        self.transferRoutePack(saved.data, hash: hash, tilesetHash: saved.tilesetHash, nowMs: finishMs)
+                    case .notModified:
+                        guard !self.routePackLedger.isOnWatch(hash), let cached = cache.load(hash: hash) else { return }
+                        self.transferRoutePack(cached.data, hash: hash, tilesetHash: cached.tilesetHash, nowMs: finishMs)
+                    case .empty:
+                        cache.markEmpty(hash: hash, tilesetKey: tilesetKey, nowMs: finishMs)
+                    }
+                } catch {
+                    // Retry waits `WatchRouteLedger.resendAfterMs` before fetching again.
+                }
+            }
+            packFetchTasks[hash] = (id: taskId, task: task)
+        }
+    }
+
+    private func cancelRoutePackWork(clearDelivered: Bool) {
+        packFetchTasks.values.forEach { $0.task.cancel() }
+        packFetchTasks = [:]
+        for (transferId, transfer) in packTransfers {
+            session.cancelTransfer(runId: transferId)
+            try? FileManager.default.removeItem(at: transfer.url)
+        }
+        packTransfers = [:]
+        packRefreshAttemptMs = [:]
+        if clearDelivered {
+            packCache.clearDelivered()
+        }
+    }
+
+    private func transferRoutePack(_ data: Data, hash: String, tilesetHash: String, nowMs: Int64) {
+        guard let model, session.state.isActivated, session.state.hasCounterpart,
+              model.watchLink.status?.acceptsRoutes(of: model.session?.userId) == true
+        else { return }
+        let fileMetadata = WatchRoutePackFile(hash: hash, tilesetHash: tilesetHash)
+        let name = UUID().uuidString
+        let url = Self.routePackFolder.appendingPathComponent("\(hash)-\(name).lrp")
+        guard let metadata = fileMetadata.encoded(),
+              (try? FileManager.default.createDirectory(at: Self.routePackFolder, withIntermediateDirectories: true)) != nil,
+              (try? data.write(to: url, options: .atomic)) != nil
+        else { return }
+        routePackLedger.markSent(hash, nowMs: nowMs)
+        let transferId = Self.routePackTransferPrefix + name
+        packTransfers[transferId] = (hash: hash, tilesetHash: tilesetHash, url: url)
+        session.transferFile(at: url, runId: transferId, metadata: metadata)
+    }
+
+    private func routePackTransferFinished(_ transferId: String, failed: Bool) {
+        guard let transfer = packTransfers.removeValue(forKey: transferId) else { return }
+        if failed {
+            routePackLedger.markSent(transfer.hash, nowMs: 0)
+            packRefreshAttemptMs.removeValue(forKey: "\(transfer.hash)-\(transfer.tilesetHash)")
+        } else {
+            packCache.markDelivered(hash: transfer.hash, tilesetHash: transfer.tilesetHash)
+        }
+        try? FileManager.default.removeItem(at: transfer.url)
+    }
+
+    private static let routePackFolder = FileManager.default.temporaryDirectory.appendingPathComponent("watch-route-packs", isDirectory: true)
+
+    private static let defaultPackCacheDirectory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("route-packs", isDirectory: true)
+    }()
+
+    private func removeRoutePackFiles() {
+        try? FileManager.default.removeItem(at: Self.routePackFolder)
     }
 
     // MARK: Credential handoff

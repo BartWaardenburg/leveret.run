@@ -23,6 +23,7 @@ public actor WatchPlanLibrary {
         public let plans: [Data]
         public let acceptedAtMs: Int64?
         public let routes: WatchRouteIndex
+        public let packHashes: [String]
     }
 
     /// The state after a change. A higher `revision` is a later change.
@@ -30,6 +31,7 @@ public actor WatchPlanLibrary {
         public let revision: Int
         public let acceptedAtMs: Int64?
         public let routes: WatchRouteIndex
+        public let packHashes: [String]
     }
 
     /// A document with prepared runs, ready for the disk.
@@ -55,6 +57,8 @@ public actor WatchPlanLibrary {
     private var order: WatchPlanOrder
     private var epoch = 0
     private var revision = 0
+    /// Cached sorted hashes of valid route packs on disk, loaded once and updated on mutations.
+    private var cachedPackHashes: [String]?
 
     /// Opens the files in `folder`. `routesFolderChanged` runs after each write of a route.
     public init(folder: URL, routesFolderChanged: @escaping @Sendable (URL) -> Void = { _ in }) {
@@ -69,7 +73,8 @@ public actor WatchPlanLibrary {
         Held(
             plans: [Self.planName, Self.version1Name].compactMap(readPlan),
             acceptedAtMs: Self.readOrder(folder).acceptedAtMs,
-            routes: WatchRouteIndex(routeStore.routes())
+            routes: WatchRouteIndex(routeStore.routes()),
+            packHashes: routeStore.packHashes()
         )
     }
 
@@ -106,6 +111,25 @@ public actor WatchPlanLibrary {
         return change()
     }
 
+    /// Stores the route pack file at `url` with its `metadata`, and removes that file in each case.
+    ///
+    /// Returns `nil` when the epoch is old, the metadata is not a route pack, or the file is oversized or invalid.
+    public func receiveRoutePack(at url: URL, metadata: Data, epoch: Int) -> Change? {
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard enter(epoch),
+              let file = WatchRoutePackFile.decode(metadata),
+              let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber,
+              size.intValue <= RoutePack.maximumBytes,
+              let data = try? Data(contentsOf: url),
+              routeStore.savePack(data, hash: file.hash)
+        else { return nil }
+        var hashes = Set(currentPackHashes())
+        hashes.insert(file.hash)
+        cachedPackHashes = hashes.sorted()
+        routesFolderChanged(routeStore.directory)
+        return change()
+    }
+
     /// Removes the prepared runs and the routes, and refuses each later call with an epoch before `epoch`.
     public func clear(epoch: Int) {
         _ = enter(epoch)
@@ -120,6 +144,7 @@ public actor WatchPlanLibrary {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }
         routeStore.removeAll()
+        cachedPackHashes = []
         return true
     }
 
@@ -132,13 +157,29 @@ public actor WatchPlanLibrary {
             try? JSONEncoder().encode(order).write(to: folder.appendingPathComponent(Self.orderName), options: .atomic)
         }
         routeStore.prune(keeping: plan.routeFiles)
+        if let existing = cachedPackHashes {
+            let kept = Set(plan.routeFiles.map(\.hash))
+            cachedPackHashes = existing.filter { kept.contains($0) }
+        }
         if !plan.routes.isEmpty { routesFolderChanged(routeStore.directory) }
         return change()
     }
 
+    private func currentPackHashes() -> [String] {
+        if let cachedPackHashes { return cachedPackHashes }
+        let loaded = routeStore.packHashes()
+        cachedPackHashes = loaded
+        return loaded
+    }
+
     private func change() -> Change {
         revision += 1
-        return Change(revision: revision, acceptedAtMs: order.acceptedAtMs, routes: WatchRouteIndex(routeStore.routes()))
+        return Change(
+            revision: revision,
+            acceptedAtMs: order.acceptedAtMs,
+            routes: WatchRouteIndex(routeStore.routes()),
+            packHashes: currentPackHashes()
+        )
     }
 
     private nonisolated func readPlan(_ name: String) -> Data? {
