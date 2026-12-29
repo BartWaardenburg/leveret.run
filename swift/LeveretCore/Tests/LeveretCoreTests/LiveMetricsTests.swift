@@ -139,7 +139,7 @@ func autoPauseAppliesToTheFamiliesAndStructureOfItsMode(
     #expect(settings.podCalibration == 1.2)
     #expect(settings.autoPause == WatchRunSettings.standard.autoPause)
     #expect(settings.distanceSource == .pod)
-    #expect(settings.waterLockAtStart)
+    #expect(!settings.waterLockAtStart)
     #expect(settings.targetAlerts)
 
     var changed = settings

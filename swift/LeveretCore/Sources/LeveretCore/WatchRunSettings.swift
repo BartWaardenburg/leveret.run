@@ -63,7 +63,7 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
         podCalibration: CalibrationFactor.neutral,
         distanceSource: .pod,
         autoPause: .easyRuns,
-        waterLockAtStart: true
+        waterLockAtStart: false
     )
 
     public init(
