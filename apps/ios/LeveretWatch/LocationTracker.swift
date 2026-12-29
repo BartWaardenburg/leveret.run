@@ -28,6 +28,7 @@ final class LocationTracker {
     private(set) var lock: Lock = .off
     private(set) var last: CLLocation?
 
+    private let manager = CLLocationManager()
     private var session: CLServiceSession?
     private var task: Task<Void, Never>?
     private var wanted = false
@@ -37,6 +38,15 @@ final class LocationTracker {
     func start() {
         wanted = true
         guard task == nil else { return }
+        switch manager.authorizationStatus {
+        case .denied, .restricted:
+            lock = .denied
+            return
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        default:
+            break
+        }
         lock = .searching
         session = CLServiceSession(authorization: .whenInUse)
         task = Task { [weak self] in

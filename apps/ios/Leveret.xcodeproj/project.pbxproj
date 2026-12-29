@@ -716,6 +716,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Leveret reads your running workouts, routes, distance, heart rate and running power from Apple Health.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Leveret saves the runs of your Leveret Watch to Apple Health.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Leveret checks the GPS lock before a run and records the route of the run.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -756,6 +757,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Leveret reads your running workouts, routes, distance, heart rate and running power from Apple Health.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Leveret saves the runs of your Leveret Watch to Apple Health.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Leveret checks the GPS lock before a run and records the route of the run.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
