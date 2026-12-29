@@ -1166,6 +1166,7 @@ private struct HoldToFinishButton: View {
             title: "Hold to finish", holdSeconds: HoldToConfirmButton.finishSeconds,
             fill: lowBatteryPercent == nil ? Tokens.Watch.raised : Tokens.Watch.under,
             ink: lowBatteryPercent == nil ? .white : Tokens.Watch.ground,
+            filledInk: lowBatteryPercent == nil ? nil : Tokens.Watch.ground,
             isPinned: true,
             // The session plays the result of the save: success, or failure when the recording is not on disk.
             playsSuccess: false,
