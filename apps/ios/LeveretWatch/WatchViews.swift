@@ -307,10 +307,10 @@ extension EnvironmentValues {
 
 /// A full-width button that acts only after the runner holds it for ``holdSeconds``.
 ///
-/// During the hold, the inverse colours fill the button from the leading edge and a ring fills with them. The button
-/// also shrinks a little, and a haptic marks the start, because a thumb can cover the button. A release before the end
-/// resets the fill. Use it for an action that cannot be undone, so a tap in motion never starts it. VoiceOver offers
-/// the action directly.
+/// During the hold, one fill moves from the leading edge to the trailing edge, and the button stays pressed in. A haptic
+/// marks the start, because a thumb can cover the button. A release before the end moves the fill back. At the end the
+/// fill stays full and the button springs back to its size. Use it for an action that cannot be undone, so a tap in
+/// motion never starts it. VoiceOver offers the action directly.
 struct HoldToConfirmButton: View {
     /// The hold that ends a run. The recording stays.
     static let finishSeconds = 1.0
@@ -320,52 +320,67 @@ struct HoldToConfirmButton: View {
     /// motion can exceed. The distance is less than half the height of the button, so a slide from its middle to the
     /// next button cancels the hold.
     private static let maximumDistance: CGFloat = 20
+    /// The time that the full fill stays when the action leaves the button on the screen.
+    private static let confirmedDuration = Duration.seconds(1)
+
+    /// The state of the hold. The fill and the scale both follow from it, so they cannot disagree.
+    private enum Phase {
+        case idle, holding, confirmed
+    }
 
     let title: String
     let holdSeconds: Double
     let fill: Color
     var ink = Color.white
-    /// `true` for a button of a screen that does not scroll. The text stays on two lines of live text, and the edge of
-    /// the button fills instead of a ring, so the text has the full width.
+    /// The text colour on the white fill of a pinned button, or `nil` to use ``fill``. Set it when ``fill`` is a light
+    /// colour, which is not readable on white.
+    var filledInk: Color?
+    /// `true` for a button of a screen that does not scroll. The text stays on two lines of live text, and the button
+    /// has no ring, so the text has the full width.
     var isPinned = false
     /// `false` when ``action`` plays its own haptic for the result, so one hold never ends with two haptics.
     var playsSuccess = true
     let accessibilityHint: String
     let action: () -> Void
-    @State private var progress = 0.0
+    @State private var phase = Phase.idle
     /// The system resets this state when the gesture ends and also when another gesture cancels it.
     @GestureState private var isPressing = false
-    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.hapticPlayer) private var haptics
 
     var body: some View {
-        label(ink: ink, fill: fill)
-            // The inverse colours keep the contrast of the text the same on both sides of the fill edge.
-            .overlay {
-                label(ink: fill, fill: ink)
-                    .mask { Rectangle().scaleEffect(x: progress, anchor: .leading) }
+        HoldLabel(
+            title: title, ink: ink, fill: fill, filledInk: filledInk ?? fill, isPinned: isPinned,
+            progress: phase == .idle ? 0 : 1, animation: fillAnimation
+        )
+        // The scope of this animation is the scale only. Without the scope, the spring replaces the timing of the fill.
+        .animation(scaleAnimation) { $0.scaleEffect(phase == .holding ? 0.95 : 1) }
+        .contentShape(HoldLabel.shape)
+        // The hold takes precedence over the gestures of the button content. A page swipe or a scroll around the
+        // button can still cancel it, and then `isPressing` resets.
+        .highPriorityGesture(hold)
+        // A second hold cannot start while the button shows the result of the first one.
+        .allowsHitTesting(phase != .confirmed)
+        .onChange(of: isPressing) { _, pressing in
+            if pressing {
+                haptics.play(.start)
+                phase = .holding
+            } else if phase == .holding {
+                // `isPressing` also resets at the end of a complete hold. The phase is then `confirmed`, and the fill stays.
+                phase = .idle
             }
-            .scaleEffect(isPressing ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: isPressing)
-            .contentShape(shape)
-            // The hold takes precedence over the gestures of the button content. A page swipe or a scroll around the
-            // button can still cancel it, and then `isPressing` resets.
-            .highPriorityGesture(hold)
-            .onChange(of: isPressing) { _, pressing in
-                if pressing {
-                    haptics.play(.start)
-                    withAnimation(.linear(duration: holdSeconds)) { progress = 1 }
-                } else {
-                    withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
-                }
-            }
-            // A view that leaves the screen during a hold can come back, and it must not show the old fill.
-            .onDisappear { progress = 0 }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityHint(accessibilityHint)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { confirm() }
+        }
+        .task(id: phase) {
+            guard phase == .confirmed else { return }
+            try? await Task.sleep(for: Self.confirmedDuration)
+            if !Task.isCancelled { phase = .idle }
+        }
+        // A view that leaves the screen during a hold can come back, and it must not show the old fill.
+        .onDisappear { withTransaction(\.disablesAnimations, true) { phase = .idle } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityHint(accessibilityHint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { confirm() }
     }
 
     private var hold: some Gesture {
@@ -375,12 +390,62 @@ struct HoldToConfirmButton: View {
     }
 
     private func confirm() {
+        phase = .confirmed
         if playsSuccess { haptics.play(.confirmed) }
         action()
     }
 
-    @ViewBuilder private func label(ink: Color, fill: Color) -> some View {
-        if isPinned { pinnedLabel(ink: ink, fill: fill) } else { ringLabel(ink: ink, fill: fill) }
+    /// The fill is linear during the hold, so its edge shows the time that is left and arrives when the hold ends.
+    private var fillAnimation: Animation {
+        switch phase {
+        case .idle: return .spring(response: 0.35, dampingFraction: 1)
+        case .holding: return .linear(duration: holdSeconds)
+        case .confirmed: return .easeOut(duration: 0.2)
+        }
+    }
+
+    /// The low damping at the end lets the button pass its full size one time, as a short pulse.
+    private var scaleAnimation: Animation {
+        switch phase {
+        case .idle, .holding: return .spring(response: 0.22, dampingFraction: 0.72)
+        case .confirmed: return .spring(response: 0.3, dampingFraction: 0.5)
+        }
+    }
+}
+
+/// The label of a ``HoldToConfirmButton`` with a fill at `progress`, from 0 to 1.
+private struct HoldLabel: View {
+    /// A capsule at one line. A taller button keeps the same corner radius, so a wrapped title stays inside the fill.
+    static let shape = RoundedRectangle(cornerRadius: Tokens.Watch.primaryTarget / 2, style: .circular)
+
+    let title: String
+    let ink: Color
+    let fill: Color
+    let filledInk: Color
+    let isPinned: Bool
+    let progress: Double
+    let animation: Animation
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if isPinned {
+            pinnedLabel(ink: ink, fill: fill)
+                // The text has its own colour on the fill, so it stays readable on both sides of the fill edge.
+                .overlay { pinnedLabel(ink: filledInk, fill: .white).mask { sweep(.black) } }
+        } else {
+            ringLabel
+        }
+    }
+
+    /// A rectangle that slides in from the leading edge. It keeps its size and only moves, so no frame lays out the
+    /// label again and no transform has a scale of zero.
+    private func sweep(_ colour: Color) -> some View {
+        GeometryReader { proxy in
+            Rectangle()
+                .fill(colour)
+                .offset(x: (progress - 1) * proxy.size.width)
+                .animation(animation, value: progress)
+        }
     }
 
     private func pinnedLabel(ink: Color, fill: Color) -> some View {
@@ -393,18 +458,20 @@ struct HoldToConfirmButton: View {
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity)
             .frame(height: Tokens.Watch.touchTarget)
-            .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(ink.opacity(0.3), lineWidth: 2))
-            .overlay(shape.inset(by: 1).trim(from: 0, to: progress).stroke(ink, style: StrokeStyle(lineWidth: 3, lineCap: .round)))
+            .background(Self.shape.fill(fill))
+            .overlay(Self.shape.strokeBorder(ink.opacity(0.3), lineWidth: 2))
     }
 
-    private func ringLabel(ink: Color, fill: Color) -> some View {
+    /// The ring and the title keep one colour above the fill. The tint of the fill is light, so white text on
+    /// `Tokens.Watch.discard` keeps a contrast of 4.5 to 1.
+    private var ringLabel: some View {
         layout {
             ZStack {
                 Circle().stroke(ink.opacity(0.3), lineWidth: 3)
                 Circle().trim(from: 0, to: progress)
                     .stroke(ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(animation, value: progress)
             }
             .frame(width: 24, height: 24)
             // The title wraps to as many lines as the text size needs, so no word of the action drops.
@@ -418,7 +485,7 @@ struct HoldToConfirmButton: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget)
-        .background(shape.fill(fill))
+        .background { sweep(ink.opacity(0.18)).background(fill).clipShape(Self.shape) }
     }
 
     /// The ring sits before the title. At an accessibility text size the ring sits above it, so a long word of the
@@ -427,11 +494,6 @@ struct HoldToConfirmButton: View {
         textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 10))
-    }
-
-    /// A capsule at one line. A taller button keeps the same corner radius, so a wrapped title stays inside the fill.
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Tokens.Watch.primaryTarget / 2, style: .circular)
     }
 }
 
