@@ -102,9 +102,9 @@ oasdiff breaking /tmp/base-openapi.json packages/contract/openapi.json \
 
   `scripts/sim-run.mjs` boots the simulator, runs the command, and shuts the simulator down. It allows one booted simulator on the Mac. The rules are in the "Simulators" section of `apps/ios/README.md`.
 
-The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
+The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check on `ubuntu-latest` using the runner's preinstalled Swift toolchain, keyed into its build caches. It runs only when a file under `swift`, `packages/contract`, `.github/workflows/ci.yml`, or `scripts/sync-build-mtimes.mjs` changed.
 
-The `iOS` and `LeveretDevice` CI jobs run the phone app tests and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. They run only when a file under `apps/ios`, `swift`, or `packages/contract/vectors`, or the workflow itself, changed. The `CI gate` job accepts skipped iOS jobs only in the other case.
+The `iOS` and `LeveretDevice` CI jobs run the phone app tests and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. They run only when a file under `apps/ios`, `swift`, `packages/contract/vectors`, `.github/workflows/ci.yml`, or `scripts/sync-build-mtimes.mjs` changed. The `CI gate` job accepts skipped `Swift` or iOS jobs only when their paths did not change.
 
 ## Size and duplication ceilings
 
