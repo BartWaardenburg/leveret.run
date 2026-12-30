@@ -149,8 +149,8 @@ struct WatchColumns<Content: View>: View {
 
 /// The distances of a ``ClockRowScreen`` in points, from the edges of the screen.
 struct ClockRowLayout {
-    /// The centre of the system clock from the top of the reference screen.
-    static let clockCentre: CGFloat = 22.5
+    /// The centre of the system clock from the top of a screen of `width` points.
+    static func clockCentre(width: CGFloat) -> CGFloat { 22.5 * width / WatchTypeScale.referenceWidth }
 
     /// The height of the title. The title has the same centre as the system clock.
     let rowHeight: CGFloat
@@ -182,7 +182,7 @@ struct ClockRowScreen<Title: View, Content: View>: View {
         GeometryReader { geometry in
             let unit = geometry.size.width / WatchTypeScale.referenceWidth
             let layout = layout(geometry.size.width)
-            let rowTop = ClockRowLayout.clockCentre * unit - layout.rowHeight / 2
+            let rowTop = ClockRowLayout.clockCentre(width: geometry.size.width) - layout.rowHeight / 2
             VStack(alignment: .leading, spacing: 0) {
                 title()
                     // The clock leaves no space for a larger title.
@@ -195,7 +195,7 @@ struct ClockRowScreen<Title: View, Content: View>: View {
                     .frame(height: layout.rowHeight)
                     .padding(.top, rowTop)
                     .padding(.bottom, layout.contentTop - rowTop - layout.rowHeight)
-                    // The touch target of a button in this row extends over the top of the content.
+                    // The touch target of a button in this row extends into the space above the content.
                     .zIndex(1)
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

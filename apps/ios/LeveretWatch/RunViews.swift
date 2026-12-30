@@ -112,34 +112,40 @@ private struct ReadyMetrics {
 
     private static let large = ReadyMetrics(
         closeSize: 28, closeGlyph: 12, closeSpacing: 7,
-        openName: 22, setting: 12.5, detailsTop: 11, detailsSpacing: 5,
+        openName: 22, setting: 12.5, detailsTop: 2, detailsSpacing: 5,
         bandHeight: 30, bandRadius: 9, cellGlyph: 8, cellLabel: 9, cellWindow: 10,
         start: 21, startAnyway: 18, startLine: 7.6
     )
 
     private static let small = ReadyMetrics(
         closeSize: 26, closeGlyph: fitted(11), closeSpacing: 6,
-        openName: 20, setting: 11.5, detailsTop: 7, detailsSpacing: 4,
+        openName: 20, setting: 11.5, detailsTop: 0, detailsSpacing: 4,
         bandHeight: 28, bandRadius: 8, cellGlyph: fitted(7), cellLabel: fitted(8.5), cellWindow: fitted(9.5),
         start: fitted(21), startAnyway: fitted(18), startLine: fitted(7.6)
     )
+
+    /// The space between the top of the close circle and the top of the screen.
+    static func closeTop(width: CGFloat) -> CGFloat {
+        ClockRowLayout.clockCentre(width: width) - metrics(width: width).closeSize / 2
+    }
 
     /// The width of the 41 mm screen.
     private static let smallWidth: CGFloat = 176
 
     static func metrics(width: CGFloat) -> ReadyMetrics { isSmall(width) ? small : large }
 
+    /// The content starts under the touch target of the close button, so the two never overlap.
     static func layout(width: CGFloat) -> ClockRowLayout {
         let sizes = metrics(width: width)
         guard isSmall(width) else {
             let unit = width / WatchTypeScale.referenceWidth
             return ClockRowLayout(
-                rowHeight: sizes.closeSize, contentTop: 39 * unit, leading: 18 * unit, side: 13 * unit, bottom: 13 * unit
+                rowHeight: sizes.closeSize, contentTop: Tokens.Watch.touchTarget, leading: 18 * unit, side: 13 * unit, bottom: 13 * unit
             )
         }
         let unit = width / smallWidth
         return ClockRowLayout(
-            rowHeight: sizes.closeSize, contentTop: 34 * unit, leading: 14 * unit, side: 10 * unit, bottom: 10 * unit
+            rowHeight: sizes.closeSize, contentTop: Tokens.Watch.touchTarget, leading: 14 * unit, side: 10 * unit, bottom: 10 * unit
         )
     }
 
@@ -194,20 +200,27 @@ private struct ReadyView: View {
         .sheet(isPresented: $setsGoal) { RaceGoalView(store: session.goalStore) }
     }
 
-    /// Leaves the screen without a run. The touch target is larger than the circle and takes no space in the row.
+    /// Leaves the screen without a run.
+    ///
+    /// The touch target starts at the top of the screen and ends at the top of the content. The circle has the centre
+    /// of the system clock, so the target extends further under the circle than above it. It takes no space in the row.
     private var closeButton: some View {
-        Button { session.cancel() } label: {
+        let above = ReadyMetrics.closeTop(width: WKInterfaceDevice.current().screenBounds.width)
+        let below = Tokens.Watch.touchTarget - metrics.closeSize - above
+        let beside = (Tokens.Watch.touchTarget - metrics.closeSize) / 2
+        let target = EdgeInsets(top: above, leading: beside, bottom: below, trailing: beside)
+        return Button { session.cancel() } label: {
             Image(systemName: "xmark")
                 .watchFont(.text(.bold), size: metrics.closeGlyph, role: .live)
                 .foregroundStyle(Tokens.Watch.label)
                 .frame(width: metrics.closeSize, height: metrics.closeSize)
                 .background(Circle().fill(Tokens.Watch.raised))
-                .frame(width: Tokens.Watch.touchTarget, height: Tokens.Watch.touchTarget)
+                .padding(target)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cancel")
-        .padding((metrics.closeSize - Tokens.Watch.touchTarget) / 2)
+        .padding(EdgeInsets(top: -above, leading: -beside, bottom: -below, trailing: -beside))
     }
 
     private var state: some View {
@@ -370,12 +383,14 @@ private struct ReadyView: View {
 
     /// The goal time and the power cap of a race. A tap opens the screen that sets them.
     ///
-    /// The numbers get smaller together until the row fits, so the goal time never loses a digit.
+    /// The numbers get smaller together until the row fits. At a large text size they stack, so no number loses a digit.
     private var goalRow: some View {
         ViewThatFits(in: .horizontal) {
             goalValues(goal: 17, cap: 14)
             goalValues(goal: 15, cap: 12.5)
             goalValues(goal: 12.5, cap: 11)
+            goalValues(goal: 12, cap: 9.5)
+            stackedGoal
         }
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget)
         .contentShape(Rectangle())
@@ -383,42 +398,83 @@ private struct ReadyView: View {
     }
 
     private func goalValues(goal: CGFloat, cap: CGFloat) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
             MicroLabel("Goal", size: 11)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(session.goalSec.map(WatchFormat.clock) ?? "Set goal")
-                .watchFont(.number, size: goal)
-                .foregroundStyle(session.goalSec == nil ? Tokens.Watch.inTarget : .white)
+            goalTime(size: goal)
                 .layoutPriority(1)
-            if let powerCap = session.goalStore.race.powerCapW {
-                Text("≤\(WatchNumber.text(powerCap)) W")
-                    .watchFont(.number, size: cap)
-                    .foregroundStyle(Tokens.Watch.label)
-            }
-            Image(systemName: "chevron.right")
-                .watchFont(.text(.bold), size: 11)
-                .foregroundStyle(Tokens.Watch.label)
+            powerCap(size: cap)
+            goalChevron
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
+    }
+
+    private var stackedGoal: some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                MicroLabel("Goal", size: 11)
+                goalTime(size: 17)
+                powerCap(size: 14)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            goalChevron
+        }
+    }
+
+    private func goalTime(size: CGFloat) -> some View {
+        Text(session.goalSec.map(WatchFormat.clock) ?? "Set goal")
+            .watchFont(.number, size: size)
+            .foregroundStyle(session.goalSec == nil ? Tokens.Watch.inTarget : .white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+    }
+
+    @ViewBuilder private func powerCap(size: CGFloat) -> some View {
+        if let watts = session.goalStore.race.powerCapW {
+            Text("≤\(WatchNumber.text(watts)) W")
+                .watchFont(.number, size: size)
+                .foregroundStyle(Tokens.Watch.label)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+
+    private var goalChevron: some View {
+        Image(systemName: "chevron.right")
+            .watchFont(.text(.bold), size: 11)
+            .foregroundStyle(Tokens.Watch.label)
     }
 }
 
 /// The route of the run on the pre-run screen: its name, or that its file is not on the watch. The run starts in both cases.
+///
+/// The name moves under the label when the two do not fit one line, so `Not on watch` shows in full at a large text size.
 struct ReadyRouteRow: View {
     let name: String?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            MicroLabel("Route", size: 11)
-            Spacer(minLength: 2)
-            Text(name ?? "Not on watch")
-                .watchFont(.text(.semibold), size: 15)
-                .foregroundStyle(name == nil ? Tokens.Watch.under : .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+        ViewThatFits(in: .horizontal) {
+            ForEach([15, 13], id: \.self) { size in
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    label
+                    Spacer(minLength: 8)
+                    value(size: size).lineLimit(1)
+                }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                label
+                value(size: 15).lineLimit(2)
+            }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var label: some View { MicroLabel("Route", size: 11) }
+
+    private func value(size: CGFloat) -> some View {
+        Text(name ?? "Not on watch")
+            .watchFont(.text(.semibold), size: size)
+            .foregroundStyle(name == nil ? Tokens.Watch.under : .white)
+            .minimumScaleFactor(0.8)
     }
 }
 
