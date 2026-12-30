@@ -1,7 +1,7 @@
 import LeveretCore
 import SwiftUI
 
-/// One route: the map, the waytype and surface shares, the stretches on the route, and the route actions.
+/// One route: the map, the elevation, the waytype and surface shares, the stretches on the route, and the route actions.
 struct RouteDetailView: View {
     let routeId: String
 
@@ -11,6 +11,8 @@ struct RouteDetailView: View {
     @State private var confirmsDelete = false
     /// The new route of `Reverse` or `Out and back`, which the screen opens.
     @State private var variantId: String?
+    @State private var scrub = MapScrub()
+    @State private var map = Memo<RouteRecord, RouteMapContent>()
 
     var body: some View {
         if let route = model.routes.first(where: { $0.id == routeId }) {
@@ -21,9 +23,13 @@ struct RouteDetailView: View {
     }
 
     private func content(_ route: RouteRecord) -> some View {
-        ScrollView {
+        let map = map.value(for: route) { RouteMapContent(route: route) }
+        return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
-                RouteMapSurface(points: route.points).frame(height: 260)
+                RouteMapCard(content: map, scrub: scrub).frame(height: 260)
+                if map.track.elevationM.contains(where: { $0 != nil }) {
+                    ElevationCard(track: map.track, scrub: scrub, unit: model.units)
+                }
                 AdaptiveRow {
                     Readout(value: RunFormat.distance(meters: route.distanceM, unit: model.units), unit: model.units.symbol, label: "Distance")
                     Readout(value: route.elevationGainM.map(RunFormat.whole) ?? "-", unit: route.elevationGainM == nil ? nil : "m", label: "Climb")
@@ -98,6 +104,7 @@ struct RouteDetailView: View {
                 }
             }
         }
+        .onChange(of: map.track) { scrub.index = nil }
         .sheet(item: $renaming) { RenameSheet($0) }
         .navigationDestination(item: $variantId) { RouteDetailView(routeId: $0) }
     }

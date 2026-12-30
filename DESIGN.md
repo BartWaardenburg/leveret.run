@@ -218,6 +218,40 @@ The phone follows the appearance of iOS. The Paper boards are P3-06 for light an
 - At the accessibility text sizes, the numbers stack and the signature does not show. The tags, the result pill and the sync state also stack when a line is too narrow.
 - When the search or a filter hides all runs, the list shows `No results` and the button `Show all runs`. Only a list without runs shows `Import FIT`.
 
+### Map of a run and a route
+
+The Paper board is M1-04. The map has a card on the page and a sheet over the whole screen.
+
+- The card is 220 pt high in a run review and 260 pt high in a saved route. It does not pan or zoom, so a swipe on it scrolls the page.
+- A tap on the card, or the 36 pt glass button in its top right corner, opens the sheet. The button has a 44 pt target.
+- The scale bar stands in the bottom left corner of the card and above the scrubber of the sheet. It is a 4 pt bracket of at most 80 pt, with the distance above it.
+- The sheet pans, zooms and turns, and it does not tilt. The right edge has 44 pt glass buttons for `Fit route` and `My location`. The compass shows only while north is not up.
+- The app asks for the location at the first tap on `My location`. The map moves there only inside the area of the offline map.
+- The lens pills colour the route. A run has `Target`, `Power`, `Pace`, `Heart rate` and `Grade`. A route has `Route` and `Grade`. A lens without data has no pill.
+- Power, pace, heart rate and grade each have five colours, with the four breaks between them in the legend. The power breaks are the zones of the runner. Without a CP, power has five equal parts of the run.
+- Power, pace and heart rate are a mean over 10 seconds. The grade is over 30 m.
+- The part of a route between two samples has the colour of its second sample. The map, the drawn route and the elevation strip use this one rule.
+- A work step without a measured power has no side of its target, so it has the easy colour.
+- The card of a run has the target colours. The card of a route has the grade colours.
+- Without tiles, the card and the sheet show the drawn route. The sheet then keeps the lenses and the scrubber, and it has no map buttons.
+
+### Scrub
+
+- The map, the chart and the elevation strip of a screen share one selected point.
+- The point is a puck on the map, and a rule with a dot on each line of a chart. A row above the chart of a run shows the time, power, pace and heart rate at the point. Without a point it shows the averages.
+- The chart of a review drops the point when the finger leaves it. The sheet and the elevation strip keep the point.
+- A whole kilometer or mile gives a selection haptic. A step boundary gives a light impact.
+- The scrubber of the sheet has a lane for power, pace, heart rate or elevation over the distance. A drag works over the full 64 pt of the lane.
+- When the puck comes within 48 pt of an edge or a control, the map moves. With Reduce Motion, the map moves without an animation.
+- A tap on the route in the sheet selects the nearest point.
+
+### Elevation of a route
+
+- The elevation card stands under the map of a saved route. It shows the profile with a fill in the five grade colours, under a 1.2 pt ink line.
+- The header shows the lowest and the highest elevation. During a scrub it shows the distance, the elevation and the grade, such as `3.24 km, 34 m, +2.1%`.
+- The strip is at least 20 m high in scale, so a level route looks level.
+- A route without a measured profile has no elevation card. An invented profile of a server without terrain data does not show.
+
 ## Watch
 
 - Black ground. Apple Watch shape.

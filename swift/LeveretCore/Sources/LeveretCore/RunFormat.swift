@@ -117,6 +117,12 @@ public enum RunFormat {
         fixed(value, digits: digits).replacingOccurrences(of: "-", with: "\u{2212}")
     }
 
+    /// Returns a grade with its sign and one decimal, for example `+2.1%`. A grade that rounds to zero has no sign.
+    public static func grade(_ percent: Double) -> String {
+        let text = shown(percent, digits: 1)
+        return (percent > 0 && text != "0.0" && text != "-" ? "+" : "") + text + "%"
+    }
+
     /// Returns the whole number that is nearest to `value * factor`, from the exact product.
     ///
     /// The product in a `Double` rounds 1.45 * 10 up to 14.5, but the stored value is below 1.45.
