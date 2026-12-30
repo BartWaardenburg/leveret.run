@@ -32,8 +32,8 @@ struct CompactCapsuleStyle: ButtonStyle {
 }
 
 extension View {
-    /// A raised card on the canvas: a 14 pt radius, a hairline edge and a soft layered shadow.
-    /// In dark mode the card is matte: the shadow token is clear.
+    /// A raised card on the canvas: a 14 pt radius, a 1 pt edge and a soft layered shadow.
+    /// In dark mode the card is matte: the shadow token is clear and only the edge shows.
     func leveretCard(padding: CGFloat = PhoneLayout.cardPadding) -> some View {
         self
             .padding(padding)
@@ -46,7 +46,7 @@ extension View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
-                    .strokeBorder(Tokens.Colour.line.opacity(0.7), lineWidth: 0.5)
+                    .strokeBorder(Tokens.Colour.cardEdge, lineWidth: 1)
             )
     }
 
@@ -209,19 +209,167 @@ struct ReadoutGrid: View {
 /// The badge of a run family in its full colour, at a fixed width so a column of badges lines up.
 ///
 /// The width scales with the text size, so the longest family name, `Steady hard`, fits at each size.
+///
+/// A run without a family has no badge.
 struct FamilyPill: View {
     let family: RecordingFamily?
 
     @ScaledMetric(relativeTo: .caption) private var width = PhoneLayout.familyPillWidth
 
     var body: some View {
-        Text(family?.title ?? "Run")
-            .scaledFont(12, weight: .semibold)
+        if let family {
+            Text(family.title)
+                .scaledFont(12, weight: .semibold)
+                .lineLimit(1)
+                .foregroundStyle(family.textColour)
+                .padding(.vertical, 4)
+                .frame(width: width)
+                .background(Capsule().fill(family.colour))
+        }
+    }
+}
+
+/// The small uppercase tag of a run family in a list row. The tag is as wide as its name.
+struct FamilyTag: View {
+    let family: RecordingFamily
+
+    var body: some View { RowTag(title: family.title, fill: family.colour, text: family.textColour) }
+}
+
+/// The ink tag of a race in a list row, beside the tag of its family.
+struct RaceTag: View {
+    var body: some View { RowTag(title: "Race", fill: Tokens.Family.test, text: Tokens.Family.text) }
+}
+
+/// The tags of a run in a list row. They stack when one line is too narrow for both.
+struct RunTags: View {
+    let family: RecordingFamily?
+    let isRace: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) { tags }
+            VStack(alignment: .leading, spacing: 5) { tags }
+        }
+    }
+
+    @ViewBuilder private var tags: some View {
+        if isRace { RaceTag() }
+        if let family { FamilyTag(family: family) }
+    }
+}
+
+private struct RowTag: View {
+    let title: String
+    let fill: Color
+    let text: Color
+
+    var body: some View {
+        Text(title)
+            .scaledFont(9.5, weight: .semibold)
+            .tracking(0.76)
+            .textCase(.uppercase)
             .lineLimit(1)
-            .foregroundStyle(family?.textColour ?? Tokens.Colour.ink)
-            .padding(.vertical, 4)
-            .frame(width: width)
-            .background(Capsule().fill(family?.colour ?? Tokens.Colour.line))
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(text)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .frame(minHeight: 18)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(fill))
+    }
+}
+
+/// The result of a run in a list row: the critical power of a test, or a personal best.
+///
+/// The label moves under the power when one line is too narrow for both.
+struct ResultPill: View {
+    let result: RunResult
+    /// The scale of a personal best. A critical power stays in watts.
+    let scale: PowerScale
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) { texts }
+                .modifier(PillGround(shape: Capsule(), fill: fill))
+            VStack(alignment: .leading, spacing: 0) { texts }
+                .modifier(PillGround(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), fill: fill))
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .foregroundStyle(text)
+    }
+
+    @ViewBuilder private var texts: some View {
+        Text(value).scaledFont(12, weight: .bold)
+        Text(result.label).scaledFont(11, weight: .medium).tracking(0.22)
+    }
+
+    private struct PillGround<Ground: Shape>: ViewModifier {
+        let shape: Ground
+        let fill: Color
+
+        func body(content: Content) -> some View {
+            content
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .frame(minHeight: 22)
+                .background(shape.fill(fill))
+        }
+    }
+
+    private var value: String {
+        switch result {
+        case let .criticalPower(watts): PowerScale.watts.text(RunFormat.whole(watts))
+        case let .personalBest(watts, _): scale.text(scale.number(watts))
+        }
+    }
+
+    private var fill: Color {
+        switch result {
+        case .criticalPower: Tokens.Pill.cpFill
+        case .personalBest: Tokens.Pill.bestFill
+        }
+    }
+
+    private var text: Color {
+        switch result {
+        case .criticalPower: Tokens.Pill.cpText
+        case .personalBest: Tokens.Pill.bestText
+        }
+    }
+}
+
+extension RunResult {
+    /// The result for VoiceOver, for example `critical power 305 watts` or `5 min personal record 312 watts`.
+    func spoken(scale: PowerScale) -> String {
+        switch self {
+        case let .criticalPower(watts): "critical power \(RunFormat.whole(watts)) \(PowerScale.watts.spokenUnit)"
+        case let .personalBest(watts, duration): "\(duration) personal record \(scale.number(watts)) \(scale.spokenUnit)"
+        }
+    }
+}
+
+/// The level of a load as 4 pips: olive for 1 and 2, ochre for 3, deep heather for 4.
+struct LoadMeter: View {
+    let level: LoadLevel
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(LoadLevel.allCases, id: \.self) { pip in
+                Circle()
+                    .fill(pip.rawValue <= level.rawValue ? colour : Tokens.Colour.pipOff)
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var colour: Color {
+        switch level {
+        case .one, .two: Tokens.Colour.olive
+        case .three: Tokens.Colour.ochre
+        case .four: Tokens.Colour.deepHeather
+        }
     }
 }
 
@@ -256,7 +404,7 @@ struct FamilyLine<Leading: View>: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 leading.fixedSize(horizontal: false, vertical: true)
-                badges
+                if family != nil || isRace { badges }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -330,23 +478,16 @@ struct HairlineBar: View {
 extension RecordingFamily {
     var colour: Color {
         switch self {
-        case .easy: Color(hex: DesignTokens.FamilyField.easy)
-        case .reps: Color(hex: DesignTokens.FamilyField.reps)
-        case .long: Color(hex: DesignTokens.FamilyField.long)
-        case .steadyHard: Color(hex: DesignTokens.FamilyField.steadyHard)
-        case .test: Color(hex: DesignTokens.FamilyField.test)
+        case .easy: Tokens.Family.easy
+        case .reps: Tokens.Family.reps
+        case .long: Tokens.Family.long
+        case .steadyHard: Tokens.Family.steadyHard
+        case .test: Tokens.Family.test
         }
     }
 
-    var textColour: Color {
-        switch self {
-        case .easy: Color(hex: DesignTokens.FamilyText.easy)
-        case .reps: Color(hex: DesignTokens.FamilyText.reps)
-        case .long: Color(hex: DesignTokens.FamilyText.long)
-        case .steadyHard: Color(hex: DesignTokens.FamilyText.steadyHard)
-        case .test: Color(hex: DesignTokens.FamilyText.test)
-        }
-    }
+    /// The text colour on `colour`.
+    var textColour: Color { Tokens.Family.text }
 }
 
 extension PreparedStepTarget {

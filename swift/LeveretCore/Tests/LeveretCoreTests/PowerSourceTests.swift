@@ -98,3 +98,8 @@ func aRunWithoutACriticalPowerSaysSo(recording: RecordingPowerSource) {
     #expect(inUse(true, nil, 280) == CriticalPowerInUse(watts: 280, source: .pod))
     #expect(inUse(false, 290, nil) == nil)
 }
+
+@Test func aSourceIsNamedOnlyWhenItIsNotTheReference() {
+    #expect(RunPowerSource.allCases.map { $0.title(unless: .pod) } == [nil, "Watch", "Unknown"])
+    #expect(RunPowerSource.allCases.map { $0.title(unless: nil) } == ["Pod", "Watch", nil])
+}
