@@ -42,6 +42,41 @@ const selectedLines = (
   }));
 };
 
+/** The place at the distance of each profile sample. Both are scaled to the same total length. */
+const profileTrack = (
+  points: ReadonlyArray<GeoPoint>,
+  distanceM: ReadonlyArray<number>,
+): MapData["track"] => {
+  const along = cumulativeDistancesM(points);
+  const outline = along[along.length - 1] ?? 0;
+  const total = distanceM[distanceM.length - 1] ?? 0;
+  if (outline <= 0 || total <= 0) {
+    return [];
+  }
+  let leg = 1;
+  return Arr.flatMap(distanceM, (distance, index) => {
+    const target = (distance / total) * outline;
+    while (leg < along.length - 1 && (along[leg] ?? 0) < target) {
+      leg += 1;
+    }
+    const from = points[leg - 1];
+    const to = points[leg];
+    const start = along[leg - 1] ?? 0;
+    const length = (along[leg] ?? 0) - start;
+    if (from === undefined || to === undefined) {
+      return [];
+    }
+    const share = length > 0 ? Math.min(1, Math.max(0, (target - start) / length)) : 0;
+    return [
+      {
+        index,
+        lat: from.lat + (to.lat - from.lat) * share,
+        lon: from.lon + (to.lon - from.lon) * share,
+      },
+    ];
+  });
+};
+
 /**
  * The map of the builder: the route line, the legs next to the selected
  * waypoint, the start, the finish, a pin at each whole kilometre or mile, and the waypoints.
@@ -75,6 +110,7 @@ export const builderMapData = (
       lat: waypoint.lat,
       selected: waypoint.id === selectedId,
     })),
+    track: line === null ? [] : profileTrack(points, line.route.elevation.distanceM),
     bounds: base.bounds ?? boundsOf(draft.waypoints),
   };
 };

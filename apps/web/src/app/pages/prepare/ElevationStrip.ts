@@ -8,10 +8,12 @@ import type { ElevationProfile } from "@leveret/contract/Routing";
 import { palette } from "@leveret/tokens/tokens";
 import { distanceStep } from "@leveret/ui/geometry/route";
 import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
+import { ScrubCursor } from "@leveret/ui/scrub/ScrubCursor";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
+import { RouteReadout } from "../../map/scrubReadouts.ts";
 import { distanceText } from "../../units.ts";
 
 /**
@@ -168,6 +170,7 @@ export const bandLegend = <M>(
 /**
  * The drawing of a profile with its two axes, or an empty frame without one. A
  * synthetic profile has no grade bands. The value axis covers at least `minAxisM` metres.
+ * With `scrubKey`, the pointer over the drawing chooses a point of that channel.
  */
 export const profilePlot = <M>(
   h: Html.H<M>,
@@ -175,6 +178,7 @@ export const profilePlot = <M>(
   synthetic: boolean,
   unit: DistanceUnit,
   minAxisM = 1,
+  scrubKey: string | null = null,
 ): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
   const plot = profile === null ? null : plotOf(profile, minAxisM);
   const count = plot === null ? 0 : plot.xs.length;
@@ -187,43 +191,62 @@ export const profilePlot = <M>(
             h.span.children(`${numberText(plot.topM)} m`),
             h.span.children(`${numberText(plot.lowM)} m`),
           ),
-    h.svg
-      .attrs({
-        viewBox: `0 0 ${FRAME.width} ${FRAME.height}`,
-        preserveAspectRatio: "none",
-        role: "img",
-        "aria-label":
-          plot === null
-            ? "No profile"
-            : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${distanceText(plot.totalM, unit)}`,
-      })
-      .children(
-        plot === null || profile === null
-          ? null
-          : h.g.children(
-              synthetic
-                ? h.polygon.attrs({
-                    points: areaPoints(plot, 0, count - 1),
-                    fill: palette.well,
-                  })
-                : h.g.children(
-                    Arr.map(bandRuns(profile, count), (run) =>
-                      h.polygon.key(`band${run.from}`).attrs({
-                        points: areaPoints(plot, run.from, run.to),
-                        fill: BANDS[run.band].fill,
-                      }),
+    h.div.class("rr-builder-plot-area").children(
+      h.svg
+        .attrs({
+          viewBox: `0 0 ${FRAME.width} ${FRAME.height}`,
+          preserveAspectRatio: "none",
+          role: "img",
+          "aria-label":
+            plot === null
+              ? "No profile"
+              : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${distanceText(plot.totalM, unit)}`,
+        })
+        .children(
+          plot === null || profile === null
+            ? null
+            : h.g.children(
+                synthetic
+                  ? h.polygon.attrs({
+                      points: areaPoints(plot, 0, count - 1),
+                      fill: palette.well,
+                    })
+                  : h.g.children(
+                      Arr.map(bandRuns(profile, count), (run) =>
+                        h.polygon.key(`band${run.from}`).attrs({
+                          points: areaPoints(plot, run.from, run.to),
+                          fill: BANDS[run.band].fill,
+                        }),
+                      ),
                     ),
-                  ),
-              h.polyline.attrs({
-                points: linePoints(plot, 0, count - 1),
-                fill: "none",
-                stroke: palette.ink,
-                "stroke-width": "1.2",
-                "stroke-linejoin": "round",
-                "vector-effect": "non-scaling-stroke",
+                h.polyline.attrs({
+                  points: linePoints(plot, 0, count - 1),
+                  fill: "none",
+                  stroke: palette.ink,
+                  "stroke-width": "1.2",
+                  "stroke-linejoin": "round",
+                  "vector-effect": "non-scaling-stroke",
+                }),
+              ),
+        ),
+      plot === null || profile === null || scrubKey === null
+        ? null
+        : h.div
+            .key("scrub")
+            .class("rr-scrub")
+            .onMount(
+              ScrubCursor({
+                args: {
+                  scrubKey,
+                  source: "strip",
+                  xs: Arr.map(plot.xs, (x) => x / FRAME.width),
+                  bottom: 1,
+                  lanes: [{ chip: "strip", ys: Arr.map(plot.ys, (y) => y / FRAME.height) }],
+                  keys: false,
+                },
               }),
             ),
-      ),
+    ),
     plot === null ? null : distanceAxis(h, plot, unit),
   );
 };
@@ -239,6 +262,7 @@ export const elevationStrip = <M>(
   gainM: number,
   lossM: number,
   unit: DistanceUnit,
+  scrubKey: string,
 ): Html.Element<M, never, Html.Events, HTMLElement, "section"> => {
   const synthetic = profile?.source === "synthetic";
   const summary = profile === null ? null : summaryText(profile, gainM, lossM);
@@ -256,6 +280,19 @@ export const elevationStrip = <M>(
           summary === null ? null : h.b(summary),
           hasBands ? bandLegend(h) : null,
         ),
-      profilePlot(h, profile, synthetic, unit),
+      profilePlot(h, profile, synthetic, unit, 1, scrubKey),
+      profile === null
+        ? null
+        : h.div
+            .key("readout")
+            .attr("hidden", "")
+            .onMount(
+              RouteReadout({
+                scrubKey,
+                distanceM: profile.distanceM,
+                elevationM: synthetic ? [] : profile.elevationM,
+                unit,
+              }),
+            ),
     );
 };

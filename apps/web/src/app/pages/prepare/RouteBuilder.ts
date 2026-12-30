@@ -125,6 +125,9 @@ const SNAP_DELAY = "250 millis";
 /** The pixels of one camera pan with an arrow key, as the MapLibre keyboard step. */
 const PAN_PX = 100;
 
+/** The scrub channel of the map and the elevation strip. */
+const SCRUB_KEY = "builder";
+
 /** The centre of a new map: the Vondelpark in Amsterdam. */
 const DEFAULT_CENTRE: GeoPoint = { lat: 52.358, lon: 4.868 };
 
@@ -487,10 +490,11 @@ type MapEvent =
       readonly lon: number;
       readonly lat: number;
     }
-  | { readonly _tag: "WaypointSelected"; readonly id: string };
+  | { readonly _tag: "WaypointSelected"; readonly id: string }
+  | { readonly _tag: "LensChosen" };
 
 /** The builder message of a map event. */
-const mapMessage = (event: MapEvent): BuilderMessage => {
+const mapMessage = (event: MapEvent): BuilderMessage | undefined => {
   switch (event._tag) {
     case "MapFailed":
       return BuilderMessage.LostMap();
@@ -502,6 +506,8 @@ const mapMessage = (event: MapEvent): BuilderMessage => {
       return BuilderMessage.DraggedWaypoint({ id: event.id, lon: event.lon, lat: event.lat });
     case "WaypointSelected":
       return BuilderMessage.ChoseWaypoint({ id: event.id });
+    case "LensChosen":
+      return undefined;
   }
 };
 
@@ -668,8 +674,15 @@ const routeElevation = (
   unit: DistanceUnit,
 ) =>
   route === null
-    ? elevationStrip(h, null, 0, 0, unit)
-    : elevationStrip(h, route.elevation, route.elevationGainM, route.elevationLossM, unit);
+    ? elevationStrip(h, null, 0, 0, unit, SCRUB_KEY)
+    : elevationStrip(
+        h,
+        route.elevation,
+        route.elevationGainM,
+        route.elevationLossM,
+        unit,
+        SCRUB_KEY,
+      );
 
 /** The button that asks for the route again after a request without a good answer. */
 const snapRetry = (h: Html.H<BuilderMessage>, request: BuilderModel["request"]) =>
@@ -763,11 +776,14 @@ const mapStage = (
         frame: "builder",
         distanceUnit: unit,
         pan: model.pan,
+        controls: { fit: true, expand: false },
+        scrubKey: SCRUB_KEY,
       },
       slots: {
+        dock: null,
         fallback: SketchMap(h, {
           key: "sketch-map",
-          props: { data, view, active: mapDown, distanceUnit: unit },
+          props: { data, view, active: mapDown, distanceUnit: unit, scrubKey: SCRUB_KEY },
           onEmit: sketchMessage,
         }),
       },

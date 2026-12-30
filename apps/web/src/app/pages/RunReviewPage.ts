@@ -68,6 +68,7 @@ import { RangeBase, rangeRefusal, saveRange } from "../rangeWrite.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { paceIn, type PowerDisplay, unitOf } from "../units.ts";
 import { plannedCard, plannedLine } from "./review/PlannedCard.ts";
+import { RouteLensSchema } from "../map/lensLegend.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
 import { RunControls } from "./RunControls.ts";
 import {
@@ -334,6 +335,9 @@ const streamsCard = (
                 distanceUnit: units.distance,
                 powerUnit: units.power,
                 sampleSeconds: 1,
+                ...(hasGpsTrack(detail.columns.lat, detail.columns.lon)
+                  ? { scrubKey: detail.run.id, scrubSeconds: detail.columns.elapsedSec }
+                  : {}),
                 durationSeconds: seconds,
                 width: CHART_WIDTH,
                 selection:
@@ -456,6 +460,8 @@ const ReviewModel = Schema.Struct({
   trimFailure: Schema.NullOr(Schema.String),
   /** The sets of the steps table that the runner opened or closed, by the first step of each one. */
   sets: Schema.Array(Schema.Finite),
+  /** The colour lens that the runner chose for the map, or `null` for the first lens of the run. */
+  lens: Schema.NullOr(RouteLensSchema),
   received: Schema.NullOr(RunSummary),
 });
 
@@ -541,6 +547,8 @@ const startLine = (epochMs: number): string =>
 interface PageState {
   /** How the page shows the powers of the run. */
   readonly display: PowerDisplay;
+  /** The power zones of the settings, in percent of CP. Without settings there is no zone. */
+  readonly zoneBoundariesPct: ReadonlyArray<number>;
   readonly shown: boolean;
   /** The run list, for the names and the values of the compared runs. */
   readonly runs: ReadonlyArray<RunSummary>;
@@ -751,7 +759,12 @@ const review = (
       ),
     readoutsRow(h, readouts, before, unit, page.display, comparisonCard(h, detail, compared)),
     detail.predictionEffect === undefined ? null : effectRow(h, detail.predictionEffect, unit),
-    routeCard(h, detail, steps, summary, unit),
+    routeCard(h, detail, steps, summary, {
+      unit,
+      display: page.display,
+      zoneBoundariesPct: page.zoneBoundariesPct,
+      lens: model.lens,
+    }),
     streamsCard(h, inUnit, stepsInUnit, model.selection, model.touch, units),
     inspectorSlot(h, userId, detail, summary, model, unit, page),
     detail.planned === undefined ? null : plannedCard(h, detail.planned, plan, run, unit),
@@ -853,6 +866,7 @@ export const RunReviewPage = Html.component({
       trim: "idle" as const,
       trimFailure: null,
       sets: [],
+      lens: null,
       received: null,
     }),
     update: {
@@ -863,6 +877,7 @@ export const RunReviewPage = Html.component({
               ? Arr.filter(sets, (other) => other !== stepIndex)
               : [...sets, stepIndex],
         }),
+      ChoseLens: ($, { lens }) => $.evolve({ lens: () => lens }),
       // A trim in flight keeps the confirmed range, so a retry sends the same range.
       SelectedRange: ($, { startSeconds, endSeconds }) => {
         if ($.model.trim === "applying") {
@@ -982,6 +997,7 @@ export const RunReviewPage = Html.component({
             unitOf(h.queries.settings),
             {
               display: runPowerDisplay(value.run, settings),
+              zoneBoundariesPct: settings?.zoneBoundariesPct ?? [],
               shown: h.props.shown,
               runs: shownRuns(h.queries.runs) ?? [],
               tempUnit: settings?.tempUnit ?? "c",

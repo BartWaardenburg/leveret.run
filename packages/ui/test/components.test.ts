@@ -14,11 +14,11 @@ import { RunSignatureView } from "../src/components/RunSignatureView.ts";
 import { ChartEvents, type ChartRange } from "../src/components/chartDrag.ts";
 import {
   chartLayout,
-  slotAfterKey,
   slotRange,
   TimeSeriesChartView,
 } from "../src/components/TimeSeriesChartView.ts";
 import { blockLines, WorkoutStripView } from "../src/components/WorkoutStripView.ts";
+import { slotAfterKey } from "../src/geometry/slotKeys.ts";
 import { reedRhythmStyle } from "../src/styles.ts";
 
 /** The attribute values of every element under a node, flattened. */

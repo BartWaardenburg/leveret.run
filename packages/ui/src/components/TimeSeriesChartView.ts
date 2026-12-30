@@ -3,9 +3,11 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { UiSchema } from "effect/ui";
+import * as Effect from "effect/Effect";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { clamp, coordinate } from "../geometry/number.ts";
+import { slotAfterKey } from "../geometry/slotKeys.ts";
 import { type TargetOverlay, type TargetSpan, targetOverlay } from "../geometry/targetBand.ts";
 import {
   areaPath,
@@ -22,6 +24,9 @@ import {
   timeTicks,
 } from "../geometry/timeSeries.ts";
 
+import { nearestSorted } from "../scrub/nearest.ts";
+import { ScrubCursor } from "../scrub/ScrubCursor.ts";
+import { scrubChannel } from "../scrub/scrubChannel.ts";
 import {
   cancelDrag,
   ChartEvents,
@@ -93,6 +98,10 @@ const TimeSeriesChartProps = Schema.Struct({
   selection: Schema.optional(Schema.NullOr(ChartRange)),
   distanceUnit: Schema.optional(Schema.Literals(["km", "mi"])),
   powerUnit: Schema.optional(Schema.Literals(["W", "% CP"])),
+  /** The scrub channel that the chart shares with a map. The channel then draws the cursor. */
+  scrubKey: Schema.optional(Schema.String),
+  /** The second of each point of the scrub channel, in order. */
+  scrubSeconds: Schema.optional(Schema.Array(Schema.Finite)),
 });
 
 const ChartMessage = UiSchema.TaggedEnum({
@@ -120,45 +129,6 @@ const KEY_SHORTCUTS = Arr.join(
   [...MOVE_KEYS, ...Arr.map(MOVE_KEYS, (key) => `Shift+${key}`), "Escape"],
   " ",
 );
-
-/** The share of the slots that Page Up and Page Down move over. */
-const PAGE_SHARE = 0.1;
-
-/**
- * The slot after a key on the focused chart, as the slider pattern of the
- * ARIA Authoring Practices Guide: Right and Up move one slot on, Left and
- * Down one slot back, Page Up and Page Down a tenth of the slots, and Home
- * and End jump to the ends. Escape clears the hover. Without a hover the
- * slider stands at its start, so a move counts from the first slot. Any other
- * key keeps the slot.
- */
-export const slotAfterKey = (current: number | null, key: string, slots: number): number | null => {
-  if (slots <= 0) {
-    return null;
-  }
-  const page = Math.max(1, Math.round(slots * PAGE_SHARE));
-  const moved = (by: number): number => clamp((current ?? 0) + by, 0, slots - 1);
-  switch (key) {
-    case "ArrowRight":
-    case "ArrowUp":
-      return moved(1);
-    case "ArrowLeft":
-    case "ArrowDown":
-      return moved(-1);
-    case "PageUp":
-      return moved(page);
-    case "PageDown":
-      return moved(-page);
-    case "Home":
-      return 0;
-    case "End":
-      return slots - 1;
-    case "Escape":
-      return null;
-    default:
-      return current;
-  }
-};
 
 /** The plain name of each lane. */
 const laneNames: Readonly<Record<LaneKind, string>> = {
@@ -959,6 +929,55 @@ const crosshairSlot = (frame: ChartFrame, hover: typeof Hover.Type | null): numb
       ? hover.slot
       : Math.round((hover.second / frame.duration) * Math.max(0, frame.slots - 1));
 
+/** Chooses a point of the scrub channel with the keys. `null` clears the point. */
+const PublishScrub = Command.make(
+  "leveret/PublishScrub",
+  { args: { scrubKey: Schema.String, index: Schema.NullOr(Schema.Int) } },
+  ({ index, scrubKey }) =>
+    Effect.sync(() => {
+      scrubChannel(scrubKey).publish(index === null ? null : { index, source: "keys" });
+    }).pipe(Effect.as(Component.noop)),
+);
+
+/** The scrub point nearest to a slot, or `null` without a slot or a point. */
+const scrubIndex = (
+  frame: ChartFrame,
+  seconds: ReadonlyArray<number>,
+  slot: number | null,
+): number | null => {
+  const sample = crosshairSample(frame, slot === null ? null : Hover.Slot({ slot }));
+  const index =
+    sample === null ? -1 : nearestSorted(seconds.length, (at) => seconds[at] ?? 0, sample.seconds);
+  return index < 0 ? null : index;
+};
+
+/** The places of the scrub points on the drawing, or `null` for a chart without a scrub. */
+const scrubArgs = (frame: ChartFrame, props: typeof TimeSeriesChartProps.Type) => {
+  const { scrubKey, scrubSeconds } = props;
+  if (scrubKey === undefined || scrubSeconds === undefined || frame.slots === 0) {
+    return null;
+  }
+  return {
+    scrubKey,
+    source: "chart" as const,
+    xs: Arr.map(scrubSeconds, (second) => frame.xOf(second) / frame.width),
+    bottom: frame.plotBottom / frame.height,
+    lanes: Arr.map(frame.lanes, (lane, index) => {
+      const values = laneValues(frame, index);
+      const top = (frame.tops[index] ?? 0) + laneInsets[lane.kind].top;
+      return {
+        chip: lane.kind,
+        ys: Arr.map(scrubSeconds, (second) => {
+          const value = sampleAt(values, sampleIndexAt(second, frame.sampleSeconds, frame.samples));
+          const y = value === null ? null : laneY(lane, value);
+          return y === null ? null : (top + y) / frame.height;
+        }),
+      };
+    }),
+    keys: false,
+  };
+};
+
 /** What the parent hears of a keyboard range: the range, or a clear when an earlier one shrinks to nothing. */
 const keyRangeEvent = (anchor: number | null, range: ChartRange | null): ChartEvents | null => {
   if (range !== null) {
@@ -996,11 +1015,16 @@ const besideArea = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame) =>
 
 /**
  * The transparent hit area of each time slot. A pointer over one, or a tap
- * on it, hovers it. A press with the main button or a finger starts a range
+ * on it, hovers it when `hovers` is on. A press with the main button or a finger starts a range
  * drag. The pressed slot captures the pointer, so it gets each move and the
  * release of the drag, also when the pointer is outside the chart.
  */
-const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame, drag: Drag) =>
+const hitSlots = (
+  h: Html.H<typeof ChartMessage.Type>,
+  frame: ChartFrame,
+  drag: Drag,
+  hovers: boolean,
+) =>
   frame.slots === 0
     ? null
     : h.g
@@ -1008,17 +1032,17 @@ const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame, drag: 
         .attrs({ "aria-hidden": "true", "data-hover-slots": String(frame.slots) })
         .children(
           Arr.makeBy(frame.slots, (slot) => {
-            const hit = h.rect
-              .key(String(slot))
-              .attrs({
-                x: String(coordinate(chartLayout.left + slot * frame.slotWidth)),
-                y: "0",
-                width: String(coordinate(frame.slotWidth + 0.5)),
-                height: String(frame.plotBottom),
-                fill: "transparent",
-                "data-slot": String(slot),
-              })
-              .on("pointerenter", ({ x }) => ChartMessage.Hovered({ slot, x }))
+            const area = h.rect.key(String(slot)).attrs({
+              x: String(coordinate(chartLayout.left + slot * frame.slotWidth)),
+              y: "0",
+              width: String(coordinate(frame.slotWidth + 0.5)),
+              height: String(frame.plotBottom),
+              fill: "transparent",
+              "data-slot": String(slot),
+            });
+            const hit = (
+              hovers ? area.on("pointerenter", ({ x }) => ChartMessage.Hovered({ slot, x })) : area
+            )
               .on(
                 "pointerdown",
                 (pointer) =>
@@ -1225,6 +1249,10 @@ const chartFoot = <M>(
  * the crosshair slot before the first Shift move is one end, and the
  * crosshair is the other end. The readout lets the pointer pass through, so
  * a drag over the readout still selects a range.
+ *
+ * With `scrubKey`, a move of the pointer goes to the scrub channel and not to
+ * the model, and the channel draws the cursor. The keys keep the slot in the
+ * model for the slider, and they choose the same point in the channel.
  */
 export const TimeSeriesChartView = Html.component({
   name: "TimeSeriesChartView",
@@ -1273,17 +1301,26 @@ export const TimeSeriesChartView = Html.component({
       ),
     PressedKey: ($, { key, shift, slots }) => {
       const frame = chartFrame($.props);
+      const scrub = (slot: number | null) =>
+        $.props.scrubKey === undefined
+          ? []
+          : [
+              PublishScrub.make({
+                scrubKey: $.props.scrubKey,
+                index: scrubIndex(frame, $.props.scrubSeconds ?? [], slot),
+              }),
+            ];
       const current = crosshairSlot(frame, $.model.hover);
       const slot = slotAfterKey(current, key, slots);
       const hover = slot === null ? null : Hover.Slot({ slot });
       if (key === "Escape" || !shift || slot === null) {
-        const next = $.set({ hover, drag: Drag.Idle(), keyAnchor: null });
+        const next = $.set({ hover, drag: Drag.Idle(), keyAnchor: null }).run(...scrub(slot));
         return key === "Escape" ? next.emit(ChartEvents.ClearedRange()) : next;
       }
       // Shift holds the slot before the first move as one end of the range.
       const keyAnchor = $.model.keyAnchor ?? current ?? 0;
       const event = keyRangeEvent($.model.keyAnchor, slotRange(keyAnchor, slot, frame));
-      const next = $.set({ hover, drag: Drag.Idle(), keyAnchor });
+      const next = $.set({ hover, drag: Drag.Idle(), keyAnchor }).run(...scrub(slot));
       return event === null ? next : next.emit(event);
     },
   },
@@ -1292,76 +1329,83 @@ export const TimeSeriesChartView = Html.component({
     const targets = h.props.targets ?? [];
     const selection = h.props.selection ?? null;
     const hover = crosshairSample(frame, model.hover);
+    const scrub = scrubArgs(frame, h.props);
+    const drawing = h.svg
+      .ref(CHART_REF)
+      .attrs({
+        viewBox: `0 0 ${frame.width} ${frame.height}`,
+        width: String(frame.width),
+        height: String(frame.height),
+        "aria-label": `${h.props.title}: ${Arr.join(
+          Arr.map(frame.lanes, (lane) => laneNames[lane.kind]),
+          ", ",
+        )}`,
+        "font-family": fontStack("sans"),
+      })
+      .style({
+        display: "block",
+        width: "100%",
+        height: "auto",
+        fontVariantNumeric: numericFeature,
+      })
+      .attrs(chartSemantics(frame, hover, h.props))
+      .on("pointerleave", (pointer) =>
+        ChartMessage.Left({ touch: pointer.pointerType === "touch" }),
+      )
+      .on(
+        "keydown",
+        ({ key, shift }) =>
+          CHART_KEYS.has(key)
+            ? ChartMessage.PressedKey({ key, shift, slots: frame.slots })
+            : undefined,
+        { preventDefault: true },
+      )
+      .on("blur", ChartMessage.Left({ touch: false }))
+      .children(
+        workColumns(h, frame, targets),
+        Arr.map(frame.lanes, (lane, index) =>
+          LaneView(
+            h,
+            lane,
+            index,
+            frame.tops[index] ?? 0,
+            laneValues(frame, index),
+            frame.sampleSeconds,
+            targets,
+            unitsOf(h.props),
+          ),
+        ),
+        boundaryLines(h, frame, h.props.boundaries ?? []),
+        timeAxis(h, frame),
+        // The selection and the hover sit in fixed groups. A new range or
+        // hover then does not move the hit slots after them, and a moved
+        // slot ends the pointer drag over it.
+        h.g
+          .attr("data-layer", "selection")
+          .children(
+            selection === null || frame.lanes.length === 0
+              ? null
+              : selectionShade(h, frame, selection),
+          ),
+        h.g
+          .attr("data-layer", "hover")
+          .children(hover === null || scrub !== null ? null : crosshair(h, frame, hover)),
+        besideArea(h, frame),
+        hitSlots(h, frame, model.drag, scrub === null),
+      );
     return h.figure
       .class("rr-chart")
       .style({ margin: "0", fontFamily: fontStack("sans"), color: colorValue("ink") })
       .children(
         h.figcaption.class("rr-visually-hidden").children(h.props.title),
-        h.svg
-          .ref(CHART_REF)
-          .attrs({
-            viewBox: `0 0 ${frame.width} ${frame.height}`,
-            width: String(frame.width),
-            height: String(frame.height),
-            "aria-label": `${h.props.title}: ${Arr.join(
-              Arr.map(frame.lanes, (lane) => laneNames[lane.kind]),
-              ", ",
-            )}`,
-            "font-family": fontStack("sans"),
-          })
-          .style({
-            display: "block",
-            width: "100%",
-            height: "auto",
-            fontVariantNumeric: numericFeature,
-          })
-          .attrs(chartSemantics(frame, hover, h.props))
-          .on("pointerleave", (pointer) =>
-            ChartMessage.Left({ touch: pointer.pointerType === "touch" }),
-          )
-          .on(
-            "keydown",
-            ({ key, shift }) =>
-              CHART_KEYS.has(key)
-                ? ChartMessage.PressedKey({ key, shift, slots: frame.slots })
-                : undefined,
-            { preventDefault: true },
-          )
-          .on("blur", ChartMessage.Left({ touch: false }))
-          .children(
-            workColumns(h, frame, targets),
-            Arr.map(frame.lanes, (lane, index) =>
-              LaneView(
-                h,
-                lane,
-                index,
-                frame.tops[index] ?? 0,
-                laneValues(frame, index),
-                frame.sampleSeconds,
-                targets,
-                unitsOf(h.props),
-              ),
-            ),
-            boundaryLines(h, frame, h.props.boundaries ?? []),
-            timeAxis(h, frame),
-            // The selection and the hover sit in fixed groups. A new range or
-            // hover then does not move the hit slots after them, and a moved
-            // slot ends the pointer drag over it.
-            h.g
-              .attr("data-layer", "selection")
-              .children(
-                selection === null || frame.lanes.length === 0
-                  ? null
-                  : selectionShade(h, frame, selection),
-              ),
-            h.g
-              .attr("data-layer", "hover")
-              .children(hover === null ? null : crosshair(h, frame, hover)),
-            besideArea(h, frame),
-            hitSlots(h, frame, model.drag),
-          ),
+        scrub === null
+          ? drawing
+          : h.div
+              .key("scrub")
+              .class("rr-scrub-host")
+              .children(drawing, h.div.class("rr-scrub").onMount(ScrubCursor({ args: scrub }))),
         valuesTable(h, frame, h.props),
-        ...chartFoot(h, frame, hover, h.props),
+        ...chartFoot(h, frame, scrub === null ? hover : null, h.props),
       );
   },
 });

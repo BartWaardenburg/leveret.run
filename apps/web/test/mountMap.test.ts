@@ -150,6 +150,7 @@ const route = (coordinates: ReadonlyArray<readonly [number, number]>): MapData =
   lines: [{ role: "line", tone: "route", coordinates }],
   marks: [],
   waypoints: [],
+  track: [],
   bounds: [5, 52, 5.01, 52.01],
 });
 
@@ -180,6 +181,7 @@ const options = (interactive: MapOptions["interactive"]): MapOptions => ({
   style: leveretMapStyle({ theme: "light", tiles: null, glyphs: null }),
   chevron: { id: "leveret-chevron", size: 2, alpha: [0, 64, 192, 255] },
   interactive,
+  scrub: null,
   gestureText: { desktop: "Use two fingers", touch: "Use two fingers" },
   afterTileLimit: (run) => {
     waiting.add(run);

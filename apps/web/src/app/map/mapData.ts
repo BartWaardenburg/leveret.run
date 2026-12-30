@@ -36,6 +36,8 @@ const MapRouteToneSchema = Schema.Literals([
 const MapLine = Schema.Struct({
   role: Schema.Literals(["line", "planned", "highlight", "selected"]),
   tone: MapRouteToneSchema,
+  /** The colour of a lens, as `#RRGGBB`. It goes before the colour of the tone. */
+  color: Schema.optionalKey(Schema.String),
   coordinates: Schema.Array(LonLat),
 });
 
@@ -53,11 +55,19 @@ const MapWaypoint = Schema.Struct({
   selected: Schema.Boolean,
 });
 
-/** What a map draws. `bounds` is west, south, east, north, or `null` without a line. */
+/** A position with its sample index of the run, or its profile index of the route. */
+const TrackPoint = Schema.Struct({
+  index: Schema.Int,
+  lon: Schema.Finite,
+  lat: Schema.Finite,
+});
+
+/** What a map draws. `track` holds the positions that a scrub can choose. `bounds` is west, south, east, north, or `null` without a line. */
 export const MapData = Schema.Struct({
   lines: Schema.Array(MapLine),
   marks: Schema.Array(MapMark),
   waypoints: Schema.Array(MapWaypoint),
+  track: Schema.Array(TrackPoint),
   bounds: Schema.NullOr(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite])),
 });
 export type MapData = typeof MapData.Type;
@@ -65,6 +75,33 @@ export type MapData = typeof MapData.Type;
 type Line = typeof MapLine.Type;
 type Mark = typeof MapMark.Type;
 type Position = readonly [number, number];
+
+/** How the map draws a sample: the tone of its step, or the colour of a lens. */
+interface SamplePaint {
+  readonly tone: RouteTone;
+  readonly color?: string;
+}
+
+/** The colour that a lens gives each sample. `null` is a sample without a value. */
+export type LensColors = ReadonlyArray<string | null>;
+
+/** A lens colours every sample. A sample without a value has the tone of an easy step. */
+const paintAt = (
+  tones: ReadonlyArray<RouteTone>,
+  colors: LensColors | undefined,
+  index: number,
+): SamplePaint => {
+  if (colors === undefined) {
+    return { tone: tones[index] ?? "run" };
+  }
+  const color = colors[index] ?? null;
+  return color === null ? { tone: "easy" } : { tone: "run", color };
+};
+
+const PLAIN: SamplePaint = { tone: "run" };
+
+const samePaint = (a: SamplePaint = PLAIN, b: SamplePaint = PLAIN): boolean =>
+  a.tone === b.tone && a.color === b.color;
 
 /** The position of a sample as `[lon, lat]`, or `null` without a fix. */
 const positionAt = (
@@ -98,11 +135,11 @@ const boundsOf = (
 /**
  * Tells if the map keeps the sample at `index`. A run of more than
  * `MAX_MAP_POINTS` positions keeps every n-th sample, and always the samples
- * where a tone or a gap starts or ends, so each line keeps its ends.
+ * where a tone, a colour or a gap starts or ends, so each line keeps its ends.
  */
 const keeps = (
   positions: ReadonlyArray<Position | null>,
-  tones: ReadonlyArray<RouteTone>,
+  paints: ReadonlyArray<SamplePaint>,
   stride: number,
   index: number,
 ): boolean =>
@@ -110,41 +147,41 @@ const keeps = (
   index === positions.length - 1 ||
   positions[index - 1] === null ||
   positions[index + 1] === null ||
-  tones[index - 1] !== tones[index] ||
-  tones[index + 1] !== tones[index];
+  !samePaint(paints[index - 1], paints[index]) ||
+  !samePaint(paints[index + 1], paints[index]);
 
 /**
- * The lines of a run: one line per row of samples that share a tone. A new
+ * The lines of a run: one line per row of samples that share a tone and a colour. A new
  * line starts at the last position of the line before it, so the route has
- * no gap at a tone change. A sample without a position ends a line, as on
+ * no gap at a change. A sample without a position ends a line, as on
  * the SVG map.
  */
 const toneLines = (
   positions: ReadonlyArray<Position | null>,
-  tones: ReadonlyArray<RouteTone>,
+  paints: ReadonlyArray<SamplePaint>,
 ): ReadonlyArray<Line> => {
   const lines: Array<Line> = [];
   let current: Array<Position> = [];
-  let tone: RouteTone | null = null;
+  let paint: SamplePaint | null = null;
   const close = (): void => {
-    if (tone !== null && current.length >= MIN_LINE_POINTS) {
-      lines.push({ role: "line", tone, coordinates: current });
+    if (paint !== null && current.length >= MIN_LINE_POINTS) {
+      lines.push({ role: "line", ...paint, coordinates: current });
     }
   };
   for (const [index, position] of positions.entries()) {
-    const next = tones[index] ?? "run";
+    const next = paints[index] ?? PLAIN;
     if (position === null) {
       close();
       current = [];
-      tone = null;
-    } else if (tone === null || next === tone) {
+      paint = null;
+    } else if (paint === null || samePaint(next, paint)) {
       current.push(position);
-      tone = next;
+      paint = next;
     } else {
       current.push(position);
       close();
       current = [position];
-      tone = next;
+      paint = next;
     }
   }
   close();
@@ -177,8 +214,16 @@ const thinned = (positions: ReadonlyArray<Position>): ReadonlyArray<Position> =>
   );
 };
 
+/** The positions of a run that a scrub can choose, with their sample index. */
+const trackOf = (positions: ReadonlyArray<Position | null>, stride: number): MapData["track"] => {
+  const known = Arr.flatMap(positions, (position, index) =>
+    position === null ? [] : [{ index, lon: position[0], lat: position[1] }],
+  );
+  return Arr.filter(known, (_, at) => at % stride === 0 || at === known.length - 1);
+};
+
 /**
- * The map of a run: the lines in the tones of the workout steps, the start,
+ * The map of a run: the lines in the tones of the steps or the colours of a lens, the start,
  * the finish and a pin at each whole kilometre or mile. A selected range from sample `from` to
  * sample `to` adds `highlight` lines over the route, split at each sample
  * without a position. The planned route is a `planned` line under the run.
@@ -194,7 +239,9 @@ export const runMapData = (
   tones: ReadonlyArray<RouteTone>,
   selection: { readonly from: number; readonly to: number } | null,
   unit: DistanceUnit,
+  colors?: LensColors,
 ): MapData => {
+  const paints = Arr.makeBy(columns.lat.length, (index) => paintAt(tones, colors, index));
   const all = Arr.makeBy(columns.lat.length, (index) =>
     positionAt(columns.lat, columns.lon, index),
   );
@@ -202,11 +249,11 @@ export const runMapData = (
   const stride = Math.max(1, Math.ceil(count / MAX_MAP_POINTS));
   const kept = Arr.filter(
     Arr.makeBy(all.length, (index) => index),
-    (index) => stride === 1 || all[index] === null || keeps(all, tones, stride, index),
+    (index) => stride === 1 || all[index] === null || keeps(all, paints, stride, index),
   );
   const lines = toneLines(
     Arr.map(kept, (index) => all[index] ?? null),
-    Arr.map(kept, (index) => tones[index] ?? "run"),
+    Arr.map(kept, (index) => paints[index] ?? PLAIN),
   );
   const points = Arr.map(all, (position): RoutePoint | null =>
     position === null ? null : { x: position[0], y: position[1] },
@@ -230,6 +277,7 @@ export const runMapData = (
     ],
     marks: [...pins, ...endMarks(all)],
     waypoints: [],
+    track: trackOf(all, stride),
     bounds: boundsOf([...all, ...planned]),
   };
 };
@@ -360,6 +408,7 @@ export const routeMapData = (
       ...endMarks(positions),
     ],
     waypoints: [],
+    track: [],
     bounds: boundsOf(positions),
   };
 };

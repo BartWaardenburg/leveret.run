@@ -14,21 +14,27 @@ import {
   routePart,
   type RouteTone,
 } from "@leveret/ui/geometry/route";
+import type { RouteLens } from "@leveret/tokens/mapTheme";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Html } from "effect/ui/html";
 import { finite, numberText } from "../../format.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
+import type { RunSamples } from "../../map/scrubReadouts.ts";
+import { type DockLane, TrackDock } from "../../map/TrackDock.ts";
+import { PointerPanel } from "./PointerPanel.ts";
+import { ReviewMessage } from "./RangeInspector.ts";
+import { lensView } from "./routeLenses.ts";
 import { runMapData } from "../../map/mapData.ts";
 import type { RangeSummary } from "../../rangeInspector.ts";
-import { distanceNumber, distanceText } from "../../units.ts";
+import { distanceNumber, distanceText, type PowerDisplay } from "../../units.ts";
 import { cardHeading } from "../../view.ts";
 import { stepAt } from "./steps.ts";
 import { targetSide } from "./stepsTable.ts";
 
-/** The frame of the route map, in pixels (Paper: 916 by 268). CSS scales it to the column. */
-const MAP_FRAME: RouteFrame = { width: 916, height: 268, padding: 24 };
+/** The frame of the route map, in pixels (Paper: 880 by 460). CSS scales it to the column. */
+const MAP_FRAME: RouteFrame = { width: 880, height: 460, padding: 24 };
 
 /** The plot of the elevation profile, in pixels (Paper: 324 by 40 in a 360 by 72 chart). */
 const ELEVATION_FRAME: RouteFrame = { width: 324, height: 40, padding: 0 };
@@ -68,16 +74,19 @@ const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>, planned: 
       Arr.flatMap(ROUTE_LEGEND, ([tone, name]) =>
         Arr.contains(tones, tone)
           ? [
-              h.span.key(tone).children(
-                h.span
-                  .class("rr-swatch-line")
-                  .attrs({
-                    "aria-hidden": "true",
-                    "data-dashed": tone === "under" ? "true" : "false",
-                  })
-                  .style({ color: ROUTE_TONE_COLORS[tone] }),
-                name,
-              ),
+              h.span
+                .key(tone)
+                .attr("data-tone", tone)
+                .children(
+                  h.span
+                    .class("rr-swatch-line")
+                    .attrs({
+                      "aria-hidden": "true",
+                      "data-dashed": tone === "under" ? "true" : "false",
+                    })
+                    .style({ color: ROUTE_TONE_COLORS[tone] }),
+                  name,
+                ),
             ]
           : [],
       ),
@@ -119,6 +128,7 @@ const routeLine = (distanceM: number | null, gainM: number | null, unit: Distanc
 const routeSide = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
+  pointer: Html.Element<M, never, Html.Events, HTMLDivElement, "div"> | null,
   profile: ReturnType<typeof elevationProfile>,
   beside: "map" | "alone",
   unit: DistanceUnit,
@@ -126,6 +136,7 @@ const routeSide = <M>(
   h.div
     .class("rr-rv-route-side")
     .children(
+      pointer,
       h.dl
         .class("rr-rv-route-stats")
         .children(
@@ -172,19 +183,72 @@ const routeHead = <M>(
   );
 };
 
+/** The lanes of the expanded map that have a value. */
+const dockLanes = ({ columns }: RunDetailDocument): ReadonlyArray<DockLane> => {
+  const lanes: ReadonlyArray<DockLane> = [
+    { kind: "power", values: Arr.map(columns.powerW, finite) },
+    { kind: "pace", values: Arr.map(columns.speedMps, finite) },
+    { kind: "heartRate", values: Arr.map(columns.heartRateBpm, finite) },
+    { kind: "elevation", values: Arr.map(columns.altitudeM, finite) },
+  ];
+  return Arr.filter(lanes, ({ values }) => Arr.some(values, (value) => value !== null));
+};
+
+/** The samples of a run for the readouts of its scrub. */
+const runSamples = (
+  { columns }: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+  unit: DistanceUnit,
+  display: PowerDisplay,
+): RunSamples => ({
+  elapsedSec: columns.elapsedSec,
+  distanceM: Arr.map(columns.distanceM, finite),
+  speedMps: Arr.map(columns.speedMps, finite),
+  powerW: Arr.map(columns.powerW, finite),
+  heartRateBpm: Arr.map(columns.heartRateBpm, finite),
+  altitudeM: Arr.map(columns.altitudeM, finite),
+  steps: Arr.map(steps, ({ endedAtSec, name, startedAtSec }) => ({
+    name,
+    startSec: startedAtSec,
+    endSec: endedAtSec,
+  })),
+  unit,
+  display,
+});
+
+/** The message of a map event. The review reads only the chosen lens. */
+const mapMessage = (
+  event: { readonly _tag: "LensChosen"; readonly lens: RouteLens } | { readonly _tag: string },
+): ReviewMessage | undefined =>
+  "lens" in event ? ReviewMessage.ChoseLens({ lens: event.lens }) : undefined;
+
+/** What the route card reads from the page: the units, the zones, and the lens that the runner chose. */
+interface RouteCardView {
+  readonly unit: DistanceUnit;
+  readonly display: PowerDisplay;
+  readonly zoneBoundariesPct: ReadonlyArray<number>;
+  readonly lens: RouteLens | null;
+}
+
 /**
  * The route card: the GPS trace in the tones of the workout steps beside
  * the distance, the elevation gain and the elevation profile. A run without
  * GPS, such as an indoor run, shows only the elevation, or no card when it
  * has no altitude either.
  */
-export const routeCard = <M>(
-  h: Html.H<M>,
+export const routeCard = (
+  h: Html.H<ReviewMessage>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
   summary: RangeSummary | null,
-  unit: DistanceUnit,
-): Html.Element<M, HttpClient.HttpClient, Html.Events, HTMLElement, "section"> | null => {
+  { display, lens: chosen, unit, zoneBoundariesPct }: RouteCardView,
+): Html.Element<
+  ReviewMessage,
+  HttpClient.HttpClient,
+  Html.Events,
+  HTMLElement,
+  "section"
+> | null => {
   const tones = sampleTones(detail, steps);
   const route = detail.planned?.route;
   const trace = {
@@ -201,7 +265,22 @@ export const routeCard = <M>(
   if (geometry === null && profile === null) {
     return null;
   }
-  const side = routeSide(h, detail, profile, geometry === null ? "alone" : "map", unit);
+  const scrubKey = detail.run.id;
+  const lens = lensView(
+    detail,
+    steps.length > 0,
+    chosen,
+    { cpWatts: detail.run.cpWatts ?? null, boundariesPct: zoneBoundariesPct },
+    { distance: unit, display },
+  );
+  const pointer =
+    geometry === null
+      ? null
+      : h.div
+          .class("rr-rv-pointer")
+          .attr("aria-hidden", "true")
+          .onMount(PointerPanel({ scrubKey, samples: runSamples(detail, steps, unit, display) }));
+  const side = routeSide(h, detail, pointer, profile, geometry === null ? "alone" : "map", unit);
   const distance = `Route: ${distanceText(detail.run.distanceM, unit)}`;
   return h.section
     .class("rr-card", "rr-rv-route")
@@ -215,13 +294,27 @@ export const routeCard = <M>(
               MapCanvas(h, {
                 key: `map-${detail.run.id}`,
                 props: {
-                  data: runMapData(trace, tones, summary, unit),
+                  data: runMapData(trace, tones, summary, unit, lens.colors),
+                  lens: lens.lens,
+                  lenses: lens.lenses,
+                  legend: lens.legend,
+                  controls: { fit: true, expand: true },
+                  scrubKey,
                   distanceUnit: unit,
                   interactive: "view",
                   label: distance,
                   frame: "review",
                 },
+                onEmit: mapMessage,
                 slots: {
+                  dock: TrackDock(h, {
+                    key: "dock",
+                    props: {
+                      scrubKey,
+                      elapsedSec: detail.columns.elapsedSec,
+                      lanes: dockLanes(detail),
+                    },
+                  }),
                   fallback: routeMap(
                     h,
                     geometry,

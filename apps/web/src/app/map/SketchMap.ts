@@ -12,7 +12,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { mapScale, zoomButtons } from "./mapControls.ts";
+import { mapButton, mapScale, zoomButtons } from "./mapControls.ts";
+import { SketchPuck } from "./sketchPuck.ts";
 import { MapData } from "./mapData.ts";
 import { markPlaces } from "./shownMarks.ts";
 
@@ -120,6 +121,7 @@ const SketchMessage = UiSchema.TaggedEnum({
   Released: { pointerId: Schema.Int, at: Offset },
   Cancelled: {},
   ClickedZoom: { delta: Schema.Finite },
+  ClickedFit: {},
 });
 
 /** What the sketch tells the builder. Each event that adds or moves a place holds the view. */
@@ -256,6 +258,7 @@ export const SketchMap = Html.component({
     /** Tells if the sketch takes clicks and drags: only when the live map does not come. */
     active: Schema.Boolean,
     distanceUnit: DistanceUnitSchema,
+    scrubKey: Schema.String,
   }),
   model: Schema.Struct({ press: Schema.NullOr(Press) }),
   message: SketchMessage,
@@ -326,6 +329,12 @@ export const SketchMap = Html.component({
     Cancelled: ($) => $.evolve({ press: () => null }),
     ClickedZoom: ($, { delta }) =>
       $.evolve({}).emit(SketchEvents.ViewMoved({ view: zoomSketch($.props.view, delta) })),
+    ClickedFit: ($) => {
+      const { bounds } = $.props.data;
+      return bounds === null
+        ? $.evolve({})
+        : $.evolve({}).emit(SketchEvents.ViewMoved({ view: fitSketch(bounds) }));
+    },
   },
   view: (h, { press }) => {
     const { active, data, distanceUnit } = h.props;
@@ -367,6 +376,18 @@ export const SketchMap = Html.component({
               style: placed(toPixels(view, waypoint)),
             }),
         ),
+        active && data.track.length > 0
+          ? h.div
+              .key("puck")
+              .class("rr-sketch-puck")
+              .attrs({ "aria-hidden": "true" })
+              .onMount(
+                SketchPuck({
+                  scrubKey: h.props.scrubKey,
+                  places: Arr.map(data.track, (point) => toPixels(view, point)),
+                }),
+              )
+          : null,
       );
     return h.div.class("rr-sketch").children(
       active
@@ -391,7 +412,12 @@ export const SketchMap = Html.component({
             )
             .on("pointercancel", SketchMessage.Cancelled())
         : ground,
-      active ? zoomButtons(h, (delta) => SketchMessage.ClickedZoom({ delta })) : null,
+      active
+        ? h.div.class("rr-map-controls").children(
+            zoomButtons(h, (delta) => SketchMessage.ClickedZoom({ delta })),
+            mapButton(h, "Fit route", "fit", SketchMessage.ClickedFit()),
+          )
+        : null,
       active ? mapScale(h, view.metresPerPixel, distanceUnit) : null,
     );
   },

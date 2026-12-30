@@ -10,6 +10,8 @@ import { MAP_ATTRIBUTION, MAP_ATTRIBUTION_URL, leveretMapStyle } from "@leveret/
 import { MAP_CHEVRON_IMAGE, MAP_CHEVRON_SIZE, mapChevronAlpha } from "@leveret/tokens/mapChevron";
 import { MAP_ROUTE_SOURCE } from "@leveret/tokens/mapRouteLayers";
 import { MAP_ROUTE_WIDTHS, mapRouteThemes } from "@leveret/tokens/mapTheme";
+import { nearestPlace, nearestSorted } from "@leveret/ui/scrub/nearest";
+import { mapReadout, scrubChannel } from "@leveret/ui/scrub/scrubChannel";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -19,9 +21,11 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { GetMapManifest } from "../leveret.ts";
-import { mapScale, zoomButtons } from "./mapControls.ts";
+import { InertPage } from "./expandedMap.ts";
+import { LensLegend, lensPanel, RouteLensSchema } from "./lensLegend.ts";
+import { mapButton, mapScale, zoomButtons } from "./mapControls.ts";
 import { MapData } from "./mapData.ts";
 import { markPlaces } from "./shownMarks.ts";
 import type { LeveretMap, LeveretMapModule, MapEvent, MapStyle } from "./protocol.ts";
@@ -75,6 +79,10 @@ const MountArgs = Schema.Struct({
   panSeq: Schema.Int,
   panX: Schema.Finite,
   panY: Schema.Finite,
+  fitSeq: Schema.Int,
+  expanded: Schema.Boolean,
+  /** The key of the scrub channel, or `null` for a map without a scrub. A mounted map keeps its key. */
+  scrubKey: Schema.NullOr(Schema.String),
 });
 type MountArgs = typeof MountArgs.Type;
 
@@ -116,7 +124,7 @@ const styleOf = (args: MountArgs): MapStyle => {
 
 const sameData = Schema.toEquivalence(MapData);
 
-/** Gives each new value of the args to the map: the data, the style, a zoom step or a pan. */
+/** Gives each new value of the args to the map: the data, the style, a zoom step, a pan, a fit or the size. */
 const follow = (
   map: LeveretMap,
   initial: MountArgs,
@@ -136,6 +144,12 @@ const follow = (
       }
       if (previous.panSeq !== next.panSeq) {
         map.panBy(next.panX, next.panY);
+      }
+      if (previous.fitSeq !== next.fitSeq) {
+        map.fit();
+      }
+      if (previous.expanded !== next.expanded) {
+        map.setExpanded(next.expanded);
       }
       previous = next;
     }),
@@ -165,6 +179,15 @@ export const LeveretMapMount = Mount.makeStream(
                     alpha: mapChevronAlpha,
                   },
                   interactive: args.interactive,
+                  scrub:
+                    args.scrubKey === null
+                      ? null
+                      : {
+                          channel: scrubChannel(args.scrubKey),
+                          nearestPlace,
+                          nearestSorted,
+                          readout: mapReadout,
+                        },
                   gestureText: GESTURE_TEXT,
                   afterTileLimit: (run) =>
                     Effect.runCallback(Effect.andThen(Effect.sleep(TILE_LIMIT), Effect.sync(run))),
@@ -197,7 +220,13 @@ const MapCanvasMessage = UiSchema.TaggedEnum({
   MovedWaypoint: { id: Schema.String, lon: Schema.Finite, lat: Schema.Finite },
   SelectedWaypoint: { id: Schema.String },
   ClickedZoom: { delta: Schema.Finite },
+  ClickedFit: {},
+  ToggledSize: {},
+  ChoseLens: { lens: RouteLensSchema },
 });
+
+/** The button that expands and closes a review map. */
+const SIZE_BUTTON = Html.ref("MapSizeButton", "button");
 
 /** What the map tells its parent. A route builder reads them; a review map ignores them. */
 const MapCanvasEvents = UiSchema.TaggedEnum({
@@ -208,10 +237,11 @@ const MapCanvasEvents = UiSchema.TaggedEnum({
   Clicked: { lon: Schema.Finite, lat: Schema.Finite },
   WaypointMoved: { id: Schema.String, lon: Schema.Finite, lat: Schema.Finite },
   WaypointSelected: { id: Schema.String },
+  LensChosen: { lens: RouteLensSchema },
 });
 
 /** The message of each map event. */
-const messageOf = (event: MapEvent): typeof MapCanvasMessage.Type => {
+const messageOf = (event: MapEvent): MapCanvasMessage => {
   switch (event.type) {
     case "ready":
       return MapCanvasMessage.Readied();
@@ -258,86 +288,177 @@ const panArgs = (
     ? { panSeq: 0, panX: 0, panY: 0 }
     : { panSeq: pan.seq, panX: pan.x, panY: pan.y };
 
+const MapCanvasProps = Schema.Struct({
+  data: MapData,
+  interactive: MapInteraction,
+  label: Schema.String,
+  frame: MapFrame,
+  /** The unit of the scale bar. */
+  distanceUnit: DistanceUnitSchema,
+  pan: Schema.optionalKey(MapPan),
+  controls: Schema.optionalKey(Schema.Struct({ fit: Schema.Boolean, expand: Schema.Boolean })),
+  lens: Schema.optionalKey(Schema.NullOr(RouteLensSchema)),
+  lenses: Schema.optionalKey(Schema.Array(RouteLensSchema)),
+  legend: Schema.optionalKey(Schema.NullOr(LensLegend)),
+  scrubKey: Schema.optionalKey(Schema.String),
+});
+type MapCanvasProps = typeof MapCanvasProps.Type;
+
+const MapCanvasModel = Schema.Struct({
+  state: MapState,
+  metresPerPixel: Schema.NullOr(Schema.Finite),
+  zoomSeq: Schema.Int,
+  zoomDelta: Schema.Finite,
+  fitSeq: Schema.Int,
+  expanded: Schema.Boolean,
+});
+type MapCanvasModel = typeof MapCanvasModel.Type;
+
+type MapCanvasMessage = typeof MapCanvasMessage.Type;
+
+/** The buttons of a live map. The close button of an expanded map is the first one. */
+const mapControls = (
+  h: Html.H<MapCanvasMessage>,
+  { controls = { fit: false, expand: false } }: MapCanvasProps,
+  { expanded }: MapCanvasModel,
+) => {
+  const size = controls.expand
+    ? mapButton(
+        h,
+        expanded ? "Close map" : "Expand map",
+        expanded ? "collapse" : "expand",
+        MapCanvasMessage.ToggledSize(),
+      )
+        .key("size")
+        .ref(SIZE_BUTTON)
+    : null;
+  return h.div
+    .key("controls")
+    .class("rr-map-controls")
+    .children(
+      expanded ? size : null,
+      zoomButtons(h, (delta) => MapCanvasMessage.ClickedZoom({ delta })),
+      controls.fit ? mapButton(h, "Fit route", "fit", MapCanvasMessage.ClickedFit()) : null,
+      expanded ? null : size,
+    );
+};
+
+/** What lies over a live map: the lens, the buttons, the scale and the attribution. */
+const liveParts = (h: Html.H<MapCanvasMessage>, props: MapCanvasProps, model: MapCanvasModel) => {
+  const { legend = null, lens = null, lenses = [] } = props;
+  return [
+    lens === null || legend === null
+      ? null
+      : lensPanel(h, {
+          lens,
+          lenses,
+          legend,
+          message: (next) => MapCanvasMessage.ChoseLens({ lens: next }),
+        }),
+    props.interactive === "none" ? null : mapControls(h, props, model),
+    model.metresPerPixel === null ? null : mapScale(h, model.metresPerPixel, props.distanceUnit),
+    h.a
+      .class("rr-map-attribution")
+      .attrs({ href: MAP_ATTRIBUTION_URL, target: "_blank", rel: "noopener" })
+      .children(MAP_ATTRIBUTION),
+  ];
+};
+
 /**
  * A map with a fallback. The caller passes the SVG map of today as the
  * `fallback` slot. When the API serves tiles, the browser mounts MapLibre over
  * it, and the live state hides the fallback. `frame` sets the size rules,
  * `interactive` sets the gestures and the zoom buttons, and `pan` lets a
  * parent move the camera from its own keyboard handler.
+ *
+ * The parent owns the lens: it colours the lines of `data` and gives the
+ * legend. An expanded map is the same element in the top layer, so it keeps
+ * its MapLibre map, and it shows the `dock` slot at its foot.
  */
 export const MapCanvas = Html.component({
   name: "MapCanvas",
-  props: Schema.Struct({
-    data: MapData,
-    interactive: MapInteraction,
-    label: Schema.String,
-    frame: MapFrame,
-    /** The unit of the scale bar. */
-    distanceUnit: DistanceUnitSchema,
-    pan: Schema.optionalKey(MapPan),
-  }),
-  model: Schema.Struct({
-    state: MapState,
-    metresPerPixel: Schema.NullOr(Schema.Finite),
-    zoomSeq: Schema.Int,
-    zoomDelta: Schema.Finite,
-  }),
+  props: MapCanvasProps,
+  model: MapCanvasModel,
   message: MapCanvasMessage,
   events: MapCanvasEvents,
-  slots: ["fallback"],
+  slots: ["fallback", "dock"],
   queries: { manifest: { query: GetMapManifest, args: () => ({}) } },
 })
   .make({
-    init: () => ({ state: "static", metresPerPixel: null, zoomSeq: 0, zoomDelta: 0 }),
+    init: () => ({
+      state: "static",
+      metresPerPixel: null,
+      zoomSeq: 0,
+      zoomDelta: 0,
+      fitSeq: 0,
+      expanded: false,
+    }),
     update: {
       Readied: ($) => $.evolve({ state: "live" }),
-      Failed: ($) => $.evolve({ state: "failed" }).emit(MapCanvasEvents.MapFailed()),
+      Failed: ($) =>
+        $.evolve({ state: "failed", expanded: false }).emit(MapCanvasEvents.MapFailed()),
       Moved: ($, { metresPerPixel, lon, lat }) =>
         $.evolve({ metresPerPixel }).emit(MapCanvasEvents.CameraMoved({ lon, lat })),
       Clicked: ($, point) => $.evolve({}).emit(MapCanvasEvents.Clicked(point)),
       MovedWaypoint: ($, waypoint) => $.evolve({}).emit(MapCanvasEvents.WaypointMoved(waypoint)),
       SelectedWaypoint: ($, { id }) => $.evolve({}).emit(MapCanvasEvents.WaypointSelected({ id })),
       ClickedZoom: ($, { delta }) => $.evolve({ zoomSeq: $.model.zoomSeq + 1, zoomDelta: delta }),
+      ClickedFit: ($) => $.evolve({ fitSeq: $.model.fitSeq + 1 }),
+      // The button moves in its group, and a moved element loses the focus.
+      ToggledSize: ($) =>
+        $.evolve({ expanded: !$.model.expanded }).run(
+          HtmlCommand.focus(SIZE_BUTTON, () => Component.noop),
+        ),
+      ChoseLens: ($, { lens }) => $.evolve({}).emit(MapCanvasEvents.LensChosen({ lens })),
     },
     view: (h, model) => {
       const manifest = AsyncResult.isSuccess(h.queries.manifest) ? h.queries.manifest.value : null;
       const { tiles, glyphs } = sources(manifest);
-      const live = model.state === "live";
-      return h.div
-        .class("rr-map")
-        .attrs({ "data-frame": h.props.frame, "data-state": model.state })
-        .children(
-          h.div.class("rr-map-fallback").children(h.slots.fallback),
-          tiles === null
-            ? null
-            : h.div
-                .key("canvas")
-                .class("rr-map-canvas")
-                .attrs({ role: "region", "aria-label": h.props.label })
-                .onMount(
-                  LeveretMapMount({
-                    data: h.props.data,
-                    tiles,
-                    glyphs,
-                    interactive: h.props.interactive,
-                    zoomSeq: model.zoomSeq,
-                    zoomDelta: model.zoomDelta,
-                    ...panArgs(h.props.pan),
-                  }).pipe(Mount.map(messageOf)),
-                ),
-          live && h.props.interactive !== "none"
-            ? zoomButtons(h, (delta) => MapCanvasMessage.ClickedZoom({ delta }))
-            : null,
-          live && model.metresPerPixel !== null
-            ? mapScale(h, model.metresPerPixel, h.props.distanceUnit)
-            : null,
-          live
-            ? h.a
-                .class("rr-map-attribution")
-                .attrs({ href: MAP_ATTRIBUTION_URL, target: "_blank", rel: "noopener" })
-                .children(MAP_ATTRIBUTION)
-            : null,
-        );
+      const box = h.div.class("rr-map").attrs({
+        "data-frame": h.props.frame,
+        "data-state": model.state,
+        "data-expanded": model.expanded ? "true" : undefined,
+      });
+      // A closed popover is hidden, so only the expanded map is one.
+      const map = model.expanded
+        ? box
+            .popover("manual", true)
+            .attrs({
+              role: "dialog",
+              "aria-modal": "true",
+              "aria-label": h.props.label,
+              tabindex: "-1",
+            })
+            .on("keydown", ({ key }) =>
+              key === "Escape" ? MapCanvasMessage.ToggledSize() : undefined,
+            )
+        : box;
+      return map.children(
+        h.div.class("rr-map-fallback").children(h.slots.fallback),
+        tiles === null
+          ? null
+          : h.div
+              .key("canvas")
+              .class("rr-map-canvas")
+              .attrs({ role: "region", "aria-label": h.props.label })
+              .onMount(
+                LeveretMapMount({
+                  data: h.props.data,
+                  tiles,
+                  glyphs,
+                  interactive: h.props.interactive,
+                  zoomSeq: model.zoomSeq,
+                  zoomDelta: model.zoomDelta,
+                  ...panArgs(h.props.pan),
+                  fitSeq: model.fitSeq,
+                  expanded: model.expanded,
+                  scrubKey: h.props.scrubKey ?? null,
+                }).pipe(Mount.map(messageOf)),
+              ),
+        ...(model.state === "live" ? liveParts(h, h.props, model) : []),
+        model.expanded ? h.div.key("dock").class("rr-map-dock").children(h.slots.dock) : null,
+        model.expanded ? h.div.key("inert").attr("hidden", "").onMount(InertPage()) : null,
+      );
     },
   })
   .pipe(Component.provide(GetMapManifest.layer));

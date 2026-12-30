@@ -13,6 +13,7 @@
 
 import { CONTROL_EDGE } from "@leveret/tokens/tokens";
 import { prepareStyle } from "./prepareStyle.ts";
+import { scrubStyle } from "./scrub/scrubStyle.ts";
 import {
   BAR_HEIGHT,
   HEADER_HEIGHT,
@@ -373,7 +374,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-readout em { font-style: normal; color: var(--color-muted); margin: 0 5px; }
 /* A browser ignores touch-action on an element inside a drawing, so the root of the drawing has it. */
 .rr-chart-select { touch-action: pan-y pinch-zoom; }
-.rr-chart-hit { cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.rr-chart-hit { cursor: crosshair; user-select: none; -webkit-user-select: none; }${scrubStyle}
 .rr-step-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; white-space: nowrap; }
 
 .rr-review-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 8px 0 0; font-size: 12.5px; color: var(--color-muted); }

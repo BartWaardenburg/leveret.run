@@ -158,11 +158,11 @@ export const reviewStyle = `
 
 .rr-rv-route { padding: 13px 16px 16px; }
 .rr-rv-route-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.rr-rv-route-body { display: grid; grid-template-columns: minmax(0, 916fr) minmax(260px, 360fr); gap: 20px; align-items: start; }
+.rr-rv-route-body { display: grid; grid-template-columns: minmax(0, 880fr) minmax(260px, 360fr); gap: 20px; align-items: start; }
 .rr-rv-route-map { overflow: hidden; border-radius: 8px; box-shadow: inset 0 0 0 1px #1F1D1A0F; }
-.rr-rv-route-map svg { display: block; width: 100%; height: auto; }
+.rr-rv-route-map .rr-map-fallback svg { display: block; width: 100%; height: auto; }
 .rr-rv-route-map, .rr-rv-elevation { container-type: inline-size; }
-.rr-rv-route-map text { font-size: ${screenText(916)}; }
+.rr-rv-route-map text { font-size: ${screenText(880)}; }
 .rr-rv-route-side { display: grid; align-content: start; gap: 16px; }
 .rr-rv-route-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
 .rr-rv-route-stats dt { color: var(--color-label); ${MICRO} }
@@ -170,6 +170,24 @@ export const reviewStyle = `
 .rr-rv-route-stats b { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: var(--font-numeric); }
 .rr-rv-route-stats small { color: var(--color-label); font-size: 11px; font-weight: 500; }
 .rr-rv-route-side svg[data-elevation] { display: block; width: 100%; max-width: 360px; height: auto; }
+/* The expanded map leaves the card, so the card holds its place. */
+.rr-rv-route-map:has([data-expanded="true"]) { aspect-ratio: 880 / 460; }
+/* The map shows the legend of its lens, so the head keeps only the planned route. */
+.rr-rv-route:has(.rr-map-legend) .rr-legend [data-tone] { display: none; }
+.rr-rv-pointer { display: none; }
+@media (min-width: 1181px) {
+  .rr-rv-route-side { min-height: 345px; }
+  .rr-rv-route-side[data-pointer] .rr-rv-pointer { display: grid; gap: 8px; padding-top: 4px; }
+  .rr-rv-route-side[data-pointer] .rr-rv-elevation { display: none; }
+}
+.rr-rv-pointer-distance { display: flex; align-items: baseline; gap: 6px; }
+.rr-rv-pointer-distance b { font-size: 36px; font-weight: 600; line-height: 44px; letter-spacing: -0.02em; font-variant-numeric: var(--font-numeric); }
+.rr-rv-pointer-distance small { color: var(--color-muted); font-size: 13px; }
+.rr-rv-pointer-step { margin-left: 4px; padding: 0 6px; border-radius: 4px; background: var(--color-deep-heather); color: var(--color-paper); font-size: 10px; font-weight: 600; line-height: 18px; text-transform: uppercase; }
+.rr-rv-pointer-rows > div { display: flex; align-items: center; justify-content: space-between; height: 30px; box-sizing: border-box; border-bottom: 1px solid var(--color-hairline); font-size: 13px; line-height: 16px; }
+.rr-rv-pointer-rows > div[hidden], .rr-rv-pointer-step[hidden] { display: none; }
+.rr-rv-pointer-rows span { color: var(--color-muted); }
+.rr-rv-pointer-rows b { font-weight: 600; font-variant-numeric: var(--font-numeric); }
 .rr-rv-elevation { display: flex; flex-direction: column; gap: 6px; }
 .rr-rv-elevation text { font-size: ${screenText(360, "min(100cqi, 360px)")}; }
 .rr-rv-elevation svg { overflow: visible; }
@@ -266,6 +284,10 @@ export const reviewStyle = `
   .rr-rv-sessions-body { grid-template-columns: minmax(0, 1fr); }
   .rr-rv-session-charts { max-width: ${SESSION_CHART_WIDTH}px; }
   .rr-rv-target svg { width: 160px; height: auto; }
+}
+
+@media (max-width: 600px) {
+  .rr-rv-route-map:has([data-expanded="true"]) { height: 220px; aspect-ratio: auto; }
 }
 
 /* A phone shows the streams at their own size. */
