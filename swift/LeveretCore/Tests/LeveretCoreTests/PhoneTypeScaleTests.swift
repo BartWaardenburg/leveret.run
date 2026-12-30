@@ -69,9 +69,9 @@ import Testing
 @Test func theFeedNamesTheRecentWeeksByTheirDistanceToToday() {
     let today = IsoDay.epochDay("2026-12-17") ?? 0
     let thisWeek = WeekLabel.weekStart(epochDay: today)
-    #expect(WeekLabel.feedTitle(weekStart: thisWeek, today: today) == "This week")
-    #expect(WeekLabel.feedTitle(weekStart: thisWeek - 7, today: today) == "Last week")
-    #expect(WeekLabel.feedTitle(weekStart: thisWeek - 14, today: today) == "Week 49 (30 Nov to 6 Dec)")
+    #expect(WeekLabel.feedName(weekStart: thisWeek, today: today) == "This week")
+    #expect(WeekLabel.feedName(weekStart: thisWeek - 7, today: today) == "Last week")
+    #expect(WeekLabel.feedName(weekStart: thisWeek - 14, today: today) == "Week 49")
 }
 
 @Test func runsGroupByWeekInTheOrderOfTheirFirstDay() {

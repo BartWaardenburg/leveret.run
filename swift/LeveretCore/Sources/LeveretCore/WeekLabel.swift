@@ -30,12 +30,12 @@ public enum WeekLabel {
         "Week \(isoWeekNumber(epochDay: weekStart)) (\(range(weekStart: weekStart)))"
     }
 
-    /// Returns the name of a week in the runs feed: `This week`, `Last week`, or the full name of an older week.
-    public static func feedTitle(weekStart: Int, today: Int) -> String {
+    /// Returns the name of a week in the runs feed: `This week`, `Last week`, or the number of an older week, such as `Week 51`.
+    public static func feedName(weekStart: Int, today: Int) -> String {
         switch (self.weekStart(epochDay: today) - weekStart) / 7 {
         case 0: "This week"
         case 1: "Last week"
-        default: full(weekStart: weekStart)
+        default: "Week \(isoWeekNumber(epochDay: weekStart))"
         }
     }
 

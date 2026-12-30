@@ -124,7 +124,7 @@ struct RunsListView: View {
         let runs = filtered
         let today = IsoDay.epochDay(model.today) ?? 0
         return WeekLabel.group(days: runs.map(\.day)).map { group in
-            Week(start: group.weekStart, title: WeekLabel.feedTitle(weekStart: group.weekStart, today: today), runs: group.indices.map { runs[$0] })
+            Week(start: group.weekStart, title: WeekLabel.feedName(weekStart: group.weekStart, today: today), runs: group.indices.map { runs[$0] })
         }
     }
 
