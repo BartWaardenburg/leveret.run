@@ -10,41 +10,76 @@ import UIKit
 enum Tokens {
     /// Colour tokens.
     ///
-    /// On iPhone the ground, surface, text and accent tokens follow the appearance. Light mode keeps the
-    /// Precision Instrument values. Dark mode uses a warm charcoal ground, matte cards and light warm text.
-    /// The watch always uses the light values of these tokens next to its own `Watch` palette.
+    /// On iPhone the ground, surface, text and accent tokens follow the appearance. Light mode has white cards on
+    /// sand. Dark mode has a warm black ground, matte cards and light warm text. The values come from the Runs list
+    /// boards of the Paper file. The watch always uses the light values of these tokens next to its own `Watch` palette.
     enum Colour {
-        /// Sand, `#F7EFE2`. The page background. Dark: `#1B1A17`.
-        static let sand = Tokens.tone(0xF7EFE2, dark: 0x1B1A17)
+        /// Sand, `#F7EFE2`. The ground of a drawn map. Dark: `#100F0D`.
+        static let sand = Tokens.tone(DesignTokens.Palette.sand, dark: 0x100F0D)
         /// Paper, `#FCF7EE`. The surface of cards and sheets. Dark: `#26231F`.
-        static let paper = Tokens.tone(0xFCF7EE, dark: 0x26231F)
-        /// Ink, `#2E2A24`. The main text colour. Dark: `#EDE6DA`.
-        static let ink = Tokens.tone(0x2E2A24, dark: 0xEDE6DA)
-        /// Olive, `#56633F`. Pace bars and the main accent. Dark: `#A7B784`.
-        static let olive = Tokens.tone(0x56633F, dark: 0xA7B784)
+        static let paper = Tokens.tone(DesignTokens.Palette.paper, dark: 0x26231F)
+        /// Ink, `#1F1D1A`. The main text colour. Dark: `#F3ECDF`.
+        static let ink = Tokens.tone(DesignTokens.Palette.ink, dark: 0xF3ECDF)
+        /// Olive, `#56633F`. Pace bars, the first two load pips and the main accent. Dark: `#B6D47A`.
+        static let olive = Tokens.tone(DesignTokens.Palette.olive, dark: 0xB6D47A)
         /// Heather, `#C9A9C0`. Heart rate bars.
-        static let heather = Color(hex: 0xC9A9C0)
-        /// Muted, `#6A6155`. Secondary text. Dark: `#A79E90`.
-        static let muted = Tokens.tone(0x6A6155, dark: 0xA79E90)
-        /// Line, `#E3D6C1`. Rules and secondary text on the black watch ground. Dark: `#3A3630`.
-        static let line = Tokens.tone(0xE3D6C1, dark: 0x3A3630)
-        /// Ochre, `#B08A3E`. Accents. Dark: `#D2AC62`.
-        static let ochre = Tokens.tone(0xB08A3E, dark: 0xD2AC62)
-        /// Canvas, `#FAFAF8`. The ground of the phone screens, from the ground token. Dark: `#161513`.
-        static let canvas = Tokens.tone(DesignTokens.Palette.ground, dark: 0x161513)
-        /// Surface, `#FFFFFF`. The raised cards on the canvas. Dark: `#211F1C`.
-        static let surface = Tokens.tone(DesignTokens.Palette.surface, dark: 0x211F1C)
+        static let heather = Color(hex: DesignTokens.Palette.heather)
+        /// Muted, `#6A6155`. Secondary text, also on sand, where `label` has too little contrast. Dark: `#B8AE9D`.
+        static let muted = Tokens.tone(DesignTokens.Palette.muted, dark: 0xB8AE9D)
+        /// Line, `#E3D6C1`. Rules on the canvas. Dark: `#2F2B26`.
+        static let line = Tokens.tone(DesignTokens.Palette.line, dark: 0x2F2B26)
+        /// Hairline, `#F0ECE5`. The rule between two rows of a card. Dark: `#2A2622`.
+        static let hairline = Tokens.tone(DesignTokens.Palette.hairline, dark: 0x2A2622)
+        /// The line between the bars of a run signature, `#ECE8E0`. Dark: `#2F2B26`.
+        static let signatureAxis = Tokens.tone(DesignTokens.Palette.border, dark: 0x2F2B26)
+        /// Field edge, `#8E8578`. The edge of a text field, with a contrast of 3 to 1. Dark: `#7A7165`.
+        static let fieldEdge = Tokens.tone(0x8E8578, dark: 0x7A7165)
+        /// Ochre, `#B08A3E`. Accents and the load pips of level 3. Dark: `#E9B45C`.
+        static let ochre = Tokens.tone(DesignTokens.Palette.ochre, dark: 0xE9B45C)
+        /// Canvas, `#F7EFE2`. The sand ground of the phone screens. Dark: `#100F0D`.
+        static let canvas = Tokens.tone(DesignTokens.Palette.sand, dark: 0x100F0D)
+        /// Surface, `#FFFFFF`. The raised cards on the canvas. Dark: `#1B1916`.
+        static let surface = Tokens.tone(DesignTokens.Palette.surface, dark: 0x1B1916)
         /// Deep olive, `#37422A`. Work blocks and strong olive text. Dark: `#C3CF9F`.
         static let deepOlive = Tokens.tone(DesignTokens.Palette.deepOlive, dark: 0xC3CF9F)
-        /// Deep heather, `#7D4470`. Heart rate lines and power over the target. Dark: `#D7A3C9`.
-        static let deepHeather = Tokens.tone(DesignTokens.Palette.deepHeather, dark: 0xD7A3C9)
+        /// The fill of the selected `All` chip: deep olive, `#37422A`. Dark: sage, `#B6D47A`.
+        static let selection = Tokens.tone(DesignTokens.Palette.deepOlive, dark: 0xB6D47A)
+        /// The text on `selection`: paper, `#FCF7EE`. Dark: `#14130F`.
+        static let selectionText = Tokens.tone(DesignTokens.Palette.paper, dark: 0x14130F)
+        /// Deep heather, `#7D4470`. Heart rate lines, power over the target and the load pips of level 4. Dark: `#E3A6CF`.
+        static let deepHeather = Tokens.tone(DesignTokens.Palette.deepHeather, dark: 0xE3A6CF)
+        /// A load pip that is off, `#E3DED4`. Dark: `#4A443B`.
+        static let pipOff = Tokens.tone(0xE3DED4, dark: 0x4A443B)
         /// Wheat, `#D4A857`. Warm-up blocks.
         static let wheat = Color(hex: DesignTokens.Palette.wheat)
         /// The bar of a period that is not over yet, such as the current week. Light: line, `#E3D6C1`.
-        /// Dark: `#7A7165`, with a contrast of 3.4 to 1 on the dark surface `#211F1C`.
+        /// Dark: `#7A7165`, with a contrast of 3.7 to 1 on the dark surface `#1B1916`.
         static let currentBar = Tokens.tone(DesignTokens.Palette.line, dark: DesignTokens.Palette.label)
         /// The shadow of a card: ink in light mode, none in dark mode, so dark cards stay matte.
         static let cardShadow = Tokens.tone(0x2E2A24, dark: 0x000000, darkOpacity: 0)
+        /// The edge of a card: ink at 7%. Dark: `#F3ECDF` at 8%.
+        static let cardEdge = Tokens.tone(DesignTokens.Palette.ink, opacity: 0.07, dark: 0xF3ECDF, darkOpacity: 0.08)
+        /// The edge of a filter chip: ink at 12%. Dark: `#F3ECDF` at 16%.
+        static let chipEdge = Tokens.tone(DesignTokens.Palette.ink, opacity: 0.12, dark: 0xF3ECDF, darkOpacity: 0.16)
+    }
+
+    /// The solid fill of each run family, with the text colour on it.
+    enum Family {
+        static let easy = Tokens.tone(DesignTokens.FamilyField.easy, dark: 0xB6D47A)
+        static let reps = Tokens.tone(DesignTokens.FamilyField.reps, dark: 0xE3A6CF)
+        static let long = Tokens.tone(DesignTokens.FamilyField.long, dark: 0x8FAE5A)
+        static let steadyHard = Tokens.tone(DesignTokens.FamilyField.steadyHard, dark: 0xE9B45C)
+        static let test = Tokens.tone(DesignTokens.FamilyField.test, dark: 0xF3ECDF)
+        /// Paper, `#FCF7EE`, on every family fill. Dark: `#14130F`.
+        static let text = Tokens.tone(DesignTokens.Palette.paper, dark: 0x14130F)
+    }
+
+    /// The fill and the text of the result pills in the runs list.
+    enum Pill {
+        static let bestFill = Tokens.tone(0xF4E8D3, dark: 0x3C3221)
+        static let bestText = Tokens.tone(0x6B511F, dark: 0xE9B45C)
+        static let cpFill = Tokens.tone(0xEDE2EA, dark: 0x3B3034)
+        static let cpText = Tokens.tone(DesignTokens.Palette.deepHeather, dark: 0xE3A6CF)
     }
 
     /// The luminous watch colours on the black ground, from `DesignTokens.Watch`.
@@ -161,13 +196,13 @@ extension View {
 
 extension Tokens {
     /// A colour that follows the appearance on iPhone and keeps the light value on the watch.
-    static func tone(_ light: UInt32, dark: UInt32, darkOpacity: Double = 1) -> Color {
+    static func tone(_ light: UInt32, opacity: Double = 1, dark: UInt32, darkOpacity: Double = 1) -> Color {
         #if os(iOS)
         Color(uiColor: UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(hex: dark, alpha: darkOpacity) : UIColor(hex: light, alpha: 1)
+            traits.userInterfaceStyle == .dark ? UIColor(hex: dark, alpha: darkOpacity) : UIColor(hex: light, alpha: opacity)
         })
         #else
-        Color(hex: light)
+        Color(hex: light).opacity(opacity)
         #endif
     }
 }

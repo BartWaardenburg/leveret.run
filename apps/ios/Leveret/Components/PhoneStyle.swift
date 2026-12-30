@@ -32,8 +32,8 @@ struct CompactCapsuleStyle: ButtonStyle {
 }
 
 extension View {
-    /// A raised card on the canvas: a 14 pt radius, a hairline edge and a soft layered shadow.
-    /// In dark mode the card is matte: the shadow token is clear.
+    /// A raised card on the canvas: a 14 pt radius, a 1 pt edge and a soft layered shadow.
+    /// In dark mode the card is matte: the shadow token is clear and only the edge shows.
     func leveretCard(padding: CGFloat = PhoneLayout.cardPadding) -> some View {
         self
             .padding(padding)
@@ -46,7 +46,7 @@ extension View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
-                    .strokeBorder(Tokens.Colour.line.opacity(0.7), lineWidth: 0.5)
+                    .strokeBorder(Tokens.Colour.cardEdge, lineWidth: 1)
             )
     }
 
@@ -330,23 +330,16 @@ struct HairlineBar: View {
 extension RecordingFamily {
     var colour: Color {
         switch self {
-        case .easy: Color(hex: DesignTokens.FamilyField.easy)
-        case .reps: Color(hex: DesignTokens.FamilyField.reps)
-        case .long: Color(hex: DesignTokens.FamilyField.long)
-        case .steadyHard: Color(hex: DesignTokens.FamilyField.steadyHard)
-        case .test: Color(hex: DesignTokens.FamilyField.test)
+        case .easy: Tokens.Family.easy
+        case .reps: Tokens.Family.reps
+        case .long: Tokens.Family.long
+        case .steadyHard: Tokens.Family.steadyHard
+        case .test: Tokens.Family.test
         }
     }
 
-    var textColour: Color {
-        switch self {
-        case .easy: Color(hex: DesignTokens.FamilyText.easy)
-        case .reps: Color(hex: DesignTokens.FamilyText.reps)
-        case .long: Color(hex: DesignTokens.FamilyText.long)
-        case .steadyHard: Color(hex: DesignTokens.FamilyText.steadyHard)
-        case .test: Color(hex: DesignTokens.FamilyText.test)
-        }
-    }
+    /// The text colour on `colour`.
+    var textColour: Color { Tokens.Family.text }
 }
 
 extension PreparedStepTarget {
