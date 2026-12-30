@@ -22,6 +22,9 @@ public enum RunPowerSource: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// The name of this source, or `nil` when it is the same as `reference`. An unknown reference is `nil`.
+    public func title(unless reference: RecordingPowerSource?) -> String? { measured == reference ? nil : title }
+
     /// The device, or `nil` for an unknown source.
     public var measured: RecordingPowerSource? { RecordingPowerSource(rawValue: rawValue) }
 

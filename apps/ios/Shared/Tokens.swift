@@ -22,7 +22,9 @@ enum Tokens {
         static let ink = Tokens.tone(DesignTokens.Palette.ink, dark: 0xF3ECDF)
         /// Olive, `#56633F`. Pace bars, the first two load pips and the main accent. Dark: `#B6D47A`.
         static let olive = Tokens.tone(DesignTokens.Palette.olive, dark: 0xB6D47A)
-        /// Heather, `#C9A9C0`. Heart rate bars.
+        /// The heart rate bars of a run signature, `#A67C9B`, with a contrast of 3.5 to 1 on white. Dark: heather, `#C9A9C0`.
+        static let heartRateBar = Tokens.tone(0xA67C9B, dark: DesignTokens.Palette.heather)
+        /// Heather, `#C9A9C0`. Cool-down blocks and pale fills.
         static let heather = Color(hex: DesignTokens.Palette.heather)
         /// Muted, `#6A6155`. Secondary text, also on sand, where `label` has too little contrast. Dark: `#B8AE9D`.
         static let muted = Tokens.tone(DesignTokens.Palette.muted, dark: 0xB8AE9D)

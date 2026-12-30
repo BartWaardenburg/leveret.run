@@ -241,6 +241,24 @@ struct RaceTag: View {
     var body: some View { RowTag(title: "Race", fill: Tokens.Family.test, text: Tokens.Family.text) }
 }
 
+/// The tags of a run in a list row. They stack when one line is too narrow for both.
+struct RunTags: View {
+    let family: RecordingFamily?
+    let isRace: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) { tags }
+            VStack(alignment: .leading, spacing: 5) { tags }
+        }
+    }
+
+    @ViewBuilder private var tags: some View {
+        if isRace { RaceTag() }
+        if let family { FamilyTag(family: family) }
+    }
+}
+
 private struct RowTag: View {
     let title: String
     let fill: Color
@@ -252,7 +270,7 @@ private struct RowTag: View {
             .tracking(0.76)
             .textCase(.uppercase)
             .lineLimit(1)
-            .fixedSize()
+            .minimumScaleFactor(0.6)
             .foregroundStyle(text)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
@@ -262,23 +280,41 @@ private struct RowTag: View {
 }
 
 /// The result of a run in a list row: the critical power of a test, or a personal best.
+///
+/// The label moves under the power when one line is too narrow for both.
 struct ResultPill: View {
     let result: RunResult
     /// The scale of a personal best. A critical power stays in watts.
     let scale: PowerScale
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text(value).scaledFont(12, weight: .bold)
-            Text(result.label).scaledFont(11, weight: .medium).tracking(0.22)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) { texts }
+                .modifier(PillGround(shape: Capsule(), fill: fill))
+            VStack(alignment: .leading, spacing: 0) { texts }
+                .modifier(PillGround(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), fill: fill))
         }
         .lineLimit(1)
-        .fixedSize()
+        .minimumScaleFactor(0.6)
         .foregroundStyle(text)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 3)
-        .frame(minHeight: 22)
-        .background(Capsule().fill(fill))
+    }
+
+    @ViewBuilder private var texts: some View {
+        Text(value).scaledFont(12, weight: .bold)
+        Text(result.label).scaledFont(11, weight: .medium).tracking(0.22)
+    }
+
+    private struct PillGround<Ground: Shape>: ViewModifier {
+        let shape: Ground
+        let fill: Color
+
+        func body(content: Content) -> some View {
+            content
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .frame(minHeight: 22)
+                .background(shape.fill(fill))
+        }
     }
 
     private var value: String {

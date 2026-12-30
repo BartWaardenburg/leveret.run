@@ -23,7 +23,7 @@ struct RunSignatureView: View {
                 if index < signature.heartRateBpm.count, let heart = signature.heartRateBpm[index] {
                     let share = high > low ? (heart - low) / (high - low) : 0.5
                     let bar = (0.25 + 0.75 * share) * (middle - 1)
-                    context.fill(Path(CGRect(x: x, y: middle + 1, width: max(1, width - 1), height: bar)), with: .color(Tokens.Colour.heather))
+                    context.fill(Path(CGRect(x: x, y: middle + 1, width: max(1, width - 1), height: bar)), with: .color(Tokens.Colour.heartRateBar))
                 }
             }
         }
@@ -50,7 +50,7 @@ struct RowSignatureView: View {
             // A high bar is a fast pace, so the pace counts as a speed.
             let speeds = signature.paceSecPerKm.map { pace in pace.flatMap { $0 > 0 ? 1 / $0 : nil } }
             draw(speeds, up: true, colour: Tokens.Colour.olive, size: size, in: context)
-            draw(signature.heartRateBpm, up: false, colour: Tokens.Colour.heather, size: size, in: context)
+            draw(signature.heartRateBpm, up: false, colour: Tokens.Colour.heartRateBar, size: size, in: context)
         }
         .accessibilityHidden(true)
     }

@@ -123,7 +123,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - Use an icon and a plain name for each metric. Put the unit next to the number or in the column head.
 - When the runner chose `% CP`, a page shows the powers and power targets of runs and workouts in percent of CP, with that unit in the head. A done run uses the CP of its day on the scale of its power source. A run without a CP shows watts. The CP itself, the efficiency, the power curve and the attempts of a stretch stay in watts.
 - Use a chart title, axis units and a legend when colour has a meaning that is not obvious.
-- Name the power source of a run and of the critical power: `Pod`, `Watch` or `Unknown`. The two devices have different scales.
+- Name the power source of a run and of the critical power: `Pod`, `Watch` or `Unknown`. The two devices have different scales. The runs list of the phone names the source of the critical power when it is known. A row names its source only when that source is not the source of the critical power. An unknown source shows there as `Unknown source`. The review of a run names its source.
 - Put `~` directly before a load from the critical power of the other power source, such as `~52`. A screen reader says `estimated 52`.
 - In a comparison of a workout with a route, put `~` before a distance or a time that comes from the average speed of the runner. An exact value has no `~`.
 - Give split targets only for a finish time that the model says the runner can hold. For a faster goal, put the goal and the model in a table and show where W' is empty.
@@ -148,6 +148,7 @@ The phone follows the appearance of iOS. The Paper boards are P3-06 for light an
 | Field edge | `#8E8578` | `#7A7165` |
 | Olive | `#56633F` | `#B6D47A` |
 | Heather | `#C9A9C0` | `#C9A9C0` |
+| Heart rate bars of the signature | `#A67C9B` | `#C9A9C0` |
 | Ochre | `#B08A3E` | `#E9B45C` |
 | Deep heather | `#7D4470` | `#E3A6CF` |
 | Pip off | `#E3DED4` | `#4A443B` |
@@ -167,15 +168,17 @@ The phone follows the appearance of iOS. The Paper boards are P3-06 for light an
 ### Runs list
 
 - The head is in the content: the title in the serif at 32 pt, the sync state, and a 44 pt button that imports a FIT file.
-- A strip between two rules shows the last 7 days: distance, runs and load. The last cell is the CP. A cell without a value does not show.
+- A strip between two rules shows the last 7 days: distance, runs and load. The last cell is the CP with its power source, such as `CP, Pod`. A cell without a value does not show.
 - The search field and the family chips are always in view under the strip. The search field is a 40 pt capsule, and a chip is 32 pt tall. The selected chip has the colour of its family. The selected `All` is deep olive, or sage in dark mode.
 - Each week is one card. Its header has the name and the days on the left, and the totals on the right, such as `38.1 km, 4 runs, 3h 22m`. When one header does not fit on a line, all headers use two lines.
 - A row has the title with the race tag and the family tag, then the start with the result pill. A run without a family has no tag.
 - The numbers stand in three lanes of 78, 68 and 68 pt. The first line has distance, time and pace. The second line has power, heart rate and load. Each number has its unit, because the list has no column head.
 - A missing power or heart rate shows no `-`. The next number moves to the left, and the load keeps its lane.
 - The load has the four pips of the web, with the same levels.
+- The date line names the power source of a run on another scale than the CP, such as `Tue 29 Dec at 06:42, Watch`.
 - A test run with a CP shows it in the result pill, such as `305 W CP`. Another run shows the longest standard duration where it holds the best power, such as `312 W 5 min PR`.
-- At the accessibility text sizes, the numbers stack and the signature does not show.
+- At the accessibility text sizes, the numbers stack and the signature does not show. The tags, the result pill and the sync state also stack when a line is too narrow.
+- When the search or a filter hides all runs, the list shows `No results` and the button `Show all runs`. Only a list without runs shows `Import FIT`.
 
 ## Watch
 

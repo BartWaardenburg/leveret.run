@@ -58,26 +58,46 @@ struct RunsListView: View {
     }
 
     private var head: some View {
-        HStack(spacing: 14) {
-            Text("Runs")
-                .displayFont(32)
-                .tracking(-0.64)
-                .foregroundStyle(Tokens.Colour.ink)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            SyncBadge()
-            Button { showsImporter = true } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Tokens.Colour.ink)
-                    .frame(width: PhoneLayout.touchTarget, height: PhoneLayout.touchTarget)
-                    .contentShape(Circle())
+        // The sync state moves under the title when one line is too narrow for both.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                title
+                Spacer(minLength: 0)
+                SyncBadge()
+                importButton
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .accessibilityLabel("Import FIT")
+            .frame(minHeight: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 14) {
+                    title
+                    Spacer(minLength: 0)
+                    importButton
+                }
+                SyncBadge()
+            }
         }
-        .frame(minHeight: 48)
+    }
+
+    private var title: some View {
+        Text("Runs")
+            .displayFont(32)
+            .tracking(-0.64)
+            .lineLimit(1)
+            .foregroundStyle(Tokens.Colour.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var importButton: some View {
+        Button { showsImporter = true } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Tokens.Colour.ink)
+                .frame(width: PhoneLayout.touchTarget, height: PhoneLayout.touchTarget)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Import FIT")
     }
 
     /// The family chips. The row scrolls to the edges of the screen.
@@ -103,14 +123,18 @@ struct RunsListView: View {
 
     @ViewBuilder private var emptyState: some View {
         let text = query.trimmingCharacters(in: .whitespaces)
-        if text.isEmpty {
+        if model.runs.isEmpty {
             ContentUnavailableView {
                 Label("No runs", systemImage: "figure.run")
             } actions: {
                 Button("Import FIT") { showsImporter = true }
             }
         } else {
-            ContentUnavailableView("No results for \u{201C}\(text)\u{201D}", systemImage: "magnifyingglass")
+            ContentUnavailableView {
+                Label(text.isEmpty ? "No results" : "No results for \u{201C}\(text)\u{201D}", systemImage: "magnifyingglass")
+            } actions: {
+                Button("Show all runs") { (query, family) = ("", nil) }
+            }
         }
     }
 
@@ -231,12 +255,17 @@ private struct LastSevenDaysStrip: View {
         let dates = Set(days.map(\.date))
         let distance = RunFormat.distance(meters: days.reduce(0) { $0 + $1.km } * 1000, unit: model.units)
         let load = PlanWeek.total(days.map(\.load))
-        let cp = model.shownCp.map { RunFormat.whole($0.watts) }
         return [
             Cell(label: "Last 7 days", value: distance, unit: model.units.symbol, spoken: "\(distance) \(model.units.spokenName)", weight: 1.25),
             Cell(label: "Runs", value: String(model.runs.count { dates.contains($0.day) }), weight: 0.8),
             load.map { Cell(label: "Load", value: $0.text, spoken: $0.spoken, weight: 0.9) },
-            cp.map { Cell(label: "CP", value: $0, unit: PowerScale.watts.unit, spoken: "\($0) \(PowerScale.watts.spokenUnit)", weight: 1) },
+            model.shownCp.map { cp in
+                let watts = RunFormat.whole(cp.watts)
+                return Cell(
+                    label: ["CP", cp.source?.title].compactMap { $0 }.joined(separator: ", "), value: watts, unit: PowerScale.watts.unit,
+                    spoken: "\(watts) \(PowerScale.watts.spokenUnit)", weight: 1
+                )
+            },
         ].compactMap { $0 }
     }
 }
@@ -355,6 +384,8 @@ private struct WeekHeader: View {
     let text: WeekHeaderText
     let layout: PhoneTypeScale.RowLayout
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Group {
             switch layout {
@@ -380,7 +411,11 @@ private struct WeekHeader: View {
     }
 
     private var name: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Self.nameSpacing) {
+        // At the accessibility sizes, the name and the days do not fit on one line of a small phone.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Self.nameSpacing))
+        return layout {
             Text(text.name).scaledFont(Self.nameSize, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
             Text(text.range).scaledFont(Self.detailSize).foregroundStyle(Tokens.Colour.muted)
         }
@@ -402,7 +437,10 @@ private struct WeekCard: View {
         VStack(spacing: 0) {
             ForEach(runs) { run in
                 NavigationLink(value: run.id) {
-                    RunRow(run: run, unit: model.units, scale: model.powerScale(of: run), result: results[run.id])
+                    RunRow(
+                        run: run, unit: model.units, scale: model.powerScale(of: run), result: results[run.id],
+                        cpSource: model.shownCp?.source ?? model.activePowerSource
+                    )
                 }
                 .buttonStyle(RowButtonStyle())
                 .overlay(alignment: .top) {
@@ -429,6 +467,8 @@ private struct RunRow: View {
     let unit: DistanceUnitChoice
     let scale: PowerScale
     let result: RunResult?
+    /// The power source of the critical power in the strip above the list.
+    let cpSource: RecordingPowerSource?
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var firstLane: CGFloat = 78
@@ -448,13 +488,10 @@ private struct RunRow: View {
                 TrailingLine(hasTrailing: run.family != nil || run.isRace == true) {
                     Text(run.displayTitle).scaledFont(16, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
                 } trailing: {
-                    HStack(spacing: 5) {
-                        if run.isRace == true { RaceTag() }
-                        if let family = run.family { FamilyTag(family: family) }
-                    }
+                    RunTags(family: run.family, isRace: run.isRace == true)
                 }
                 TrailingLine(hasTrailing: result != nil) {
-                    Text(([DayText.start(run)] + (run.isIncomplete == true ? ["Incomplete"] : [])).joined(separator: ", "))
+                    Text([DayText.start(run), otherSource, run.isIncomplete == true ? "Incomplete" : nil].compactMap { $0 }.joined(separator: ", "))
                         .scaledFont(13)
                         .foregroundStyle(Tokens.Colour.muted)
                 } trailing: {
@@ -531,6 +568,13 @@ private struct RunRow: View {
 
     private var numbers: [Number] { [distance, time, pace, power, heartRate, load].compactMap { $0 } }
 
+    /// The name of the power source when it is not the source of the critical power. The two scales differ.
+    private var otherSource: String? {
+        guard run.averagePowerW != nil else { return nil }
+        let source = run.powerSource ?? .unknown
+        return source.title(unless: cpSource).map { source == .unknown ? "Unknown source" : $0 }
+    }
+
     private var distance: Number {
         let value = RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2)
         return Number(id: "distance", value: value, unit: unit.symbol, spoken: "\(value) \(unit.spokenName)")
@@ -549,7 +593,7 @@ private struct RunRow: View {
     }
 
     private var power: Number? {
-        run.averagePowerW.map { Number(id: "power", value: scale.number($0), unit: scale.unit, spoken: "\(scale.number($0)) \(scale.spokenUnit)") }
+        run.averagePowerW.map { Number(id: "power", value: scale.number($0), unit: scale.unit, spoken: "\(scale.number($0)) \(scale.spokenUnit), power source \((run.powerSource ?? .unknown).title)") }
     }
 
     private var heartRate: Number? {
