@@ -261,6 +261,8 @@ const SIZE_BUTTON = Html.ref("MapSizeButton", "button");
 
 /** What the map tells its parent. A route builder reads them; a review map ignores them. */
 const MapCanvasEvents = UiSchema.TaggedEnum({
+  /** The live map shows in place of the fallback. */
+  MapReadied: {},
   /** The live map cannot start, so the fallback stays. */
   MapFailed: {},
   /** The camera stopped at a new centre. */
@@ -433,7 +435,7 @@ export const MapCanvas = Html.component({
       expanded: false,
     }),
     update: {
-      Readied: ($) => $.evolve({ state: "live" }),
+      Readied: ($) => $.evolve({ state: "live" }).emit(MapCanvasEvents.MapReadied()),
       Failed: ($) =>
         $.evolve({ state: "failed", expanded: false }).emit(MapCanvasEvents.MapFailed()),
       Moved: ($, { metresPerPixel, lon, lat }) =>

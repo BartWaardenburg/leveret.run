@@ -27,9 +27,8 @@ const SEARCH_DELAY = "200 millis";
 /** The highest number of rows. */
 const MAX_ROWS = 6;
 
-const LIST_ID = "rr-place-list";
-
-const optionId = (index: number): string => `rr-place-option-${index}`;
+/** The id of a row. The browser history keeps the pages of earlier routes, so each search has its own ids. */
+const optionId = (h: Html.H<PlaceSearchMessage>, index: number): string => h.id("option", index);
 
 const INPUT_REF = Html.ref("PlaceSearchInput", "input");
 
@@ -42,10 +41,10 @@ const Answer = UiSchema.TaggedEnum({
   Failed: {},
 });
 
-/** The list under the field. `active` is the row that Enter chooses, or `null` while an answer is due. */
+/** The list under the field. `active` is the row that Enter chooses. It can be open without rows while an answer is due. */
 const List = UiSchema.TaggedEnum({
   Closed: {},
-  Open: { active: Schema.NullOr(Schema.Int) },
+  Open: { active: Schema.Int },
 });
 
 const PlaceSearchModel = Schema.Struct({
@@ -123,8 +122,12 @@ const noteOf = (model: PlaceSearchModel): string => {
 };
 
 /** The row that Enter chooses, or `null`. Coordinates need no open list. */
-const enterIndex = (model: PlaceSearchModel): number | null =>
-  model.list._tag === "Open" ? model.list.active : coordinateOption(model.text) === null ? null : 0;
+const enterIndex = (model: PlaceSearchModel): number | null => {
+  if (model.list._tag === "Open") {
+    return optionsOf(model).length === 0 ? null : model.list.active;
+  }
+  return coordinateOption(model.text) === null ? null : 0;
+};
 
 /** The message of a key in the field, or `undefined` for a key that the field handles. */
 const fieldKey =
@@ -161,9 +164,9 @@ const optionRow = (
   active: boolean,
 ) => {
   const row = h.div
-    .key(optionId(index))
+    .key(optionId(h, index))
     .class("rr-place-option")
-    .attrs({ id: optionId(index), role: "option", "aria-selected": active ? "true" : "false" })
+    .attrs({ id: optionId(h, index), role: "option", "aria-selected": active ? "true" : "false" })
     .on("mousedown", PlaceSearchMessage.PressedRow(), { preventDefault: true })
     .on("click", ({ pointerType }) =>
       PlaceSearchMessage.Chose({ index, touch: pointerType === "touch" }),
@@ -176,7 +179,7 @@ const optionRow = (
 export const PlaceSearch = Html.component({
   name: "PlaceSearch",
   props: Schema.Struct({
-    near: Schema.Struct({ lat: Schema.Finite, lon: Schema.Finite }),
+    near: Schema.NullOr(Schema.Struct({ lat: Schema.Finite, lon: Schema.Finite })),
   }),
   model: PlaceSearchModel,
   message: PlaceSearchMessage,
@@ -187,38 +190,25 @@ export const PlaceSearch = Html.component({
     init: () => ({ text: "", seq: 0, answer: Answer.None(), list: List.Closed() }),
     update: {
       Typed: ($, { text }) => {
-        const { answer } = $.model;
         const seq = $.model.seq + 1;
         const query = placeQuery(text);
-        if (query === null) {
-          const list = coordinateOption(text) === null ? List.Closed() : List.Open({ active: 0 });
-          return $.evolve({
-            text,
-            seq,
-            answer: () => Answer.None(),
-            list: () => list,
-          }).run(Command.interrupt(SearchPlaces));
-        }
-        // The earlier rows stay until the new answer, so the list does not flicker.
-        const hasRows = answer._tag === "Found" && answer.places.length > 0;
-        return $.evolve({
+        const isOpen = query !== null || coordinateOption(text) !== null;
+        const { near } = $.props;
+        // A row of an earlier text is not a choice for this text.
+        const next = $.evolve({
           text,
           seq,
-          answer: () => (hasRows ? answer : Answer.None()),
-          list: () => List.Open({ active: null }),
-        }).run(SearchPlaces.make({ seq, query, near: nearText($.props.near) }));
-      },
-      Answered: ($, { answer, seq }) => {
-        if (seq !== $.model.seq) {
-          return $.evolve({});
-        }
-        const active = answer._tag === "Found" && answer.places.length > 0 ? 0 : null;
-        const { list } = $.model;
-        return $.evolve({
-          answer: () => answer,
-          list: () => (list._tag === "Open" ? List.Open({ active }) : list),
+          answer: () => Answer.None(),
+          list: () => (isOpen ? List.Open({ active: 0 }) : List.Closed()),
         });
+        return query === null
+          ? next.run(Command.interrupt(SearchPlaces))
+          : next.run(
+              SearchPlaces.make({ seq, query, near: near === null ? null : nearText(near) }),
+            );
       },
+      Answered: ($, { answer, seq }) =>
+        seq === $.model.seq ? $.evolve({ answer: () => answer }) : $.evolve({}),
       Moved: ($, { by }) => {
         const count = optionsOf($.model).length;
         if (count === 0) {
@@ -237,7 +227,12 @@ export const PlaceSearch = Html.component({
           return $.evolve({});
         }
         const { lat, lon, name, zoom } = option;
-        return $.evolve({ text: name, seq: $.model.seq + 1, list: () => List.Closed() })
+        return $.evolve({
+          text: name,
+          seq: $.model.seq + 1,
+          answer: () => Answer.None(),
+          list: () => List.Closed(),
+        })
           .emit(PlaceSearchEvents.PlaceChosen({ lon, lat, zoom }))
           .run(
             Command.interrupt(SearchPlaces),
@@ -259,6 +254,7 @@ export const PlaceSearch = Html.component({
       Left: ($) => $.evolve({ list: () => List.Closed() }),
     },
     view: (h, model) => {
+      const listId = h.id("list");
       const options = optionsOf(model);
       const active = model.list._tag === "Open" ? model.list.active : null;
       const open = model.list._tag === "Open" && options.length > 0;
@@ -278,8 +274,8 @@ export const PlaceSearch = Html.component({
               enterkeyhint: "search",
               "aria-autocomplete": "list",
               "aria-expanded": open ? "true" : "false",
-              "aria-controls": LIST_ID,
-              "aria-activedescendant": open && active !== null ? optionId(active) : undefined,
+              "aria-controls": listId,
+              "aria-activedescendant": open && active !== null ? optionId(h, active) : undefined,
             })
             .value(model.text)
             .on("input", ({ value }) => PlaceSearchMessage.Typed({ text: value }))
@@ -289,7 +285,7 @@ export const PlaceSearch = Html.component({
         h.div
           .class("rr-place-list")
           .attrs({
-            id: LIST_ID,
+            id: listId,
             role: "listbox",
             "aria-label": "Places",
             hidden: open ? undefined : "",

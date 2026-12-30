@@ -4,6 +4,7 @@ import { BuilderMessage } from "./builderState.ts";
 
 /** What the map tells the builder. */
 type MapEvent =
+  | { readonly _tag: "MapReadied" }
   | { readonly _tag: "MapFailed" }
   | { readonly _tag: "CameraMoved"; readonly lon: number; readonly lat: number }
   | { readonly _tag: "Clicked"; readonly lon: number; readonly lat: number }
@@ -26,6 +27,8 @@ type MapEvent =
 /** The builder message of a map event. */
 export const mapMessage = (event: MapEvent): BuilderMessage | undefined => {
   switch (event._tag) {
+    case "MapReadied":
+      return BuilderMessage.ReadiedMap();
     case "MapFailed":
       return BuilderMessage.LostMap();
     case "CameraMoved":

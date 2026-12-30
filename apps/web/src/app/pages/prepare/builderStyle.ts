@@ -16,6 +16,12 @@ const PANEL_SHADOW = "0 0 0 1px #1F1D1A14, 0 2px 8px #1F1D1A14";
 /** The hairline ring and the shadow of a tool on the map, as the map buttons have. */
 const TOOL_SHADOW = "0 0 0 1px #1F1D1A1A, 0 1px 2px #1F1D1A12";
 
+/** The top margin of the place search, and the height of the tools under it: the grade switch, its place above the toolbar, and a gap. */
+const SEARCH_CLEAR_PX = 12 + 132 + 8;
+
+/** The field and one row and a half, so a very low map shows that the list scrolls. */
+const SEARCH_MIN_PX = 111;
+
 export const builderStyle = `
 .rr-builder { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 .rr-builder-main { display: grid; gap: 12px; min-width: 0; }
@@ -24,7 +30,7 @@ export const builderStyle = `
 .rr-builder-host { position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: 12px; }
 .rr-builder-host:focus-visible { outline: 2px solid var(--color-olive); outline-offset: -2px; }
 .rr-builder-host:focus-visible::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid var(--color-deep-heather); box-shadow: 0 0 0 4px #FFFFFFB3; }
-.rr-place-search { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; flex-direction: column; width: 300px; max-width: calc(100% - 70px); max-height: calc(100% - 24px); overflow: hidden; border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-field); }
+.rr-place-search { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; flex-direction: column; width: 300px; max-width: calc(100% - 70px); max-height: max(${SEARCH_MIN_PX}px, calc(100% - ${SEARCH_CLEAR_PX}px)); overflow: hidden; border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-field); }
 .rr-place-search:focus-within { box-shadow: 0 0 0 2px var(--color-olive), 0 4px 12px #1F1D1A14; }
 .rr-place-field { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; box-sizing: border-box; padding: 0 10px; color: var(--color-label); cursor: text; }
 .rr-place-field svg { flex: none; }

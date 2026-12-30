@@ -556,6 +556,16 @@ describe("the map mount", () => {
     }),
   );
 
+  it.effect("keeps a fitted route clear of the place search on a low map", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const host = document.createElement("div");
+      Object.defineProperties(host, { clientWidth: { value: 288 }, clientHeight: { value: 276 } });
+      mapModule.mountLeveretMap(host, options("edit"), route(COORDINATES), () => undefined).fit();
+      expect((yield* lastMap)?.fits.at(-1)).toMatchObject({ padding: { top: 80, bottom: 148 } });
+    }),
+  );
+
   it.effect("flies to a place, and moves at once for a runner who prefers less motion", () =>
     Effect.gen(function* () {
       const mapModule = yield* loadMount;

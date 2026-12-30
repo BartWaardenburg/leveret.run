@@ -1,11 +1,10 @@
 /**
  * The route builder at `/prepare/routes/new`, and at
  * `/prepare/routes/:routeId/edit` for a saved route, as Paper W4-02 and W4-03
- * draw it: the map with its tools, the elevation strip, the
- * inspector, the router state, and the GPX export. The draft and its
- * history live in `builderState.ts`. The builder asks `POST /routes/snap`
- * 250 ms after the last change of a draft with two waypoints or more.
- * Save and Export read only the answer for the current draft.
+ * draw it: the map with its tools, the elevation strip, the inspector, the
+ * router state, and the GPX export. The draft and its history live in
+ * `builderState.ts`. The builder asks `POST /routes/snap` 250 ms after the last
+ * change of a draft with two waypoints or more. Save and Export read only its answer.
  */
 import { type RouteListDocument, SavedRoute } from "@leveret/contract/Routes";
 import { SnapRouteRequest, SnapRouteResponse } from "@leveret/contract/Routing";
@@ -151,8 +150,8 @@ const BuilderModel = Schema.Struct({
   camera: Schema.NullOr(Schema.Struct({ lat: Schema.Finite, lon: Schema.Finite })),
   /** The view of the sketch map after the runner used it, or `null` before that. */
   sketch: Schema.NullOr(SketchView),
-  /** The live map cannot start in this browser. */
-  mapFailed: Schema.Boolean,
+  /** The live map: it waits for its tiles, shows, or cannot start in this browser. */
+  liveMap: Schema.Literals(["loading", "ready", "failed"]),
   /** The last keyboard pan of the camera. A new `seq` moves the live map. */
   pan: Schema.Struct({ seq: Schema.Int, x: Schema.Finite, y: Schema.Finite }),
   /** The last move to a chosen place, or `null` before one. A new `seq` moves the live map. */
@@ -225,7 +224,7 @@ const NEW_ROUTE: BuilderModel = {
   line: null,
   camera: null,
   sketch: null,
-  mapFailed: false,
+  liveMap: "loading",
   pan: { seq: 0, x: 0, y: 0 },
   jump: null,
   sketchSize: null,
@@ -264,7 +263,7 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
  * change never counts for a later draft.
  */
 const reloadedModel = (
-  { seq, pan, jump, sketchSize, fitOutsideSeq, grade, camera, mapFailed }: BuilderModel,
+  { seq, pan, jump, sketchSize, fitOutsideSeq, grade, camera, liveMap }: BuilderModel,
   saved: SavedRoute,
 ): BuilderModel => ({
   ...openedModel(saved),
@@ -275,7 +274,7 @@ const reloadedModel = (
   fitOutsideSeq,
   grade,
   camera,
-  mapFailed,
+  liveMap,
 });
 
 /** Opens the library, which names the saved route. */
@@ -574,13 +573,13 @@ const mapStage = (
   const grade = model.grade && canGrade;
   const data = builderMapData(model.builder, model.line, unit, grade);
   return h.div.class("rr-builder-stage").children(
-    mapDown || model.camera === null
-      ? null
-      : PlaceSearch(h, {
-          key: "place-search",
-          props: { near: model.camera },
-          onEmit: ({ lat, lon, zoom }) => BuilderMessage.ChosePlace({ lon, lat, zoom }),
-        }),
+    !mapDown &&
+      model.liveMap === "ready" &&
+      PlaceSearch(h, {
+        key: "place-search",
+        props: { near: model.camera },
+        onEmit: ({ lat, lon, zoom }) => BuilderMessage.ChosePlace({ lon, lat, zoom }),
+      }),
     MapCanvas(h, {
       key: "builder-map",
       props: {
@@ -749,12 +748,12 @@ const withoutWait = (model: BuilderModel): BuilderModel => {
 };
 
 /**
- * The model that the history keeps when the runner leaves the page. No
- * command waits for an answer after Back or Forward, so an open request is a
- * failure that the runner can send again.
+ * The model that the history keeps when the runner leaves the page. After Back or
+ * Forward, the map loads again and an open request is a failure to send again.
  */
 const keptBuilder = (model: BuilderModel): BuilderModel => ({
   ...withoutWait(model),
+  liveMap: model.liveMap === "failed" ? "failed" : "loading",
   ...(model.request._tag === "Pending"
     ? { request: RouteRequest.Failed({ reason: NO_ANSWER }), line: null }
     : {}),
@@ -804,7 +803,8 @@ export const RouteBuilder = Html.component({
     init: ($) => $.set(openedModel($.props.saved)),
     head: ({ model }) => [Head.title(builderTitle(model.base))],
     update: {
-      LostMap: ($) => $.evolve({ mapFailed: true, camera: null }),
+      LostMap: ($) => $.evolve({ liveMap: "failed", camera: null }),
+      ReadiedMap: ($) => $.evolve({ liveMap: "ready" }),
       ClickedMap: ($, { lat, lon, view }) =>
         edit(
           $.evolve({ sketch: (sketch) => view ?? sketch }),
@@ -1045,7 +1045,7 @@ export const RouteBuilder = Html.component({
                   model,
                   unit,
                   sketchView(model, h.queries),
-                  model.mapFailed || hasNoTiles(h.queries.manifest),
+                  model.liveMap === "failed" || hasNoTiles(h.queries.manifest),
                 ),
                 serviceDown
                   ? serviceDownPanel(h, readyRoute(model) !== null)

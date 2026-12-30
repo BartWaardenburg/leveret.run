@@ -1,4 +1,4 @@
-import { describe, expect, layer } from "@effect/vitest";
+import { afterEach, beforeEach, describe, expect, layer, vi } from "@effect/vitest";
 import type { MapPlace } from "@leveret/contract/Maps";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -10,7 +10,7 @@ import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, TestGlobalEvents } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { LeveretMapMount, MapJump } from "../src/app/map/MapCanvas.ts";
@@ -21,8 +21,11 @@ import {
   apiRoutes,
   prepareRoutes,
   type Received,
+  session,
   tilesAnswer,
+  unauthorized,
 } from "./apiFake.ts";
+import { drawnRoute } from "./routeFake.ts";
 
 const FIELD = HtmlLocator.role("combobox", { name: "Search places" });
 const LIST = HtmlLocator.role("listbox", { name: "Places" });
@@ -59,8 +62,17 @@ const appTest = (api: Layer.Layer<HttpClient.HttpClient>) =>
     api,
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
-const fakeApi = (places: Answer | ((request: Received) => Answer)): ApiFake =>
-  apiRoutes({ ...prepareRoutes, "/map/manifest": tilesAnswer, "/map/places": places });
+type PlacesAnswer = Answer | ((request: Received) => Answer);
+
+/** The answers of an API with map tiles, one saved route and a place search. */
+const mapRoutes = (places: PlacesAnswer) => ({
+  ...prepareRoutes,
+  "/routes": { status: 200, body: { version: 1, routes: [drawnRoute] } },
+  "/map/manifest": tilesAnswer,
+  "/map/places": places,
+});
+
+const fakeApi = (places: PlacesAnswer): ApiFake => apiRoutes(mapRoutes(places));
 
 /** The search parameters of a request. */
 const paramsOf = ({ query, url }: Received): URLSearchParams =>
@@ -138,12 +150,12 @@ describe("the place search of the route builder", () => {
         yield* play.type(FIELD, "Hoender");
         yield* passSearch;
         yield* play.expect(FIELD).toHaveAttribute("aria-expanded", "true");
-        yield* play.expect(FIELD).toHaveAttribute("aria-activedescendant", "rr-place-option-0");
+        yield* play.expect(FIELD).toHaveAttribute("aria-activedescendant", /option.*0$/u);
         yield* play.keydown(FIELD, "ArrowUp");
-        yield* play.expect(FIELD).toHaveAttribute("aria-activedescendant", "rr-place-option-2");
+        yield* play.expect(FIELD).toHaveAttribute("aria-activedescendant", /option.*2$/u);
         yield* play.keydown(FIELD, "ArrowDown");
         yield* play.keydown(FIELD, "ArrowDown");
-        yield* play.expect(FIELD).toHaveAttribute("aria-activedescendant", "rr-place-option-1");
+        yield* play.expect(FIELD).toHaveAttribute("aria-activedescendant", /option.*1$/u);
         yield* play.expect(ACTIVE).toHaveText("Hoenderloo, Deelense VeldHeath");
         yield* play.keydown(FIELD, "Enter");
         expect(yield* mapArgs).toStrictEqual(jumped(1, 14));
@@ -235,19 +247,25 @@ describe("the answers of the place search", () => {
       }),
     );
 
-    it.effect("keeps Enter from a row of the earlier text while an answer is due", () =>
+    it.effect("offers no row of the earlier text while an answer is due", () =>
       Effect.gen(function* () {
         const play = yield* openLive;
         yield* play.type(FIELD, "Eindhoven");
         yield* passSearch;
         yield* play.type(FIELD, "Ede");
+        yield* play.expect(PLACE_ROW).toBeAbsent();
+        yield* play.expect(FIELD).toHaveAttribute("aria-expanded", "false");
+        yield* play.keydown(FIELD, "ArrowDown");
         yield* play.keydown(FIELD, "Enter");
         yield* play.expectIgnored();
         expect(yield* mapArgs).toMatchObject([{ jump: null }]);
         yield* TestClock.adjust("2 seconds");
         yield* TestHost.settle;
+        yield* play.expect(PLACE_ROW).toHaveText("EdeTown, Arnhem");
         yield* play.keydown(FIELD, "Enter");
         expect(yield* mapArgs).toStrictEqual(jumped(1, 12));
+        yield* play.keydown(FIELD, "ArrowDown");
+        yield* play.expect(PLACE_ROW).toBeAbsent();
       }),
     );
 
@@ -281,7 +299,65 @@ describe("the answers of the place search", () => {
   });
 });
 
+describe("the place search on two pages", () => {
+  const browser = { signedIn: true };
+  const api = apiRoutes({
+    ...mapRoutes(found(HOENDER)),
+    "/auth/session": () => (browser.signedIn ? session : unauthorized),
+  });
+
+  /** The session starts or ends in another tab, and this page hears it. */
+  const inOtherTab = (signedIn: boolean) =>
+    Effect.gen(function* () {
+      browser.signedIn = signedIn;
+      yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
+      yield* TestHost.settle;
+    });
+
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  layer(Layer.provideMerge(appTest(api.layer), TestGlobalEvents.layer))("ids", (it) => {
+    it.effect("has its own ids beside a page that stays mounted for its unsaved changes", () =>
+      Effect.gen(function* () {
+        const play = yield* openLive;
+        yield* inOtherTab(false);
+        const router = yield* Router.Router;
+        yield* router.navigate(AppRoute.RouteEditor.href({ params: { routeId: drawnRoute.id } }));
+        yield* inOtherTab(true);
+        const editor = HtmlLocator.role("region", { name: "Edit route" });
+        const map = Locator.inside(editor, Locator.attr("class", "rr-map-canvas"));
+        yield* play.mounted(map, LeveretMapMount, { type: "ready" });
+        const lists = Locator.all(play.root.container, Locator.attr("class", "rr-place-list"));
+        const ids = Arr.map(lists, ({ attrs }) => attrs["id"]);
+        expect(ids).toHaveLength(2);
+        expect(Arr.dedupe(ids)).toHaveLength(2);
+      }),
+    );
+  });
+});
+
 describe("the place search without a live map", () => {
+  layer(appTest(fakeApi(found([])).layer))("slow tiles", (it) => {
+    it.effect("waits until the map is ready, also after the camera moved", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.mounted(LeveretMapMount, {
+          type: "moved",
+          metresPerPixel: 2,
+          center: { lon: 4.9, lat: 52.37 },
+        });
+        yield* play.expect(FIELD).toBeAbsent();
+        yield* play.mounted(LeveretMapMount, { type: "ready" });
+        yield* play.expect(FIELD).toExist();
+      }),
+    );
+  });
+
   const noTiles = apiRoutes(prepareRoutes);
 
   layer(appTest(noTiles.layer))("no tiles", (it) => {
