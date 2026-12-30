@@ -56,6 +56,30 @@ private func isNear(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
         #expect(chevrons.allSatisfy { isNear($0.x, 100) && isNear(abs($0.angle), .pi / 2) })
     }
 
+    @Test func aReturnChevronOnAnOppositeOneIsLeftOut() {
+        let chevrons = places([(0, 0), (0, 90), (0, 0)])
+        #expect(chevrons.map(\.y).map { $0.rounded() } == [80, 52, 24])
+        #expect(chevrons.allSatisfy { $0.angle < 0 })
+    }
+
+    /// The return leg meets the first leg at (0, 48), where the first leg has a chevron.
+    @Test func aCrossingChevronOnAnEarlierOneStays() {
+        let chevrons = places([(0, 0), (0, 100), (60, 100), (60, 48), (-60, 48)])
+        let atCrossing = chevrons.filter { abs($0.x - 100) < 6.5 && abs($0.y - 52) < 6.5 }
+        #expect(atCrossing.count == 2)
+    }
+
+    @Test func aNarrowLoopKeepsTheChevronsOfBothLegs() {
+        let chevrons = places([(0, 0), (0, 86), (8, 86), (8, 0)])
+        #expect(chevrons.map { $0.angle < 0 } == [true, true, true, false, false, false])
+    }
+
+    @Test func aChevronThatIsLeftOutDoesNotCountForTheLimit() {
+        let chevrons = places([(0, 0), (0, 90), (0, 0), (5000, 0)])
+        #expect(chevrons.count == 40)
+        #expect(chevrons.filter { isNear($0.angle, 0) }.count == 37)
+    }
+
     @Test func aLineShorterThanTheFirstPlaceHasNoChevron() {
         #expect(places([(0, 0), (0, 19)]).isEmpty)
         #expect(places([(0, 0), (0, 0)]).isEmpty)

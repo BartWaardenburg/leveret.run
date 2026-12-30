@@ -1,4 +1,5 @@
 import LeveretCore
+import LeveretDevice
 import SwiftUI
 
 /// The numbers of the bottom row of the route page.
@@ -115,6 +116,8 @@ struct RouteView: View {
     @Environment(\.hapticPlayer) private var haptics
 
     private var isOff: Bool { guidance.status == .offRoute && guidance.hasSignal }
+    /// `true` when the map chooses its own width, so the zoom of the crown has no effect.
+    private var isAutoFitted: Bool { !guidance.hasSignal || guidance.position == nil || isOff }
     private var scope: RouteMapScope { RouteMapScope(guidance: guidance, zoom: zoom) }
     private var distanceUnit: String { metrics.display.unit.symbol }
 
@@ -145,7 +148,11 @@ struct RouteView: View {
             $crown, from: 0, through: Double(RouteZoom.allCases.count - 1), by: 1, sensitivity: .low,
             isContinuous: false, isHapticFeedbackEnabled: true
         )
-        .onChange(of: zoom) { _, zoom in show(zoom.label(unit: metrics.display.unit)) }
+        .onChange(of: zoom) { _, zoom in
+            guard !isAutoFitted else { return }
+            show(zoom.label(unit: metrics.display.unit))
+        }
+        .onChange(of: isAutoFitted) { notice = nil }
         .onChange(of: isDimmed) { notice = nil }
         .onDisappear { notice = nil }
         .task(id: notice?.id) {
@@ -184,25 +191,43 @@ struct RouteView: View {
             .accessibilityValue(directionText)
             .accessibilityAddTraits(.isButton)
             .accessibilityHidden(scope == .wholeRoute)
-            .overlay(alignment: .top) {
-                ZStack(alignment: .top) {
-                    if let notice {
-                        MapNoticePill(text: notice.text, zoom: zoom, unit: unit)
-                            .transition(.opacity)
-                    }
-                    if isNorthUp, scope != .wholeRoute {
-                        NorthIndicator(unit: unit, isDimmed: isDimmed)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.trailing, 13 * unit)
-                    }
+            .overlay(alignment: .topTrailing) {
+                if isNorthUp, scope != .wholeRoute {
+                    NorthIndicator(unit: unit, isDimmed: isDimmed)
+                        .padding(.top, Self.controlGap * unit)
+                        .padding(.trailing, 13 * unit)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6 * unit)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            }
+            .overlay(alignment: isNoticeLow ? .bottom : .top) {
+                if let notice {
+                    MapNoticePill(text: notice.text, zoom: isAutoFitted ? nil : zoom, unit: unit)
+                        .padding(.top, Self.controlGap * unit)
+                        // The map shows through the fade of the bottom block, so a low pill extends into it.
+                        .padding(.bottom, (Self.controlGap - Self.footerFade) * unit)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.top, -fade)
+            // Keeps a low pill in front of the fade of the bottom block.
+            .zIndex(1)
     }
+
+    /// `true` when the nearest point of the route is above the runner on the screen. The pill then stands above the
+    /// bottom block, so it does not cover the ring at that point.
+    private var isNoticeLow: Bool {
+        guard isOff, let position = guidance.position, let nearest = guidance.nearest else { return false }
+        let heading = (isNorthUp ? 0 : guidance.courseDegrees ?? 0) * .pi / 180
+        return (nearest.x - position.x) * sin(heading) + (nearest.y - position.y) * cos(heading) > 0
+    }
+
+    /// The distance from a control on the map to the top or the bottom block.
+    private static let controlGap: CGFloat = 6
+    /// The height of the fade from the map to the bottom block.
+    private static let footerFade: CGFloat = 20
 
     /// The height of the fade from the top block to the map.
     private static let headerFade: CGFloat = 16
@@ -291,7 +316,7 @@ struct RouteView: View {
         .padding(.top, 8 * unit)
         .overlay(alignment: .top) { Rectangle().fill(Tokens.Watch.hairline).frame(height: 1) }
         .padding(.horizontal, 13 * unit)
-        .padding(.top, 20 * unit)
+        .padding(.top, Self.footerFade * unit)
         .padding(.bottom, 13 * unit)
         .background {
             LinearGradient(
@@ -382,7 +407,8 @@ private struct RouteProgressBar: View {
 /// The width or the direction of the map, with the place of the zoom in the five stops of the crown.
 private struct MapNoticePill: View {
     let text: String
-    let zoom: RouteZoom
+    /// The current zoom, or `nil` without the five stops while the map chooses its own width.
+    let zoom: RouteZoom?
     let unit: CGFloat
 
     var body: some View {
@@ -395,11 +421,13 @@ private struct MapNoticePill: View {
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 5 * unit)
                 .frame(height: 13 * unit)
-            HStack(spacing: 3 * unit) {
-                ForEach(RouteZoom.allCases, id: \.self) { stop in
-                    Capsule()
-                        .fill(stop == zoom ? RouteColour.ahead : Tokens.Watch.label.opacity(0.4))
-                        .frame(width: (stop == zoom ? 8 : 3) * unit, height: 3 * unit)
+            if let zoom {
+                HStack(spacing: 3 * unit) {
+                    ForEach(RouteZoom.allCases, id: \.self) { stop in
+                        Capsule()
+                            .fill(stop == zoom ? RouteColour.ahead : Tokens.Watch.label.opacity(0.4))
+                            .frame(width: (stop == zoom ? 8 : 3) * unit, height: 3 * unit)
+                    }
                 }
             }
         }
@@ -610,6 +638,7 @@ private struct RouteDrawing {
             ahead: ahead, transform: map,
             spacingPt: RoutePackStyle.chevronSpacing(spanM: spanM, isWholeRoute: isWholeRoute) * unit, firstPt: 20 * unit,
             marks: places.map { RoutePoint(x: $0.x, y: $0.y) }, clearancePt: RouteChevrons.clearancePt * unit,
+            opposedPt: RouteChevrons.opposedPt * unit,
             visible: RouteBounds(minX: 0, minY: 0, maxX: size.width, maxY: size.height)
         )
         var path = Path()
