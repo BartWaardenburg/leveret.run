@@ -30,12 +30,17 @@ struct ElevationStripView: View {
         Canvas { context, size in
             guard profile.columns.count > 1 else { return }
             let places = profile.columns.map { CGPoint(x: $0.share * size.width, y: height(profile.share(of: $0.elevation))) }
-            for run in profile.runs {
-                var area = Path()
-                area.addLines([CGPoint(x: places[run.range.lowerBound].x, y: style.base)] + places[run.range]
-                    + [CGPoint(x: places[run.range.upperBound].x, y: style.base)])
-                area.closeSubpath()
-                context.fill(area, with: .color(Color(hex: run.band.map { theme.gradeRamp[$0] } ?? theme.easy)), style: FillStyle(antialiased: false))
+            var area = Path()
+            area.addLines([CGPoint(x: places[0].x, y: style.base)] + places + [CGPoint(x: places[places.count - 1].x, y: style.base)])
+            area.closeSubpath()
+            var fill = context
+            fill.clip(to: area)
+            for stretch in profile.stretches {
+                let (from, to) = (stretch.fromM / track.lengthM * size.width, stretch.toM / track.lengthM * size.width)
+                fill.fill(
+                    Path(CGRect(x: from, y: 0, width: to - from, height: style.base)),
+                    with: .color(Color(hex: stretch.band.map { theme.gradeRamp[$0] } ?? theme.easy)), style: FillStyle(antialiased: false)
+                )
             }
             var line = Path()
             line.addLines(places)
@@ -73,17 +78,11 @@ struct ElevationProfile {
         /// The place on the distance axis, from 0 to 1.
         let share: Double
         let elevation: Double
-        let band: Int?
-    }
-
-    /// Columns next to each other with one grade band. The last column is the first one of the next run.
-    struct Run {
-        let range: ClosedRange<Int>
-        let band: Int?
     }
 
     let columns: [Column]
-    let runs: [Run]
+    /// The parts with one grade step. They come from all samples, so their borders are those on the map.
+    let stretches: [RouteLensBands.Stretch]
     private let low: Double
     private let span: Double
 
@@ -96,18 +95,9 @@ struct ElevationProfile {
         let step = max(1, Double(known.count - 1) / Double(Self.greatestCount - 1))
         let picked = known.isEmpty ? [] : (0..<min(known.count, Self.greatestCount)).map { known[min(known.count - 1, Int((Double($0) * step).rounded()))] }
         columns = picked.map { index in
-            Column(
-                share: track.lengthM > 0 ? track.distanceM[index] / track.lengthM : 0, elevation: track.elevationM[index] ?? 0,
-                band: track.gradePct[index].map(RouteLensBands.gradeBand)
-            )
+            Column(share: track.lengthM > 0 ? track.distanceM[index] / track.lengthM : 0, elevation: track.elevationM[index] ?? 0)
         }
-        var runs: [Run] = []
-        var start = 0
-        for index in columns.indices.dropFirst() where index == columns.count - 1 || columns[index].band != columns[start].band {
-            runs.append(Run(range: start...index, band: columns[start].band))
-            start = index
-        }
-        self.runs = runs
+        stretches = RouteLensBands.grade(track)?.stretches(of: track) ?? []
         let heights = columns.map(\.elevation)
         low = heights.min() ?? 0
         span = max(Self.leastSpanM, (heights.max() ?? 0) - low)

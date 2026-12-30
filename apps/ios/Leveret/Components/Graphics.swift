@@ -168,15 +168,13 @@ struct RouteMap: View {
         stroke(projected, Color(hex: theme.casing), width: DesignTokens.Map.casingWidth, in: context)
         let tones = tones.count == points.count ? tones : points.map { _ in .route }
         let colours = colours.count == points.count ? colours : tones.map(theme.colour)
-        var start = 0
-        for index in 1...tones.count where index == tones.count || tones[index] != tones[start] || colours[index] != colours[start] {
-            let tone = tones[start]
+        for row in MapOverlay.rows(count: tones.count, isSame: { tones[$0] == tones[$1] && colours[$0] == colours[$1] }) {
+            let tone = tones[row.upperBound]
             let width = tone == .easy ? DesignTokens.Map.easyWidth : DesignTokens.Map.lineWidth
             stroke(
-                projected[max(start - 1, 0)..<index], Color(hex: colours[start]), width: width,
+                projected[row], Color(hex: colours[row.upperBound]), width: width,
                 dash: tone == .under ? [2 * width, 1.5 * width] : [], in: context
             )
-            start = index
         }
     }
 

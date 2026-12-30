@@ -124,17 +124,17 @@ private struct DockReadout: View {
             HStack(alignment: .firstTextBaseline) {
                 number(main)
                 Spacer(minLength: 8)
-                place(index)
+                DockPlace(parts: placeParts(index), isStacked: false)
             }
             VStack(alignment: .leading, spacing: 4) {
-                number(main)
-                place(index)
+                number(main).minimumScaleFactor(0.6)
+                DockPlace(parts: placeParts(index), isStacked: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(index == nil ? "\(lane.rawValue), whole \(content.subject == .route ? "route" : "run")" : "\(lane.rawValue) at the selected point")
-        .accessibilityValue("\(main.text) \(main.spoken), \(placeText(index))")
+        .accessibilityValue("\(main.text) \(main.spoken), \(placeParts(index).joined(separator: ", "))")
         .scrubAdjustable(scrub, track: content.track)
     }
 
@@ -153,18 +153,14 @@ private struct DockReadout: View {
         .lineLimit(1)
     }
 
-    private func place(_ index: Int?) -> some View {
-        Text(placeText(index)).scaledFont(15).foregroundStyle(MapChrome.muted).lineLimit(1)
-    }
-
     /// The distance with the time of a run, or with the grade of a route.
-    private func placeText(_ index: Int?) -> String {
+    private func placeParts(_ index: Int?) -> [String] {
         let track = content.track
         let distance = model.units.text(meters: index.map { track.distanceM[$0] } ?? track.lengthM, digits: 2)
         guard case let .run(run, _, _) = content.subject else {
-            return [distance, index.flatMap { track.gradePct[$0] }.map(RunFormat.grade)].compactMap(\.self).joined(separator: ", ")
+            return [distance, index.flatMap { track.gradePct[$0] }.map(RunFormat.grade)].compactMap(\.self)
         }
-        return "\(distance), \(RunFormat.duration(seconds: index.map { track.elapsedSec[$0] } ?? Double(run.durationSec)))"
+        return [distance, RunFormat.duration(seconds: index.map { track.elapsedSec[$0] } ?? Double(run.durationSec))]
     }
 
     private var average: Shown {
@@ -202,6 +198,24 @@ private struct DockReadout: View {
 
     private func heart(_ beats: Double?) -> Shown {
         Shown(text: beats.map(RunFormat.whole) ?? "-", unit: "bpm", spoken: "beats per minute")
+    }
+}
+
+/// The distance with the time or the grade of the selected point: on one line, or on a line for each value.
+struct DockPlace: View {
+    let parts: [String]
+    let isStacked: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if isStacked {
+                ForEach(parts, id: \.self) { Text($0) }
+            } else {
+                Text(parts.joined(separator: ", ")).lineLimit(1)
+            }
+        }
+        .scaledFont(15)
+        .foregroundStyle(MapChrome.muted)
     }
 }
 

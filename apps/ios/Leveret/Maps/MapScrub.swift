@@ -62,12 +62,10 @@ enum ScrubMarks {
 }
 
 extension View {
-    /// Lets VoiceOver move the selected point with a swipe up or down, by a twentieth of the distance.
-    func scrubAdjustable(_ scrub: MapScrub, track: RouteTrack) -> some View {
+    /// Lets VoiceOver move the selected point with a swipe up or down, by a twentieth of the track.
+    func scrubAdjustable(_ scrub: MapScrub, track: RouteTrack, along axis: RouteTrack.Axis = .distance) -> some View {
         accessibilityAdjustableAction { direction in
-            let step = direction == .increment ? track.lengthM / 20 : -track.lengthM / 20
-            let from = scrub.index(in: track).map { track.distanceM[$0] } ?? 0
-            scrub.index = track.index(nearestDistance: from + step)
+            scrub.index = track.index(stepFrom: scrub.index(in: track), forward: direction == .increment, along: axis)
         }
     }
 }

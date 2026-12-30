@@ -225,6 +225,8 @@ The Paper board is M1-04. The map has a card on the page and a sheet over the wh
 - The lens pills colour the route. A run has `Target`, `Power`, `Pace`, `Heart rate` and `Grade`. A route has `Route` and `Grade`. A lens without data has no pill.
 - Power, pace, heart rate and grade each have five colours, with the four breaks between them in the legend. The power breaks are the zones of the runner. Without a CP, power has five equal parts of the run.
 - Power, pace and heart rate are a mean over 10 seconds. The grade is over 30 m.
+- The part of a route between two samples has the colour of its second sample. The map, the drawn route and the elevation strip use this one rule.
+- A work step without a measured power has no side of its target, so it has the easy colour.
 - The card of a run has the target colours. The card of a route has the grade colours.
 - Without tiles, the card and the sheet show the drawn route. The sheet then keeps the lenses and the scrubber, and it has no map buttons.
 

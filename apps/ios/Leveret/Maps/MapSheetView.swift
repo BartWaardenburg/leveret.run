@@ -43,14 +43,14 @@ struct MapSheetView: View {
                     Spacer(minLength: 0)
                     MapButtons(camera: camera).padding(.top, 20)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, MapButtons.edge)
                 Spacer(minLength: 0)
                 VStack(spacing: 11) {
                     HStack(alignment: .bottom) {
                         MapScaleBarView(camera: camera, unit: model.units)
                         Spacer()
                         // The drawn route holds no data of the map tiles.
-                        if camera.metersPerPoint > 0 { MapAttribution() }
+                        if camera.isLive { MapAttribution() }
                     }
                     .padding(.leading, 16)
                     .padding(.trailing, 12)
@@ -156,11 +156,21 @@ struct MapSheetView: View {
 }
 
 /// The buttons at the right edge of the map. The drawn route has no camera, so it has no buttons.
-private struct MapButtons: View {
+struct MapButtons: View {
+    /// The space between the buttons and the edge of the screen.
+    static let edge: CGFloat = 16
+
     let camera: MapCamera
 
+    /// `insets` with space for the buttons at the right edge, so the ring of the puck never stands under a button.
+    static func clearing(_ insets: EdgeInsets) -> EdgeInsets {
+        var insets = insets
+        insets.trailing = max(insets.trailing, edge + PhoneLayout.touchTarget + PuckStyle.ring / 2)
+        return insets
+    }
+
     var body: some View {
-        if camera.metersPerPoint > 0 {
+        if camera.isLive {
             VStack(spacing: 10) {
                 MapButton("Fit route", icon: .fit, size: 18, line: 1.7) { camera.fitRoute() }
                 MapButton("My location", icon: .locate, size: 18, line: 1.5) { camera.showLocation() }

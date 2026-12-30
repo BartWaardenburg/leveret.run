@@ -81,6 +81,13 @@ private func seconds(_ count: Int) -> [Double] { (0..<count).map(Double.init) }
         #expect(RouteLensBands.target([.easy, .run]) == nil)
     }
 
+    @Test func aWorkStepWithoutAMeasuredPowerIsNotInTarget() throws {
+        let bands = try #require(RouteLensBands.target([.inTarget, .run, .route]))
+        #expect(bands.bands == [1, nil, nil])
+        #expect(bands.tones == [.inTarget, .easy, .easy])
+        #expect(bands.colours(in: light) == [light.targetRamp[1], light.easy, light.easy])
+    }
+
     // MARK: Grade
 
     @Test(arguments: [(-5.1, 0), (-5, 1), (-2.1, 1), (-2, 2), (0, 2), (2, 2), (2.1, 3), (5, 3), (5.1, 4)])
@@ -114,6 +121,32 @@ private func seconds(_ count: Int) -> [Double] { (0..<count).map(Double.init) }
     }
 
     // MARK: Colours on the map
+
+    @Test func aStretchHasTheBordersAndTheColourOfTheLineOnTheMap() throws {
+        let distances = [0.0, 111, 222, 333, 444]
+        let track = RouteTrack(line: distances.map(north), profileDistanceM: distances, profileElevationM: [5, 5, 20, 20, 20])
+        let bands = try #require(RouteLensBands.grade(track))
+        // The start is level, and the climb starts at the second sample.
+        #expect(bands.bands == [2, 4, 4, 2, 2])
+        let stretches = bands.stretches(of: track)
+        #expect(stretches.map(\.band) == [4, 2])
+        #expect(zip(stretches.flatMap { [$0.fromM, $0.toM] }, [0, 222, 222, 444]).allSatisfy { abs($0 - $1) < 0.001 })
+
+        let data = MapOverlay.routeGeoJSON(track.line, tones: bands.tones, colours: bands.colours(in: light))
+        let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let features = try #require(root["features"] as? [[String: Any]])
+        let colours = features.compactMap { ($0["properties"] as? [String: Any])?["color"] as? String }
+        #expect(colours == stretches.map { "#" + String(light.gradeRamp[$0.band ?? 0], radix: 16, uppercase: true) })
+        #expect(features.compactMap { (($0["geometry"] as? [String: Any])?["coordinates"] as? [Any])?.count } == [3, 3])
+    }
+
+    @Test func aRowOfPointsEndsWhereTheNextPartHasAnotherColour() {
+        func rows(_ values: [Int]) -> [ClosedRange<Int>] { MapOverlay.rows(count: values.count) { values[$0] == values[$1] } }
+        #expect(rows([]) == [])
+        #expect(rows([1]) == [])
+        #expect(rows([1, 2]) == [0...1])
+        #expect(rows([1, 1, 2, 2, 1]) == [0...1, 1...3, 3...4])
+    }
 
     @Test func theRouteOverlayHasOneColourPerLine() throws {
         let points = (0..<5).map { north(Double($0) * 100) }
@@ -153,6 +186,56 @@ private func seconds(_ count: Int) -> [Double] { (0..<count).map(Double.init) }
         let east = GeoPoint(lat: 52, lon: 5 + 8 / (metersPerDegree * cos(52 * .pi / 180)))
         #expect(track.index(nearest: east, within: 8.01) == 1)
         #expect(track.index(nearest: east, within: 7.9) == nil)
+    }
+
+    @Test func aTapBetweenTwoSamplesFindsTheNearerOne() {
+        let track = RouteTrack(elapsedSec: seconds(3), positions: [north(0), north(100), north(200)])
+        #expect(track.index(nearest: north(149), within: 24) == 1)
+        #expect(track.index(nearest: north(151), within: 24) == 2)
+        #expect(track.index(nearest: north(50), within: 24) != nil)
+        // 20 m beside the middle of a part.
+        let beside = GeoPoint(lat: north(40).lat, lon: 5 + 20 / (metersPerDegree * cos(52 * .pi / 180)))
+        #expect(track.index(nearest: beside, within: 24) == 0)
+        #expect(track.index(nearest: beside, within: 19) == nil)
+        #expect(RouteTrack(elapsedSec: [0], positions: [north(0)]).index(nearest: north(5), within: 6) == 0)
+        #expect(RouteTrack(elapsedSec: [0]).index(nearest: north(0), within: 24) == nil)
+    }
+
+    private func steps(_ track: RouteTrack, from start: Int?, forward: Bool, along axis: RouteTrack.Axis, count: Int) -> [Int?] {
+        var index = start
+        return (0..<count).map { _ in
+            index = track.index(stepFrom: index, forward: forward, along: axis)
+            return index
+        }
+    }
+
+    @Test func aStepAlwaysReachesAnotherSample() {
+        let coarse = RouteTrack(elapsedSec: [0, 1, 2], distanceM: [0, 500, 1000])
+        #expect(steps(coarse, from: nil, forward: true, along: .distance, count: 3) == [1, 2, 2])
+        #expect(steps(coarse, from: 2, forward: false, along: .distance, count: 3) == [1, 0, 0])
+        #expect(RouteTrack(elapsedSec: []).index(stepFrom: nil, forward: true, along: .time) == nil)
+    }
+
+    @Test(arguments: [RouteTrack.Axis.distance, .time])
+    func aStepWithoutADistanceUsesTheTime(axis: RouteTrack.Axis) {
+        let track = RouteTrack(elapsedSec: seconds(1001), heartRateBpm: seconds(1001))
+        #expect(steps(track, from: nil, forward: true, along: axis, count: 2) == [50, 100])
+        #expect(steps(track, from: 1000, forward: false, along: axis, count: 2) == [950, 900])
+    }
+
+    @Test func aStepOverAPauseLeavesTheLastSampleBeforeIt() {
+        let track = RouteTrack(elapsedSec: [0, 10, 20, 1000, 1010])
+        #expect(steps(track, from: 2, forward: true, along: .time, count: 2) == [3, 4])
+    }
+
+    @Test func theTimePointsReachTheLastSecond() throws {
+        let track = RouteTrack(elapsedSec: seconds(3600), powerW: seconds(3600))
+        let points = track.timePoints(parts: 240)
+        #expect(points.count == 241)
+        #expect(points.first == .init(elapsedSec: 0, powerW: 7, heartRateBpm: nil))
+        #expect(points.last == .init(elapsedSec: 3599, powerW: 3592, heartRateBpm: nil))
+        #expect(RouteTrack(elapsedSec: seconds(3)).timePoints(parts: 240).map(\.elapsedSec) == [0, 1, 2])
+        #expect(RouteTrack(elapsedSec: []).timePoints(parts: 240) == [])
     }
 
     @Test func theMeanCoversTenSecondsAndNotAPause() {
@@ -235,6 +318,12 @@ private func seconds(_ count: Int) -> [Double] { (0..<count).map(Double.init) }
     ] as [((Double, Double), (Double, Double))])
     func aPlaceOutOfViewEndsInsideTheMargin(place: (Double, Double), shift: (Double, Double)) {
         #expect(view.shift(for: .init(x: place.0, y: place.1)) == .init(x: shift.0, y: shift.1))
+    }
+
+    @Test func aPlaceUnderTheButtonsAtTheRightEdgeMoves() {
+        let free = MapViewport(left: 12, top: 200, right: 390 - 68, bottom: 600)
+        #expect(free.shift(for: .init(x: 352, y: 240)) == .init(x: 78, y: -8))
+        #expect(free.shift(for: .init(x: 300, y: 240)) == nil)
     }
 
     @Test func aNarrowViewTakesThePlaceInItsMiddle() {

@@ -19,7 +19,7 @@ struct RouteMapCard: View {
             }
             .contentShape(.rect)
             .onTapGesture { isOpen = true }
-            .overlay(alignment: .bottomTrailing) { if camera.metersPerPoint > 0 { MapAttribution().padding(6) } }
+            .overlay(alignment: .bottomTrailing) { if camera.isLive { MapAttribution().padding(6) } }
             .overlay(alignment: .topTrailing) {
                 // The touch area is 4 points wider than the circle on each side.
                 MapButton("Open map", icon: .expand, size: 16, line: 1.6, diameter: 36) { isOpen = true }.padding(6)
@@ -87,7 +87,8 @@ private struct TileMap: View {
     var body: some View {
         LeveretMapView(
             style: style, line: line, planned: content.planned, unit: unit, mode: mode,
-            puck: scrub.index(in: content.track).flatMap { content.track.positions[$0] }, camera: camera, insets: insets
+            puck: scrub.index(in: content.track).flatMap { content.track.positions[$0] }, camera: camera,
+            insets: mode == .interactive ? MapButtons.clearing(insets) : insets
         ) { place, reach in
             if let index = content.track.index(nearest: place, within: reach) { scrub.index = index }
         }

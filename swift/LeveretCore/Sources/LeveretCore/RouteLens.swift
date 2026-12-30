@@ -87,14 +87,17 @@ public struct RouteLensBands: Hashable, Sendable {
     // MARK: The lenses
 
     /// The sides of the target from the tone at each sample, or `nil` when no step has a power target.
+    ///
+    /// A work step without a target or without a measured power has no side, so its samples have no step.
     public static func target(_ tones: [MapRouteTone]) -> RouteLensBands? {
         guard tones.contains(where: { [.inTarget, .over, .under].contains($0) }) else { return nil }
         return RouteLensBands(lens: .target, measure: .target, bands: tones.map { tone in
             switch tone {
             case .easy: 0
-            case .inTarget, .run, .route: 1
+            case .inTarget: 1
             case .over: 2
             case .under: 3
+            case .run, .route: nil
             }
         }, breaks: [])
     }
@@ -138,6 +141,24 @@ public struct RouteLensBands: Hashable, Sendable {
 
     private static func bands(_ values: [Double?], _ breaks: [Double]) -> [Int?] {
         values.map { value in value.map { value in breaks.count { value >= $0 } } }
+    }
+
+    // MARK: Stretches
+
+    /// A part of a track with one step of the lens, in meters from the start.
+    public struct Stretch: Hashable, Sendable {
+        public let fromM: Double
+        public let toM: Double
+        public let band: Int?
+    }
+
+    /// The parts of `track` with one step each, for a chart over the distance. They have the same borders as the lines on the map.
+    public func stretches(of track: RouteTrack) -> [Stretch] {
+        guard bands.count == track.count else { return [] }
+        return MapOverlay.rows(count: bands.count) { bands[$0] == bands[$1] }.compactMap { row in
+            let (from, to) = (track.distanceM[row.lowerBound], track.distanceM[row.upperBound])
+            return from < to ? Stretch(fromM: from, toM: to, band: bands[row.upperBound]) : nil
+        }
     }
 
     // MARK: Legend

@@ -82,7 +82,7 @@ struct RunReviewView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Workout, power and HR")
                         ScrubReadout(run: run, track: map.track, scale: scale, scrub: scrub)
-                        ReviewChart(detail: detail, steps: steps, scale: scale, track: map.track, scrub: scrub)
+                        ReviewChart(steps: steps, scale: scale, track: map.track, scrub: scrub)
                         FlowLegend {
                             if detail.columns.powerW.contains(where: { $0 != nil }) { legend(Tokens.Colour.olive, "Power \(scale.unit)") }
                             if detail.columns.heartRateBpm.contains(where: { $0 != nil }) { legend(Tokens.Colour.deepHeather, "HR bpm") }
@@ -343,7 +343,7 @@ private struct ScrubReadout: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(index == nil ? "Run averages" : "Selected point")
         .accessibilityValue(cells.map { "\($0.label) \($0.value) \($0.spokenUnit)" }.joined(separator: ", "))
-        .scrubAdjustable(scrub, track: track)
+        .scrubAdjustable(scrub, track: track, along: .time)
     }
 
     private func cells(_ index: Int?) -> [Cell] {
@@ -455,7 +455,6 @@ private struct PredictionEffectCard: View {
 /// The workout strip stands above the lanes. The tint of each work step runs through both lanes, and its power
 /// target is a band in the power lane.
 private struct ReviewChart: View {
-    let detail: RunDetail
     let steps: [RunStepResult]
     let scale: PowerScale
     let track: RouteTrack
@@ -472,10 +471,11 @@ private struct ReviewChart: View {
     }
 
     private struct Sample: Identifiable {
-        let id: Int
         let minute: Double
         let power: Double?
         let heart: Double?
+
+        var id: Double { minute }
     }
 
     /// One value on the shared vertical axis, with the text and the colour of its lane.
@@ -486,7 +486,9 @@ private struct ReviewChart: View {
     }
 
     var body: some View {
-        let samples = Self.samples(detail, scale: scale)
+        let samples = track.timePoints(parts: 240).map { point in
+            Sample(minute: point.elapsedSec / 60, power: point.powerW.map(scale.value), heart: point.heartRateBpm)
+        }
         let isLarge = typeSize.isAccessibilitySize
         let powers = samples.compactMap(\.power)
         let hearts = samples.compactMap(\.heart)
@@ -636,23 +638,6 @@ private struct ReviewChart: View {
         }
         .allowsHitTesting(false)
     }
-
-    /// Averages the samples into about 240 points for the chart.
-    private static func samples(_ detail: RunDetail, scale: PowerScale) -> [Sample] {
-        let columns = detail.columns
-        let count = columns.elapsedSec.count
-        guard count > 0 else { return [] }
-        let stride = max(1, count / 240)
-        return Swift.stride(from: 0, to: count, by: stride).map { start in
-            let end = min(count, start + stride)
-            func mean(_ values: [Double?]) -> Double? {
-                guard values.count >= end else { return nil }
-                let window = values[start..<end].compactMap { $0 }
-                return window.isEmpty ? nil : window.reduce(0, +) / Double(window.count)
-            }
-            return Sample(id: start, minute: Double(columns.elapsedSec[start]) / 60, power: mean(columns.powerW).map(scale.value), heart: mean(columns.heartRateBpm))
-        }
-    }
 }
 
 /// The rule of the selected point through the lanes of the chart, with a dot on each line.
@@ -687,10 +672,10 @@ private struct ChartScrub: View {
         }
     }
 
-    /// The height of the drawn line at `minute`, or `nil` before its first point. The line ends before the last sample.
+    /// The height of the drawn line at `minute`, or `nil` outside the line.
     private static func height(at minute: Double, on line: [(minute: Double, height: Double)]) -> Double? {
-        guard let first = line.first, let last = line.last, minute >= first.minute else { return nil }
-        guard let after = line.firstIndex(where: { $0.minute >= minute }), after > 0 else { return minute > last.minute ? last.height : first.height }
+        guard let first = line.first, let last = line.last, (first.minute...last.minute).contains(minute) else { return nil }
+        guard let after = line.firstIndex(where: { $0.minute >= minute }), after > 0 else { return first.height }
         let (from, to) = (line[after - 1], line[after])
         let share = to.minute > from.minute ? (minute - from.minute) / (to.minute - from.minute) : 0
         return from.height + (to.height - from.height) * share

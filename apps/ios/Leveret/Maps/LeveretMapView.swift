@@ -26,11 +26,29 @@ enum MapLocationProblem: Hashable, Sendable {
 @Observable
 final class MapCamera {
     /// The ground meters in one screen point at the middle of the map, or 0 before the map is ready.
-    fileprivate(set) var metersPerPoint = 0.0
+    private(set) var metersPerPoint = 0.0
     /// The direction at the top of the map in degrees from north, from 0 to 360.
-    fileprivate(set) var heading = 0.0
+    private(set) var heading = 0.0
+    /// `true` while a tile map shows. The scale bar, the attribution and the map buttons need one.
+    private(set) var isLive = false
     var locationProblem: MapLocationProblem?
-    @ObservationIgnored fileprivate weak var driver: LeveretMapView.Coordinator?
+    @ObservationIgnored private weak var driver: LeveretMapView.Coordinator?
+
+    func attach(_ driver: LeveretMapView.Coordinator) { self.driver = driver }
+
+    /// Takes the scale and the direction of the map.
+    func show(metersPerPoint scale: Double, heading: Double) {
+        if abs(scale - metersPerPoint) > 0.001 * scale { metersPerPoint = scale }
+        if heading != self.heading { self.heading = heading }
+        if !isLive { isLive = true }
+    }
+
+    /// Forgets the map of `driver` after it leaves the screen. A newer map keeps its values.
+    func detach(_ driver: LeveretMapView.Coordinator) {
+        guard self.driver === driver else { return }
+        self.driver = nil
+        (metersPerPoint, heading, isLive) = (0, 0, false)
+    }
 
     /// `true` when the top of the map is not north.
     var isTurned: Bool { min(heading, 360 - heading) > 0.5 }
@@ -98,6 +116,8 @@ struct LeveretMapView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: MLNMapView, coordinator: Coordinator) {
         view.showsUserLocation = false
+        // SwiftUI allows no change of an observed value during its own update.
+        Task { coordinator.detach() }
     }
 
     /// The delegate of the map: it feeds the overlay sources, moves the puck and keeps the camera inside a pack.
@@ -131,7 +151,7 @@ struct LeveretMapView: UIViewRepresentable {
             defer { isUpdating = false }
             self.view = view
             camera = map.camera
-            map.camera.driver = self
+            map.camera.attach(self)
             let isReframed = map.insets != insets
             (mode, insets, onTap) = (map.mode, map.insets, map.onTap)
             let isMoved = map.line.points != points || map.planned != planned
@@ -151,6 +171,12 @@ struct LeveretMapView: UIViewRepresentable {
             guard let style = view.style else { return }
             if isMoved || isRecoloured { feed(style) }
             if isMoved || (isReframed && showsWholeRoute) { fit(view) }
+        }
+
+        /// Clears the camera, so the drawn route shows no control of this map.
+        func detach() {
+            camera?.detach(self)
+            camera = nil
         }
 
         // MARK: Scrub
@@ -194,10 +220,7 @@ struct LeveretMapView: UIViewRepresentable {
         private func follow(_ coordinate: CLLocationCoordinate2D, on view: MLNMapView) {
             let bounds = view.bounds
             guard fitted, bounds.width > 0 else { return }
-            let free = MapViewport(
-                left: insets.leading, top: insets.top, right: bounds.width - insets.trailing, bottom: bounds.height - insets.bottom
-            )
-            guard let shift = free.shift(for: view.convert(coordinate, toPointTo: view).place) else { return }
+            guard let shift = MapViewport(size: bounds.size, insets: insets).shift(for: view.convert(coordinate, toPointTo: view).place) else { return }
             showsWholeRoute = false
             let middle = CGPoint(x: bounds.midX, y: bounds.midY)
             let from = view.convert(middle, toCoordinateFrom: view)
@@ -278,8 +301,7 @@ struct LeveretMapView: UIViewRepresentable {
             }
             guard let camera, view.bounds.width > 0 else { return }
             let scale = view.metersPerPoint(atLatitude: view.centerCoordinate.latitude)
-            if abs(scale - camera.metersPerPoint) > 0.001 * scale { camera.metersPerPoint = scale }
-            if view.direction != camera.heading { camera.heading = view.direction }
+            camera.show(metersPerPoint: scale, heading: view.direction)
         }
 
         // MARK: Map
@@ -426,6 +448,13 @@ struct LeveretMapView: UIViewRepresentable {
             fitted = true
             showsWholeRoute = true
         }
+    }
+}
+
+extension MapViewport {
+    /// The part of a map of `size` that no control covers.
+    init(size: CGSize, insets: EdgeInsets) {
+        self.init(left: insets.leading, top: insets.top, right: size.width - insets.trailing, bottom: size.height - insets.bottom)
     }
 }
 

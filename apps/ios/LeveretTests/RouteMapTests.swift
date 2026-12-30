@@ -1,6 +1,8 @@
 import Foundation
 import LeveretCore
+import SwiftUI
 import Testing
+import UIKit
 @testable import Leveret
 
 /// The content of the map sheet: the elevation of a route, the lenses with data, and the marks of a scrub.
@@ -100,8 +102,47 @@ import Testing
         #expect(profile.columns.count <= 320)
         #expect(profile.columns.first?.share == 0)
         #expect(abs(try #require(profile.columns.last).share - 1) < 0.001)
-        #expect(profile.runs.first?.range.lowerBound == 0)
-        #expect(profile.runs.last?.range.upperBound == profile.columns.count - 1)
-        for (run, next) in zip(profile.runs, profile.runs.dropFirst()) { #expect(run.range.upperBound == next.range.lowerBound) }
+        #expect(profile.stretches == RouteLensBands.grade(track)?.stretches(of: track))
+        #expect(profile.stretches.first?.fromM == 0)
+        #expect(profile.stretches.last?.toM == track.lengthM)
+        for (stretch, next) in zip(profile.stretches, profile.stretches.dropFirst()) { #expect(stretch.toM == next.fromM) }
+    }
+
+    @Test func thePuckNeverStandsUnderTheMapButtons() throws {
+        let insets = EdgeInsets(top: 200, leading: 12, bottom: 220, trailing: 12)
+        let size = CGSize(width: 390, height: 844)
+        let free = MapViewport(size: size, insets: MapButtons.clearing(insets))
+        let shift = try #require(free.shift(for: .init(x: 352, y: 240)))
+        #expect(352 - shift.x <= free.right - MapViewport.marginPt)
+    }
+
+    @Test func aMapThatLeavesClearsItsCamera() {
+        let (camera, coordinator) = (MapCamera(), LeveretMapView.Coordinator())
+        camera.attach(coordinator)
+        camera.show(metersPerPoint: 3, heading: 40)
+        #expect(camera.isLive && camera.isTurned)
+        camera.detach(coordinator)
+        #expect(!camera.isLive && !camera.isTurned)
+        #expect(camera.metersPerPoint == 0)
+    }
+
+    @Test func aMapThatLeavesKeepsTheCameraOfANewerMap() {
+        let (camera, old, new) = (MapCamera(), LeveretMapView.Coordinator(), LeveretMapView.Coordinator())
+        camera.attach(old)
+        camera.attach(new)
+        camera.show(metersPerPoint: 3, heading: 0)
+        camera.detach(old)
+        #expect(camera.isLive)
+    }
+
+    @Test func theDistanceAndTheTimeFitTheScrubberAtTheLargestText() {
+        func width(isStacked: Bool) -> CGFloat {
+            let place = DockPlace(parts: ["12.40 km", "1:15:48"], isStacked: isStacked).fixedSize()
+            let host = UIHostingController(rootView: place.environment(\.dynamicTypeSize, .accessibility5))
+            return host.sizeThatFits(in: CGSize(width: 10_000, height: 10_000)).width
+        }
+        // A phone of 375 points without the margins and the padding of the scrubber.
+        #expect(width(isStacked: true) <= 311)
+        #expect(width(isStacked: false) > 311)
     }
 }

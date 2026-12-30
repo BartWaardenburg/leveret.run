@@ -103,20 +103,47 @@ public struct RouteTrack: Hashable, Sendable {
     /// The index of the sample nearest to `seconds` from the start, or `nil` for a track without times.
     public func index(nearestElapsed seconds: Double) -> Int? { Self.nearest(seconds, in: elapsedSec) }
 
-    /// The index of the sample whose position is nearest to `point`, or `nil` when none is within `limitM`.
+    /// The index of the sample nearest to `point` along the drawn line, or `nil` when the line is more than `limitM` away.
     ///
+    /// The nearest part of the line counts first, because two samples can be far apart. The nearer end of that part is the result.
     /// The search uses a flat projection around `point`, which is exact enough for the length of a finger on a map.
     public func index(nearest point: GeoPoint, within limitM: Double) -> Int? {
         let metersPerDegree = 6_371_000.0 * .pi / 180
         let shrink = cos(point.lat * .pi / 180)
-        var best: (index: Int, squared: Double)?
-        for (position, index) in zip(line, lineIndices) {
-            let east = (position.lon - point.lon) * metersPerDegree * shrink
-            let north = (position.lat - point.lat) * metersPerDegree
+        let places = line.map { (x: ($0.lon - point.lon) * metersPerDegree * shrink, y: ($0.lat - point.lat) * metersPerDegree) }
+        guard let first = places.first else { return nil }
+        var best = (position: 0, squared: first.x * first.x + first.y * first.y)
+        for position in places.indices.dropFirst() {
+            let (from, to) = (places[position - 1], places[position])
+            let (x, y) = (to.x - from.x, to.y - from.y)
+            let length = x * x + y * y
+            let share = length > 0 ? min(1, max(0, -(from.x * x + from.y * y) / length)) : 0
+            let (east, north) = (from.x + share * x, from.y + share * y)
             let squared = east * east + north * north
-            if squared <= limitM * limitM, squared < best?.squared ?? .infinity { best = (index, squared) }
+            if squared < best.squared { best = (share > 0.5 ? position : position - 1, squared) }
         }
-        return best?.index
+        return best.squared <= limitM * limitM ? lineIndices[best.position] : nil
+    }
+
+    /// The axis along which a step moves the selected point.
+    public enum Axis: Hashable, Sendable {
+        case distance
+        case time
+    }
+
+    /// The sample a twentieth of the track after `index`, or before it, or `nil` for an empty track.
+    ///
+    /// The result is always another sample, until the end or the start of the track. Without a length on `axis`, the step uses
+    /// the other axis. Without an `index`, the step starts at the first sample.
+    public func index(stepFrom index: Int?, forward: Bool, along axis: Axis) -> Int? {
+        guard count > 0 else { return nil }
+        let from = min(count - 1, max(0, index ?? 0))
+        let next = forward ? min(count - 1, from + 1) : max(0, from - 1)
+        let axes = axis == .distance ? [distanceM, elapsedSec] : [elapsedSec, distanceM]
+        guard let values = axes.first(where: { ($0.last ?? 0) > ($0.first ?? 0) }), let first = values.first, let last = values.last,
+              let target = Self.nearest(values[from] + (forward ? 1 : -1) * (last - first) / 20, in: values)
+        else { return next }
+        return forward ? max(next, target) : min(next, target)
     }
 
     private static func nearest(_ value: Double, in values: [Double]) -> Int? {
@@ -167,6 +194,32 @@ public struct RouteTrack: Hashable, Sendable {
             sums[bucket] = (sums[bucket].sum + value, sums[bucket].held + 1)
         }
         return sums.map { $0.held > 0 ? $0.sum / Double($0.held) : nil }
+    }
+
+    /// The mean power and heart rate in one part of a run, for a chart over the time.
+    public struct TimePoint: Hashable, Sendable {
+        public let elapsedSec: Double
+        public let powerW: Double?
+        public let heartRateBpm: Double?
+    }
+
+    /// The run in about `parts` parts with the same number of samples. Each part stands at its first second.
+    ///
+    /// The last point stands at the last second with the values of the last part, so a line through the points covers the whole run.
+    public func timePoints(parts: Int) -> [TimePoint] {
+        guard let last = elapsedSec.last, elapsedSec.count == count, parts > 0 else { return [] }
+        let size = max(1, count / parts)
+        var points = stride(from: 0, to: count, by: size).map { start in
+            func mean(_ values: [Double?]) -> Double? {
+                let known = values[start..<min(count, start + size)].compactMap { $0 }
+                return known.isEmpty ? nil : known.reduce(0, +) / Double(known.count)
+            }
+            return TimePoint(elapsedSec: elapsedSec[start], powerW: mean(powerW), heartRateBpm: mean(heartRateBpm))
+        }
+        if let end = points.last, end.elapsedSec < last {
+            points.append(TimePoint(elapsedSec: last, powerW: end.powerW, heartRateBpm: end.heartRateBpm))
+        }
+        return points
     }
 
     private static func distances(_ measured: [Double?], positions: [GeoPoint?], speeds: [Double?], elapsedSec: [Double]) -> [Double] {
