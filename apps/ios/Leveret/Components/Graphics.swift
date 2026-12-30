@@ -31,6 +31,53 @@ struct RunSignatureView: View {
     }
 }
 
+/// The run signature of a list row: 40 rounded bars on each side of a line.
+struct RowSignatureView: View {
+    let signature: RunSignature
+
+    static let size = CGSize(width: 104, height: 36)
+    private static let barCount = 40
+    /// The share of the reach of a bar for the lowest value, so each value has a visible bar.
+    private static let lowestShare = 0.25
+
+    var body: some View {
+        Canvas { context, size in
+            let middle = size.height / 2
+            var axis = Path()
+            axis.move(to: CGPoint(x: 0, y: middle))
+            axis.addLine(to: CGPoint(x: size.width, y: middle))
+            context.stroke(axis, with: .color(Tokens.Colour.signatureAxis), lineWidth: 1)
+            // A high bar is a fast pace, so the pace counts as a speed.
+            let speeds = signature.paceSecPerKm.map { pace in pace.flatMap { $0 > 0 ? 1 / $0 : nil } }
+            draw(speeds, up: true, colour: Tokens.Colour.olive, size: size, in: context)
+            draw(signature.heartRateBpm, up: false, colour: Tokens.Colour.heather, size: size, in: context)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func draw(_ values: [Double?], up: Bool, colour: Color, size: CGSize, in context: GraphicsContext) {
+        let bars = SignatureBars.resampled(values, count: Self.barCount)
+        let known = bars.compactMap { $0 }
+        guard let low = known.min(), let high = known.max() else { return }
+        let slot = size.width / CGFloat(bars.count)
+        let line = min(1.7, slot * 0.65)
+        // The round caps stay inside the frame and clear of the axis.
+        let start: CGFloat = 2.4
+        let reach = size.height / 2 - start - line / 2
+        var path = Path()
+        for (index, bar) in bars.enumerated() {
+            guard let bar else { continue }
+            let share = high > low ? (bar - low) / (high - low) : 0.5
+            let length = reach * (Self.lowestShare + (1 - Self.lowestShare) * share)
+            let x = (CGFloat(index) + 0.5) * slot
+            let sign: CGFloat = up ? -1 : 1
+            path.move(to: CGPoint(x: x, y: size.height / 2 + sign * start))
+            path.addLine(to: CGPoint(x: x, y: size.height / 2 + sign * (start + length)))
+        }
+        context.stroke(path, with: .color(colour), style: StrokeStyle(lineWidth: line, lineCap: .round))
+    }
+}
+
 /// The sizes and the numbers of the marks on a route map: start, finish and distance.
 enum RouteMarkStyle {
     /// The diameter of a mark on a map with distance marks.

@@ -108,7 +108,7 @@ struct PhoneRootView: View {
         .onOpenURL { url in
             if let link = PhoneDeepLink.tab(for: url) { selection = TabID(link) }
         }
-        .tint(Tokens.Colour.deepOlive)
+        .tint(Tokens.Colour.selection)
         .alert(
             model.errorMessage == LeveretPhoneModel.deletionNotConfirmed ? "Not confirmed" : "Not saved",
             isPresented: Binding(get: { model.errorMessage != nil && model.openForms.isEmpty }, set: { if !$0 { model.errorMessage = nil } })
@@ -120,59 +120,65 @@ struct PhoneRootView: View {
     }
 }
 
-/// The sync state as a small glass label for the navigation bar.
+/// The sync state while it matters: a dot and a word. A synced or idle phone shows nothing.
 struct SyncBadge: View {
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
-        if model.mode == .demo {
-            Menu {
-                Button("Sign in", systemImage: "person.badge.key") { model.leaveDemo() }
-            } label: {
-                badge
+        if let state {
+            if model.mode == .demo {
+                Menu {
+                    Button("Sign in", systemImage: "person.badge.key") { model.leaveDemo() }
+                } label: {
+                    badge(state).frame(minHeight: PhoneLayout.touchTarget).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(state.title)
+            } else {
+                badge(state)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Demo")
-        } else {
-            badge
         }
     }
 
-    private var badge: some View {
+    private func badge(_ state: ShownState) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(colour).frame(width: 7, height: 7)
-            Text(text).scaledFont(13, weight: .medium).lineLimit(1)
+            Circle().fill(state.colour).frame(width: 6, height: 6)
+            Text(state.title).scaledFont(13, weight: .medium).lineLimit(1)
         }
         .fixedSize()
-        .foregroundStyle(Tokens.Colour.ink)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: .capsule)
+        .foregroundStyle(Tokens.Colour.muted)
         .accessibilityElement(children: .combine)
     }
 
-    private var isOffline: Bool { !model.mapNetwork.isConnected }
+    private enum ShownState {
+        case notStored, demo, offline, syncing
 
-    private var text: String {
-        if model.storageWarning != nil { return "Not stored" }
-        if model.mode == .demo { return "Demo" }
-        if isOffline { return "Offline" }
-        switch model.sync {
-        case .idle: return "Local"
-        case .syncing: return "Syncing"
-        case let .synced(date): return "Synced \(date.formatted(date: .omitted, time: .shortened))"
-        case .offline: return "Offline"
+        var title: String {
+            switch self {
+            case .notStored: "Not stored"
+            case .demo: "Demo"
+            case .offline: "Offline"
+            case .syncing: "Syncing"
+            }
+        }
+
+        var colour: Color {
+            switch self {
+            case .notStored: Tokens.Colour.deepHeather
+            case .demo, .offline: Tokens.Colour.ochre
+            case .syncing: Tokens.Colour.muted
+            }
         }
     }
 
-    private var colour: Color {
-        if model.storageWarning != nil { return Tokens.Colour.deepHeather }
-        if model.mode == .demo { return Tokens.Colour.ochre }
-        if isOffline { return Tokens.Colour.deepHeather }
+    private var state: ShownState? {
+        if model.storageWarning != nil { return .notStored }
+        if model.mode == .demo { return .demo }
+        if !model.mapNetwork.isConnected { return .offline }
         switch model.sync {
-        case .synced: return Tokens.Colour.olive
-        case .offline: return Tokens.Colour.deepHeather
-        default: return Tokens.Colour.muted
+        case .syncing: return .syncing
+        case .offline: return .offline
+        case .idle, .synced: return nil
         }
     }
 }

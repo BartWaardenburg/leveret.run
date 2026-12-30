@@ -209,19 +209,129 @@ struct ReadoutGrid: View {
 /// The badge of a run family in its full colour, at a fixed width so a column of badges lines up.
 ///
 /// The width scales with the text size, so the longest family name, `Steady hard`, fits at each size.
+///
+/// A run without a family has no badge.
 struct FamilyPill: View {
     let family: RecordingFamily?
 
     @ScaledMetric(relativeTo: .caption) private var width = PhoneLayout.familyPillWidth
 
     var body: some View {
-        Text(family?.title ?? "Run")
-            .scaledFont(12, weight: .semibold)
+        if let family {
+            Text(family.title)
+                .scaledFont(12, weight: .semibold)
+                .lineLimit(1)
+                .foregroundStyle(family.textColour)
+                .padding(.vertical, 4)
+                .frame(width: width)
+                .background(Capsule().fill(family.colour))
+        }
+    }
+}
+
+/// The small uppercase tag of a run family in a list row. The tag is as wide as its name.
+struct FamilyTag: View {
+    let family: RecordingFamily
+
+    var body: some View { RowTag(title: family.title, fill: family.colour, text: family.textColour) }
+}
+
+/// The ink tag of a race in a list row, beside the tag of its family.
+struct RaceTag: View {
+    var body: some View { RowTag(title: "Race", fill: Tokens.Family.test, text: Tokens.Family.text) }
+}
+
+private struct RowTag: View {
+    let title: String
+    let fill: Color
+    let text: Color
+
+    var body: some View {
+        Text(title)
+            .scaledFont(9.5, weight: .semibold)
+            .tracking(0.76)
+            .textCase(.uppercase)
             .lineLimit(1)
-            .foregroundStyle(family?.textColour ?? Tokens.Colour.ink)
-            .padding(.vertical, 4)
-            .frame(width: width)
-            .background(Capsule().fill(family?.colour ?? Tokens.Colour.line))
+            .fixedSize()
+            .foregroundStyle(text)
+            .padding(.horizontal, 7)
+            .frame(minHeight: 18)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(fill))
+    }
+}
+
+/// The result of a run in a list row: the critical power of a test, or a personal best.
+struct ResultPill: View {
+    let result: RunResult
+    /// The scale of a personal best. A critical power stays in watts.
+    let scale: PowerScale
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(value).scaledFont(12, weight: .bold)
+            Text(result.label).scaledFont(11, weight: .medium).tracking(0.22)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .foregroundStyle(text)
+        .padding(.horizontal, 9)
+        .frame(minHeight: 22)
+        .background(Capsule().fill(fill))
+    }
+
+    private var value: String {
+        switch result {
+        case let .criticalPower(watts): PowerScale.watts.text(RunFormat.whole(watts))
+        case let .personalBest(watts, _): scale.text(scale.number(watts))
+        }
+    }
+
+    private var fill: Color {
+        switch result {
+        case .criticalPower: Tokens.Pill.cpFill
+        case .personalBest: Tokens.Pill.bestFill
+        }
+    }
+
+    private var text: Color {
+        switch result {
+        case .criticalPower: Tokens.Pill.cpText
+        case .personalBest: Tokens.Pill.bestText
+        }
+    }
+}
+
+extension RunResult {
+    /// The result for VoiceOver, for example `critical power 305 watts` or `5 min personal record 312 watts`.
+    func spoken(scale: PowerScale) -> String {
+        switch self {
+        case let .criticalPower(watts): "critical power \(RunFormat.whole(watts)) \(PowerScale.watts.spokenUnit)"
+        case let .personalBest(watts, duration): "\(duration) personal record \(scale.number(watts)) \(scale.spokenUnit)"
+        }
+    }
+}
+
+/// The level of a load as 4 pips: olive for 1 and 2, ochre for 3, deep heather for 4.
+struct LoadMeter: View {
+    let level: LoadLevel
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(LoadLevel.allCases, id: \.self) { pip in
+                Circle()
+                    .fill(pip.rawValue <= level.rawValue ? colour : Tokens.Colour.pipOff)
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var colour: Color {
+        switch level {
+        case .one, .two: Tokens.Colour.olive
+        case .three: Tokens.Colour.ochre
+        case .four: Tokens.Colour.deepHeather
+        }
     }
 }
 
@@ -256,7 +366,7 @@ struct FamilyLine<Leading: View>: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 leading.fixedSize(horizontal: false, vertical: true)
-                badges
+                if family != nil || isRace { badges }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
