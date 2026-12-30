@@ -17,6 +17,7 @@ struct WatchHapticPlayer: HapticPlayer {
         case .failure: type = .failure
         case .overTarget: type = .directionUp
         case .underTarget: type = .directionDown
+        case .selection: type = .click
         }
         Task { @MainActor in WKInterfaceDevice.current().play(type) }
     }

@@ -21,13 +21,13 @@ public enum RoutePackStyle {
     /// The exact sRGB hex colour for each ground class against `#000000`.
     public static func hexColor(of kind: RoutePackClass) -> String {
         switch kind {
-        case .waterArea: "#12202A"
-        case .waterLine: "#1C3444"
-        case .woods: "#1A2414"
-        case .open: "#1C1915"
-        case .roadMajor: "#3A403B"
-        case .roadMinor: "#262B28"
-        case .path: "#6E6754"
+        case .waterArea: "#102A38"
+        case .waterLine: "#245068"
+        case .woods: "#1C2E16"
+        case .open: "#261C23"
+        case .roadMajor: "#4A514B"
+        case .roadMinor: "#30362F"
+        case .path: "#8A8168"
         }
     }
 
@@ -108,6 +108,22 @@ public enum RoutePackStyle {
             case .zoom2400: return 2.0
             }
         }
+    }
+
+    /// The colour of the edge of a water area, the same as a stream.
+    public static var shorelineHexColor: String { hexColor(of: .waterLine) }
+
+    /// Returns the visible width in points of the edge of a water area, or `nil` without an edge.
+    ///
+    /// The 300 m, 600 m and 1.2 km columns have an edge. The always-on screen draws no water.
+    public static func shorelineWidth(spanM: Double, isWholeRoute: Bool = false, isDimmed: Bool = false) -> Double? {
+        guard !isWholeRoute, !isDimmed, zoomColumn(for: spanM) != .zoom2400 else { return nil }
+        return 1
+    }
+
+    /// Returns the distance in points between two chevrons on the route ahead.
+    public static func chevronSpacing(spanM: Double, isWholeRoute: Bool = false) -> Double {
+        isWholeRoute || zoomColumn(for: spanM) == .zoom2400 ? 40 : 28
     }
 
     /// Returns the draw opacity for a class (`0.55` in always-on mode, `1.0` in active mode, or `0` when hidden).

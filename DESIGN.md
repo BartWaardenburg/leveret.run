@@ -164,17 +164,23 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 
 ### Route page
 
-The Paper boards are A4-01, screens 1 and 3, and A4-04 for the ground. The page is the third page of a run, and it exists only with a route file on the watch.
+The Paper boards are A4-01, screens 1 and 3, A4-04 for the ground, and M1-05 for the chevrons, the zoom pill and north-up. The page is the third page of a run, and it exists only with a route file on the watch.
 
 - The ground is black. The route ahead is sage, and the route behind is heather `#9C6A8F`. Amber is only for a runner off the route or without GPS.
 - The top shows the state `ON ROUTE`, the distance left as the main number, and a progress bar. The bottom row shows pace, power and distance in three columns.
 - The map turns, so the direction of the run is up. The runner is a white arrow at one place on the screen. The Digital Crown sets the width of the map: 300 m, 600 m, 1.2 km, 2.4 km or the whole route.
+- Dark chevrons `#10140B` on the route ahead show its direction. They stand 28 points apart, and 40 points apart at 2.4 km and for the whole route. The first one is 20 points ahead of the runner. No chevron stands within 14 points of the runner or a mark. The screen shows 40 chevrons at most, the first ones along the route. The route behind and the always-on screen have none.
+- A turn of the crown shows the zoom pill at the top of the map: the width of the map and five dots, with a sage capsule for the current zoom. With miles, the widths are 1000 ft, 2000 ft, 0.75 mi and 1.5 mi. The pill goes away 1.5 seconds after the last change. The always-on screen has no pill.
+- A tap on the map changes between course-up and north-up, with a click haptic and the new direction in the pill. The watch keeps the choice for the next runs. With north up, the arrow of the runner turns to the course.
+- A circle with `N` at the top right of the map shows that north is up. The map of the whole route always has north up, so it has no circle and a tap does nothing.
+- A kilometer mark is a black dot with a warm off-white ring. The map labels have a black halo of 1 point.
 - The start mark is an open ring and the finish mark is a filled disc, both in warm off-white. When both are at one place, they stand side by side. The map of the whole route shows both marks, also before the first position and without GPS.
 - Off the route, an amber block shows the distance to the route. A dotted amber line joins the runner to the nearest point. The corner of the system clock stays black, because the system draws a white clock.
 - Without GPS for 10 seconds, the state is `NO GPS`, the map shows the whole route, and the arrow is hollow at the last known place.
 - The always-on screen shows the amber block as amber text on black.
 - A route pack on the watch adds dark ground layers under the route. Without a usable pack, the ground stays plain black and the page shows no message.
-- The layers, from back to front, are water `#12202A`, woods `#1A2414`, open land such as heath and park `#1C1915`, streams `#1C3444`, minor roads `#262B28`, paths `#6E6754` and major roads `#3A403B`. Water, woods and open land are fills. The other layers are lines.
+- The layers, from back to front, are water `#102A38`, woods `#1C2E16`, open land such as heath and park `#261C23`, streams `#245068`, minor roads `#30362F`, paths `#8A8168` and major roads `#4A514B`. Water, woods and open land are fills. The other layers are lines.
+- At 300 m, 600 m and 1.2 km, a water area has a shoreline of 1 point in the colour of a stream.
 - A road is wide and dim, and a path is thin and lighter. No ground mark is brighter than the route or wider than the route.
 - The line width of a layer follows the zoom. At 600 m on a screen of 205 points, a major road is 3.5 points, a minor road is 2 points, and a path is 1.25 points.
 - The 2.4 km map hides open land and minor roads. The map of the whole route shows only water, woods and major roads.
