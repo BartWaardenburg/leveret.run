@@ -2,7 +2,7 @@
  * The page rules of the route builder and the GPX export dialog. At
  * 1440 px the map and the strip fill the left column and the inspector is
  * 340 px wide on the right. The map buttons hold the top right corner of the
- * map, the toolbar the bottom centre, and the grade switch stands above the
+ * map, the place search the top left, the toolbar the bottom centre, and the grade switch stands above the
  * scale. On a map without space for these beside each other, the scale and
  * the grade switch go above the toolbar. Under 720 px the page is one column,
  * and every target is 44 px or more.
@@ -24,6 +24,23 @@ export const builderStyle = `
 .rr-builder-host { position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: 12px; }
 .rr-builder-host:focus-visible { outline: 2px solid var(--color-olive); outline-offset: -2px; }
 .rr-builder-host:focus-visible::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid var(--color-deep-heather); box-shadow: 0 0 0 4px #FFFFFFB3; }
+.rr-place-search { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; flex-direction: column; width: 300px; max-width: calc(100% - 70px); max-height: calc(100% - 24px); overflow: hidden; border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-field); }
+.rr-place-search:focus-within { box-shadow: 0 0 0 2px var(--color-olive), 0 4px 12px #1F1D1A14; }
+.rr-place-field { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; box-sizing: border-box; padding: 0 10px; color: var(--color-label); cursor: text; }
+.rr-place-field svg { flex: none; }
+.rr-place-field input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--color-ink); font: 400 13px/16px Figtree, system-ui, sans-serif; text-overflow: ellipsis; }
+.rr-place-field input::placeholder { color: var(--color-label); opacity: 1; }
+.rr-place-field input:focus-visible { outline: none; }
+.rr-place-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--color-border); }
+.rr-place-list[hidden] { display: none; }
+.rr-place-option { display: flex; flex-direction: column; justify-content: center; height: 44px; box-sizing: border-box; padding: 0 10px; color: var(--color-ink); font: 400 13px/16px Figtree, system-ui, sans-serif; cursor: pointer; }
+.rr-place-option b { font-weight: 600; }
+.rr-place-option span { color: var(--color-muted); font-size: 12px; }
+.rr-place-option b, .rr-place-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-place-option:hover, .rr-place-option[aria-selected="true"] { background: #F7F5F0; }
+.rr-place-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--color-ink); }
+.rr-place-note { margin: 0; color: var(--color-muted); font: 400 12px/16px Figtree, system-ui, sans-serif; }
+.rr-place-note:not(:empty) { padding: 9px 10px; border-top: 1px solid var(--color-border); }
 .rr-builder-toolbar { position: absolute; left: 50%; bottom: 12px; z-index: 2; transform: translateX(-50%); display: flex; width: max-content; max-width: calc(100% - 16px); box-sizing: border-box; overflow-x: auto; scrollbar-width: none; border-radius: 8px; background: var(--color-surface); box-shadow: ${TOOL_SHADOW}; }
 .rr-builder-toolbar button { flex: none; height: 34px; padding: 0 12px; border: 0; background: transparent; color: var(--color-ink); font: 500 13px/16px Figtree, system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
 .rr-builder-toolbar button:first-child { border-radius: 8px 0 0 8px; }
@@ -108,13 +125,17 @@ export const builderStyle = `
   .rr-builder-stage { height: min(60vh, 420px); }
   .rr-builder-toolbar button { height: 44px; padding: 0 9px; }
   .rr-builder-grade { left: 8px; height: 44px; }
-  .rr-builder-snap { min-height: 44px; }
+  .rr-builder-snap, .rr-place-field { min-height: 44px; }
   .rr-builder-stage .rr-map-controls { right: 8px; }
   .rr-builder-stage .rr-map-controls button { width: 44px; height: 44px; }
   .rr-builder-prefer .rr-set-seg button { min-height: 44px; }
   .rr-builder-inspector { position: static; }
   .rr-builder-row-actions button, .rr-builder-pin, .rr-builder-actions .rr-button, .rr-builder-down .rr-button, .rr-export-actions .rr-button { min-height: 44px; min-width: 44px; }
   .rr-builder-pin { width: 44px; height: 44px; line-height: 44px; }
+}
+@media (forced-colors: active) {
+  .rr-place-search { border: 1px solid; }
+  .rr-place-option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @container rr-builder-stage (max-width: 330px) {
   .rr-builder-toolbar button { padding: 0 4px; }

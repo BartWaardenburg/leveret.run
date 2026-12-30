@@ -410,6 +410,8 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   AddedAtCentre: {},
   RemovedSelected: {},
   MovedCamera: { lon: Schema.Finite, lat: Schema.Finite },
+  /** The place search asks for a move of the camera. */
+  ChosePlace: { lon: Schema.Finite, lat: Schema.Finite, zoom: Schema.Finite },
   Panned: { x: Schema.Finite, y: Schema.Finite },
   ToggledSnap: {},
   Undid: {},

@@ -100,6 +100,13 @@ const fake = (() => {
       this.removed = true;
     }
     setStyle(): void {}
+    readonly moves: Array<readonly [string, unknown]> = [];
+    flyTo(view: unknown): void {
+      this.moves.push(["fly", view]);
+    }
+    jumpTo(view: unknown): void {
+      this.moves.push(["jump", view]);
+    }
     zoomTo(): void {}
   }
 
@@ -544,8 +551,20 @@ describe("the map mount", () => {
       map.setData({ ...route(COORDINATES), bounds: [0.1, 0.6, 1.1, 0.1] });
       map.fitOutside();
       expect(target?.fits).toHaveLength(count + 1);
-      // The buttons and the tools at the foot stay free of the route.
-      expect(target?.fits.at(-1)).toMatchObject({ padding: { right: 70, bottom: 96 } });
+      // The place search, the buttons and the tools at the foot stay free of the route.
+      expect(target?.fits.at(-1)).toMatchObject({ padding: { top: 70, right: 70, bottom: 96 } });
+    }),
+  );
+
+  it.effect("flies to a place, and moves at once for a runner who prefers less motion", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const place = { center: [5.88, 52.12], zoom: 14 };
+      mount(mapModule, "edit").moveTo(5.88, 52.12, 14);
+      expect((yield* lastMap)?.moves).toStrictEqual([["fly", { ...place, duration: 1200 }]]);
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      mount(mapModule, "edit").moveTo(5.88, 52.12, 14);
+      expect((yield* lastMap)?.moves).toStrictEqual([["jump", place]]);
     }),
   );
 

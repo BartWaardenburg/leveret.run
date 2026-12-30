@@ -72,6 +72,14 @@ const loadMapModule: Effect.Effect<LeveretMapModule, MapLoadFailed> = Effect.try
   catch: () => new MapLoadFailed(),
 }).pipe(Effect.filterOrFail(isLeveretMapModule, () => new MapLoadFailed()));
 
+/** A move of the camera to a position. A new `seq` moves the camera. */
+export const MapJump = Schema.Struct({
+  seq: Schema.Int,
+  lon: Schema.Finite,
+  lat: Schema.Finite,
+  zoom: Schema.Finite,
+});
+
 const MountArgs = Schema.Struct({
   data: MapData,
   tiles: Schema.NullOr(Schema.String),
@@ -82,6 +90,7 @@ const MountArgs = Schema.Struct({
   panSeq: Schema.Int,
   panX: Schema.Finite,
   panY: Schema.Finite,
+  jump: Schema.NullOr(MapJump),
   fitSeq: Schema.Int,
   fitOutsideSeq: Schema.Int,
   expanded: Schema.Boolean,
@@ -128,7 +137,7 @@ const styleOf = (args: MountArgs): MapStyle => {
 
 const sameData = Schema.toEquivalence(MapData);
 
-/** Gives each new value of the args to the map: the data, the style, a zoom step, a pan, a fit or the size. */
+/** Gives each new value of the args to the map: the data, the style, a zoom step, a pan, a jump, a fit or the size. */
 const follow = (
   map: LeveretMap,
   initial: MountArgs,
@@ -148,6 +157,9 @@ const follow = (
       }
       if (previous.panSeq !== next.panSeq) {
         map.panBy(next.panX, next.panY);
+      }
+      if (next.jump !== null && previous.jump?.seq !== next.jump.seq) {
+        map.moveTo(next.jump.lon, next.jump.lat, next.jump.zoom);
       }
       if (previous.fitSeq !== next.fitSeq) {
         map.fit();
@@ -320,6 +332,7 @@ const MapCanvasProps = Schema.Struct({
   /** The unit of the scale bar. */
   distanceUnit: DistanceUnitSchema,
   pan: Schema.optionalKey(MapPan),
+  jump: Schema.optionalKey(Schema.NullOr(MapJump)),
   /** A new number fits the route when a part of it is outside the view. */
   fitOutsideSeq: Schema.optionalKey(Schema.Int),
   controls: Schema.optionalKey(Schema.Struct({ fit: Schema.Boolean, expand: Schema.Boolean })),
@@ -394,8 +407,8 @@ const liveParts = (h: Html.H<MapCanvasMessage>, props: MapCanvasProps, model: Ma
  * A map with a fallback. The caller passes the SVG map of today as the
  * `fallback` slot. When the API serves tiles, the browser mounts MapLibre over
  * it, and the live state hides the fallback. `frame` sets the size rules,
- * `interactive` sets the gestures and the zoom buttons, and `pan` lets a
- * parent move the camera from its own keyboard handler.
+ * `interactive` sets the gestures and the zoom buttons. `pan` lets a parent
+ * move the camera from its own keyboard handler, and `jump` to a place.
  *
  * The parent owns the lens: it colours the lines of `data` and gives the
  * legend. An expanded map is the same element in the top layer, so it keeps
@@ -477,6 +490,7 @@ export const MapCanvas = Html.component({
                   zoomSeq: model.zoomSeq,
                   zoomDelta: model.zoomDelta,
                   ...panArgs(h.props.pan),
+                  jump: h.props.jump ?? null,
                   fitSeq: model.fitSeq,
                   fitOutsideSeq: h.props.fitOutsideSeq ?? 0,
                   expanded: model.expanded,

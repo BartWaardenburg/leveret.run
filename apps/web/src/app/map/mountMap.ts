@@ -50,6 +50,9 @@ const TILE_SIZE = 512;
 /** The fade of new labels and tiles, in milliseconds. */
 const FADE_MS = 300;
 
+/** The flight of the camera to a chosen place, in milliseconds. */
+const MOVE_MS = 1200;
+
 const ROUTE_SOURCE = "leveret-route";
 
 /** The source of the map tiles in the Leveret Heath style. */
@@ -648,6 +651,15 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     panBy: (x, y) => {
       leaveView();
       map?.panBy([x, y], { animate });
+    },
+    moveTo: (lon, lat, zoom) => {
+      leaveView();
+      const view = { center: [lon, lat] satisfies [number, number], zoom };
+      if (animate) {
+        map?.flyTo({ ...view, duration: MOVE_MS });
+      } else {
+        map?.jumpTo(view);
+      }
     },
     remove: () => {
       resizer.disconnect();

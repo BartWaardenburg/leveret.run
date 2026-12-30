@@ -36,7 +36,7 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { attemptAfter, isRepeat, MakeId, NO_ANSWER, writerOf } from "../../write.ts";
-import { hasNoTiles, MapCanvas } from "../../map/MapCanvas.ts";
+import { hasNoTiles, MapCanvas, MapJump } from "../../map/MapCanvas.ts";
 import { type MapData } from "../../map/mapData.ts";
 import {
   fitSketch,
@@ -99,6 +99,7 @@ import { builderToolbar, gradeSwitch } from "./builderTools.ts";
 import { hasGradeBands } from "./gradeBands.ts";
 import { mapMessage, sketchMessage } from "./mapMessages.ts";
 import { elevationStrip } from "./ElevationStrip.ts";
+import { PlaceSearch } from "./PlaceSearch.ts";
 import { builderHeader } from "./PrepareHeader.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
@@ -154,6 +155,8 @@ const BuilderModel = Schema.Struct({
   mapFailed: Schema.Boolean,
   /** The last keyboard pan of the camera. A new `seq` moves the live map. */
   pan: Schema.Struct({ seq: Schema.Int, x: Schema.Finite, y: Schema.Finite }),
+  /** The last move to a chosen place, or `null` before one. A new `seq` moves the live map. */
+  jump: Schema.NullOr(MapJump),
   /** The size of the sketch map, or `null` before it takes clicks. */
   sketchSize: Schema.NullOr(SketchSize),
   /** A new number fits the live map when a part of the route is outside. */
@@ -224,6 +227,7 @@ const NEW_ROUTE: BuilderModel = {
   sketch: null,
   mapFailed: false,
   pan: { seq: 0, x: 0, y: 0 },
+  jump: null,
   sketchSize: null,
   fitOutsideSeq: 0,
   reverseSeq: null,
@@ -256,16 +260,17 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
 
 /**
  * The model that shows a newer version of the saved route on the same map. The
- * numbers of the requests, the pans and the fits go on, so an answer from before the
+ * numbers of the requests, the camera moves and the fits go on, so an answer from before the
  * change never counts for a later draft.
  */
 const reloadedModel = (
-  { seq, pan, sketchSize, fitOutsideSeq, grade, camera, mapFailed }: BuilderModel,
+  { seq, pan, jump, sketchSize, fitOutsideSeq, grade, camera, mapFailed }: BuilderModel,
   saved: SavedRoute,
 ): BuilderModel => ({
   ...openedModel(saved),
   seq,
   pan,
+  jump,
   sketchSize,
   fitOutsideSeq,
   grade,
@@ -555,7 +560,7 @@ const hasGrade = (line: BuilderModel["line"]): boolean =>
   line !== null && hasTerrain(line.route) && hasGradeBands(line.route.elevation);
 
 /**
- * The map stage: the map, the keyboard host over it, the grade switch, the
+ * The map stage: the place search of a live map, the map, the keyboard host over it, the grade switch, the
  * toolbar, and the status region of the route update.
  */
 const mapStage = (
@@ -569,6 +574,13 @@ const mapStage = (
   const grade = model.grade && canGrade;
   const data = builderMapData(model.builder, model.line, unit, grade);
   return h.div.class("rr-builder-stage").children(
+    mapDown || model.camera === null
+      ? null
+      : PlaceSearch(h, {
+          key: "place-search",
+          props: { near: model.camera },
+          onEmit: ({ lat, lon, zoom }) => BuilderMessage.ChosePlace({ lon, lat, zoom }),
+        }),
     MapCanvas(h, {
       key: "builder-map",
       props: {
@@ -578,6 +590,7 @@ const mapStage = (
         frame: "builder",
         distanceUnit: unit,
         pan: model.pan,
+        jump: model.jump,
         fitOutsideSeq: model.fitOutsideSeq,
         controls: { fit: true, expand: false },
         scrubKey: SCRUB_KEY,
@@ -826,6 +839,8 @@ export const RouteBuilder = Html.component({
         );
       },
       MovedCamera: ($, camera) => $.evolve({ camera }),
+      ChosePlace: ($, { lat, lon, zoom }) =>
+        $.evolve({ jump: (jump) => ({ seq: (jump?.seq ?? 0) + 1, lon, lat, zoom }) }),
       Panned: ($, { x, y }) =>
         $.evolve({
           pan: { seq: $.model.pan.seq + 1, x, y },
