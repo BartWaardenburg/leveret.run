@@ -6,13 +6,10 @@
  */
 import type { MapManifest } from "@leveret/contract/Maps";
 import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
-import {
-  MAP_ATTRIBUTION,
-  MAP_ATTRIBUTION_URL,
-  MAP_ROUTE_SOURCE,
-  leveretMapStyle,
-} from "@leveret/tokens/mapStyle";
-import { PLANNED_ROUTE } from "@leveret/ui/components/RouteMapView";
+import { MAP_ATTRIBUTION, MAP_ATTRIBUTION_URL, leveretMapStyle } from "@leveret/tokens/mapStyle";
+import { MAP_CHEVRON_IMAGE, MAP_CHEVRON_SIZE, mapChevronAlpha } from "@leveret/tokens/mapChevron";
+import { MAP_ROUTE_SOURCE } from "@leveret/tokens/mapRouteLayers";
+import { MAP_ROUTE_WIDTHS, mapRouteThemes } from "@leveret/tokens/mapTheme";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -26,7 +23,7 @@ import { Html } from "effect/ui/html";
 import { GetMapManifest } from "../leveret.ts";
 import { mapScale, zoomButtons } from "./mapControls.ts";
 import { MapData } from "./mapData.ts";
-import { shownMarks } from "./shownMarks.ts";
+import { endOffsets, shownMarks } from "./shownMarks.ts";
 import type { LeveretMap, LeveretMapModule, MapEvent, MapStyle } from "./protocol.ts";
 
 /** The URL of the map entry. `vite.config.ts` writes the entry under this name. */
@@ -85,14 +82,18 @@ type MountArgs = typeof MountArgs.Type;
 const absolute = (template: string | null): string | null =>
   template === null || !Str.startsWith("/")(template) ? template : `${location.origin}${template}`;
 
-/** The layer of a planned route: the pale line of the SVG route card. */
+/** The layer of a planned route: a pale line under the run. */
 const PLANNED_LAYER: MapStyle["layers"][number] = {
   id: "route_planned",
   type: "line",
   source: MAP_ROUTE_SOURCE,
   filter: ["==", ["get", "role"], "planned"],
   layout: { "line-cap": "round", "line-join": "round" },
-  paint: { "line-color": PLANNED_ROUTE.color, "line-width": PLANNED_ROUTE.width },
+  paint: {
+    "line-color": mapRouteThemes.light.planned.color,
+    "line-opacity": mapRouteThemes.light.planned.opacity,
+    "line-width": MAP_ROUTE_WIDTHS.planned,
+  },
 };
 
 /** The first layer of a run on the map. The planned route goes under it. */
@@ -101,7 +102,7 @@ const FIRST_RUN_LAYER = "route_highlight";
 /** The Leveret Heath style for the web, with the tiles and glyphs of the args. */
 const styleOf = (args: MountArgs): MapStyle => {
   const style = leveretMapStyle({
-    theme: "web",
+    theme: "light",
     tiles: absolute(args.tiles),
     glyphs: absolute(args.glyphs),
   });
@@ -158,11 +159,17 @@ export const LeveretMapMount = Mount.makeStream(
                 host,
                 {
                   style: styleOf(args),
+                  chevron: {
+                    id: MAP_CHEVRON_IMAGE,
+                    size: MAP_CHEVRON_SIZE,
+                    alpha: mapChevronAlpha,
+                  },
                   interactive: args.interactive,
                   gestureText: GESTURE_TEXT,
                   afterTileLimit: (run) =>
                     Effect.runCallback(Effect.andThen(Effect.sleep(TILE_LIMIT), Effect.sync(run))),
                   shownMarks,
+                  endOffsets,
                 },
                 args.data,
                 (event) => {

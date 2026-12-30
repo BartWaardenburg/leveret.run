@@ -14,81 +14,9 @@ import type {
   StyleSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
 import * as Arr from "effect/Array";
-import { palette } from "./tokens.ts";
-
-/** The two map themes: the web cards and the phone screens. */
-export type MapThemeName = "web" | "phone";
-
-/** The colours of one map theme, as `#RRGGBB` hex values. */
-export interface MapTheme {
-  /** The ground of the map, warmer than the page ground. */
-  readonly ground: string;
-  /** Built areas, buildings and sand. */
-  readonly built: string;
-  /** Parks, woods and grass. */
-  readonly green: string;
-  readonly water: string;
-  /** Road casings, paths and rail. */
-  readonly casing: string;
-  readonly road: string;
-  readonly boundary: string;
-  readonly waterLabel: string;
-  /** Place and park labels. */
-  readonly placeLabel: string;
-  readonly roadLabel: string;
-}
-
-/**
- * The map colours of the Paper design file: W4-02 and W2-02 for the web,
- * P1-05 for the phone. The phone `built` and `casing` colours have no block
- * in Paper and follow the web colours one step darker.
- */
-export const mapThemes: Readonly<Record<MapThemeName, MapTheme>> = {
-  web: {
-    ground: "#FAF6EE",
-    built: "#F3ECDF",
-    green: "#E6ECD8",
-    water: "#DDE5E8",
-    casing: "#E9DFCF",
-    road: "#FFFFFF",
-    boundary: "#CFC3AE",
-    waterLabel: "#7E8C88",
-    placeLabel: "#7F8A6B",
-    roadLabel: palette.label,
-  },
-  phone: {
-    ground: "#ECE7DA",
-    built: "#E6E0D2",
-    green: "#D8DEC4",
-    water: "#C6D4D6",
-    casing: "#DDD5C4",
-    road: "#FFFFFF",
-    boundary: "#CFC3AE",
-    waterLabel: "#7E8C88",
-    placeLabel: "#7F8A6B",
-    roadLabel: palette.label,
-  },
-};
-
-/**
- * The tones of a line on the map. The run tones follow the workout steps,
- * and `route` is a saved or a built route.
- */
-export type MapRouteTone = "easy" | "in" | "run" | "over" | "under" | "route";
-
-/**
- * The stroke colour of each tone. The SVG route card and the map share this
- * table. The easy grey and the darkened ochre keep a 3:1 contrast on the
- * ground of the map.
- */
-export const routeToneColors: Readonly<Record<MapRouteTone, string>> = {
-  easy: "#8C8273",
-  in: palette.olive,
-  run: palette.olive,
-  over: palette.deepHeather,
-  under: "#8A6C30",
-  route: palette.deepOlive,
-};
+import * as Option from "effect/Option";
+import { MAP_ROUTE_SOURCE, roundLine, routeLayers } from "./mapRouteLayers.ts";
+import { type MapTheme, type MapThemeName, mapThemes } from "./mapTheme.ts";
 
 /** The attribution text of the OpenStreetMap data in the base map. */
 export const MAP_ATTRIBUTION = "© OpenStreetMap contributors";
@@ -109,16 +37,10 @@ export const MAP_GLYPH_RANGES: ReadonlyArray<string> = ["0-255", "256-511", "819
 /** The id of the vector source of the base map. */
 export const MAP_BASE_SOURCE = "leveret";
 
-/** The id of the GeoJSON source of the route lines. */
-export const MAP_ROUTE_SOURCE = "leveret-route";
-
-/** The id of the GeoJSON source of the start, finish and kilometre marks. */
-export const MAP_MARKS_SOURCE = "leveret-marks";
-
 /** The highest zoom of the tile archive. */
 export const MAP_MAX_TILE_ZOOM = 15;
 
-/** The Protomaps `landuse` kinds that render as woods in the route pack. */
+/** The Protomaps `landuse` kinds that render as woods in the map style and the route pack. */
 export const MAP_WOODS_KINDS: ReadonlyArray<string> = ["forest", "wood"];
 
 /** The Protomaps `landuse` kinds that render as open green land in the route pack. */
@@ -137,22 +59,48 @@ export const MAP_OPEN_GREEN_KINDS: ReadonlyArray<string> = [
   "playground",
 ];
 
-/** The Protomaps `landuse` kinds that render as green in the base map style. */
-export const MAP_GREEN_KINDS: ReadonlyArray<string> = [
-  "national_park",
+/**
+ * The Protomaps `landuse` kinds that render as a park. The areas
+ * `national_park`, `protected_area` and `nature_reserve` have no fill: one
+ * colour over such an area hides the woods and the heath in it.
+ */
+export const MAP_PARK_KINDS: ReadonlyArray<string> = [
   "park",
-  "cemetery",
-  "protected_area",
-  "nature_reserve",
-  "forest",
-  "golf_course",
-  "wood",
-  "scrub",
-  "grassland",
   "grass",
+  "cemetery",
+  "golf_course",
   "allotments",
-  "village_green",
   "playground",
+  "recreation_ground",
+];
+
+/**
+ * The Protomaps `landuse` kinds that render as heath. The tiles have no
+ * `heath` kind in `landuse`: OpenStreetMap heath is `scrub` or `grassland`.
+ */
+export const MAP_HEATH_KINDS: ReadonlyArray<string> = ["scrub", "grassland", "meadow"];
+
+/** The Protomaps `landuse` kinds that render as sand. */
+export const MAP_SAND_KINDS: ReadonlyArray<string> = ["sand", "beach", "bare_rock"];
+
+/** The Protomaps `landuse` kinds that render as a built area. */
+const BUILT_KINDS: ReadonlyArray<string> = [
+  "industrial",
+  "hospital",
+  "school",
+  "university",
+  "college",
+  "pedestrian",
+  "aerodrome",
+];
+
+/** The `kind_detail` values of a paved path. */
+const PAVED_PATHS: ReadonlyArray<string> = [
+  "cycleway",
+  "footway",
+  "pedestrian",
+  "sidewalk",
+  "crossing",
 ];
 
 /** The inputs of `leveretMapStyle`. */
@@ -173,11 +121,15 @@ const WIDTHS = {
     [14, 2],
     [18, 8],
   ],
-  path: [
-    [12, 0.4],
-    [14, 1],
+  shore: [
+    [11, 0.5],
+    [14, 1.2],
+  ],
+  trail: [
+    [12, 0.8],
+    [14, 1.5],
     [16, 2],
-    [18, 5],
+    [18, 3],
   ],
   minor: [
     [12, 0.5],
@@ -201,47 +153,181 @@ const WIDTHS = {
   ],
 } as const satisfies Readonly<Record<string, Stops>>;
 
-/** A road casing is the fill plus this width at each stop, in pixels. */
-const CASING_EXTRA = 2.5;
+/** The widths of a paved path. The light line on the dark ground reads wider, so it is thinner. */
+const PAVED_WIDTHS: Readonly<Record<MapThemeName, Stops>> = {
+  light: [
+    [12, 0.6],
+    [14, 1.4],
+    [16, 2],
+    [18, 5],
+  ],
+  dark: [
+    [12, 0.6],
+    [14, 1.2],
+    [16, 1.6],
+    [18, 5],
+  ],
+};
 
-const width = (stops: Stops, extra = 0): ExpressionSpecification => [
+/** The width that each casing adds to its line at each stop, in pixels. */
+const EXTRA = { road: 2.5, trail: 2.5, paved: 1.8, bridge: 3.5 } as const;
+
+/** The base of the width curve: a line grows with the zoom, but slower than the ground. */
+const CURVE_BASE = 1.6;
+
+const curve = (
+  zooms: ReadonlyArray<number>,
+  value: (zoom: number) => number | ExpressionSpecification,
+): ExpressionSpecification => [
   "interpolate",
-  ["exponential", 1.6],
+  ["exponential", CURVE_BASE],
   ["zoom"],
-  ...Arr.flatMap(stops, ([zoom, pixels]) => [zoom, pixels + extra]),
+  ...Arr.flatMap(zooms, (zoom) => [zoom, value(zoom)]),
 ];
 
-const kindIn = (kinds: ReadonlyArray<string>): ExpressionSpecification => [
+/** The pixels of a width at one zoom, on the curve that MapLibre draws between two stops. */
+const widthAt = (stops: Stops, zoom: number): number => {
+  const lower = Arr.findLast(stops, ([stop]) => stop <= zoom);
+  const upper = Arr.findFirst(stops, ([stop]) => stop > zoom);
+  if (Option.isNone(lower) || Option.isNone(upper)) {
+    return Option.match(
+      Option.orElse(lower, () => upper),
+      {
+        onNone: () => 0,
+        onSome: ([, pixels]) => pixels,
+      },
+    );
+  }
+  const [from, start] = lower.value;
+  const [to, end] = upper.value;
+  const share = (CURVE_BASE ** (zoom - from) - 1) / (CURVE_BASE ** (to - from) - 1);
+  return Math.round((start + share * (end - start)) * 100) / 100;
+};
+
+const width = (stops: Stops, extra = 0): ExpressionSpecification =>
+  curve(
+    Arr.map(stops, ([zoom]) => zoom),
+    (zoom) => widthAt(stops, zoom) + extra,
+  );
+
+const valueIn = (key: string, values: ReadonlyArray<string>): ExpressionSpecification => [
   "in",
-  ["get", "kind"],
-  ["literal", Arr.fromIterable(kinds)],
+  ["get", key],
+  ["literal", Arr.fromIterable(values)],
 ];
 
-const roundLine = { "line-cap": "round", "line-join": "round" } as const;
+const kindIn = (kinds: ReadonlyArray<string>): ExpressionSpecification => valueIn("kind", kinds);
 
-const halo = (color: string) => ({ "text-halo-color": color, "text-halo-width": 1.2 }) as const;
+const kindIs = (kind: string): ExpressionSpecification => ["==", ["get", "kind"], kind];
+
+const detailIs = (detail: string): ExpressionSpecification => [
+  "==",
+  ["get", "kind_detail"],
+  detail,
+];
+
+const isTunnel: ExpressionSpecification = ["to-boolean", ["get", "is_tunnel"]];
+
+const isBridge: ExpressionSpecification = ["to-boolean", ["get", "is_bridge"]];
+
+/** The streets that a car shares with walkers have the kind `other` in the tiles. */
+const isPavedPath: ExpressionSpecification = [
+  "any",
+  ["all", kindIs("path"), valueIn("kind_detail", PAVED_PATHS)],
+  ["all", kindIs("other"), detailIs("living_street")],
+];
+
+/** An unpaved path. A pier is no path to run on. */
+const isUnpavedPath: ExpressionSpecification = [
+  "all",
+  kindIs("path"),
+  ["!", valueIn("kind_detail", [...PAVED_PATHS, "pier"])],
+];
+
+const halo = (color: string) => ({ "text-halo-color": color, "text-halo-width": 1.4 }) as const;
 
 const emptyCollection: SourceSpecification = {
   type: "geojson",
   data: { type: "FeatureCollection", features: [] },
 };
 
+/** The road classes, from the back to the front. */
+const ROADS = [
+  { id: "roads_minor", kind: "minor_road", minzoom: 12, stops: WIDTHS.minor },
+  { id: "roads_major", kind: "major_road", minzoom: 8, stops: WIDTHS.major },
+  { id: "roads_highway", kind: "highway", minzoom: 6, stops: WIDTHS.highway },
+] as const;
+
+const ROAD_KINDS: ReadonlyArray<string> = Arr.map(ROADS, ({ kind }) => kind);
+
+/** The zooms of the stops of a layer that draws more than one road class. */
+const SHARED_ZOOMS = [8, 12, 14, 16, 18];
+
+/** The width of the road class of each feature. A feature of no road class takes `other`. */
+const roadWidth = (extra: number, other: (zoom: number) => number | ExpressionSpecification) =>
+  curve(SHARED_ZOOMS, (zoom) => [
+    "match",
+    ["get", "kind"],
+    "minor_road",
+    widthAt(WIDTHS.minor, zoom) + extra,
+    "major_road",
+    widthAt(WIDTHS.major, zoom) + extra,
+    "highway",
+    widthAt(WIDTHS.highway, zoom) + extra,
+    other(zoom),
+  ]);
+
 /** The base map layers under the route: fills and lines, without labels. */
-const baseLayers = (theme: MapTheme): Array<LayerSpecification> => {
-  const roads = (id: string, kind: string, minzoom: number, stops: Stops, casing: boolean) =>
+const baseLayers = (name: MapThemeName): Array<LayerSpecification> => {
+  const theme = mapThemes[name];
+  const paved = PAVED_WIDTHS[name];
+  const landuse = (id: string, kinds: ReadonlyArray<string>, color: string) =>
     ({
       id,
-      type: "line",
+      type: "fill",
       source: MAP_BASE_SOURCE,
-      "source-layer": "roads",
-      minzoom,
-      filter: ["==", ["get", "kind"], kind],
-      layout: roundLine,
-      paint: {
-        "line-color": casing ? theme.casing : theme.road,
-        "line-width": width(stops, casing ? CASING_EXTRA : 0),
-      },
+      "source-layer": "landuse",
+      filter: kindIn(kinds),
+      paint: { "fill-color": color },
     }) satisfies LayerSpecification;
+  const roadLine = {
+    type: "line",
+    source: MAP_BASE_SOURCE,
+    "source-layer": "roads",
+  } as const;
+  const openRoads = (casing: boolean) =>
+    Arr.map(
+      ROADS,
+      ({ id, kind, minzoom, stops }) =>
+        ({
+          ...roadLine,
+          id: casing ? `${id}_casing` : id,
+          minzoom,
+          filter: ["all", kindIs(kind), ["!", isTunnel]],
+          layout: roundLine,
+          paint: {
+            "line-color": casing
+              ? theme.casing
+              : kind === "minor_road"
+                ? theme.road
+                : theme.roadMajor,
+            "line-width": width(stops, casing ? EXTRA.road : 0),
+          },
+        }) satisfies LayerSpecification,
+    );
+  const isRoadTunnel: ExpressionSpecification = ["all", kindIn(ROAD_KINDS), isTunnel];
+  const isRunnableBridge: ExpressionSpecification = [
+    "all",
+    isBridge,
+    ["any", kindIn(ROAD_KINDS), isPavedPath, isUnpavedPath],
+  ];
+  const bridgeWidth = (extra: number) =>
+    roadWidth(extra, (zoom) => [
+      "case",
+      isUnpavedPath,
+      widthAt(WIDTHS.trail, zoom) + extra,
+      widthAt(paved, zoom) + extra,
+    ]);
   return [
     { id: "background", type: "background", paint: { "background-color": theme.ground } },
     {
@@ -256,47 +342,22 @@ const baseLayers = (theme: MapTheme): Array<LayerSpecification> => {
           ["get", "kind"],
           "urban_area",
           theme.built,
-          ["forest", "grassland", "scrub"],
-          theme.green,
+          "forest",
+          theme.woods,
+          ["grassland", "scrub"],
+          theme.heath,
+          "barren",
+          theme.sand,
           theme.ground,
         ],
         "fill-opacity": ["interpolate", ["linear"], ["zoom"], 6, 1, 10, 0],
       },
     },
-    {
-      id: "landuse_built",
-      type: "fill",
-      source: MAP_BASE_SOURCE,
-      "source-layer": "landuse",
-      filter: kindIn([
-        "industrial",
-        "hospital",
-        "school",
-        "university",
-        "college",
-        "pedestrian",
-        "aerodrome",
-        "beach",
-        "sand",
-      ]),
-      paint: { "fill-color": theme.built },
-    },
-    {
-      id: "landuse_green",
-      type: "fill",
-      source: MAP_BASE_SOURCE,
-      "source-layer": "landuse",
-      filter: kindIn(MAP_GREEN_KINDS),
-      paint: { "fill-color": theme.green },
-    },
-    {
-      id: "water",
-      type: "fill",
-      source: MAP_BASE_SOURCE,
-      "source-layer": "water",
-      filter: ["==", ["geometry-type"], "Polygon"],
-      paint: { "fill-color": theme.water },
-    },
+    landuse("landuse_built", BUILT_KINDS, theme.built),
+    landuse("landuse_park", MAP_PARK_KINDS, theme.park),
+    landuse("landuse_heath", MAP_HEATH_KINDS, theme.heath),
+    landuse("landuse_sand", MAP_SAND_KINDS, theme.sand),
+    landuse("landuse_woods", MAP_WOODS_KINDS, theme.woods),
     {
       id: "water_line",
       type: "line",
@@ -308,15 +369,41 @@ const baseLayers = (theme: MapTheme): Array<LayerSpecification> => {
       paint: { "line-color": theme.water, "line-width": width(WIDTHS.water) },
     },
     {
+      id: "water",
+      type: "fill",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "water",
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": theme.water },
+    },
+    {
+      id: "water_shore",
+      type: "line",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "water",
+      minzoom: 11,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      layout: { "line-join": "round" },
+      paint: { "line-color": theme.shore, "line-width": width(WIDTHS.shore) },
+    },
+    {
       id: "buildings",
       type: "fill",
       source: MAP_BASE_SOURCE,
       "source-layer": "buildings",
       minzoom: 14,
       paint: {
-        "fill-color": theme.built,
-        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 15, 0.8],
+        "fill-color": theme.building,
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 15, 1],
       },
+    },
+    {
+      id: "buildings_edge",
+      type: "line",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "buildings",
+      minzoom: 15,
+      paint: { "line-color": theme.buildingEdge, "line-width": 0.8 },
     },
     {
       id: "boundaries",
@@ -326,230 +413,264 @@ const baseLayers = (theme: MapTheme): Array<LayerSpecification> => {
       paint: { "line-color": theme.boundary, "line-width": 0.7, "line-dasharray": [2, 1] },
     },
     {
+      ...roadLine,
+      id: "roads_tunnel_casing",
+      minzoom: 8,
+      filter: isRoadTunnel,
+      layout: roundLine,
+      paint: { "line-color": theme.tunnelCasing, "line-width": roadWidth(EXTRA.road, () => 0) },
+    },
+    {
+      ...roadLine,
+      id: "roads_tunnel",
+      minzoom: 8,
+      filter: isRoadTunnel,
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": theme.built,
+        "line-width": roadWidth(0, () => 0),
+        "line-dasharray": [0.67, 0.67],
+      },
+    },
+    {
+      ...roadLine,
       id: "roads_rail",
-      type: "line",
-      source: MAP_BASE_SOURCE,
-      "source-layer": "roads",
       minzoom: 11,
-      filter: ["==", ["get", "kind"], "rail"],
+      filter: kindIs("rail"),
       paint: { "line-color": theme.casing, "line-width": 0.8, "line-dasharray": [3, 2] },
     },
     {
-      id: "roads_path",
-      type: "line",
-      source: MAP_BASE_SOURCE,
-      "source-layer": "roads",
+      ...roadLine,
+      id: "trail_halo",
       minzoom: 12,
-      filter: ["all", kindIn(["path", "other"]), ["!=", ["get", "kind_detail"], "pier"]],
+      filter: isUnpavedPath,
       layout: roundLine,
-      paint: { "line-color": theme.casing, "line-width": width(WIDTHS.path) },
+      paint: {
+        "line-color": theme.trailHalo,
+        "line-opacity": 0.85,
+        "line-width": width(WIDTHS.trail, EXTRA.trail),
+      },
     },
-    roads("roads_minor_casing", "minor_road", 12, WIDTHS.minor, true),
-    roads("roads_major_casing", "major_road", 8, WIDTHS.major, true),
-    roads("roads_highway_casing", "highway", 6, WIDTHS.highway, true),
-    roads("roads_minor", "minor_road", 12, WIDTHS.minor, false),
-    roads("roads_major", "major_road", 8, WIDTHS.major, false),
-    roads("roads_highway", "highway", 6, WIDTHS.highway, false),
+    {
+      ...roadLine,
+      id: "trail",
+      minzoom: 12,
+      filter: ["all", isUnpavedPath, ["!", detailIs("steps")]],
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": theme.trail,
+        "line-width": width(WIDTHS.trail),
+        "line-dasharray": [3.3, 2.3],
+      },
+    },
+    {
+      ...roadLine,
+      id: "steps",
+      minzoom: 12,
+      filter: ["all", kindIs("path"), detailIs("steps")],
+      paint: {
+        "line-color": theme.trail,
+        "line-width": width(WIDTHS.trail),
+        "line-dasharray": [1, 1],
+      },
+    },
+    ...openRoads(true),
+    {
+      ...roadLine,
+      id: "path_paved_casing",
+      minzoom: 12,
+      filter: isPavedPath,
+      layout: roundLine,
+      paint: { "line-color": theme.pathPavedCasing, "line-width": width(paved, EXTRA.paved) },
+    },
+    {
+      ...roadLine,
+      id: "path_paved",
+      minzoom: 12,
+      filter: isPavedPath,
+      layout: roundLine,
+      paint: { "line-color": theme.pathPaved, "line-width": width(paved) },
+    },
+    ...openRoads(false),
+    {
+      ...roadLine,
+      id: "bridge_casing",
+      minzoom: 13,
+      filter: isRunnableBridge,
+      layout: { "line-join": "round" },
+      paint: { "line-color": theme.bridge, "line-width": bridgeWidth(EXTRA.bridge) },
+    },
+    {
+      ...roadLine,
+      id: "bridge_fill",
+      minzoom: 13,
+      filter: isRunnableBridge,
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": [
+          "case",
+          kindIs("minor_road"),
+          theme.road,
+          kindIn(["major_road", "highway"]),
+          theme.roadMajor,
+          isUnpavedPath,
+          theme.trail,
+          theme.pathPaved,
+        ],
+        "line-width": bridgeWidth(0),
+      },
+    },
   ];
 };
 
-/** The label layers of the base map. They need the glyph files. */
-const labelLayers = (theme: MapTheme): Array<LayerSpecification> => [
-  {
-    id: "water_line_label",
-    type: "symbol",
-    source: MAP_BASE_SOURCE,
-    "source-layer": "water",
-    minzoom: 13,
-    filter: ["==", ["geometry-type"], "LineString"],
-    layout: {
-      "symbol-placement": "line",
-      "text-field": ["get", "name"],
-      "text-font": [MAP_FONTS.italic],
-      "text-size": 11,
-      "text-letter-spacing": 0.1,
-    },
-    paint: { "text-color": theme.waterLabel, ...halo(theme.ground) },
-  },
-  {
-    id: "water_label",
-    type: "symbol",
-    source: MAP_BASE_SOURCE,
-    "source-layer": "water",
-    minzoom: 10,
-    filter: ["all", ["==", ["geometry-type"], "Point"], kindIn(["lake", "water"])],
-    layout: {
-      "text-field": ["get", "name"],
-      "text-font": [MAP_FONTS.italic],
-      "text-size": 11,
-      "text-max-width": 8,
-    },
-    paint: { "text-color": theme.waterLabel, ...halo(theme.ground) },
-  },
-  {
-    id: "roads_label",
-    type: "symbol",
-    source: MAP_BASE_SOURCE,
-    "source-layer": "roads",
-    minzoom: 14,
-    filter: kindIn(["minor_road", "major_road", "highway"]),
-    layout: {
-      "symbol-placement": "line",
-      "text-field": ["get", "name"],
-      "text-font": [MAP_FONTS.regular],
-      "text-size": 11,
-    },
-    paint: { "text-color": theme.roadLabel, ...halo(theme.road) },
-  },
-  {
-    id: "green_label",
-    type: "symbol",
-    source: MAP_BASE_SOURCE,
-    "source-layer": "pois",
-    minzoom: 12,
-    filter: kindIn(["park", "forest", "garden", "nature_reserve"]),
-    layout: {
-      "text-field": ["get", "name"],
-      "text-font": [MAP_FONTS.medium],
-      "text-size": 11,
-      "text-transform": "uppercase",
-      "text-letter-spacing": 0.08,
-      "text-max-width": 8,
-    },
-    paint: { "text-color": theme.placeLabel, ...halo(theme.ground) },
-  },
-  {
-    id: "places_label",
-    type: "symbol",
-    source: MAP_BASE_SOURCE,
-    "source-layer": "places",
-    filter: kindIn(["locality", "neighbourhood"]),
-    layout: {
-      "text-field": ["get", "name"],
-      "text-font": [MAP_FONTS.medium],
-      "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 14, 12],
-      "text-transform": "uppercase",
-      "text-letter-spacing": 0.08,
-      "text-max-width": 8,
-      "symbol-sort-key": ["get", "min_zoom"],
-    },
-    paint: { "text-color": theme.placeLabel, ...halo(theme.ground) },
-  },
-];
+/** The upper case text of an area name. */
+const areaText = {
+  "text-field": ["get", "name"],
+  "text-font": [MAP_FONTS.medium],
+  "text-size": 11,
+  "text-transform": "uppercase",
+  "text-letter-spacing": 0.08,
+  "text-max-width": 8,
+} satisfies Extract<LayerSpecification, { type: "symbol" }>["layout"];
 
-/**
- * The overlay layers: the route lines and the marks. A `highlight` line is
- * the deep heather edge with a paper core of the SVG route card. A work step
- * under its target is a dashed ochre line.
- */
-const overlayLayers = (): Array<LayerSpecification> => [
-  {
-    id: "route_highlight",
-    type: "line",
-    source: MAP_ROUTE_SOURCE,
-    filter: ["==", ["get", "role"], "highlight"],
-    layout: roundLine,
-    paint: { "line-color": palette.deepHeather, "line-width": 11 },
-  },
-  {
-    id: "route_highlight_core",
-    type: "line",
-    source: MAP_ROUTE_SOURCE,
-    filter: ["==", ["get", "role"], "highlight"],
-    layout: roundLine,
-    paint: { "line-color": palette.paper, "line-width": 6 },
-  },
-  {
-    id: "route_casing",
-    type: "line",
-    source: MAP_ROUTE_SOURCE,
-    filter: ["==", ["get", "role"], "line"],
-    layout: roundLine,
-    paint: { "line-color": palette.surface, "line-width": 7.5 },
-  },
-  {
-    id: "route_line",
-    type: "line",
-    source: MAP_ROUTE_SOURCE,
-    filter: ["all", ["==", ["get", "role"], "line"], ["!=", ["get", "tone"], "under"]],
-    layout: roundLine,
-    paint: {
-      "line-color": [
-        "match",
-        ["get", "tone"],
-        "easy",
-        routeToneColors.easy,
-        ["in", "run"],
-        routeToneColors.in,
-        "over",
-        routeToneColors.over,
-        routeToneColors.route,
+/** The label layers of the base map. They need the glyph files. A later layer wins a place. */
+const labelLayers = (theme: MapTheme): Array<LayerSpecification> => {
+  const roadNames = (id: string, minzoom: number, filter: ExpressionSpecification) =>
+    ({
+      id,
+      type: "symbol",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "roads",
+      minzoom,
+      filter,
+      layout: {
+        "symbol-placement": "line",
+        "text-field": ["get", "name"],
+        "text-font": [MAP_FONTS.regular],
+        "text-size": 11,
+      },
+      paint: { "text-color": theme.labelRoad, ...halo(theme.ground) },
+    }) satisfies LayerSpecification;
+  const places = (id: string, minzoom: number, details: ReadonlyArray<string>, sizes: Stops) =>
+    ({
+      id,
+      type: "symbol",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "places",
+      minzoom,
+      filter: ["all", kindIs("locality"), valueIn("kind_detail", details)],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": [MAP_FONTS.medium],
+        "text-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          ...Arr.flatMap(sizes, ([zoom, pixels]) => [zoom, pixels]),
+        ],
+        "text-max-width": 8,
+        "symbol-sort-key": ["get", "min_zoom"],
+      },
+      paint: { "text-color": theme.labelCity, ...halo(theme.ground) },
+    }) satisfies LayerSpecification;
+  return [
+    {
+      id: "water_line_label",
+      type: "symbol",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "water",
+      minzoom: 13,
+      filter: ["==", ["geometry-type"], "LineString"],
+      layout: {
+        "symbol-placement": "line",
+        "text-field": ["get", "name"],
+        "text-font": [MAP_FONTS.italic],
+        "text-size": 11,
+        "text-letter-spacing": 0.1,
+      },
+      paint: { "text-color": theme.labelWater, ...halo(theme.ground) },
+    },
+    {
+      id: "water_label",
+      type: "symbol",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "water",
+      minzoom: 10,
+      filter: ["all", ["==", ["geometry-type"], "Point"], kindIn(["lake", "water"])],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": [MAP_FONTS.italic],
+        "text-size": 11,
+        "text-max-width": 8,
+      },
+      paint: { "text-color": theme.labelWater, ...halo(theme.water) },
+    },
+    roadNames("paths_label", 15, ["any", isPavedPath, isUnpavedPath]),
+    roadNames("roads_label", 14, kindIn(ROAD_KINDS)),
+    {
+      id: "green_label",
+      type: "symbol",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "pois",
+      minzoom: 12,
+      filter: kindIn([
+        "park",
+        "forest",
+        "garden",
+        "nature_reserve",
+        "national_park",
+        "protected_area",
+        "heath",
+        "scrub",
+      ]),
+      layout: areaText,
+      paint: { "text-color": theme.labelGreen, ...halo(theme.ground) },
+    },
+    {
+      id: "places_neighbourhood",
+      type: "symbol",
+      source: MAP_BASE_SOURCE,
+      "source-layer": "places",
+      minzoom: 12,
+      filter: kindIn(["neighbourhood", "macrohood"]),
+      layout: { ...areaText, "symbol-sort-key": ["get", "min_zoom"] },
+      paint: { "text-color": theme.labelSuburb, ...halo(theme.ground) },
+    },
+    places(
+      "places_village",
+      10,
+      ["village", "hamlet", "locality"],
+      [
+        [10, 11],
+        [14, 12.5],
       ],
-      "line-width": ["match", ["get", "tone"], "easy", 3, 3.6],
-    },
-  },
-  {
-    id: "route_line_under",
-    type: "line",
-    source: MAP_ROUTE_SOURCE,
-    filter: ["all", ["==", ["get", "role"], "line"], ["==", ["get", "tone"], "under"]],
-    layout: { "line-join": "round" },
-    paint: {
-      "line-color": routeToneColors.under,
-      "line-width": 3.6,
-      "line-dasharray": [2, 1.5],
-    },
-  },
-  {
-    id: "route_selected",
-    type: "line",
-    source: MAP_ROUTE_SOURCE,
-    filter: ["==", ["get", "role"], "selected"],
-    layout: { "line-cap": "round" },
-    paint: { "line-color": palette.deepHeather, "line-width": 4.5 },
-  },
-  {
-    id: "marks_km",
-    type: "circle",
-    source: MAP_MARKS_SOURCE,
-    filter: ["==", ["get", "kind"], "km"],
-    paint: {
-      "circle-radius": 2.6,
-      "circle-color": palette.surface,
-      "circle-stroke-color": palette.ink,
-      "circle-stroke-width": 1,
-    },
-  },
-  {
-    id: "marks_finish",
-    type: "circle",
-    source: MAP_MARKS_SOURCE,
-    filter: ["==", ["get", "kind"], "finish"],
-    paint: {
-      "circle-radius": 4.5,
-      "circle-color": palette.surface,
-      "circle-stroke-color": palette.ink,
-      "circle-stroke-width": 1.6,
-    },
-  },
-  {
-    id: "marks_start",
-    type: "circle",
-    source: MAP_MARKS_SOURCE,
-    filter: ["==", ["get", "kind"], "start"],
-    paint: {
-      "circle-radius": 5,
-      "circle-color": palette.olive,
-      "circle-stroke-color": palette.surface,
-      "circle-stroke-width": 2,
-    },
-  },
-];
+    ),
+    places(
+      "places_town",
+      7,
+      ["town"],
+      [
+        [7, 11.5],
+        [14, 14],
+      ],
+    ),
+    places(
+      "places_city",
+      0,
+      ["city"],
+      [
+        [5, 12],
+        [10, 14],
+        [14, 17],
+      ],
+    ),
+  ];
+};
 
 /**
  * The Leveret Heath style at one of three levels:
  *
- * - without `tiles`: the two GeoJSON sources and the overlay layers only,
+ * - without `tiles`: the GeoJSON source and the overlay layers only,
  *   so the client makes zero tile requests;
  * - with `tiles` and without `glyphs`: the base map without labels;
  * - with both: the base map with labels.
@@ -558,10 +679,14 @@ export const leveretMapStyle = (options: MapStyleOptions): StyleSpecification =>
   const theme = mapThemes[options.theme];
   const overlay: Record<string, SourceSpecification> = {
     [MAP_ROUTE_SOURCE]: emptyCollection,
-    [MAP_MARKS_SOURCE]: emptyCollection,
   };
   if (options.tiles === null) {
-    return { version: 8, name: "Leveret Heath", sources: overlay, layers: overlayLayers() };
+    return {
+      version: 8,
+      name: "Leveret Heath",
+      sources: overlay,
+      layers: routeLayers(options.theme),
+    };
   }
   const sources: Record<string, SourceSpecification> = {
     [MAP_BASE_SOURCE]: {
@@ -574,9 +699,9 @@ export const leveretMapStyle = (options: MapStyleOptions): StyleSpecification =>
     ...overlay,
   };
   const layers = [
-    ...baseLayers(theme),
+    ...baseLayers(options.theme),
     ...(options.glyphs === null ? [] : labelLayers(theme)),
-    ...overlayLayers(),
+    ...routeLayers(options.theme),
   ];
   return options.glyphs === null
     ? { version: 8, name: "Leveret Heath", sources, layers }

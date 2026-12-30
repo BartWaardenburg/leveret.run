@@ -2,7 +2,7 @@
  * The route card of the homepage. The outline and the elevation are drawn by
  * hand for this page, so the card has no map data and no attribution.
  */
-import { mapThemes } from "@leveret/tokens/mapStyle";
+import { mapThemes } from "@leveret/tokens/mapTheme";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
@@ -53,7 +53,7 @@ const line = <M>(h: Html.H<M>, d: string, stroke: string, width: string) =>
 const outlineMap = <M>(h: Html.H<M>) =>
   h.svg.attrs({ viewBox: "0 0 408 112" }).children(
     mapGrid(h),
-    line(h, RIVER, mapThemes.web.water, "7"),
+    line(h, RIVER, mapThemes.light.water, "7"),
     line(h, OUTLINE, palette.surface, "6"),
     line(h, OUTLINE, palette.deepOlive, "2.4"),
     Arr.map(KILOMETRE_TICKS, (tick) =>

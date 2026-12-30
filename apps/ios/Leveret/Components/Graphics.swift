@@ -78,76 +78,135 @@ struct RowSignatureView: View {
     }
 }
 
-/// The sizes and the numbers of the marks on a route map: start, finish and distance.
+/// The sizes of the marks on a route map: start, finish and distance.
 enum RouteMarkStyle {
-    /// The diameter of a mark on a map with distance marks.
-    static let diameter: CGFloat = 16
+    /// The diameter of a distance mark.
+    static let diameter: CGFloat = 17
+    static let ring: CGFloat = 1
+    static let numberSize: CGFloat = 11
+    /// The diameter of the start and the finish.
+    static let endDiameter: CGFloat = 20
+    static let endRing: CGFloat = 2.5
     /// The diameter of the start and the finish on a small map without distance marks.
     static let smallDiameter: CGFloat = 9
-    static let ring: CGFloat = 2
-    static let numberSize: CGFloat = 9
+    static let smallRing: CGFloat = 2
+
+    /// The triangle of the start mark around `centre`. Its weight, not its box, is in the centre.
+    static func startShape(centre: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        path.addLines(between: [
+            CGPoint(x: centre.x - 2.6, y: centre.y - 4.4),
+            CGPoint(x: centre.x + 4.4, y: centre.y),
+            CGPoint(x: centre.x - 2.6, y: centre.y + 4.4),
+        ])
+        path.closeSubpath()
+        return path
+    }
+
+    /// The square of the finish mark around `centre`.
+    static func finishShape(centre: CGPoint) -> CGPath {
+        CGPath(
+            roundedRect: CGRect(x: centre.x - 3.5, y: centre.y - 3.5, width: 7, height: 7), cornerWidth: 1, cornerHeight: 1,
+            transform: nil
+        )
+    }
 }
 
 /// A route as one smooth line with a start mark, a finish mark and numbered distance marks.
 ///
-/// The map has distance marks when `unit` is set. `colours` gives a colour for each point, for example the step kind at that point of a run.
+/// The map has distance marks when `unit` is set. Without it, the map is a small picture with a thin line.
+/// `tones` gives a tone for each point, for example the step of a run at that point.
 struct RouteMap: View {
     let points: [GeoPoint]
     /// The planned route, as a pale line under the route.
     var planned: [GeoPoint] = []
-    var colours: [Color] = []
+    var tones: [MapRouteTone] = []
     var unit: DistanceUnitChoice?
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var theme: DesignTokens.Map.Theme { MapScheme(colorScheme).theme }
 
     var body: some View {
         Canvas { context, size in
             guard points.count > 1 else { return }
             let projected = project(points, into: size.insetBy(by: 14), bounds: points + planned)
             if planned.count > 1 {
-                var line = Path()
-                line.addLines(project(planned, into: size.insetBy(by: 14), bounds: points + planned))
-                context.stroke(line, with: .color(Tokens.Colour.muted.opacity(0.35)), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                stroke(
+                    project(planned, into: size.insetBy(by: 14), bounds: points + planned),
+                    Color(hex: theme.planned).opacity(theme.plannedOpacity), width: DesignTokens.Map.plannedWidth, in: context
+                )
             }
-            if colours.count == points.count {
-                for index in 1..<projected.count {
-                    var segment = Path()
-                    segment.move(to: projected[index - 1])
-                    segment.addLine(to: projected[index])
-                    context.stroke(segment, with: .color(colours[index]), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                }
+            if unit == nil {
+                stroke(projected, Color(hex: theme.route), width: 3.5, in: context)
             } else {
-                var line = Path()
-                line.addLines(projected)
-                context.stroke(line, with: .color(Tokens.Colour.olive), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                drawRoute(projected, in: context)
             }
             drawMarks(projected, size: size, in: context)
         }
-        .background(Tokens.Colour.sand)
+        .background(Color(hex: theme.ground))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityLabel("Route map")
+    }
+
+    private func stroke(_ places: some Sequence<CGPoint>, _ colour: Color, width: Double, dash: [CGFloat] = [], in context: GraphicsContext) {
+        var line = Path()
+        line.addLines(Array(places))
+        context.stroke(
+            line, with: .color(colour), style: StrokeStyle(lineWidth: width, lineCap: dash.isEmpty ? .round : .butt, lineJoin: .round, dash: dash)
+        )
+    }
+
+    /// Draws the outline, the casing and one line for each row of points with the same tone, as in the map style.
+    private func drawRoute(_ projected: [CGPoint], in context: GraphicsContext) {
+        stroke(projected, Color(hex: theme.outline).opacity(theme.outlineOpacity), width: theme.outlineWidth, in: context)
+        stroke(projected, Color(hex: theme.casing), width: DesignTokens.Map.casingWidth, in: context)
+        let tones = tones.count == points.count ? tones : points.map { _ in .route }
+        var start = 0
+        for index in 1...tones.count where index == tones.count || tones[index] != tones[start] {
+            let tone = tones[start]
+            let width = tone == .easy ? DesignTokens.Map.easyWidth : DesignTokens.Map.lineWidth
+            stroke(
+                projected[max(start - 1, 0)..<index], Color(hex: theme.colour(of: tone)), width: width,
+                dash: tone == .under ? [2 * width, 1.5 * width] : [], in: context
+            )
+            start = index
+        }
     }
 
     /// Draws the start, the finish and the distance marks at places where they do not touch.
     private func drawMarks(_ projected: [CGPoint], size: CGSize, in context: GraphicsContext) {
         guard let first = projected.first, let last = projected.last else { return }
-        let diameter = unit == nil ? RouteMarkStyle.smallDiameter : RouteMarkStyle.diameter
+        let isSmall = unit == nil
+        let endDiameter = isSmall ? RouteMarkStyle.smallDiameter : RouteMarkStyle.endDiameter
+        let endRing = isSmall ? RouteMarkStyle.smallRing : RouteMarkStyle.endRing
         let marks = unit.map { RouteMarks.distances(points, unit: $0) } ?? []
         let places = project(marks.map(\.point), into: size.insetBy(by: 14), bounds: points + planned)
-        let layout = RouteMarks.layout(start: first.place, finish: last.place, marks: places.map(\.place), diameter: diameter)
-        func disc(_ centre: CGPoint, _ width: CGFloat) -> Path {
-            Path(ellipseIn: CGRect(x: centre.x - width / 2, y: centre.y - width / 2, width: width, height: width))
+        let layout = RouteMarks.layout(start: first.place, finish: last.place, marks: places.map(\.place), diameter: endDiameter, spacing: 0)
+        func disc(_ centre: CGPoint, _ width: CGFloat, ring: CGFloat, fill: Color, ink: Color) {
+            let circle = Path(ellipseIn: CGRect(x: centre.x - width / 2, y: centre.y - width / 2, width: width, height: width))
+            context.fill(circle, with: .color(fill))
+            let inner = Path(ellipseIn: CGRect(x: centre.x - (width - ring) / 2, y: centre.y - (width - ring) / 2, width: width - ring, height: width - ring))
+            context.stroke(inner, with: .color(ink), lineWidth: ring)
         }
         for index in layout.shown {
-            context.fill(disc(places[index], diameter), with: .color(Tokens.Colour.ink))
+            disc(
+                places[index], RouteMarkStyle.diameter, ring: RouteMarkStyle.ring, fill: Color(hex: theme.distanceFill),
+                ink: Color(hex: theme.distanceRing).opacity(theme.distanceRingOpacity)
+            )
             context.draw(
-                Text("\(marks[index].number)").font(.system(size: RouteMarkStyle.numberSize, weight: .bold)).foregroundStyle(Tokens.Colour.surface),
+                Text("\(marks[index].number)").font(.system(size: RouteMarkStyle.numberSize, weight: .semibold))
+                    .foregroundStyle(Color(hex: theme.distanceNumber)),
                 at: places[index]
             )
         }
-        for place in [layout.finish, layout.start] {
-            context.fill(disc(CGPoint(place), diameter), with: .color(Tokens.Colour.ink))
-            context.fill(disc(CGPoint(place), diameter - 2 * RouteMarkStyle.ring), with: .color(Tokens.Colour.surface))
-        }
-        context.fill(disc(CGPoint(layout.start), diameter / 2.6), with: .color(Tokens.Colour.olive))
+        let finish = CGPoint(layout.finish)
+        let start = CGPoint(layout.start)
+        disc(finish, endDiameter, ring: endRing, fill: Color(hex: theme.finishFill), ink: Color(hex: theme.finishInk))
+        disc(start, endDiameter, ring: endRing, fill: Color(hex: theme.startFill), ink: Color(hex: theme.startInk))
+        guard !isSmall else { return }
+        context.fill(Path(RouteMarkStyle.finishShape(centre: finish)), with: .color(Color(hex: theme.finishInk)))
+        context.fill(Path(RouteMarkStyle.startShape(centre: start)), with: .color(Color(hex: theme.startInk)))
     }
 
     /// Projects the points into `rect` with an equirectangular projection that keeps the aspect ratio.

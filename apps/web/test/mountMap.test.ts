@@ -4,7 +4,7 @@ import { leveretMapStyle } from "@leveret/tokens/mapStyle";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { MapData } from "../src/app/map/mapData.ts";
-import { shownMarks } from "../src/app/map/shownMarks.ts";
+import { endOffsets, shownMarks } from "../src/app/map/shownMarks.ts";
 import type { LeveretMapModule, MapEvent, MapOptions } from "../src/app/map/protocol.ts";
 
 /**
@@ -68,6 +68,16 @@ const fake = (() => {
     getZoom(): number {
       return 10;
     }
+    readonly images: Array<ReadonlyArray<unknown>> = [];
+    addImage(...image: ReadonlyArray<unknown>): this {
+      this.images.push(image);
+      return this;
+    }
+    resolveImage: (id: string) => unknown = () => undefined;
+    setMissingStyleImageResolver(resolver: (id: string) => unknown): this {
+      this.resolveImage = resolver;
+      return this;
+    }
     resize(): void {}
     fitBounds(): void {}
     remove(): void {
@@ -91,6 +101,11 @@ const fake = (() => {
       return this;
     }
     on(): this {
+      return this;
+    }
+    offset: readonly [number, number] = [0, 0];
+    setOffset(offset: readonly [number, number]): this {
+      this.offset = offset;
       return this;
     }
     remove(): void {}
@@ -162,7 +177,8 @@ const passTileLimit = (): void => {
 };
 
 const options = (interactive: MapOptions["interactive"]): MapOptions => ({
-  style: leveretMapStyle({ theme: "web", tiles: null, glyphs: null }),
+  style: leveretMapStyle({ theme: "light", tiles: null, glyphs: null }),
+  chevron: { id: "leveret-chevron", size: 2, alpha: [0, 64, 192, 255] },
   interactive,
   gestureText: { desktop: "Use two fingers", touch: "Use two fingers" },
   afterTileLimit: (run) => {
@@ -172,6 +188,7 @@ const options = (interactive: MapOptions["interactive"]): MapOptions => ({
     };
   },
   shownMarks,
+  endOffsets,
 });
 
 /** The roles of the lines of one GeoJSON write. */
@@ -279,6 +296,48 @@ describe("the map mount", () => {
       }
       target?.fire("zoom");
       expect(shown()).toStrictEqual(["1", "2", "3", "4", "", "5", ""]);
+    }),
+  );
+
+  it.effect("sets the start of a loop to the left of the finish, and leaves a clear pair", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const map = mount(mapModule, "view");
+      const target = yield* lastMap;
+      target?.fire("style.load");
+      const offsets = (finishLon: number) => {
+        map.setData({
+          ...route(COORDINATES),
+          marks: [
+            { kind: "finish", label: "", lon: finishLon, lat: 52 },
+            { kind: "start", label: "", lon: 5, lat: 52 },
+          ],
+        });
+        return Arr.map(
+          fake.Marker.instances.slice(-2),
+          ({ element, offset }) => `${element.dataset["kind"]} ${Math.round(offset[0])}`,
+        );
+      };
+      expect(offsets(5)).toStrictEqual(["finish 10", "start -10"]);
+      expect(offsets(5.012)).toStrictEqual(["finish 4", "start -4"]);
+      expect(offsets(5.05)).toStrictEqual(["finish 0", "start 0"]);
+    }),
+  );
+
+  it.effect("adds the chevron as a distance field when the style misses it", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      mount(mapModule, "view");
+      const target = yield* lastMap;
+      target?.resolveImage("other");
+      expect(target?.images).toHaveLength(0);
+      target?.resolveImage("leveret-chevron");
+      const data = new Uint8ClampedArray([
+        255, 255, 255, 0, 255, 255, 255, 64, 255, 255, 255, 192, 255, 255, 255, 255,
+      ]);
+      expect(target?.images).toStrictEqual([
+        ["leveret-chevron", { width: 2, height: 2, data }, { sdf: true }],
+      ]);
     }),
   );
 

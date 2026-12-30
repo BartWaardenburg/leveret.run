@@ -84,8 +84,8 @@ const paths = (m, pal) => m.parts.map((p) => `<path d="${p.shape.d}" fill="${pal
 const svg = (size, body, { attrs = '', extra = '' } = {}) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" fill="none"${attrs}>\n  <title>Leveret</title>${extra}\n  ${body}\n</svg>\n`;
 
-// The ground of the Leveret Heath map, which `pnpm tokens:write` writes from the design tokens.
-const MAP_STYLE = path.join(__dirname, '../../apps/ios/Leveret/Resources/leveret-map-style.json');
+// The ground of the light Leveret Heath map, which `pnpm tokens:write` writes from the design tokens.
+const MAP_STYLE = path.join(__dirname, '../../apps/ios/Leveret/Resources/leveret-map-style-light.json');
 const HEATH = JSON.parse(fs.readFileSync(MAP_STYLE, 'utf8')).layers.find((l) => l.id === 'background').paint['background-color'];
 
 // The app icon: the master on a square ground, scaled so that its longest side is `fill` of the tile.

@@ -3168,25 +3168,25 @@ final class LeveretPhoneModel {
     }
 
     /// The values that choose the map source of `points`. A change of one of them loads the map again.
-    func mapSourceKey(for points: [GeoPoint]) -> MapSourceKey {
+    func mapSourceKey(for points: [GeoPoint], scheme: MapScheme) -> MapSourceKey {
         MapSourceKey(
             first: points.first, last: points.last, count: points.count, pack: pack(covering: points)?.regionId, owner: session?.ownerScope,
-            online: mode == .live && mapNetwork.isConnected && mapManifest?.available == true
+            online: mode == .live && mapNetwork.isConnected && mapManifest?.available == true, scheme: scheme
         )
     }
 
     /// The map style of `points`: a covering pack, else the tiles of the server, else `nil` for the drawn route.
-    func mapStyle(for points: [GeoPoint]) async -> ResolvedMapStyle? {
+    func mapStyle(for points: [GeoPoint], scheme: MapScheme) async -> ResolvedMapStyle? {
         if let pack = pack(covering: points) {
             _ = await packSession?.value
-            return await MapStyleLoader.style(for: .pack(pack), store: tileStore)
+            return await MapStyleLoader.style(for: .pack(pack), store: tileStore, scheme: scheme)
         }
         guard mode == .live, mapNetwork.isConnected, let manifest = mapManifest, manifest.available, let base = api?.baseURL else { return nil }
         let source = MapTileSource.online(
             tiles: manifest.tileTemplate(apiBase: base),
             glyphs: manifest.labels ? MapTileManifest.glyphTemplate(apiBase: base) : nil
         )
-        return await MapStyleLoader.style(for: source, store: tileStore)
+        return await MapStyleLoader.style(for: source, store: tileStore, scheme: scheme)
     }
 
     /// The tile plan of a route, computed once per change of the route.

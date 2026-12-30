@@ -2,7 +2,7 @@
  * What a map draws, as a Schema for the props of `MapCanvas` and the args of
  * its mount, and the builders of that data from a run and from a saved route.
  */
-import type { MapRouteTone } from "@leveret/tokens/mapStyle";
+import type { MapRouteTone } from "@leveret/tokens/mapTheme";
 import { cumulativeDistancesM } from "@leveret/models/Route";
 import {
   distanceMarks,

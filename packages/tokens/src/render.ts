@@ -30,7 +30,17 @@ import {
   watchPartColors,
   watchStepColors,
 } from "./tokens.ts";
+import { MAP_CHEVRON_IMAGE, MAP_CHEVRON_SIZE, mapChevronAlpha } from "./mapChevron.ts";
 import { leveretMapStyle } from "./mapStyle.ts";
+import {
+  MAP_ROUTE_WIDTHS,
+  mapRouteThemes,
+  mapThemes,
+  type MapThemeName,
+  type MapTint,
+  routeLensRamps,
+  routeToneColors,
+} from "./mapTheme.ts";
 
 /** The CSS file, relative to the repository root. */
 export const CSS_FILE = "packages/tokens/generated/tokens.css";
@@ -38,8 +48,14 @@ export const CSS_FILE = "packages/tokens/generated/tokens.css";
 /** The Swift file, relative to the repository root. */
 export const SWIFT_FILE = "swift/LeveretCore/Sources/LeveretCore/DesignTokens.swift";
 
-/** The map style of the phone, relative to the repository root. */
-export const MAP_STYLE_FILE = "apps/ios/Leveret/Resources/leveret-map-style.json";
+/** The two map styles of the phone, relative to the repository root. */
+export const MAP_STYLE_FILES: ReadonlyArray<{
+  readonly theme: MapThemeName;
+  readonly file: string;
+}> = [
+  { theme: "light", file: "apps/ios/Leveret/Resources/leveret-map-style-light.json" },
+  { theme: "dark", file: "apps/ios/Leveret/Resources/leveret-map-style-dark.json" },
+];
 
 /** The placeholder of the tile URL template in the phone map style. */
 export const MAP_STYLE_TILES = "__TILES__";
@@ -116,6 +132,82 @@ const swiftEnum = <K extends string, V>(
   "    }",
 ];
 
+interface SwiftField {
+  readonly name: string;
+  readonly type: "UInt32" | "Double" | "[UInt32]";
+  readonly value: string;
+}
+
+/** A colour field, or two fields for a colour with an opacity. */
+const swiftMapField = (name: string, value: string | MapTint): ReadonlyArray<SwiftField> =>
+  typeof value === "string"
+    ? [{ name, type: "UInt32", value: swiftHex(value) }]
+    : [
+        { name, type: "UInt32", value: swiftHex(value.color) },
+        { name: `${name}Opacity`, type: "Double", value: swiftDouble(value.opacity) },
+      ];
+
+/** The fields of one map theme: the ground, the tones, the route, the marks and the lenses. */
+const swiftMapFields = (theme: MapThemeName): ReadonlyArray<SwiftField> => [
+  ...swiftMapField("ground", mapThemes[theme].ground),
+  ...Arr.flatMap(Rec.toEntries(routeToneColors[theme]), ([tone, color]) =>
+    swiftMapField(tone === "in" ? "inTarget" : tone, color),
+  ),
+  ...Arr.flatMap(Rec.toEntries(mapRouteThemes[theme]), ([name, value]) =>
+    swiftMapField(name, value),
+  ),
+  { name: "outlineWidth", type: "Double", value: swiftDouble(MAP_ROUTE_WIDTHS.outline[theme]) },
+  ...Arr.map(Rec.toEntries(routeLensRamps[theme]), ([lens, ramp]): SwiftField => ({
+    name: `${lens}Ramp`,
+    type: "[UInt32]",
+    value: `[${Arr.join(Arr.map(ramp, swiftHex), ", ")}]`,
+  })),
+];
+
+const swiftMapTheme = (theme: MapThemeName): ReadonlyArray<string> => [
+  `        public static let ${theme} = Theme(`,
+  Arr.join(
+    Arr.map(swiftMapFields(theme), ({ name, value }) => `            ${name}: ${value}`),
+    ",\n",
+  ),
+  "        )",
+];
+
+/** The route, mark and lens colours of the map, and the image of the direction chevron. */
+const swiftMap = (): ReadonlyArray<string> => [
+  "    /// The route on the map, from packages/tokens/src/mapTheme.ts.",
+  "    public enum Map {",
+  "        /// The colours of the route, the marks and the lenses in one colour scheme.",
+  "        public struct Theme: Hashable, Sendable {",
+  ...Arr.map(
+    swiftMapFields("light"),
+    ({ name, type }) => `            public let ${name}: ${type}`,
+  ),
+  "        }",
+  "",
+  ...swiftMapTheme("light"),
+  "",
+  ...swiftMapTheme("dark"),
+  "",
+  `        public static let lineWidth: Double = ${swiftDouble(MAP_ROUTE_WIDTHS.line)}`,
+  `        public static let easyWidth: Double = ${swiftDouble(MAP_ROUTE_WIDTHS.easy)}`,
+  `        public static let casingWidth: Double = ${swiftDouble(MAP_ROUTE_WIDTHS.casing)}`,
+  `        public static let plannedWidth: Double = ${swiftDouble(MAP_ROUTE_WIDTHS.planned)}`,
+  "",
+  "        /// The image id of the direction chevron in the map style.",
+  `        public static let chevronImage: String = "${MAP_CHEVRON_IMAGE}"`,
+  "        /// The width and the height of the chevron image, in pixels.",
+  `        public static let chevronSize: Int = ${MAP_CHEVRON_SIZE}`,
+  "        /// The alpha of each pixel of the chevron image, row by row. The image is a signed distance field.",
+  "        public static let chevronAlpha: [UInt8] = [",
+  ...Arr.map(
+    Arr.chunksOf(mapChevronAlpha, MAP_CHEVRON_SIZE),
+    (row) => `            ${Arr.join(Arr.map(row, String), ", ")},`,
+  ),
+  "        ]",
+  "    }",
+];
+
 /** The text of the Swift file. */
 export const swiftText = (): string =>
   lines([
@@ -181,6 +273,8 @@ export const swiftText = (): string =>
       swiftColor,
     ),
     "",
+    ...swiftMap(),
+    "",
     ...swiftEnum(
       "Font",
       "The font families: serif for names and large numbers, sans for the interface.",
@@ -201,10 +295,11 @@ export const swiftText = (): string =>
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
 /**
- * The text of the phone map style: the full phone style with the two URL
- * placeholders that the phone replaces at run time.
+ * The text of the phone map style of one theme: the full style with the two
+ * URL placeholders that the phone replaces at run time.
  */
-export const mapStyleText: Effect.Effect<string, Schema.SchemaError> = Effect.map(
-  encodeJson(leveretMapStyle({ theme: "phone", tiles: MAP_STYLE_TILES, glyphs: MAP_STYLE_GLYPHS })),
-  (text) => `${text}\n`,
-);
+export const mapStyleText = (theme: MapThemeName): Effect.Effect<string, Schema.SchemaError> =>
+  Effect.map(
+    encodeJson(leveretMapStyle({ theme, tiles: MAP_STYLE_TILES, glyphs: MAP_STYLE_GLYPHS })),
+    (text) => `${text}\n`,
+  );

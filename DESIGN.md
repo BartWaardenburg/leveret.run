@@ -71,30 +71,63 @@ In the review, the strip sits above the charts. The step boundaries go through a
 
 ## Maps
 
-The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/src/mapStyle.ts`. The web and the phone use the same generator, so the two clients look the same.
+The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/src/mapStyle.ts`. The colours are in `packages/tokens/src/mapTheme.ts`. The web and the phone use the same generator, so the two clients look the same.
 
-- The base map is quiet. It has fills and thin lines in warm paper tones, and it has no icons, no buildings in 3D and no hill shade.
-- The route is the strongest mark on the map. It is a line on a white edge, in the tone of the workout step, as on the SVG map. A selected range is a deep heather edge with a paper core.
-- The start mark is a white disc with an ink ring and an olive dot. The finish mark is a white disc with an ink ring. A kilometre pin is an ink disc with the number in paper text.
-- Labels are small and muted. Roads use the label colour, water and green areas use their own grey-green.
+- The map has a light theme and a dark theme. The web uses the light theme only. The phone follows the colour scheme of iOS.
+- The base map is quiet. It has flat fills and thin lines, and it has no icons, no buildings in 3D and no hill shade.
+- Woods, parks, heath and sand each have their own fill. A national park or a nature reserve has a name and no fill, because one fill hides the woods and the heath in it.
+- A paved path is a solid line with a casing. An unpaved trail is a dashed line with a halo, and steps have short dashes. A runner can see the surface without a legend.
+- A bridge has a darker edge. A tunnel has short dashes in the fill of a built area.
+- The route is the strongest mark on the map. It is a 5 px line in the tone of the workout step, on a 9 px casing. The light theme adds a thin edge, and the dark theme adds a glow.
+- Open chevrons on the route point in the direction of travel. They show from zoom 12.
+- A selected range is a heather edge with a core in the casing tone.
+- The start is a filled disc with a triangle. The finish is a disc with a square. The two shapes do not depend on colour. On one place, the start stands to the left of the finish.
+- A distance mark is a small disc with a thin ring and the number.
+- City, town and village names use sentence case. Area names use upper case. Each label has a halo in the colour of the ground, and a lake name has a halo in the colour of the water.
 - The attribution "© OpenStreetMap contributors" sits in the bottom right corner of each live map.
 - Without tiles, without WebGL, or before the map is ready, the page shows the SVG map. One failed tile does not remove the live map.
 - The route builder shows a paper grid with a scale in place of the SVG map, and the text `Map unavailable`. A click adds a waypoint there as on the live map.
 
-| Role | Web | Phone |
+| Role | Light | Dark |
 | --- | --- | --- |
-| Ground | `#FAF6EE` | `#ECE7DA` |
-| Built area | `#F3ECDF` | `#E6E0D2` |
-| Green area | `#E6ECD8` | `#D8DEC4` |
-| Water | `#DDE5E8` | `#C6D4D6` |
-| Road edge | `#E9DFCF` | `#DDD5C4` |
-| Road | `#FFFFFF` | `#FFFFFF` |
-| Boundary | `#CFC3AE` | `#CFC3AE` |
-| Water label | `#7E8C88` | `#7E8C88` |
-| Place label | `#7F8A6B` | `#7F8A6B` |
-| Road label | label (`#7A7165`) | label (`#7A7165`) |
+| Ground | `#F3EEE3` | `#171613` |
+| Built area | `#EBE4D6` | `#1D1B17` |
+| Building, edge | `#E3DACA`, `#CFC4B0` | `#24221C`, `#34312A` |
+| Woods | `#C9D7B2` | `#1B2A17` |
+| Park, grass | `#DCE6C6` | `#252E1C` |
+| Heath, scrub | `#E6D9DD` | `#2B2129` |
+| Sand | `#EFE2C4` | `#2E281A` |
+| Water, shore | `#C7DADF`, `#9DBAC3` | `#12303D`, `#2F5566` |
+| Minor road | `#FFFFFF` | `#2E2C26` |
+| Major road | `#FFFFFF` | `#3A372F` |
+| Road casing | `#D8CDBA` | `#0E0D0B` |
+| Tunnel casing | `#D8CDBA` | `#34312A` |
+| Bridge edge | `#A99C86` | `#6E675A` |
+| Paved path, casing | `#FFFFFF`, `#A99C86` | `#8F8672`, `#0E0D0B` |
+| Trail | `#6F6048` | `#C2B28D` |
+| Boundary | `#CFC3AE` | `#34312A` |
+| City, town, village name | `#3A362F` | `#E3D6C1` |
+| Suburb name | `#7A7165` | `#9A917F` |
+| Green area name | `#5C6E45` | `#9DB07A` |
+| Water name | `#4F7682` | `#6FA0B0` |
+| Road name | `#7A7165` | `#8F8676` |
 
-The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 for the phone. Paper has no phone colour for the built area and the road edge, so the generator uses the web colour one step darker.
+| Route part | Light | Dark |
+| --- | --- | --- |
+| Casing, chevron | `#FFFFFF` | `#0E0D0B` |
+| Edge or glow | `#1F1D1A` at 16%, 10.5 px | `#B6D47A` at 16%, 15 px |
+| Easy | `#8C8273` | `#A39A8A` |
+| In target | `#56633F` | `#B6D47A` |
+| Over target | `#7D4470` | `#E3A6CF` |
+| Under target, dashed | `#8A6C30` | `#E9B45C` |
+| Saved or built route | `#37422A` | `#B6D47A` |
+| Planned route | `#1F1D1A` at 30%, 6 px | `#E3D6C1` at 30%, 6 px |
+
+`routeLensRamps` holds the colour ramps for power, pace, heart rate and grade. Each step of a ramp and each tone has a contrast of 3:1 or more on the casing of its theme.
+
+The tiles hold no polygons for OpenStreetMap heath, only name points. Heath without a `scrub`, `grassland` or `meadow` area shows the ground colour.
+
+The colours come from the board M1-01 of the Paper design file.
 
 ## Comparison
 

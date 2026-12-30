@@ -15,17 +15,16 @@ struct ResolvedMapStyle: Hashable, Sendable {
     let url: URL
     /// The bounds of the pack, or `nil` for online tiles.
     let packBounds: GeoBounds?
+    let scheme: MapScheme
 }
 
 /// Writes the map style of the bundle with the tile and glyph templates of a source.
 enum MapStyleLoader {
-    private static let resourceName = "leveret-map-style"
-
-    /// The style file of `source` in the caches folder, or `nil` when the bundle style or the folder is not usable.
+    /// The style file of `source` in the colours of `scheme`, in the caches folder, or `nil` when the bundle style or the folder is not usable.
     ///
     /// A pack gets `file://` templates for its tiles and the shared glyph files. Without glyph files the style
     /// has no labels, so MapLibre asks for no file outside the pack.
-    static func style(for source: MapTileSource, store: OfflineTileStore) async -> ResolvedMapStyle? {
+    static func style(for source: MapTileSource, store: OfflineTileStore, scheme: MapScheme) async -> ResolvedMapStyle? {
         let tiles: String
         let glyphs: String?
         let bounds: GeoBounds?
@@ -42,7 +41,7 @@ enum MapStyleLoader {
             bounds = manifest.bounds
         }
         guard
-            let bundled = Bundle.main.url(forResource: resourceName, withExtension: "json"),
+            let bundled = Bundle.main.url(forResource: "leveret-map-style-\(scheme.rawValue)", withExtension: "json"),
             let data = try? Data(contentsOf: bundled),
             let resolved = OfflineMapStyle.resolve(data, tiles: tiles, glyphs: glyphs),
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -55,6 +54,6 @@ enum MapStyleLoader {
         } catch {
             return nil
         }
-        return ResolvedMapStyle(url: url, packBounds: bounds)
+        return ResolvedMapStyle(url: url, packBounds: bounds, scheme: scheme)
     }
 }
