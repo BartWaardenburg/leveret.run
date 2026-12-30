@@ -3,7 +3,8 @@
 # Stage 2 keeps only the files that `valhalla_service` reads at run time.
 # A maintainer builds this image by hand with build-graph.sh. CI never builds or pulls it.
 
-FROM ghcr.io/valhalla/valhalla:3.9.3 AS build
+# Build tiles on the host architecture (little-endian 64-bit) to avoid slow emulation on Apple Silicon.
+FROM --platform=$BUILDPLATFORM ghcr.io/valhalla/valhalla:3.9.3 AS build
 USER root
 WORKDIR /data
 

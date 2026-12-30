@@ -4,14 +4,13 @@ The route builder snaps each leg of a drawn route to paths through a Valhalla se
 
 ## How the API finds a router
 
-The API reads `VALHALLA_URL` (`apps/api/src/routing/config.ts`).
+The API reads `VALHALLA_URL` and `VALHALLA_IMAGE` (`apps/api/src/routing/config.ts`).
 
-- `VALHALLA_URL` set: the API sends `/route`, `/height` and `/status` calls to that server.
-- `VALHALLA_URL` empty: the API uses the direct router. It draws straight legs and a synthetic elevation profile. `GET /routes/router` then reports `available: false`, and the web shows the "Route service down" state.
+- `VALHALLA_URL` set: the API sends `/route`, `/height` and `/status` calls directly to that HTTP server.
+- `VALHALLA_IMAGE` set (with `VALHALLA_URL` empty): the API binds `ValhallaRouter` (`apps/api/src/ValhallaRouter.ts`), a Durable Object backed by a Cloudflare Container (`standard-1`, `WEUR`, 5-minute idle sleep) running that image.
+- Both empty: the API declares no container and uses the direct router. It draws straight legs and a synthetic elevation profile. `GET /routes/router` then reports `available: false`, and the web shows the "Route service unavailable" state.
 
 Local development, CI and `pnpm test:stack` need no Docker and no router.
-
-A Cloudflare Container that runs this image is not part of the Worker yet. See the spike result in [ADR 0007](../../docs/architecture/decisions/0007-maps-and-routes.md).
 
 ## Build
 
@@ -64,9 +63,9 @@ The pass limits of ADR 0007 spike 1 are: image below 8 GB, cold start below 20 s
 
 | Field | Value |
 | --- | --- |
-| Extract date | Not built yet. |
-| Image size | Not measured. |
-| Memory at rest | Not measured. |
-| Cold start | Not measured. |
-| Warm leg (`/route`) | Not measured. |
-| Height call (`/height`) | Not measured. |
+| Extract date | 2026-12-30 (`leveret-valhalla:20261230`, `linux/amd64`, built on Apple Silicon with `--platform=$BUILDPLATFORM` in 221 s) |
+| Image size | 1 633 MiB (1 712 494 976 bytes, 228 tiles + Skadi elevation) |
+| Memory at rest | 64.4 MiB at rest, 103.2 MiB after 5 smoke runs and one Veluwe trail leg |
+| Cold start | 1.96 s (1 run, container start to `/status` HTTP 200 under amd64 emulation on Mac) |
+| Warm leg (`/route`) | 5.6 to 8.3 ms across runs 2 to 5 (first uncached hit 75.4 ms; 5 runs) |
+| Height call (`/height`) | 1.5 to 2.4 ms across runs 2 to 5 (first uncached hit 46.1 ms; 5 runs) |

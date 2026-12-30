@@ -125,17 +125,28 @@ const okBody = (
     : Effect.fail(new ValhallaLegFailed({ message: `Valhalla ${what} answered ${reply.status}.` }));
 };
 
+/** Options for `makeValhallaClient`. */
+interface ValhallaClientOptions {
+  /** Maximum milliseconds to wait for one Valhalla call. Defaults to 4 000 ms. */
+  readonly timeoutMs?: number;
+}
+
 /** One call with the timeout of the client. A timeout means the service is unavailable. */
 const call = (
   send: ValhallaSend,
   path: ValhallaPath,
   body: unknown,
+  timeoutMs: number,
 ): Effect.Effect<ValhallaReply, ValhallaUnavailable> =>
   send(path, body).pipe(
     Effect.timeoutOrElse({
-      duration: VALHALLA_TIMEOUT_MS,
+      duration: timeoutMs,
       orElse: () =>
-        Effect.fail(new ValhallaUnavailable({ message: `Valhalla ${path} took more than 4 s.` })),
+        Effect.fail(
+          new ValhallaUnavailable({
+            message: `Valhalla ${path} took more than ${Math.round(timeoutMs / 1000)} s.`,
+          }),
+        ),
     }),
   );
 
@@ -167,70 +178,94 @@ const reachesWaypoints = (
 };
 
 /** The Valhalla client on a transport. */
-export const makeValhallaClient = (send: ValhallaSend): ValhallaClient => ({
-  routeLeg: (from, to, preference) =>
-    Effect.gen(function* () {
-      const reply = yield* call(send, "/route", {
-        locations: [
-          { lat: from.lat, lon: from.lon, type: "break", radius: SNAP_RADIUS_M },
-          { lat: to.lat, lon: to.lon, type: "break", radius: SNAP_RADIUS_M },
-        ],
-        costing: "pedestrian",
-        costing_options: { pedestrian: COSTING_OPTIONS[preference] },
-        directions_type: "none",
-        units: "kilometers",
-        elevation_interval: VALHALLA_ELEVATION_INTERVAL_M,
-      });
-      const body = yield* okBody(reply, "route");
-      const decoded = yield* decodeRouteReply(body).pipe(
-        Effect.mapError(
-          (error) => new ValhallaUnavailable({ message: `Valhalla route body: ${error.message}` }),
-        ),
-      );
-      const leg = decoded.trip.legs[0];
-      const points = leg === undefined ? [] : decodePolyline(leg.shape, 6);
-      if (leg === undefined || points.length < 2) {
-        return yield* new ValhallaLegFailed({ message: "Valhalla returned no path for the leg." });
-      }
-      if (!reachesWaypoints(points, from, to)) {
-        return yield* new ValhallaLegFailed({ message: "The path ends too far from a waypoint." });
-      }
-      return {
-        points,
-        distanceM: leg.summary.length * 1000,
-        elevationM: legElevations(leg.elevation),
-      };
-    }),
-  heights: (points) =>
-    Effect.gen(function* () {
-      const reply = yield* call(send, "/height", {
-        encoded_polyline: encodePolyline(points, 5),
-        shape_format: "polyline5",
-        resample_distance: VALHALLA_ELEVATION_INTERVAL_M,
-        height_precision: 1,
-        range: true,
-      });
-      const body = yield* okBody(reply, "height");
-      const decoded = yield* decodeHeightReply(body).pipe(
-        Effect.mapError(
-          (error) => new ValhallaUnavailable({ message: `Valhalla height body: ${error.message}` }),
-        ),
-      );
-      const samples = Arr.getSomes(
-        Arr.map(decoded.range_height, ([distanceM, elevationM]) =>
-          elevationM === null ? Option.none() : Option.some({ distanceM, elevationM }),
-        ),
-      );
-      if (samples.length < decoded.range_height.length || samples.length === 0) {
-        return yield* new ValhallaLegFailed({ message: "Valhalla has no height for the line." });
-      }
-      return samples;
-    }),
-  status: call(send, "/status", null).pipe(
-    Effect.map((reply) => reply.status >= 200 && reply.status < 300),
-    Effect.orElseSucceed(() => false),
-  ),
-});
+export const makeValhallaClient = (
+  send: ValhallaSend,
+  options: ValhallaClientOptions = {},
+): ValhallaClient => {
+  const timeoutMs = options.timeoutMs ?? VALHALLA_TIMEOUT_MS;
+  return {
+    routeLeg: (from, to, preference) =>
+      Effect.gen(function* () {
+        const reply = yield* call(
+          send,
+          "/route",
+          {
+            locations: [
+              { lat: from.lat, lon: from.lon, type: "break", radius: SNAP_RADIUS_M },
+              { lat: to.lat, lon: to.lon, type: "break", radius: SNAP_RADIUS_M },
+            ],
+            costing: "pedestrian",
+            costing_options: { pedestrian: COSTING_OPTIONS[preference] },
+            directions_type: "none",
+            units: "kilometers",
+            elevation_interval: VALHALLA_ELEVATION_INTERVAL_M,
+          },
+          timeoutMs,
+        );
+        const body = yield* okBody(reply, "route");
+        const decoded = yield* decodeRouteReply(body).pipe(
+          Effect.mapError(
+            (error) =>
+              new ValhallaUnavailable({ message: `Valhalla route body: ${error.message}` }),
+          ),
+        );
+        const leg = decoded.trip.legs[0];
+        const points = leg === undefined ? [] : decodePolyline(leg.shape, 6);
+        if (leg === undefined || points.length < 2) {
+          return yield* new ValhallaLegFailed({
+            message: "Valhalla returned no path for the leg.",
+          });
+        }
+        if (!reachesWaypoints(points, from, to)) {
+          return yield* new ValhallaLegFailed({
+            message: "The path ends too far from a waypoint.",
+          });
+        }
+        return {
+          points,
+          distanceM: leg.summary.length * 1000,
+          elevationM: legElevations(leg.elevation),
+        };
+      }),
+    heights: (points) =>
+      Effect.gen(function* () {
+        const reply = yield* call(
+          send,
+          "/height",
+          {
+            encoded_polyline: encodePolyline(points, 5),
+            shape_format: "polyline5",
+            resample_distance: VALHALLA_ELEVATION_INTERVAL_M,
+            height_precision: 1,
+            range: true,
+          },
+          timeoutMs,
+        );
+        const body = yield* okBody(reply, "height");
+        const decoded = yield* decodeHeightReply(body).pipe(
+          Effect.mapError(
+            (error) =>
+              new ValhallaUnavailable({ message: `Valhalla height body: ${error.message}` }),
+          ),
+        );
+        const samples = Arr.getSomes(
+          Arr.map(decoded.range_height, ([distanceM, elevationM]) =>
+            elevationM === null ? Option.none() : Option.some({ distanceM, elevationM }),
+          ),
+        );
+        if (samples.length < decoded.range_height.length || samples.length === 0) {
+          return yield* new ValhallaLegFailed({ message: "Valhalla has no height for the line." });
+        }
+        return samples;
+      }),
+    status: Effect.suspend(() =>
+      call(send, "/status", null, timeoutMs).pipe(
+        Effect.map((reply) => reply.status >= 200 && reply.status < 300),
+        Effect.orElseSucceed(() => false),
+      ),
+    ),
+  };
+};
 
 /** The transport to a Valhalla service at `baseUrl` over an HTTP client. */
 export const fetchValhallaSend =
