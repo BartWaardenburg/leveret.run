@@ -499,28 +499,36 @@ public enum MapRouteTone: String, Hashable, Sendable {
 
 /// The GeoJSON of the route source of the map style.
 public enum MapOverlay {
-    /// The lines of the route: one `LineString` for each row of points with the same tone.
+    /// The lines of the route: one `LineString` for each row of points with the same tone and the same colour.
     ///
-    /// A line repeats the last point of the line before it, so the route has no gap at a tone change.
-    /// Without one tone for each point, the route is one line in the route tone.
-    public static func routeGeoJSON(_ points: [GeoPoint], tones: [MapRouteTone] = []) -> Data {
+    /// A line repeats the last point of the line before it, so the route has no gap at a change.
+    /// Without one tone for each point, the route is one line in the route tone. With one `0xRRGGBB` colour for each
+    /// point, a line has the property `color`, which the map style draws in place of the colour of the tone.
+    public static func routeGeoJSON(_ points: [GeoPoint], tones: [MapRouteTone] = [], colours: [UInt32] = []) -> Data {
         var features: [[String: Any]] = []
         if points.count > 1 {
             let tones = tones.count == points.count ? tones : points.map { _ in MapRouteTone.route }
+            let colours: [UInt32?] = colours.count == points.count ? colours : points.map { _ in nil }
             var start = 0
-            for index in 1...points.count where index == points.count || tones[index] != tones[start] {
+            for index in 1...points.count
+            where index == points.count || tones[index] != tones[start] || colours[index] != colours[start] {
                 let line = Array(points[max(start - 1, 0)..<index])
-                if line.count > 1 { features.append(lineFeature(line, tone: tones[start])) }
+                if line.count > 1 { features.append(lineFeature(line, tone: tones[start], colour: colours[start])) }
                 start = index
             }
         }
         return collection(features)
     }
 
-    private static func lineFeature(_ points: [GeoPoint], tone: MapRouteTone) -> [String: Any] {
-        [
+    private static func lineFeature(_ points: [GeoPoint], tone: MapRouteTone, colour: UInt32?) -> [String: Any] {
+        var properties = ["role": "line", "tone": tone.rawValue]
+        if let colour {
+            let digits = String(colour & 0xFFFFFF, radix: 16, uppercase: true)
+            properties["color"] = "#" + String(repeating: "0", count: 6 - digits.count) + digits
+        }
+        return [
             "type": "Feature",
-            "properties": ["role": "line", "tone": tone.rawValue],
+            "properties": properties,
             "geometry": ["type": "LineString", "coordinates": points.map { [$0.lon, $0.lat] }],
         ]
     }
