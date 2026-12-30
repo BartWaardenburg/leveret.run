@@ -24,6 +24,7 @@ import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { GetMapManifest } from "../leveret.ts";
 import { afterMillis } from "./afterMillis.ts";
+import { builderInsets } from "./builderInsets.ts";
 import { InertPage } from "./expandedMap.ts";
 import { LensLegend, lensPanel, RouteLensSchema } from "./lensLegend.ts";
 import { startLineDrag } from "./lineDrag.ts";
@@ -195,6 +196,7 @@ export const LeveretMapMount = Mount.makeStream(
                           readout: mapReadout,
                         },
                   lineDrag: startLineDrag,
+                  builderInsets,
                   gestureText: GESTURE_TEXT,
                   afterTileLimit: (run) =>
                     Effect.runCallback(Effect.andThen(Effect.sleep(TILE_LIMIT), Effect.sync(run))),

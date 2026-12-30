@@ -571,6 +571,24 @@ describe("the route builder without map tiles", () => {
       }),
     );
 
+    it.effect("fits a reversed route that is outside the view after the answer", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.mounted(SketchLineDrag, { type: "resized", width: 800, height: 600 });
+        yield* pressSketch(play, [500, 350]);
+        yield* pressSketch(play, [500, 250]);
+        yield* passWait;
+        yield* pressSketch(play, [300, 300], [2300, 300]);
+        const start = Locator.inside(SKETCH, Locator.attr("data-kind", "start"));
+        yield* play.expect(start).toHaveAttribute("style", /1977px/u);
+        yield* play.click(HtmlLocator.role("button", { name: "Reverse" }));
+        yield* TestHost.settle;
+        yield* play.expect(start).toHaveAttribute("style", /1977px/u);
+        yield* passWait;
+        yield* play.expect(start).toHaveAttribute("style", /left: calc\(50% \+ -\d{1,2}/u);
+      }),
+    );
+
     it.effect("moves the ground with a drag, the arrow keys and the zoom", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));

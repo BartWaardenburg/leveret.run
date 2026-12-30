@@ -6,6 +6,7 @@
 import type { leveretMapStyle } from "@leveret/tokens/mapStyle";
 import type { mapReadout, ScrubChannel } from "@leveret/ui/scrub/scrubChannel";
 import type { nearestPlace, nearestSorted } from "@leveret/ui/scrub/nearest";
+import type { builderInsets } from "./builderInsets.ts";
 import type { startLineDrag } from "./lineDrag.ts";
 import type { MapData } from "./mapData.ts";
 
@@ -54,6 +55,8 @@ export interface MapOptions {
   readonly scrub: MapScrub | null;
   /** The drag of the route line. Only an `edit` map uses it. */
   readonly lineDrag: typeof startLineDrag;
+  /** What the tools cover on an `edit` map of a width. */
+  readonly builderInsets: typeof builderInsets;
   readonly gestureText: { readonly desktop: string; readonly touch: string };
   /** Calls `run` after the time that a new map waits for its tiles. The result cancels the call. */
   readonly afterTileLimit: (run: () => void) => () => void;

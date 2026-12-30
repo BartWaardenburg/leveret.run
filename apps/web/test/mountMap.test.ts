@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest"
 import { leveretMapStyle } from "@leveret/tokens/mapStyle";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import { builderInsets } from "../src/app/map/builderInsets.ts";
 import { startLineDrag } from "../src/app/map/lineDrag.ts";
 import type { MapData } from "../src/app/map/mapData.ts";
 import { markPlaces } from "../src/app/map/shownMarks.ts";
@@ -207,6 +208,7 @@ const options = (interactive: MapOptions["interactive"]): MapOptions => ({
   afterMillis: () => () => undefined,
   markPlaces,
   lineDrag: startLineDrag,
+  builderInsets,
 });
 
 /** The roles of the lines of one GeoJSON write. */

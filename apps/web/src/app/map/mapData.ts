@@ -82,6 +82,12 @@ export const MapData = Schema.Struct({
 });
 export type MapData = typeof MapData.Type;
 
+const equalLegs = Schema.toEquivalence(Schema.Array(MapLeg));
+
+/** Tells if two maps have the same legs. A new selection gives new data with the same legs. */
+export const sameLegs = (a: MapData["legs"], b: MapData["legs"]): boolean =>
+  a === b || equalLegs(a ?? [], b ?? []);
+
 type Line = typeof MapLine.Type;
 type Mark = typeof MapMark.Type;
 type Position = readonly [number, number];

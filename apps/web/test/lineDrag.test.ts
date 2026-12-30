@@ -5,7 +5,14 @@ import * as Effect from "effect/Effect";
 import { BrowserHost } from "effect/ui/html";
 import { type LineDrag, type LineInsert, startLineDrag } from "../src/app/map/lineDrag.ts";
 import type { MapData } from "../src/app/map/mapData.ts";
-import { sketchAt, type SketchEvent, SketchMap, sketchShows } from "../src/app/map/SketchMap.ts";
+import {
+  fitSketch,
+  panSketch,
+  sketchAt,
+  type SketchEvent,
+  SketchMap,
+  sketchShows,
+} from "../src/app/map/SketchMap.ts";
 
 /** The top left corner of the host on the screen, in pixels. */
 const CORNER = { left: 100, top: 50 };
@@ -90,7 +97,8 @@ const near = (insert: LineInsert) => ({
 });
 
 const HELD = { buttons: 1 };
-const FINGER = { pointerType: "touch", buttons: 1 };
+const FINGER = { pointerType: "touch", buttons: 1, isPrimary: true };
+const SECOND_FINGER = { ...FINGER, pointerId: 2, isPrimary: false };
 
 describe("the drag of the route line", () => {
   const waits = new Set<{ readonly millis: number; readonly run: () => void }>();
@@ -208,10 +216,7 @@ describe("the drag of the route line", () => {
       },
     ],
     ["a cancelled pointer", () => point(parts.host, "pointercancel", [350, 200])],
-    [
-      "a second finger",
-      () => point(parts.host, "pointerdown", [600, 400], { ...FINGER, pointerId: 2 }),
-    ],
+    ["a second finger", () => point(parts.host, "pointerdown", [600, 400], SECOND_FINGER)],
     [
       "a button that went up outside the window",
       () => point(parts.host, "pointermove", [350, 200]),
@@ -251,6 +256,66 @@ describe("the drag of the route line", () => {
     expect(inserts).toStrictEqual([]);
   });
 
+  it("leaves the line to the map for a second finger after a first one beside the line", () => {
+    point(parts.host, "pointerdown", [300, 300], FINGER);
+    point(parts.host, "pointerdown", [300, 100], SECOND_FINGER);
+    expect(waits.size).toBe(0);
+    point(parts.host, "pointerup", [300, 100], SECOND_FINGER);
+    expect(inserts).toStrictEqual([]);
+  });
+
+  it("lets go of the line when a second finger lands beside the map", () => {
+    point(parts.host, "pointerdown", [300, 100], FINGER);
+    point(document.body, "pointerdown", [900, 700], SECOND_FINGER);
+    expect(waits.size).toBe(0);
+    point(parts.host, "pointerdown", [300, 100], FINGER);
+    [...waits][0]?.run();
+    expect(state()).toBe("drag");
+    point(document.body, "pointerdown", [900, 700], SECOND_FINGER);
+    expect(state()).toBeUndefined();
+    point(parts.host, "pointerup", [300, 100], FINGER);
+    expect(inserts).toStrictEqual([]);
+  });
+
+  it("lets go of a waiting finger after Escape", () => {
+    point(parts.host, "pointerdown", [300, 100], FINGER);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(waits.size).toBe(0);
+  });
+
+  describe("a new answer of the router", () => {
+    const [first, last] = data.legs ?? [];
+    const moved: MapData = {
+      ...data,
+      legs: first === undefined || last === undefined ? [] : [last, first],
+    };
+
+    it("ends a drag and a hold", () => {
+      point(parts.host, "pointerdown", [300, 100]);
+      point(parts.host, "pointermove", [300, 200], HELD);
+      current = moved;
+      drag?.refresh();
+      expect(state()).toBeUndefined();
+      point(parts.host, "pointerup", [300, 200]);
+      point(parts.host, "pointerdown", [300, 100], FINGER);
+      expect(waits.size).toBe(1);
+      current = data;
+      drag?.refresh();
+      expect(waits.size).toBe(0);
+      expect(inserts).toStrictEqual([]);
+    });
+
+    it("keeps a drag when the line is the same", () => {
+      point(parts.host, "pointerdown", [300, 100]);
+      point(parts.host, "pointermove", [300, 200], HELD);
+      current = structuredClone(data);
+      drag?.refresh();
+      expect(state()).toBe("drag");
+      point(parts.host, "pointerup", [300, 200]);
+      expect(inserts).toHaveLength(1);
+    });
+  });
+
   it("reads the line again after a change, and ends a drag without a line", () => {
     current = { ...data, legs: [] };
     drag?.refresh();
@@ -286,11 +351,11 @@ describe("the line drag of the sketch map", () => {
       let seen: ReadonlyArray<SketchEvent> = [];
       yield* BrowserHost.mountEffect(
         SketchMap,
-        { data, view, active: true, distanceUnit: "km", scrubKey: "sketch-drag" },
+        { data, view, size: null, active: true, distanceUnit: "km", scrubKey: "sketch-drag" },
         container,
         {
           onEmit: (event) => {
-            seen = [...seen, event];
+            seen = event._tag === "Resized" ? seen : [...seen, event];
           },
         },
       );
@@ -316,6 +381,21 @@ describe("the line drag of the sketch map", () => {
       container.remove();
     }),
   );
+
+  it.each([
+    { width: 358, height: 420, right: 46, bottom: 154 },
+    { width: 288, height: 340, right: 46, bottom: 154 },
+    { width: 972, height: 712, right: 46, bottom: 72 },
+  ])("fits a route clear of the tools on $width by $height pixels", (box) => {
+    const size = { width: box.width, height: box.height };
+    const bounds = [4.86, 52.35, 4.88, 52.37] as const;
+    const fitted = fitSketch(bounds, size);
+    expect(sketchShows(fitted, bounds, size)).toBe(true);
+    // The note at the top takes 36 pixels. This view has its centre in the middle of the free part.
+    const free = panSketch(fitted, -box.right / 2, (36 - box.bottom) / 2);
+    const padded = { width: box.width - box.right - 46, height: box.height - 36 - box.bottom - 46 };
+    expect(sketchShows(free, bounds, padded)).toBe(true);
+  });
 
   it("knows if a view shows the whole route", () => {
     const size = { width: 800, height: 600 };

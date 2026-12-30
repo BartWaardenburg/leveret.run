@@ -8,7 +8,7 @@
  * and every target is 44 px or more.
  */
 import { CONTROL_EDGE } from "@leveret/tokens/tokens";
-import { BUILDER_STACK_PX } from "../../map/mapInsets.ts";
+import { BUILDER_STACK_PX } from "../../map/builderInsets.ts";
 
 /** The hairline ring and the soft shadow of a floating map panel. */
 const PANEL_SHADOW = "0 0 0 1px #1F1D1A14, 0 2px 8px #1F1D1A14";
@@ -32,13 +32,14 @@ export const builderStyle = `
 .rr-builder-toolbar button[aria-pressed="true"], .rr-builder-toolbar button[aria-pressed="true"]:hover:not(:disabled) { background: var(--color-deep-olive); color: var(--color-paper); }
 .rr-builder-toolbar button:disabled { color: var(--color-tick); cursor: default; }
 .rr-builder-toolbar button:focus-visible { outline: 2px solid var(--color-olive); outline-offset: -2px; }
+.rr-builder-toolbar button[aria-pressed="true"]:focus-visible { outline-color: var(--color-paper); outline-offset: -4px; }
 .rr-builder-toolbar i { flex: none; width: 1px; background: var(--color-border); }
-.rr-builder-grade { position: absolute; left: 12px; bottom: 40px; z-index: 2; display: flex; align-items: center; gap: 14px; height: 34px; box-sizing: border-box; padding: 0 12px 0 10px; border-radius: 8px; background: var(--color-surface); box-shadow: ${TOOL_SHADOW}; }
-.rr-builder-grade label { display: flex; align-items: center; gap: 10px; height: 100%; font: 500 13px/16px Figtree, system-ui, sans-serif; cursor: pointer; }
+.rr-builder-grade { position: absolute; left: 12px; bottom: 40px; z-index: 2; display: flex; align-items: center; gap: 14px; max-width: calc(100% - 16px); height: 34px; box-sizing: border-box; padding: 0 12px 0 10px; border-radius: 8px; background: var(--color-surface); box-shadow: ${TOOL_SHADOW}; }
+.rr-builder-grade label { flex: none; display: flex; align-items: center; gap: 10px; height: 100%; font: 500 13px/16px Figtree, system-ui, sans-serif; cursor: pointer; }
 .rr-builder-grade label:has(:disabled) { color: var(--color-tick); cursor: default; }
-.rr-builder-grade-legend { display: flex; align-items: center; gap: 2px; }
-.rr-builder-grade-legend i { width: 22px; height: 5px; border-radius: 2px; }
-.rr-builder-grade-legend span { margin-left: 8px; color: var(--color-muted); font: 500 11px/14px Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rr-builder-grade-legend { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.rr-builder-grade-legend i { flex: 0 1 auto; width: 22px; min-width: 8px; height: 5px; border-radius: 2px; }
+.rr-builder-grade-legend span { flex: none; margin-left: 8px; color: var(--color-muted); font: 500 11px/14px Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rr-builder-switch, .rr-builder-snap::after { flex: none; width: 28px; height: 16px; margin: 0; box-sizing: border-box; border-radius: 8px; background: radial-gradient(circle at 8px 50%, #FFFFFF 5.5px, transparent 6px) ${CONTROL_EDGE}; }
 .rr-builder-switch { appearance: none; cursor: inherit; }
 .rr-builder-switch:checked, .rr-builder-snap[aria-pressed="true"]::after { background: radial-gradient(circle at 20px 50%, #FFFFFF 5.5px, transparent 6px) var(--color-deep-olive); }
@@ -114,5 +115,8 @@ export const builderStyle = `
   .rr-builder-inspector { position: static; }
   .rr-builder-row-actions button, .rr-builder-pin, .rr-builder-actions .rr-button, .rr-builder-down .rr-button, .rr-export-actions .rr-button { min-height: 44px; min-width: 44px; }
   .rr-builder-pin { width: 44px; height: 44px; line-height: 44px; }
+}
+@container rr-builder-stage (max-width: 330px) {
+  .rr-builder-toolbar button { padding: 0 4px; }
 }
 `;

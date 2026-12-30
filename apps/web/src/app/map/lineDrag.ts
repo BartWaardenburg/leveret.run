@@ -4,7 +4,7 @@
  * drag. The live map and the sketch map share it. The client passes it to the
  * map entry, because a module in both bundles makes a third file.
  */
-import type { MapData } from "./mapData.ts";
+import { type MapData, sameLegs } from "./mapData.ts";
 
 interface Pixel {
   readonly x: number;
@@ -222,6 +222,8 @@ export const startLineDrag = ({
   let phase: Phase = FREE;
   /** The pixels of the legs, or `null` after a change of the view. */
   let pixels: ReadonlyArray<ReadonlyArray<Pixel>> | null = null;
+  /** The legs at the last look at the view. */
+  let legs = view().data.legs;
 
   const pixelOf = ({ clientX, clientY }: MouseEvent): Pixel => {
     const { left, top } = host.getBoundingClientRect();
@@ -286,12 +288,22 @@ export const startLineDrag = ({
     drawDrag(phase);
   };
 
+  /** Takes each press on the page: a second finger ends the first one also beside the map. */
   const press = (event: PointerEvent): void => {
-    const isSecond = phase.kind === "waiting" || phase.kind === "dragging";
+    const before = phase.kind;
+    const isInside = event.target instanceof Node && host.contains(event.target);
     end();
     phase = FREE;
-    // A second finger zooms the map. Control with a click opens the menu of macOS.
-    if (isSecond || event.button !== 0 || event.ctrlKey) {
+    if (before === "dragging" && isInside) {
+      event.stopPropagation();
+    }
+    // A second finger zooms the map, and only the first finger on the page is primary.
+    const isSecond =
+      before === "waiting" ||
+      before === "dragging" ||
+      (event.pointerType !== "mouse" && !event.isPrimary);
+    // Control with a click opens the menu of macOS.
+    if (isSecond || !isInside || event.button !== 0 || event.ctrlKey) {
       return;
     }
     const { pointerId } = event;
@@ -310,7 +322,7 @@ export const startLineDrag = ({
         pointerId,
         from,
         cancelWait: afterMillis(TOUCH_HOLD_MS, () => {
-          // The route or the camera can change in the wait.
+          // The camera can move in the wait.
           const hit = hitAt(from, REACH.touch);
           phase = FREE;
           if (hit !== null) {
@@ -380,7 +392,7 @@ export const startLineDrag = ({
   };
 
   const escape = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && phase.kind === "dragging") {
+    if (event.key === "Escape" && (phase.kind === "waiting" || phase.kind === "dragging")) {
       event.preventDefault();
       event.stopPropagation();
       end();
@@ -411,7 +423,7 @@ export const startLineDrag = ({
 
   const listeners = new AbortController();
   const options = { capture: true, signal: listeners.signal };
-  host.addEventListener("pointerdown", press, options);
+  window.addEventListener("pointerdown", press, options);
   host.addEventListener(
     "pointermove",
     (event) => {
@@ -429,19 +441,23 @@ export const startLineDrag = ({
   window.addEventListener("pointerup", release, options);
   window.addEventListener("pointercancel", cancel, options);
   window.addEventListener("mousemove", holdMove, options);
-  window.addEventListener("touchmove", holdMove, options);
+  // The finger of a drag that ended can still move. The map does not pan with it.
+  window.addEventListener("touchmove", holdPress, options);
   window.addEventListener("keydown", escape, options);
   hide();
 
   return {
     refresh: () => {
       pixels = null;
-      if (phase.kind !== "dragging") {
-        hide();
-      } else if ((view().data.legs ?? []).length === 0) {
+      const before = legs;
+      legs = view().data.legs;
+      // The leg of a press can be gone or have another place on a new line.
+      if (!sameLegs(before, legs)) {
         end();
-      } else {
+      } else if (phase.kind === "dragging") {
         drawDrag(phase);
+      } else {
+        hide();
       }
     },
     remove: () => {

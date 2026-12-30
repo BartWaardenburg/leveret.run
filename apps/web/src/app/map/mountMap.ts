@@ -7,7 +7,7 @@ import { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import type { MapOptions as MapLibreOptions, MapSourceDataEvent } from "maplibre-gl";
 import type { MapData } from "./mapData.ts";
 import type { LineDrag } from "./lineDrag.ts";
-import { builderInsets, insetsOf, type MapInsets, NO_INSETS } from "./mapInsets.ts";
+import { insetsOf, type MapInsets, NO_INSETS } from "./mapInsets.ts";
 import { type MapScrubber, startScrub } from "./mapScrub.ts";
 import { pageGestures } from "./pageGestures.ts";
 import type {
@@ -465,7 +465,11 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
 
   /** What a fit keeps free. An inline review map is too low to keep the route out of its lens panel. */
   const covered = (): MapInsets =>
-    editable ? builderInsets(host.clientWidth) : expanded ? insetsOf(editable, true) : NO_INSETS;
+    editable
+      ? options.builderInsets(host.clientWidth)
+      : expanded
+        ? insetsOf(editable, true)
+        : NO_INSETS;
 
   /** Fits the camera to the size of the box, or keeps the view that the runner chose. */
   const settle = (target: MapLibreMap): void => {

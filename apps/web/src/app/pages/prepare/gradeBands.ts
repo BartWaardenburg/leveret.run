@@ -18,6 +18,14 @@ export const GRADE_NAMES = ["Under -5%", "-5 to -2%", "-2 to 2%", "2 to 5%", "Ov
 /** The colour of a part that is too short for a grade. */
 const NO_GRADE = routeToneColors.light.easy;
 
+/** The band of each sample of a profile, or `null` for a part without a grade. */
+const profileSteps = ({ distanceM, elevationM }: ProfileLine): ReadonlyArray<number | null> =>
+  gradeSteps(distanceM.slice(0, elevationM.length), elevationM);
+
+/** Tells if a profile has a grade. A route shorter than the window of a grade has none. */
+export const hasGradeBands = (profile: ProfileLine): boolean =>
+  Arr.some(profileSteps(profile), (step) => step !== null);
+
 /** A row of profile samples in one band. The band goes from sample `from` to sample `to`. */
 interface GradeRun {
   readonly color: string;
@@ -30,10 +38,9 @@ interface GradeRun {
  * of its first sample, as on the map of a run.
  */
 export const gradeRuns = (profile: ProfileLine): ReadonlyArray<GradeRun> => {
-  const count = Math.min(profile.distanceM.length, profile.elevationM.length);
-  const steps = gradeSteps(profile.distanceM.slice(0, count), profile.elevationM);
+  const steps = profileSteps(profile);
   const runs: Array<GradeRun> = [];
-  for (const [from, step] of steps.slice(0, Math.max(0, count - 1)).entries()) {
+  for (const [from, step] of steps.slice(0, -1).entries()) {
     const color = step === null ? NO_GRADE : (GRADE_COLORS[step] ?? NO_GRADE);
     const last = Arr.last(runs);
     if (last._tag === "Some" && last.value.color === color) {

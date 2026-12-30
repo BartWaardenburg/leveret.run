@@ -5,6 +5,7 @@ import { drawCursor } from "@leveret/ui/scrub/ScrubCursor";
 import { mapReadout, scrubChannel, type ScrubSource } from "@leveret/ui/scrub/scrubChannel";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import { builderInsets } from "../src/app/map/builderInsets.ts";
 import { startLineDrag } from "../src/app/map/lineDrag.ts";
 import type { MapData } from "../src/app/map/mapData.ts";
 import { intoRange } from "../src/app/map/mapInsets.ts";
@@ -190,6 +191,7 @@ const started = (key: string, interactive: "view" | "edit", height = HEIGHT, wid
         },
         markPlaces: () => [],
         lineDrag: startLineDrag,
+        builderInsets,
       },
       data,
       () => undefined,

@@ -54,8 +54,8 @@ import {
   fitSketch,
   panSketch,
   sketchAt,
-  type SketchEvent,
   SketchMap,
+  SketchSize,
   sketchShows,
   SketchView,
 } from "../../map/SketchMap.ts";
@@ -101,6 +101,8 @@ import {
 } from "./builderState.ts";
 import { boundsOf, builderMapData } from "./builderMap.ts";
 import { builderToolbar, gradeSwitch } from "./builderTools.ts";
+import { hasGradeBands } from "./gradeBands.ts";
+import { mapMessage, sketchMessage } from "./mapMessages.ts";
 import { elevationStrip } from "./ElevationStrip.ts";
 import { builderHeader } from "./PrepareHeader.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
@@ -164,8 +166,12 @@ const BuilderModel = Schema.Struct({
   mapFailed: Schema.Boolean,
   /** The last keyboard pan of the camera. A new `seq` moves the live map. */
   pan: Schema.Struct({ seq: Schema.Int, x: Schema.Finite, y: Schema.Finite }),
-  /** The number of the last reverse. A new number fits the live map when a part of the route is outside. */
+  /** The size of the sketch map, or `null` before it takes clicks. */
+  sketchSize: Schema.NullOr(SketchSize),
+  /** A new number fits the live map when a part of the route is outside. */
   fitOutsideSeq: Schema.Int,
+  /** The snap request of a reverse. Its answer fits a route that is outside the map. */
+  reverseSeq: Schema.NullOr(Schema.Int),
   /** The runner wants the colours of the grade on the line. */
   grade: Schema.Boolean,
   name: Schema.String,
@@ -230,7 +236,9 @@ const NEW_ROUTE: BuilderModel = {
   sketch: null,
   mapFailed: false,
   pan: { seq: 0, x: 0, y: 0 },
+  sketchSize: null,
   fitOutsideSeq: 0,
+  reverseSeq: null,
   grade: false,
   name: "",
   nudging: null,
@@ -264,12 +272,13 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
  * change never counts for a later draft.
  */
 const reloadedModel = (
-  { seq, pan, fitOutsideSeq, grade, camera, mapFailed }: BuilderModel,
+  { seq, pan, sketchSize, fitOutsideSeq, grade, camera, mapFailed }: BuilderModel,
   saved: SavedRoute,
 ): BuilderModel => ({
   ...openedModel(saved),
   seq,
   pan,
+  sketchSize,
   fitOutsideSeq,
   grade,
   camera,
@@ -499,73 +508,25 @@ const sketchView = (model: BuilderModel, home: HomeQueries): SketchView => {
     return model.sketch;
   }
   const bounds = drawnBounds(model) ?? homeBounds(home);
-  return bounds === null ? sketchAt(DEFAULT_CENTRE) : fitSketch(bounds);
+  return bounds === null ? sketchAt(DEFAULT_CENTRE) : fitSketch(bounds, model.sketchSize);
 };
 
-/** What the map tells the builder. */
-type MapEvent =
-  | { readonly _tag: "MapFailed" }
-  | { readonly _tag: "CameraMoved"; readonly lon: number; readonly lat: number }
-  | { readonly _tag: "Clicked"; readonly lon: number; readonly lat: number }
-  | {
-      readonly _tag: "WaypointMoved";
-      readonly id: string;
-      readonly lon: number;
-      readonly lat: number;
-    }
-  | { readonly _tag: "WaypointSelected"; readonly id: string }
-  | {
-      readonly _tag: "WaypointInserted";
-      readonly lon: number;
-      readonly lat: number;
-      readonly anchorLon: number;
-      readonly anchorLat: number;
-    }
-  | { readonly _tag: "LensChosen" };
-
-/** The builder message of a map event. */
-const mapMessage = (event: MapEvent): BuilderMessage | undefined => {
-  switch (event._tag) {
-    case "MapFailed":
-      return BuilderMessage.LostMap();
-    case "CameraMoved":
-      return BuilderMessage.MovedCamera({ lon: event.lon, lat: event.lat });
-    case "Clicked":
-      return BuilderMessage.ClickedMap({ lon: event.lon, lat: event.lat });
-    case "WaypointMoved":
-      return BuilderMessage.DraggedWaypoint({ id: event.id, lon: event.lon, lat: event.lat });
-    case "WaypointSelected":
-      return BuilderMessage.ChoseWaypoint({ id: event.id });
-    case "WaypointInserted": {
-      const { anchorLat, anchorLon, lat, lon } = event;
-      return BuilderMessage.InsertedWaypoint({ lon, lat, anchorLon, anchorLat });
-    }
-    case "LensChosen":
-      return undefined;
-  }
-};
-
-/** The builder message of an event of the sketch map. */
-const sketchMessage = (event: SketchEvent): BuilderMessage => {
-  switch (event._tag) {
-    case "ViewMoved":
-      return BuilderMessage.MovedSketch({ view: event.view });
-    case "Clicked":
-      return BuilderMessage.ClickedMap({ lon: event.lon, lat: event.lat, view: event.view });
-    case "WaypointMoved":
-      return BuilderMessage.DraggedWaypoint({
-        id: event.id,
-        lon: event.lon,
-        lat: event.lat,
-        view: event.view,
-      });
-    case "WaypointSelected":
-      return BuilderMessage.ChoseWaypoint({ id: event.id });
-    case "WaypointInserted": {
-      const { anchorLat, anchorLon, lat, lon, view } = event;
-      return BuilderMessage.InsertedWaypoint({ lon, lat, anchorLon, anchorLat, view });
-    }
-  }
+/** The model with a fit of the map for a route that is outside the view. */
+const fittedOutside = (model: BuilderModel): BuilderModel => {
+  const { sketch, sketchSize } = model;
+  const bounds = drawnBounds(model);
+  // Without a view of the runner, the sketch map fits the route at each change.
+  const isShown =
+    sketch === null ||
+    sketchSize === null ||
+    bounds === null ||
+    sketchShows(sketch, bounds, sketchSize);
+  return {
+    ...model,
+    fitOutsideSeq: model.fitOutsideSeq + 1,
+    reverseSeq: null,
+    sketch: isShown ? sketch : fitSketch(bounds, sketchSize),
+  };
 };
 
 /** The text of the status region: the state of the route update. */
@@ -703,9 +664,9 @@ const HOST_KEYS: ReadonlyMap<string, BuilderMessage> = new Map<string, BuilderMe
 const hostKey = ({ key }: { readonly key: string }): BuilderMessage | undefined =>
   HOST_KEYS.get(key);
 
-/** Tells if a line has a grade. A synthetic profile is not terrain. */
+/** Tells if a line has a grade. A synthetic profile is not terrain, and a very short one has no grade. */
 const hasGrade = (line: BuilderModel["line"]): boolean =>
-  line !== null && hasTerrain(line.route) && line.route.elevation.distanceM.length > 1;
+  line !== null && hasTerrain(line.route) && hasGradeBands(line.route.elevation);
 
 /**
  * The map stage: the map, the keyboard host over it, the grade switch, the
@@ -739,7 +700,14 @@ const mapStage = (
         dock: null,
         fallback: SketchMap(h, {
           key: "sketch-map",
-          props: { data, view, active: mapDown, distanceUnit: unit, scrubKey: SCRUB_KEY },
+          props: {
+            data,
+            view,
+            size: model.sketchSize,
+            active: mapDown,
+            distanceUnit: unit,
+            scrubKey: SCRUB_KEY,
+          },
           onEmit: sketchMessage,
         }),
       },
@@ -986,31 +954,14 @@ export const RouteBuilder = Html.component({
       Redid: ($) => edit($, redo($.model.builder)),
       ToggledOutAndBack: ($) => edit($, toggleOutAndBack($.model.builder)),
       Reversed: ($) => {
-        const next = edit(
-          $.evolve({ fitOutsideSeq: $.model.fitOutsideSeq + 1 }),
-          reverse($.model.builder),
-        );
-        // Without a view of the runner, the sketch map fits the route at each change.
-        return $.model.sketch === null
-          ? next
-          : next.run(
-              HtmlCommand.measure(MAP_HOST_REF, (rect) =>
-                Option.match(rect, {
-                  onNone: () => Component.noop,
-                  onSome: ({ width, height }) => BuilderMessage.MeasuredMap({ width, height }),
-                }),
-              ),
-            );
+        const next = edit($, reverse($.model.builder));
+        // The line of a saved draft needs no answer.
+        return next.model.request._tag === "Pending"
+          ? next.evolve({ reverseSeq: () => next.model.seq })
+          : next.set(fittedOutside(next.model));
       },
-      MeasuredMap: ($, size) => {
-        const bounds = drawnBounds($.model);
-        return $.evolve({
-          sketch: (sketch) =>
-            sketch === null || bounds === null || sketchShows(sketch, bounds, size)
-              ? sketch
-              : fitSketch(bounds),
-        });
-      },
+      ResizedSketch: ($, size) =>
+        $.evolve({ sketchSize: () => ({ width: size.width, height: size.height }) }),
       ToggledGrade: ($, { on }) => $.evolve({ grade: on }),
       Cleared: ($) =>
         edit($, clear($.model.builder)).run(HtmlCommand.focus(MAP_HOST_REF, () => Component.noop)),
@@ -1052,7 +1003,9 @@ export const RouteBuilder = Html.component({
         const { draft } = $.model.builder;
         return request === $.model.request
           ? $.evolve({})
-          : $.evolve({ request, line: () => ({ draft, route }) });
+          : seq === $.model.reverseSeq
+            ? $.set(fittedOutside({ ...$.model, request, line: { draft, route } }))
+            : $.evolve({ request, line: () => ({ draft, route }) });
       },
       SnapFailed: ($, { seq, reason }) => {
         const request = answered($.model.request, seq, RouteRequest.Failed({ reason }));
@@ -1063,7 +1016,12 @@ export const RouteBuilder = Html.component({
           return $.evolve({});
         }
         const seq = $.model.seq + 1;
-        return $.evolve({ seq, request: RouteRequest.Pending({ seq }) }).run(
+        const { reverseSeq } = $.model;
+        return $.evolve({
+          seq,
+          request: RouteRequest.Pending({ seq }),
+          reverseSeq: () => (reverseSeq === $.model.seq ? seq : null),
+        }).run(
           SnapRoute.make({
             writer: writerOf($.props.userId),
             seq,

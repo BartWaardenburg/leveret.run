@@ -21,7 +21,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
-import { SketchView } from "../../map/SketchMap.ts";
+import { SketchSize, SketchView } from "../../map/SketchMap.ts";
 import { UiSchema } from "effect/ui";
 
 /** The most drafts that undo keeps. */
@@ -416,8 +416,8 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   Redid: {},
   ToggledOutAndBack: {},
   Reversed: {},
-  /** The size of the map after a reverse on the sketch map. */
-  MeasuredMap: { width: Schema.Finite, height: Schema.Finite },
+  /** The size of the sketch map. */
+  ResizedSketch: SketchSize.fields,
   ToggledGrade: { on: Schema.Boolean },
   Cleared: {},
   ChosePreference: { preference: RoutePreference },

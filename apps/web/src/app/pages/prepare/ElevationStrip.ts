@@ -15,7 +15,13 @@ import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { RouteReadout } from "../../map/scrubReadouts.ts";
 import { distanceText } from "../../units.ts";
-import { GRADE_COLORS, GRADE_NAMES, gradeRuns, type ProfileLine } from "./gradeBands.ts";
+import {
+  GRADE_COLORS,
+  GRADE_NAMES,
+  gradeRuns,
+  hasGradeBands,
+  type ProfileLine,
+} from "./gradeBands.ts";
 
 /**
  * The drawing frame of the profile. CSS stretches it to the column at a fixed
@@ -228,7 +234,7 @@ export const elevationStrip = <M>(
 ): Html.Element<M, never, Html.Events, HTMLElement, "section"> => {
   const synthetic = profile?.source === "synthetic";
   const summary = profile === null ? null : summaryText(profile, gainM, lossM);
-  const hasBands = !synthetic && profile !== null && plotOf(profile, 1) !== null;
+  const hasBands = !synthetic && profile !== null && hasGradeBands(profile);
   return h.section
     .class("rr-card", "rr-builder-strip")
     .attr("aria-label", "Elevation profile")
