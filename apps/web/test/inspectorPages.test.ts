@@ -31,7 +31,7 @@ import {
   sent,
   urlsOf,
 } from "./apiFake.ts";
-import { chart, chartHost, chartKey, dragSlots, mouse, pointerAt } from "./chartInput.ts";
+import { chart, chartHost, chartKey, dragSlots, pointerAt } from "./chartInput.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
 
 const decodePatch = Schema.decodeEffect(Schema.fromJsonString(UpdateSettingsRequest));
@@ -215,8 +215,8 @@ describe("the range inspector of a run review", () => {
         yield* play.expect(chart).toBeFocused();
 
         const slot = play.root.get(Locator.attr("data-slot", "20"));
-        yield* play.fire(Locator.attr("data-slot", "10"), "pointerenter", mouse);
-        yield* play.expect(Locator.attr("data-crosshair")).toExist();
+        yield* play.fire(chart, "keydown", chartKey("ArrowRight"));
+        yield* play.expect(chart).toHaveAttribute("aria-valuenow", "2");
         expect(play.root.get(Locator.attr("data-slot", "20"))).toBe(slot);
       }),
     );

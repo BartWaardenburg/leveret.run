@@ -6,20 +6,21 @@
 import { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
 import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
 import { icon } from "@leveret/ui/components/icons";
-import type { ChartEvents } from "@leveret/ui/components/TimeSeriesChartView";
+import type { ChartEvents } from "@leveret/ui/components/chartDrag";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { clockText, numberText } from "../../format.ts";
+import { RouteLensSchema } from "../../map/lensLegend.ts";
 import { distanceNumber, paceNumber, type PowerDisplay, powerNumber } from "../../units.ts";
 import type { RangeSummary } from "../../rangeInspector.ts";
 
 /**
  * The messages of the run review: the selected range, the stretch sheet,
  * the GPX export, a stored edit of the run, the trim of the run to the
- * selected range, and the sets of the steps table.
+ * selected range, the colour lens of the map, and the sets of the steps table.
  */
 export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
@@ -35,6 +36,7 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ConfirmedTrim: {},
   TrimmedRun: { document: RunDetailDocument },
   FailedTrim: { reason: Schema.String },
+  ChoseLens: { lens: RouteLensSchema },
   ToggledSet: { stepIndex: Schema.Finite },
 });
 

@@ -55,17 +55,62 @@ export const mapScale = <M>(
         .children(scale.text, h.span.attr("style", `width: ${scale.widthPx}px`));
 };
 
-/** The two zoom buttons. `message` gets the step: 1 to zoom in, -1 to zoom out. */
+/** The line icons of the map buttons: the size of the box, the stroke width and the path. */
+const ICONS = {
+  zoomIn: { box: 14, stroke: "1.6", d: "M7 2v10M2 7h10" },
+  zoomOut: { box: 14, stroke: "1.6", d: "M2 7h10" },
+  fit: {
+    box: 16,
+    stroke: "1.5",
+    d: "M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5M5.2 9.6c.6-2.4 1.6-3.6 2.8-3.6s1.6 1.6 2.8 1.2",
+  },
+  expand: { box: 16, stroke: "1.5", d: "M9.5 2H14v4.5M14 2 9 7M6.5 14H2V9.5M2 14l5-5" },
+  collapse: {
+    box: 16,
+    stroke: "1.5",
+    d: "M14 2 9.5 6.5M9.5 3v3.5H13M2 14l4.5-4.5M6.5 13V9.5H3",
+  },
+} satisfies Record<string, { readonly box: number; readonly stroke: string; readonly d: string }>;
+
+/** One map button: a white square with a line icon. */
+export const mapButton = <M>(
+  h: Html.H<M>,
+  name: string,
+  icon: keyof typeof ICONS,
+  message: M,
+): Html.Element<M, never, Html.Events, HTMLButtonElement, "button"> => {
+  const { box, d, stroke } = ICONS[icon];
+  return h.button
+    .key(name)
+    .attrs({ type: "button", "aria-label": name, title: name })
+    .on("click", message)
+    .children(
+      h.svg
+        .attrs({
+          viewBox: `0 0 ${box} ${box}`,
+          width: String(box),
+          height: String(box),
+          "aria-hidden": "true",
+        })
+        .children(
+          h.path.attrs({
+            d,
+            fill: "none",
+            stroke: "currentColor",
+            "stroke-width": stroke,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          }),
+        ),
+    );
+};
+
+/** The two zoom buttons in one joined pair. `message` gets the step: 1 to zoom in, -1 to zoom out. */
 export const zoomButtons = <M>(h: Html.H<M>, message: (delta: number) => M): MapBox<M> =>
   h.div
+    .key("zoom")
     .class("rr-map-zoom")
     .children(
-      h.button
-        .attrs({ type: "button", "aria-label": "Zoom in" })
-        .on("click", message(ZOOM_STEP))
-        .children("+"),
-      h.button
-        .attrs({ type: "button", "aria-label": "Zoom out" })
-        .on("click", message(-ZOOM_STEP))
-        .children("\u2212"),
+      mapButton(h, "Zoom in", "zoomIn", message(ZOOM_STEP)),
+      mapButton(h, "Zoom out", "zoomOut", message(-ZOOM_STEP)),
     );

@@ -4,6 +4,8 @@
  * the client bundle has no MapLibre code, and the map entry has no Effect code.
  */
 import type { leveretMapStyle } from "@leveret/tokens/mapStyle";
+import type { mapReadout, ScrubChannel } from "@leveret/ui/scrub/scrubChannel";
+import type { nearestPlace, nearestSorted } from "@leveret/ui/scrub/nearest";
 import type { MapData } from "./mapData.ts";
 
 /** A MapLibre style document of the Leveret Heath style. */
@@ -30,15 +32,30 @@ export interface MapImage {
   readonly alpha: ReadonlyArray<number>;
 }
 
+/**
+ * What a map needs to follow and to choose a point of its track. The client
+ * passes the functions, because a module in both bundles makes a third file.
+ */
+export interface MapScrub {
+  readonly channel: ScrubChannel;
+  readonly nearestPlace: typeof nearestPlace;
+  readonly nearestSorted: typeof nearestSorted;
+  readonly readout: typeof mapReadout;
+}
+
 /** The settings of one map. */
 export interface MapOptions {
   readonly style: MapStyle;
   /** The direction chevron of the route line. */
   readonly chevron: MapImage;
   readonly interactive: MapInteraction;
+  /** The scrub of the track, or `null` for a map that does not follow a point. */
+  readonly scrub: MapScrub | null;
   readonly gestureText: { readonly desktop: string; readonly touch: string };
   /** Calls `run` after the time that a new map waits for its tiles. The result cancels the call. */
   readonly afterTileLimit: (run: () => void) => () => void;
+  /** Calls `run` after a number of milliseconds. The result cancels the call. */
+  readonly afterMillis: (millis: number, run: () => void) => () => void;
   /**
    * The marks that show when `toPixels` places each mark. `offset` is the
    * number of pixels that the mark moves from that place.
@@ -75,7 +92,10 @@ export type MapEvent =
 export interface LeveretMap {
   readonly setData: (data: MapData) => void;
   readonly setStyle: (style: MapStyle) => void;
+  /** Shows the whole route again. */
   readonly fit: () => void;
+  /** Fills the page, or goes back to the view from before. */
+  readonly setExpanded: (expanded: boolean) => void;
   readonly zoomBy: (delta: number) => void;
   /** Moves the camera by pixels: `x` to the east, `y` to the south. */
   readonly panBy: (x: number, y: number) => void;

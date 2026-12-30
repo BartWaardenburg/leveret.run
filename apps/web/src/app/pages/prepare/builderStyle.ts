@@ -36,7 +36,7 @@ export const builderStyle = `
 .rr-builder-legend li[data-kind="selected"] i { background: var(--color-deep-heather); }
 .rr-builder-legend li[data-kind="distance"] i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-ink); }
 .rr-builder-legend li[data-kind="waypoint"] i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-surface); border: 2px solid var(--color-deep-olive); box-sizing: border-box; }
-.rr-builder-stage .rr-map-zoom { top: auto; right: 16px; bottom: 56px; }
+.rr-builder-stage .rr-map-controls { top: auto; right: 16px; bottom: 56px; }
 .rr-builder-status { position: absolute; left: 50%; bottom: 16px; z-index: 2; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 8px; background: var(--color-ink); color: var(--color-paper); font: 500 12px/16px Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rr-builder-status:empty { opacity: 0; }
 .rr-builder-status[data-state="Failed"] { background: var(--color-deep-heather); }
@@ -52,7 +52,8 @@ export const builderStyle = `
 .rr-builder-bands i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .rr-builder-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; color: var(--color-label); font-size: 11px; line-height: 12px; font-variant-numeric: tabular-nums; }
 .rr-builder-plot-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; white-space: nowrap; }
-.rr-builder-plot svg { display: block; grid-column: 2; width: 100%; height: 92px; }
+.rr-builder-plot-area { position: relative; grid-column: 2; min-width: 0; }
+.rr-builder-plot svg { display: block; width: 100%; height: 92px; }
 .rr-builder-plot-x { position: relative; grid-column: 2; height: 12px; }
 .rr-builder-plot-x span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
 .rr-builder-inspector { display: grid; gap: 16px; padding: 20px; border-radius: 12px; background: var(--color-surface); box-shadow: ${PANEL_SHADOW}; position: sticky; top: 64px; }
@@ -92,8 +93,8 @@ export const builderStyle = `
   .rr-builder-toolbar { flex: 1 1 100%; }
   .rr-builder-toolbar button { min-height: 44px; }
   .rr-builder-legend { display: none; }
-  .rr-builder-stage .rr-map-zoom { right: 8px; }
-  .rr-builder-stage .rr-map-zoom button { width: 44px; height: 44px; }
+  .rr-builder-stage .rr-map-controls { right: 8px; }
+  .rr-builder-stage .rr-map-controls button { width: 44px; height: 44px; }
   .rr-builder-prefer .rr-set-seg button { min-height: 44px; }
   .rr-builder-inspector { position: static; }
   .rr-builder-row-actions button, .rr-builder-pin, .rr-builder-actions .rr-button, .rr-builder-down .rr-button, .rr-export-actions .rr-button { min-height: 44px; min-width: 44px; }

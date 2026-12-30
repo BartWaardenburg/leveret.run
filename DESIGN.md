@@ -85,6 +85,11 @@ The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/s
 - A distance mark is a small disc with a thin ring and the number.
 - City, town and village names use sentence case. Area names use upper case. Each label has a halo in the colour of the ground, and a lake name has a halo in the colour of the water.
 - The attribution "© OpenStreetMap contributors" sits in the bottom right corner of each live map.
+- The buttons of a live map are white, 34 px, with a radius of 8 px, 12 px from the top right corner. Their order is zoom, `Fit route` and `Expand map`. An expanded map has `Close map` first.
+- The review map has a lens picker in the top left corner: Target, Power, Pace, Heart rate and Grade. The picker shows only the lenses with data. The first lens is Target for a run with steps, else Pace. The colours are the `routeLensRamps` of `packages/tokens/src/mapTheme.ts`, and the legend is under the picker.
+- Power uses the zones of the settings as a share of CP. Pace and Heart rate split the samples into fifths. These three lenses use the mean of 10 seconds. Grade uses a window of 30 m with steps at -5%, -2%, 2% and 5%.
+- One point of a run or a route shows at the same time as a puck on the map, a line on the chart or strip, and a readout. A pointer or a key on one of them moves the others. A click on the map holds the point until the chart moves it.
+- An expanded review map fills the page and has one lane of the run in a card at its foot. Escape closes it and restores the earlier view.
 - Without tiles, without WebGL, or before the map is ready, the page shows the SVG map. One failed tile does not remove the live map.
 - The route builder shows a paper grid with a scale in place of the SVG map, and the text `Map unavailable`. A click adds a waypoint there as on the live map.
 
