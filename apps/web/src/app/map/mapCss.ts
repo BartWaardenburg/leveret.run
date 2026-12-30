@@ -10,7 +10,7 @@
  * set a position: it would move the canvas below the fallback.
  */
 
-import { mapRouteThemes } from "@leveret/tokens/mapTheme";
+import { mapInsertHandle, mapRouteThemes } from "@leveret/tokens/mapTheme";
 import { END_MARK_SIZE } from "./shownMarks.ts";
 
 /** The mark colours. The pages are light only. */
@@ -103,6 +103,18 @@ export const mapCanvasStyle = `
 .rr-map-mark[data-kind="distance"] { width: 17px; height: 17px; display: grid; place-items: center; background: ${MARKS.distanceFill}; border: 1px solid color-mix(in srgb, ${MARKS.distanceRing.color} ${MARKS.distanceRing.opacity * 100}%, transparent); color: ${MARKS.distanceNumber}; font: 600 11px/1 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .rr-map-mark[data-kind="waypoint"] { width: 12px; height: 12px; background: var(--color-surface); border: 2.2px solid var(--color-deep-olive); cursor: grab; }
 .rr-map-mark[data-kind="waypoint"][data-selected="true"] { width: 16px; height: 16px; border: 2.5px solid var(--color-deep-heather); box-shadow: 0 0 0 9px #C9A9C052; }
+.rr-insert { position: absolute; inset: 0; pointer-events: none; }
+.rr-insert svg { position: absolute; top: 0; left: 0; overflow: visible; }
+.rr-insert-lines { width: 100%; height: 100%; }
+.rr-insert-lines line { stroke: ${mapInsertHandle.ink}; stroke-width: 2; stroke-dasharray: 4 3; }
+.rr-insert-handle { z-index: 4; width: 28px; height: 28px; margin: -14px 0 0 -14px; }
+.rr-insert-halo { fill: ${mapInsertHandle.halo.color}; fill-opacity: ${mapInsertHandle.halo.opacity}; }
+.rr-insert-disc { fill: ${mapInsertHandle.fill}; stroke: ${mapInsertHandle.ink}; stroke-width: 2; }
+.rr-insert-plus { fill: none; stroke: ${mapInsertHandle.ink}; stroke-width: 1.6; stroke-linecap: round; }
+.rr-sketch-ground[data-insert="hover"], [data-insert="hover"] .maplibregl-canvas-container { cursor: grab; }
+.rr-sketch-ground[data-insert="drag"], [data-insert="drag"] .maplibregl-canvas-container { cursor: grabbing; }
+[data-insert="hover"] .rr-map-puck { border-color: transparent; background: transparent; box-shadow: none; }
+[data-insert="drag"] .rr-map-puck { visibility: hidden; }
 .rr-sketch { position: relative; height: 100%; overflow: hidden; }
 .rr-sketch-ground { position: absolute; inset: 0; background-color: var(--color-paper); background-image: linear-gradient(to right, #E3D8C6 1px, transparent 1px), linear-gradient(to bottom, #E3D8C6 1px, transparent 1px); cursor: crosshair; touch-action: none; user-select: none; }
 .rr-sketch-ground .rr-map-mark { position: absolute; transform: translate(-50%, -50%); }

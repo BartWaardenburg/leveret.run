@@ -23,8 +23,11 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { GetMapManifest } from "../leveret.ts";
+import { afterMillis } from "./afterMillis.ts";
+import { builderInsets } from "./builderInsets.ts";
 import { InertPage } from "./expandedMap.ts";
 import { LensLegend, lensPanel, RouteLensSchema } from "./lensLegend.ts";
+import { startLineDrag } from "./lineDrag.ts";
 import { mapButton, mapScale, zoomButtons } from "./mapControls.ts";
 import { MapData } from "./mapData.ts";
 import { markPlaces } from "./shownMarks.ts";
@@ -80,6 +83,7 @@ const MountArgs = Schema.Struct({
   panX: Schema.Finite,
   panY: Schema.Finite,
   fitSeq: Schema.Int,
+  fitOutsideSeq: Schema.Int,
   expanded: Schema.Boolean,
   /** The key of the scrub channel, or `null` for a map without a scrub. A mounted map keeps its key. */
   scrubKey: Schema.NullOr(Schema.String),
@@ -148,6 +152,9 @@ const follow = (
       if (previous.fitSeq !== next.fitSeq) {
         map.fit();
       }
+      if (previous.fitOutsideSeq !== next.fitOutsideSeq) {
+        map.fitOutside();
+      }
       if (previous.expanded !== next.expanded) {
         map.setExpanded(next.expanded);
       }
@@ -188,11 +195,12 @@ export const LeveretMapMount = Mount.makeStream(
                           nearestSorted,
                           readout: mapReadout,
                         },
+                  lineDrag: startLineDrag,
+                  builderInsets,
                   gestureText: GESTURE_TEXT,
                   afterTileLimit: (run) =>
                     Effect.runCallback(Effect.andThen(Effect.sleep(TILE_LIMIT), Effect.sync(run))),
-                  afterMillis: (millis, run) =>
-                    Effect.runCallback(Effect.andThen(Effect.sleep(millis), Effect.sync(run))),
+                  afterMillis,
                   markPlaces,
                 },
                 args.data,
@@ -214,6 +222,14 @@ export const LeveretMapMount = Mount.makeStream(
     ),
 );
 
+/** A new waypoint, and the position on the line where its drag started. */
+const InsertedPlace = {
+  lon: Schema.Finite,
+  lat: Schema.Finite,
+  anchorLon: Schema.Finite,
+  anchorLat: Schema.Finite,
+};
+
 const MapCanvasMessage = UiSchema.TaggedEnum({
   Readied: {},
   Failed: {},
@@ -221,6 +237,7 @@ const MapCanvasMessage = UiSchema.TaggedEnum({
   Clicked: { lon: Schema.Finite, lat: Schema.Finite },
   MovedWaypoint: { id: Schema.String, lon: Schema.Finite, lat: Schema.Finite },
   SelectedWaypoint: { id: Schema.String },
+  InsertedWaypoint: InsertedPlace,
   ClickedZoom: { delta: Schema.Finite },
   ClickedFit: {},
   ToggledSize: {},
@@ -239,6 +256,7 @@ const MapCanvasEvents = UiSchema.TaggedEnum({
   Clicked: { lon: Schema.Finite, lat: Schema.Finite },
   WaypointMoved: { id: Schema.String, lon: Schema.Finite, lat: Schema.Finite },
   WaypointSelected: { id: Schema.String },
+  WaypointInserted: InsertedPlace,
   LensChosen: { lens: RouteLensSchema },
 });
 
@@ -261,6 +279,10 @@ const messageOf = (event: MapEvent): MapCanvasMessage => {
       return MapCanvasMessage.MovedWaypoint({ id: event.id, lon: event.lon, lat: event.lat });
     case "waypointSelected":
       return MapCanvasMessage.SelectedWaypoint({ id: event.id });
+    case "waypointInserted": {
+      const { anchorLat, anchorLon, lat, lon } = event;
+      return MapCanvasMessage.InsertedWaypoint({ lon, lat, anchorLon, anchorLat });
+    }
   }
 };
 
@@ -298,6 +320,8 @@ const MapCanvasProps = Schema.Struct({
   /** The unit of the scale bar. */
   distanceUnit: DistanceUnitSchema,
   pan: Schema.optionalKey(MapPan),
+  /** A new number fits the route when a part of it is outside the view. */
+  fitOutsideSeq: Schema.optionalKey(Schema.Int),
   controls: Schema.optionalKey(Schema.Struct({ fit: Schema.Boolean, expand: Schema.Boolean })),
   lens: Schema.optionalKey(Schema.NullOr(RouteLensSchema)),
   lenses: Schema.optionalKey(Schema.Array(RouteLensSchema)),
@@ -404,6 +428,7 @@ export const MapCanvas = Html.component({
       Clicked: ($, point) => $.evolve({}).emit(MapCanvasEvents.Clicked(point)),
       MovedWaypoint: ($, waypoint) => $.evolve({}).emit(MapCanvasEvents.WaypointMoved(waypoint)),
       SelectedWaypoint: ($, { id }) => $.evolve({}).emit(MapCanvasEvents.WaypointSelected({ id })),
+      InsertedWaypoint: ($, insert) => $.evolve({}).emit(MapCanvasEvents.WaypointInserted(insert)),
       ClickedZoom: ($, { delta }) => $.evolve({ zoomSeq: $.model.zoomSeq + 1, zoomDelta: delta }),
       ClickedFit: ($) => $.evolve({ fitSeq: $.model.fitSeq + 1 }),
       // The button moves in its group, and a moved element loses the focus.
@@ -453,6 +478,7 @@ export const MapCanvas = Html.component({
                   zoomDelta: model.zoomDelta,
                   ...panArgs(h.props.pan),
                   fitSeq: model.fitSeq,
+                  fitOutsideSeq: h.props.fitOutsideSeq ?? 0,
                   expanded: model.expanded,
                   scrubKey: h.props.scrubKey ?? null,
                 }).pipe(Mount.map(messageOf)),

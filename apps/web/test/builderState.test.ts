@@ -10,6 +10,7 @@ import {
   type DrawnLine,
   HISTORY_LIMIT,
   initialBuilder,
+  insertOnLine,
   insertWaypoint,
   moveWaypoint,
   nudgeWaypoint,
@@ -26,6 +27,8 @@ import {
   undo,
   waypointDistancesM,
 } from "../src/app/pages/prepare/builderState.ts";
+import { builderMapData } from "../src/app/pages/prepare/builderMap.ts";
+import { GRADE_COLORS, gradeRuns } from "../src/app/pages/prepare/gradeBands.ts";
 import { routedAnswer } from "./routeFake.ts";
 
 const A = { lat: 52.36, lon: 4.88 };
@@ -296,5 +299,86 @@ describe("the distance of each waypoint", () => {
     expect(rounded(moveWaypoint(drawn, "w3", D), shown)).toStrictEqual(
       sums(ab * 1.5, haversineM(B, D)),
     );
+  });
+});
+
+describe("a drag of the line", () => {
+  const drawn = withPoints([A, B, C]);
+  const shown = lineOf(drawn);
+
+  it.each([
+    ["first", along(A, B, 0.4), ["w1", "w4", "w2", "w3"]],
+    ["last", along(B, C, 0.4), ["w1", "w2", "w4", "w3"]],
+  ])("adds the waypoint in the %s leg when it starts there", (_name, anchor, order) => {
+    const next = insertOnLine(drawn, anchor, D, shown);
+    expect(ids(next)).toStrictEqual(order);
+    expect(positions(next)).toContainEqual(D);
+    expect(next.selectedId).toBe("w4");
+  });
+
+  it("adds one waypoint for a drag of the way back of an out-and-back route", () => {
+    const [besideTheEnd, besideTheStart] = [along(B, D, 0.4), along(A, D, 0.4)];
+    const out = toggleOutAndBack(drawn);
+    const line = {
+      draft: out.draft,
+      route: lineThrough([A, B], [B, C], [C, besideTheEnd, B], [B, besideTheStart, A]),
+    };
+    const dragged = (anchor: GeoPoint) => ids(insertOnLine(out, anchor, D, line));
+    expect(dragged(besideTheEnd)).toStrictEqual(["w1", "w2", "w4", "w3"]);
+    expect(dragged(besideTheStart)).toStrictEqual(["w1", "w4", "w2", "w3"]);
+  });
+
+  it("is one step of undo and redo", () => {
+    const next = insertOnLine(drawn, along(A, B, 0.4), D, shown);
+    expect(next.past).toHaveLength(drawn.past.length + 1);
+    expect(undo(next).draft).toStrictEqual(drawn.draft);
+    expect(redo(undo(next)).draft).toStrictEqual(next.draft);
+  });
+
+  it("goes to the shortest detour when the line went away during the drag", () => {
+    const next = insertOnLine(drawn, along(A, B, 0.4), D, null);
+    expect(ids(next)).toStrictEqual(["w1", "w4", "w2", "w3"]);
+  });
+});
+
+describe("the legs and the grade colours of the map", () => {
+  const drawn = withPoints([A, B, C]);
+  /** Five parts of 300 m with a grade of 8, 4, 0, -4 and -8%, and a sample at each 10 m. */
+  const distanceM = Arr.makeBy(151, (index) => index * 10);
+  const elevationM = Arr.scan(
+    Arr.makeBy(150, (index) => 0.8 - 0.4 * Math.floor(index / 30)),
+    0,
+    (sum, rise) => sum + rise,
+  );
+  const profile = { distanceM, elevationM };
+  const line = lineOf(drawn);
+  const hilly: DrawnLine = {
+    ...line,
+    route: { ...line.route, elevation: { source: "terrain", ...profile } },
+  };
+
+  it("give each leg the places of the waypoints beside it", () => {
+    const { legs = [] } = builderMapData(moveWaypoint(drawn, "w2", D), line, "km", false);
+    expect(Arr.map(legs, ({ from, to }) => [from, to])).toStrictEqual([
+      [A, D],
+      [D, C],
+    ]);
+    const back = toggleOutAndBack(drawn);
+    expect(builderMapData(back, lineOf(back), "km", false).legs).toHaveLength(4);
+  });
+
+  it("have five bands from the steepest climb to the steepest descent", () => {
+    const bands = Arr.map(gradeRuns(profile), ({ color }) => GRADE_COLORS.indexOf(color));
+    expect(bands).toStrictEqual([4, 3, 2, 1, 0]);
+  });
+
+  it("join the coloured parts of the line without a gap", () => {
+    const { lines } = builderMapData(drawn, hilly, "km", true);
+    expect(Arr.map(lines, ({ color }) => color)).toStrictEqual(Arr.reverse(GRADE_COLORS));
+    for (const [index, { coordinates }] of lines.slice(0, -1).entries()) {
+      expect(coordinates.at(-1)).toStrictEqual(lines[index + 1]?.coordinates[0]);
+    }
+    expect(lines[0]?.coordinates[0]?.[1]).toBeCloseTo(A.lat, 5);
+    expect(lines.at(-1)?.coordinates.at(-1)?.[0]).toBeCloseTo(C.lon, 5);
   });
 });

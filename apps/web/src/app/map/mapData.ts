@@ -41,6 +41,8 @@ const MapLine = Schema.Struct({
   coordinates: Schema.Array(LonLat),
 });
 
+const LonLatPlace = Schema.Struct({ lon: Schema.Finite, lat: Schema.Finite });
+
 const MapMark = Schema.Struct({
   kind: Schema.Literals(["start", "finish", "distance"]),
   label: Schema.String,
@@ -55,6 +57,13 @@ const MapWaypoint = Schema.Struct({
   selected: Schema.Boolean,
 });
 
+/** The part of a route line between two waypoints, with the places of those two. */
+const MapLeg = Schema.Struct({
+  from: LonLatPlace,
+  to: LonLatPlace,
+  coordinates: Schema.Array(LonLat),
+});
+
 /** A position with its sample index of the run, or its profile index of the route. */
 const TrackPoint = Schema.Struct({
   index: Schema.Int,
@@ -62,15 +71,22 @@ const TrackPoint = Schema.Struct({
   lat: Schema.Finite,
 });
 
-/** What a map draws. `track` holds the positions that a scrub can choose. `bounds` is west, south, east, north, or `null` without a line. */
+/** What a map draws. `track` holds the positions that a scrub can choose, and `legs` the line that a drag can take. `bounds` is west, south, east, north, or `null` without a line. */
 export const MapData = Schema.Struct({
   lines: Schema.Array(MapLine),
   marks: Schema.Array(MapMark),
   waypoints: Schema.Array(MapWaypoint),
   track: Schema.Array(TrackPoint),
+  legs: Schema.optionalKey(Schema.Array(MapLeg)),
   bounds: Schema.NullOr(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite])),
 });
 export type MapData = typeof MapData.Type;
+
+const equalLegs = Schema.toEquivalence(Schema.Array(MapLeg));
+
+/** Tells if two maps have the same legs. A new selection gives new data with the same legs. */
+export const sameLegs = (a: MapData["legs"], b: MapData["legs"]): boolean =>
+  a === b || equalLegs(a ?? [], b ?? []);
 
 type Line = typeof MapLine.Type;
 type Mark = typeof MapMark.Type;

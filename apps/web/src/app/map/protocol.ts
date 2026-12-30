@@ -6,6 +6,8 @@
 import type { leveretMapStyle } from "@leveret/tokens/mapStyle";
 import type { mapReadout, ScrubChannel } from "@leveret/ui/scrub/scrubChannel";
 import type { nearestPlace, nearestSorted } from "@leveret/ui/scrub/nearest";
+import type { builderInsets } from "./builderInsets.ts";
+import type { startLineDrag } from "./lineDrag.ts";
 import type { MapData } from "./mapData.ts";
 
 /** A MapLibre style document of the Leveret Heath style. */
@@ -51,6 +53,10 @@ export interface MapOptions {
   readonly interactive: MapInteraction;
   /** The scrub of the track, or `null` for a map that does not follow a point. */
   readonly scrub: MapScrub | null;
+  /** The drag of the route line. Only an `edit` map uses it. */
+  readonly lineDrag: typeof startLineDrag;
+  /** What the tools cover on an `edit` map of a width. */
+  readonly builderInsets: typeof builderInsets;
   readonly gestureText: { readonly desktop: string; readonly touch: string };
   /** Calls `run` after the time that a new map waits for its tiles. The result cancels the call. */
   readonly afterTileLimit: (run: () => void) => () => void;
@@ -86,7 +92,15 @@ export type MapEvent =
       readonly lon: number;
       readonly lat: number;
     }
-  | { readonly type: "waypointSelected"; readonly id: string };
+  | { readonly type: "waypointSelected"; readonly id: string }
+  | {
+      readonly type: "waypointInserted";
+      readonly lon: number;
+      readonly lat: number;
+      /** The position on the line where the drag started. */
+      readonly anchorLon: number;
+      readonly anchorLat: number;
+    };
 
 /** A mounted map. */
 export interface LeveretMap {
@@ -94,6 +108,8 @@ export interface LeveretMap {
   readonly setStyle: (style: MapStyle) => void;
   /** Shows the whole route again. */
   readonly fit: () => void;
+  /** Shows the whole route again when a part of it is outside the view. */
+  readonly fitOutside: () => void;
   /** Fills the page, or goes back to the view from before. */
   readonly setExpanded: (expanded: boolean) => void;
   readonly zoomBy: (delta: number) => void;

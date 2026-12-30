@@ -6,6 +6,7 @@
 import { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import type { MapOptions as MapLibreOptions, MapSourceDataEvent } from "maplibre-gl";
 import type { MapData } from "./mapData.ts";
+import type { LineDrag } from "./lineDrag.ts";
 import { insetsOf, type MapInsets, NO_INSETS } from "./mapInsets.ts";
 import { type MapScrubber, startScrub } from "./mapScrub.ts";
 import { pageGestures } from "./pageGestures.ts";
@@ -194,6 +195,51 @@ const fitTo = (
   }
 };
 
+/** Tells if a part of the data is outside the view. */
+const isOutside = (target: MapLibreMap, data: MapData): boolean => {
+  if (data.bounds === null) {
+    return false;
+  }
+  const [west, south, east, north] = data.bounds;
+  const { clientHeight, clientWidth } = target.getContainer();
+  const start = target.project([west, north]);
+  const end = target.project([east, south]);
+  return start.x < 0 || start.y < 0 || end.x > clientWidth || end.y > clientHeight;
+};
+
+/** Starts the line drag of a map. Its layer is under the marks and over the canvas. */
+const startMapDrag = (
+  target: MapLibreMap,
+  { afterMillis, lineDrag, scrub }: MapOptions,
+  data: () => MapData,
+  emit: Emit,
+): LineDrag => {
+  const layer = document.createElement("div");
+  layer.className = "rr-insert";
+  target.getCanvas().insertAdjacentElement("afterend", layer);
+  const drag = lineDrag({
+    host: target.getContainer(),
+    layer,
+    view: () => ({
+      data: data(),
+      project: ({ lat, lon }) => target.project([lon, lat]),
+      unproject: ({ x, y }) => {
+        const { lat, lng } = target.unproject([x, y]);
+        return { lon: lng, lat };
+      },
+    }),
+    afterMillis,
+    onTake: () => undefined,
+    onInsert: (insert) => {
+      // The point of the hover before the drag has another place on the new line.
+      scrub?.channel.publish(null);
+      emit({ type: "waypointInserted", ...insert });
+    },
+  });
+  target.on("move", drag.refresh);
+  return drag;
+};
+
 /** A waypoint pin: a click selects it, and in `edit` a drag moves it. */
 const waypointMarker = (
   target: MapLibreMap,
@@ -372,6 +418,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
   // The camera of the inline map while the map fills the page, when the runner moved it.
   let inlineView: { readonly center: [number, number]; readonly zoom: number } | null = null;
   let scrubber: MapScrubber | null = null;
+  let lineDrag: LineDrag | null = null;
   let gestures: ReturnType<typeof pageGestures> | null = null;
   let cancelLimit = (): void => undefined;
   const animate = !prefersReducedMotion();
@@ -404,6 +451,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     marks = placeMarks(target, data);
     waypoints = placeWaypoints(target, data, editable, emit);
     scrubber?.setTrack(data.track);
+    lineDrag?.refresh();
     arrangeMarks(target, data, marks, options);
   };
 
@@ -415,8 +463,13 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     }
   };
 
-  /** What a fit keeps free: the inline map is too low to keep the route out of its lens panel. */
-  const covered = (): MapInsets => (expanded ? insetsOf(editable, true) : NO_INSETS);
+  /** What a fit keeps free. An inline review map is too low to keep the route out of its lens panel. */
+  const covered = (): MapInsets =>
+    editable
+      ? options.builderInsets(host.clientWidth)
+      : expanded
+        ? insetsOf(editable, true)
+        : NO_INSETS;
 
   /** Fits the camera to the size of the box, or keeps the view that the runner chose. */
   const settle = (target: MapLibreMap): void => {
@@ -511,6 +564,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
       target.on("click", (event) =>
         emit({ type: "clicked", lon: event.lngLat.lng, lat: event.lngLat.lat }),
       );
+      lineDrag = startMapDrag(target, options, () => data, emit);
     }
     if (options.scrub !== null) {
       scrubber = startScrub(target, options.scrub, {
@@ -529,6 +583,8 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     ready = false;
     scrubber?.remove();
     scrubber = null;
+    lineDrag?.remove();
+    lineDrag = null;
     gestures?.remove();
     gestures = null;
     map?.remove();
@@ -545,6 +601,14 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
 
   const viewport = start(host, options, { create, destroy });
 
+  const fit = (): void => {
+    leaveView();
+    moved = false;
+    if (map !== null) {
+      fitTo(map, data, { animate, covered: covered() });
+    }
+  };
+
   return {
     setData: (next) => {
       data = next;
@@ -556,11 +620,10 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
       style = next;
       map?.setStyle(next);
     },
-    fit: () => {
-      leaveView();
-      moved = false;
-      if (map !== null) {
-        fitTo(map, data, { animate, covered: covered() });
+    fit,
+    fitOutside: () => {
+      if (map !== null && isOutside(map, data)) {
+        fit();
       }
     },
     setExpanded: (next) => {

@@ -102,8 +102,9 @@ describe("the text of the other charts and of the maps", () => {
     expect(reedRhythmStyle).toContain("calc(11px * tan(atan2(426px, max(100cqi, 426px))))");
   });
 
-  it("is 11 px or more in the legend of the builder map and of the power history", () => {
-    expect(builderStyle).toContain(".rr-builder-legend .rr-micro { font-size: 11px; }");
+  it("is 11 px or more in the legends of the route builder and of the power history", () => {
+    expect(builderStyle).toMatch(/\.rr-builder-grade-legend span \{[^}]*font: 500 11px/u);
+    expect(builderStyle).toMatch(/\.rr-builder-bands \{[^}]*font: 500 11px/u);
     expect(fitnessStyle).toContain(".rr-fit-legend .rr-micro, .rr-fit-type { font-size: 11px; }");
     expect(fitnessStyle).toMatch(/\.rr-fit-legend-type \{[^}]*font-size: 11px;/u);
   });

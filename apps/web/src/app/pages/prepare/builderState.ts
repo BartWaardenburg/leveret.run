@@ -21,7 +21,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
-import { SketchView } from "../../map/SketchMap.ts";
+import { SketchSize, SketchView } from "../../map/SketchMap.ts";
 import { UiSchema } from "effect/ui";
 
 /** The most drafts that undo keeps. */
@@ -89,7 +89,7 @@ export const initialBuilder: BuilderState = {
  * The waypoints in the order in which the route passes them. An out-and-back
  * route adds the same waypoints back to the start, without the last one twice.
  */
-const passesOf = ({ outAndBack, waypoints }: Draft): ReadonlyArray<BuilderWaypoint> =>
+export const passesOf = ({ outAndBack, waypoints }: Draft): ReadonlyArray<BuilderWaypoint> =>
   outAndBack && waypoints.length >= 2
     ? [...waypoints, ...Arr.reverse(waypoints).slice(1)]
     : waypoints;
@@ -297,7 +297,7 @@ const detourM = (
  * The index of the waypoint that a new one follows in a leg of a line. The
  * new one goes between the two waypoints of the leg. The line can be of an
  * earlier draft: when the draft has more waypoints between those two by now,
- * or lost one of them, the shortest detour decides.
+ * or lost one of them, the shortest detour decides. It also decides without a leg.
  */
 const indexInLeg = (
   { waypoints }: Draft,
@@ -308,7 +308,7 @@ const indexInLeg = (
     Arr.map(leg, ({ id }) => Arr.findFirstIndex(waypoints, (waypoint) => waypoint.id === id)),
   );
   const places =
-    ends.length === leg.length
+    leg.length > 0 && ends.length === leg.length
       ? Arr.range(Math.min(...ends), Math.max(...ends) - 1)
       : Arr.range(-1, waypoints.length - 1);
   return Arr.min(
@@ -334,6 +334,23 @@ export const clickWaypoint = (
 };
 
 /**
+ * Adds a waypoint for a drag of the line. `anchor` is the position on the line
+ * where the drag started, and it gives the leg of the new waypoint. A line
+ * that changed during the drag can be away from the anchor, or be gone.
+ */
+export const insertOnLine = (
+  state: BuilderState,
+  anchor: GeoPoint,
+  point: GeoPoint,
+  line: DrawnLine | null,
+): BuilderState =>
+  insertWaypoint(
+    state,
+    indexInLeg(state.draft, line === null ? [] : hitLeg(anchor, line), anchor),
+    point,
+  );
+
+/**
  * The request state after an answer. Only the answer of the request in
  * flight counts: an answer with an older sequence number changes nothing.
  */
@@ -341,7 +358,7 @@ export const answered = (request: RouteRequest, seq: number, next: RouteRequest)
   request._tag === "Pending" && request.seq === seq ? next : request;
 
 /** The control that opened the export dialog, so the focus returns to it. */
-export const ExportOpener = Schema.Literals(["toolbar", "banner"]);
+export const ExportOpener = Schema.Literals(["inspector", "banner"]);
 
 export type ExportOpener = typeof ExportOpener.Type;
 
@@ -380,6 +397,14 @@ export const BuilderMessage = UiSchema.TaggedEnum({
     lat: Schema.Finite,
     view: Schema.optionalKey(SketchView),
   },
+  /** A drag of the line. The anchor is the position on the line where it started. */
+  InsertedWaypoint: {
+    lon: Schema.Finite,
+    lat: Schema.Finite,
+    anchorLon: Schema.Finite,
+    anchorLat: Schema.Finite,
+    view: Schema.optionalKey(SketchView),
+  },
   MovedSketch: { view: SketchView },
   ChoseWaypoint: { id: Schema.String },
   AddedAtCentre: {},
@@ -391,6 +416,9 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   Redid: {},
   ToggledOutAndBack: {},
   Reversed: {},
+  /** The size of the sketch map. */
+  ResizedSketch: SketchSize.fields,
+  ToggledGrade: { on: Schema.Boolean },
   Cleared: {},
   ChosePreference: { preference: RoutePreference },
   EditedName: { name: Schema.String },

@@ -5,6 +5,8 @@ import { drawCursor } from "@leveret/ui/scrub/ScrubCursor";
 import { mapReadout, scrubChannel, type ScrubSource } from "@leveret/ui/scrub/scrubChannel";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import { builderInsets } from "../src/app/map/builderInsets.ts";
+import { startLineDrag } from "../src/app/map/lineDrag.ts";
 import type { MapData } from "../src/app/map/mapData.ts";
 import { intoRange } from "../src/app/map/mapInsets.ts";
 import type { LeveretMap, LeveretMapModule } from "../src/app/map/protocol.ts";
@@ -57,6 +59,11 @@ const fake = (() => {
     }
     isMoving(): boolean {
       return false;
+    }
+    /** The canvas in its container, as the map puts it in the host. */
+    readonly canvas = document.createElement("canvas");
+    getCanvas(): HTMLElement {
+      return this.canvas;
     }
     getCenter(): { readonly lat: number; readonly lng: number } {
       return { lng: 0.45, lat: 0.3 };
@@ -183,6 +190,8 @@ const started = (key: string, interactive: "view" | "edit", height = HEIGHT, wid
           return () => delays.delete(task);
         },
         markPlaces: () => [],
+        lineDrag: startLineDrag,
+        builderInsets,
       },
       data,
       () => undefined,
@@ -279,6 +288,33 @@ describe("the scrub of a live map", () => {
     Effect.gen(function* () {
       const { channel, map, pointer } = yield* started("edit", "edit");
       pointer("click", 500, 300);
+      expect(channel.current()).toBeNull();
+      map.remove();
+    }),
+  );
+
+  it.effect("lets go of the hovered point when a drag of the line adds a waypoint", () =>
+    Effect.gen(function* () {
+      const { channel, host, map, pointer } = yield* started("insert", "edit");
+      const [from, to] = [
+        { lon: 0.1, lat: 0.3 },
+        { lon: 0.9, lat: 0.3 },
+      ];
+      const coordinates = [
+        [0.1, 0.3],
+        [0.9, 0.3],
+      ] as const;
+      map.setData({ ...data, legs: [{ from, to, coordinates }] });
+      pointer("mousemove", 500, 300);
+      expect(channel.current()?.index).toBe(50);
+      for (const [type, clientY, buttons] of [
+        ["pointerdown", 300, 1],
+        ["pointermove", 400, 1],
+        ["pointerup", 400, 0],
+      ] as const) {
+        const at = { clientX: 500, clientY, buttons };
+        host.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse", ...at }));
+      }
       expect(channel.current()).toBeNull();
       map.remove();
     }),

@@ -1,7 +1,7 @@
 /**
  * The inspector of the route builder, as Paper W4-02 draws it: the name,
  * the distance and the climb, the shape and the point count, the path
- * preference, the waypoint list, and the save action. The waypoint list is
+ * preference, the snap to paths, the waypoint list, the save, and the GPX export. The waypoint list is
  * the full keyboard path of the builder.
  */
 import type { RoutePreference } from "@leveret/contract/Routing";
@@ -30,6 +30,7 @@ export interface InspectorView {
   readonly climb: { readonly gainM: number; readonly lossM: number } | null;
   readonly shapeText: string | null;
   readonly preference: RoutePreference;
+  readonly snapToPaths: boolean;
   readonly waypoints: ReadonlyArray<WaypointRow>;
   readonly selectedId: string | null;
   readonly nudging: string | null;
@@ -146,6 +147,9 @@ const waypointList = (h: Html.H<BuilderMessage>, view: InspectorView) =>
 /** The Save button. It takes the focus after a save that failed. */
 export const SAVE_ROUTE_REF = Html.ref("BuilderSave", "button");
 
+/** The Export GPX button. It takes the focus when its dialog closes. */
+export const EXPORT_ROUTE_REF = Html.ref("BuilderExport", "button");
+
 /** The reason that the route is not saved, or `null`. */
 const failureOf = (save: SaveState): string | null => {
   switch (save._tag) {
@@ -246,6 +250,11 @@ export const builderInspector = (
             ),
           ),
         ),
+      h.button
+        .class("rr-builder-snap")
+        .attrs({ type: "button", "aria-pressed": ariaFlag(view.snapToPaths) })
+        .on("click", BuilderMessage.ToggledSnap())
+        .children("Snap to paths"),
       h.div
         .class("rr-builder-list")
         .children(h.h2.class("rr-card-title").children("Waypoints"), waypointList(h, view)),
@@ -263,5 +272,12 @@ export const builderInspector = (
           .disabled(!view.canSave || isSaving(view.save))
           .on("click", BuilderMessage.ClickedSave())
           .children(saveLabel(view.save)),
+        h.button
+          .ref(EXPORT_ROUTE_REF)
+          .attrs({ type: "button" })
+          .class("rr-button", "rr-button-quiet", "rr-builder-export")
+          .disabled(!view.canSave)
+          .on("click", BuilderMessage.OpenedExport({ opener: "inspector" }))
+          .children("Export GPX"),
       ),
     );

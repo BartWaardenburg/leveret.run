@@ -15,26 +15,19 @@ import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { RouteReadout } from "../../map/scrubReadouts.ts";
 import { distanceText } from "../../units.ts";
+import {
+  GRADE_COLORS,
+  GRADE_NAMES,
+  gradeRuns,
+  hasGradeBands,
+  type ProfileLine,
+} from "./gradeBands.ts";
 
 /**
  * The drawing frame of the profile. CSS stretches it to the column at a fixed
  * height, so the axis texts are HTML around it: they keep their size at each width.
  */
 const FRAME = { width: 1000, height: 92, top: 2 };
-
-/** A grade band: under 2%, 2 to 5%, or over 5%. */
-type GradeBand = "flat" | "mid" | "steep";
-
-/** The name and the fill of each grade band. */
-const BANDS: Readonly<Record<GradeBand, { readonly name: string; readonly fill: string }>> = {
-  flat: { name: "Under 2%", fill: palette.line },
-  mid: { name: "2 to 5%", fill: palette.wheat },
-  steep: { name: "Over 5%", fill: palette.heather },
-};
-
-/** The band of a grade in percent. */
-const bandOf = (gradePct: number): GradeBand =>
-  gradePct > 5 ? "steep" : gradePct >= 2 ? "mid" : "flat";
 
 /** The x and y of each sample in the frame. */
 interface Plot {
@@ -46,9 +39,6 @@ interface Plot {
   readonly topM: number;
   readonly totalM: number;
 }
-
-/** The two columns of a profile. */
-type ProfileLine = Pick<ElevationProfile, "distanceM" | "elevationM">;
 
 /**
  * The samples of a profile in the frame, or `null` with fewer than two samples.
@@ -94,30 +84,6 @@ const linePoints = (plot: Plot, from: number, to: number): string =>
 const areaPoints = (plot: Plot, from: number, to: number): string =>
   `${(plot.xs[from] ?? 0).toFixed(1)},${FRAME.height} ${linePoints(plot, from, to)} ${(plot.xs[to] ?? 0).toFixed(1)},${FRAME.height}`;
 
-/** One run of samples with the same grade band. */
-interface BandRun {
-  readonly band: GradeBand;
-  readonly from: number;
-  readonly to: number;
-}
-
-/** The runs of samples that share a grade band, in order. */
-const bandRuns = (profile: ProfileLine, count: number): ReadonlyArray<BandRun> => {
-  const runs: Array<BandRun> = [];
-  for (let index = 1; index < count; index += 1) {
-    const run = (profile.distanceM[index] ?? 0) - (profile.distanceM[index - 1] ?? 0);
-    const rise = (profile.elevationM[index] ?? 0) - (profile.elevationM[index - 1] ?? 0);
-    const band = run > 0 ? bandOf((Math.abs(rise) / run) * 100) : "flat";
-    const last = runs[runs.length - 1];
-    if (last !== undefined && last.band === band) {
-      runs[runs.length - 1] = { ...last, to: index };
-    } else {
-      runs[runs.length] = { band, from: index - 1, to: index };
-    }
-  }
-  return runs;
-};
-
 /** The most steps on the axis of a way under 2 units. */
 const MAX_SHORT_STEPS = 5;
 
@@ -154,17 +120,19 @@ const summaryText = (profile: ElevationProfile, gainM: number, lossM: number): s
     ? null
     : `+${numberText(gainM)} m climb, -${numberText(lossM)} m descent`;
 
-/** The legend of the grade bands. */
+/** The legend of the grade bands, from the steepest descent to the steepest climb. */
 export const bandLegend = <M>(
   h: Html.H<M>,
-): Html.Element<M, never, Html.Events, HTMLUListElement, "ul"> =>
-  h.ul
+): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> =>
+  h.div
     .class("rr-builder-bands")
-    .attr("aria-label", "Grade")
+    .attrs({ role: "img", "aria-label": `Grade: ${Arr.join(GRADE_NAMES, ", ")}` })
     .children(
-      Arr.map(["flat", "mid", "steep"] as const, (band) =>
-        h.li.key(band).children(h.i.style({ background: BANDS[band].fill }), BANDS[band].name),
+      h.span("Down"),
+      Arr.map(GRADE_COLORS, (color, index) =>
+        h.i.key(color).attrs({ title: GRADE_NAMES[index] }).style({ background: color }),
       ),
+      h.span("Up"),
     );
 
 /**
@@ -212,10 +180,10 @@ export const profilePlot = <M>(
                       fill: palette.well,
                     })
                   : h.g.children(
-                      Arr.map(bandRuns(profile, count), (run) =>
+                      Arr.map(gradeRuns(profile), (run) =>
                         h.polygon.key(`band${run.from}`).attrs({
                           points: areaPoints(plot, run.from, run.to),
-                          fill: BANDS[run.band].fill,
+                          fill: run.color,
                         }),
                       ),
                     ),
@@ -266,7 +234,7 @@ export const elevationStrip = <M>(
 ): Html.Element<M, never, Html.Events, HTMLElement, "section"> => {
   const synthetic = profile?.source === "synthetic";
   const summary = profile === null ? null : summaryText(profile, gainM, lossM);
-  const hasBands = !synthetic && profile !== null && plotOf(profile, 1) !== null;
+  const hasBands = !synthetic && profile !== null && hasGradeBands(profile);
   return h.section
     .class("rr-card", "rr-builder-strip")
     .attr("aria-label", "Elevation profile")
