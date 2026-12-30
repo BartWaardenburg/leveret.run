@@ -50,6 +50,9 @@ const TILE_SIZE = 512;
 /** The fade of new labels and tiles, in milliseconds. */
 const FADE_MS = 300;
 
+/** The flight of the camera to a chosen place, in milliseconds. */
+const MOVE_MS = 1200;
+
 const ROUTE_SOURCE = "leveret-route";
 
 /** The source of the map tiles in the Leveret Heath style. */
@@ -166,16 +169,24 @@ const reportCamera = (target: MapLibreMap, emit: Emit): void => {
   });
 };
 
+interface FitOptions {
+  readonly animate: boolean;
+  readonly covered: MapInsets;
+  /** The edge that a low map keeps free first: the search field of a builder, or the dock of a review. */
+  readonly first: "top" | "bottom";
+}
+
 const fitTo = (
   target: MapLibreMap,
   data: MapData,
-  { animate, covered }: { readonly animate: boolean; readonly covered: MapInsets },
+  { animate, covered, first }: FitOptions,
 ): void => {
   if (data.bounds !== null) {
     const [west, south, east, north] = data.bounds;
     const room = target.getContainer().clientHeight - FIT_PADDING * 2 - MIN_FIT_PX;
-    const bottom = Math.max(0, Math.min(covered.bottom, room));
-    const top = Math.max(0, Math.min(covered.top, room - bottom));
+    const within = (inset: number, free: number): number => Math.max(0, Math.min(inset, free));
+    const top = within(covered.top, first === "top" ? room : room - within(covered.bottom, room));
+    const bottom = within(covered.bottom, first === "top" ? room - top : room);
     target.fitBounds(
       [
         [west, south],
@@ -463,6 +474,8 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     }
   };
 
+  const first = editable ? "top" : "bottom";
+
   /** What a fit keeps free. An inline review map is too low to keep the route out of its lens panel. */
   const covered = (): MapInsets =>
     editable
@@ -477,7 +490,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     if (inlineView !== null && !expanded) {
       target.jumpTo(inlineView);
     } else if (!moved) {
-      fitTo(target, data, { animate: false, covered: covered() });
+      fitTo(target, data, { animate: false, covered: covered(), first });
     }
   };
 
@@ -605,7 +618,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     leaveView();
     moved = false;
     if (map !== null) {
-      fitTo(map, data, { animate, covered: covered() });
+      fitTo(map, data, { animate, covered: covered(), first });
     }
   };
 
@@ -648,6 +661,15 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     panBy: (x, y) => {
       leaveView();
       map?.panBy([x, y], { animate });
+    },
+    moveTo: (lon, lat, zoom) => {
+      leaveView();
+      const view = { center: [lon, lat] satisfies [number, number], zoom };
+      if (animate) {
+        map?.flyTo({ ...view, duration: MOVE_MS });
+      } else {
+        map?.jumpTo(view);
+      }
     },
     remove: () => {
       resizer.disconnect();

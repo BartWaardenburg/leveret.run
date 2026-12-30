@@ -383,6 +383,8 @@ export type SaveState = typeof SaveState.Type;
 
 /** What the runner and the API do in the route builder. */
 export const BuilderMessage = UiSchema.TaggedEnum({
+  /** The live map shows in place of the sketch map. */
+  ReadiedMap: {},
   /** The live map cannot start, so the sketch map stays. */
   LostMap: {},
   /** `view` is the view of the sketch map, absent for the live map. */
@@ -410,6 +412,8 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   AddedAtCentre: {},
   RemovedSelected: {},
   MovedCamera: { lon: Schema.Finite, lat: Schema.Finite },
+  /** The place search asks for a move of the camera. */
+  ChosePlace: { lon: Schema.Finite, lat: Schema.Finite, zoom: Schema.Finite },
   Panned: { x: Schema.Finite, y: Schema.Finite },
   ToggledSnap: {},
   Undid: {},

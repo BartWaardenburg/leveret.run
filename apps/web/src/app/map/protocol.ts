@@ -115,6 +115,8 @@ export interface LeveretMap {
   readonly zoomBy: (delta: number) => void;
   /** Moves the camera by pixels: `x` to the east, `y` to the south. */
   readonly panBy: (x: number, y: number) => void;
+  /** Moves the centre of the camera to a position at a zoom. */
+  readonly moveTo: (lon: number, lat: number, zoom: number) => void;
   readonly remove: () => void;
 }
 
