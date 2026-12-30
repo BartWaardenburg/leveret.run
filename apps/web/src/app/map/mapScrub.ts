@@ -4,6 +4,7 @@
  */
 import { type Map as MapLibreMap, type MapMouseEvent, Marker } from "maplibre-gl";
 import type { MapData } from "./mapData.ts";
+import { intoRange, type MapInsets } from "./mapInsets.ts";
 import type { MapScrub } from "./protocol.ts";
 
 /** The distance at which the pointer takes a point of the track, in pixels. */
@@ -11,6 +12,9 @@ const REACH_PX = 24;
 
 /** The space between the puck and the edge of the view after a pan, in pixels. */
 const PAN_MARGIN_PX = 48;
+
+/** The radius of the puck with its halo, in pixels. */
+const PUCK_PX = 15;
 
 const PAN_MS = 200;
 
@@ -22,16 +26,17 @@ const READOUT_EDGE_PX = 8;
 
 type Track = MapData["track"];
 
-/** The parts of the view that a card of the expanded map covers. */
+/** The size of the map and the parts of it that are covered. */
 interface ScrubView {
   readonly expanded: boolean;
-  /** The covered height at the bottom, in pixels. */
-  readonly bottom: number;
+  readonly insets: MapInsets;
 }
 
 /** The scrub of one live map. */
 export interface MapScrubber {
   readonly setTrack: (track: Track) => void;
+  /** Releases a held point and clears the channel. */
+  readonly clear: () => void;
   readonly remove: () => void;
 }
 
@@ -62,36 +67,42 @@ const makePuck = (): Puck => {
   };
 };
 
-/** The move that brings a coordinate inside `[low, high]`, or 0 when it is inside. */
-const intoRange = (value: number, low: number, high: number): number =>
-  value < low ? value - low : value > high ? value - high : 0;
-
-/** Pans the expanded map when the puck is outside its view. */
+/** Pans the expanded map when the puck is outside the part of the view that nothing covers. */
 const keepInView = (
   map: MapLibreMap,
   { x, y }: { readonly x: number; readonly y: number },
-  { bottom }: ScrubView,
+  { bottom, right, top }: MapInsets,
   animate: boolean,
 ): void => {
   const { clientHeight, clientWidth } = map.getContainer();
-  const isInside = x >= 0 && x <= clientWidth && y >= 0 && y <= clientHeight - bottom;
-  if (isInside || map.isMoving()) {
+  /** The move that keeps the puck `margin` pixels from each edge of the free part. */
+  const moveFor = (margin: number) => ({
+    dx: intoRange(x, margin, clientWidth - right - margin),
+    dy: intoRange(y, top + margin, clientHeight - bottom - margin),
+  });
+  const outside = moveFor(PUCK_PX);
+  // A window without a free part has the puck in its middle, so a move of less than one pixel ends the pans.
+  if ((Math.abs(outside.dx) < 1 && Math.abs(outside.dy) < 1) || map.isMoving()) {
     return;
   }
-  const dx = intoRange(x, PAN_MARGIN_PX, clientWidth - PAN_MARGIN_PX);
-  const dy = intoRange(y, PAN_MARGIN_PX, clientHeight - bottom - PAN_MARGIN_PX);
+  const { dx, dy } = moveFor(PAN_MARGIN_PX);
   map.easeTo({
     center: map.unproject([clientWidth / 2 + dx, clientHeight / 2 + dy]),
     duration: animate ? PAN_MS : 0,
   });
 };
 
-/** Puts the readout under the puck near the top edge, and moves it away from the sides. */
-const placeReadout = (map: MapLibreMap, puck: Puck, x: number, y: number): void => {
-  puck.node.dataset["side"] = y < READOUT_ROOM_PX ? "below" : "above";
+/** Puts the readout under the puck near the lens panel or the top edge, and moves it away from the sides and the buttons. */
+const placeReadout = (
+  map: MapLibreMap,
+  puck: Puck,
+  { x, y }: { readonly x: number; readonly y: number },
+  { right, top }: MapInsets,
+): void => {
+  puck.node.dataset["side"] = y < top + READOUT_ROOM_PX ? "below" : "above";
   const half = puck.readout.offsetWidth / 2 + READOUT_EDGE_PX;
-  const { clientWidth } = map.getContainer();
-  const shift = clientWidth < half * 2 ? 0 : -intoRange(x, half, clientWidth - half);
+  const width = map.getContainer().clientWidth - right;
+  const shift = width < half * 2 ? 0 : -intoRange(x, half, width - half);
   puck.readout.style.setProperty("--rr-readout-shift", `${Math.round(shift)}px`);
 };
 
@@ -164,9 +175,10 @@ export const startScrub = (
       isShown = true;
     }
     const at = map.project([place.lon, place.lat]);
-    placeReadout(map, puck, at.x, at.y);
-    if (view().expanded && point.source !== "map") {
-      keepInView(map, at, view(), animate);
+    const { expanded, insets } = view();
+    placeReadout(map, puck, at, insets);
+    if (expanded && point.source !== "map") {
+      keepInView(map, at, insets, animate);
     }
   };
 
@@ -214,6 +226,10 @@ export const startScrub = (
     setTrack: (next) => {
       track = next;
       settle();
+    },
+    clear: () => {
+      isPinned = false;
+      channel.publish(null);
     },
     remove: () => {
       unsubscribe();

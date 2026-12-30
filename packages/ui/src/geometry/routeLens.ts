@@ -145,9 +145,11 @@ const gradeStep = (grade: number): number =>
   Arr.filter(GRADE_BREAKS, (limit) => (limit < 0 ? grade >= limit : grade > limit)).length;
 
 /** The power in the zones of the settings, or in fifths without a CP or with another number of zones. */
-const powerBands = (columns: LensColumns, { cpWatts, boundariesPct }: LensZones): LensBands => {
-  const values = centredMean(columns.elapsedSec, columns.powerW);
-  return cpWatts === null || cpWatts <= 0 || boundariesPct.length !== STEPS - 1
+const powerBands = (
+  values: ReadonlyArray<number | null>,
+  { cpWatts, boundariesPct }: LensZones,
+): LensBands =>
+  cpWatts === null || cpWatts <= 0 || boundariesPct.length !== STEPS - 1
     ? inFifths(values)
     : {
         steps: Arr.map(values, (watts) =>
@@ -158,45 +160,45 @@ const powerBands = (columns: LensColumns, { cpWatts, boundariesPct }: LensZones)
         breaks: boundariesPct,
         unit: "percent",
       };
+
+/** The value of each sample that a lens colours: a mean of 10 seconds, or a grade. */
+const lensValues = (lens: ValueLens, columns: LensColumns): ReadonlyArray<number | null> => {
+  switch (lens) {
+    case "power":
+      return centredMean(columns.elapsedSec, columns.powerW);
+    case "pace":
+      return Arr.map(centredMean(columns.elapsedSec, columns.speedMps), (speed) =>
+        speed === null || speed < MIN_SPEED_MPS ? null : speed,
+      );
+    case "heartRate":
+      return centredMean(columns.elapsedSec, columns.heartRateBpm);
+    case "grade":
+      return windowGrades(columns.distanceM, columns.altitudeM);
+  }
 };
 
 /** The bands of a value lens over the samples of a run. */
 export const lensBands = (lens: ValueLens, columns: LensColumns, zones: LensZones): LensBands => {
+  const values = lensValues(lens, columns);
   switch (lens) {
     case "power":
-      return powerBands(columns, zones);
+      return powerBands(values, zones);
     case "pace":
-      return inFifths(
-        Arr.map(centredMean(columns.elapsedSec, columns.speedMps), (speed) =>
-          speed === null || speed < MIN_SPEED_MPS ? null : speed,
-        ),
-      );
     case "heartRate":
-      return inFifths(centredMean(columns.elapsedSec, columns.heartRateBpm));
+      return inFifths(values);
     case "grade":
       return {
-        steps: Arr.map(windowGrades(columns.distanceM, columns.altitudeM), (grade) =>
-          grade === null ? null : gradeStep(grade),
-        ),
+        steps: Arr.map(values, (grade) => (grade === null ? null : gradeStep(grade))),
         breaks: GRADE_BREAKS,
         unit: "grade",
       };
   }
 };
 
-const hasValue = (values: Column): boolean =>
-  Arr.some(values, (value) => finiteOrNull(value) !== null);
-
 const LENS_ORDER: ReadonlyArray<RouteLens> = ["target", "power", "pace", "heartRate", "grade"];
 
-/** The lenses that have a value for the run, in the order of the picker. */
-export const shownLenses = (columns: LensColumns, hasSteps: boolean): ReadonlyArray<RouteLens> => {
-  const shown: Readonly<Record<RouteLens, boolean>> = {
-    target: hasSteps,
-    power: hasValue(columns.powerW),
-    pace: Arr.some(columns.speedMps, (speed) => (finiteOrNull(speed) ?? 0) >= MIN_SPEED_MPS),
-    heartRate: hasValue(columns.heartRateBpm),
-    grade: hasValue(windowGrades(columns.distanceM, columns.altitudeM)),
-  };
-  return Arr.filter(LENS_ORDER, (lens) => shown[lens]);
-};
+/** The lenses that colour a sample of the run, in the order of the picker. */
+export const shownLenses = (columns: LensColumns, hasSteps: boolean): ReadonlyArray<RouteLens> =>
+  Arr.filter(LENS_ORDER, (lens) =>
+    lens === "target" ? hasSteps : Arr.some(lensValues(lens, columns), (value) => value !== null),
+  );

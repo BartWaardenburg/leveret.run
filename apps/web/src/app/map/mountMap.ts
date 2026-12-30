@@ -6,7 +6,9 @@
 import { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import type { MapOptions as MapLibreOptions, MapSourceDataEvent } from "maplibre-gl";
 import type { MapData } from "./mapData.ts";
+import { insetsOf, type MapInsets, NO_INSETS } from "./mapInsets.ts";
 import { type MapScrubber, startScrub } from "./mapScrub.ts";
+import { pageGestures } from "./pageGestures.ts";
 import type {
   LeveretMap,
   LeveretMapModule,
@@ -19,9 +21,6 @@ import type {
 
 /** The padding around the data when the map fits it, in pixels. */
 const FIT_PADDING = 24;
-
-/** The height at the bottom of an expanded map that its docked lane covers, in pixels. */
-const DOCK_PX = 172;
 
 /** The smallest height that a fit leaves for the data. MapLibre throws when the padding covers the map. */
 const MIN_FIT_PX = 48;
@@ -169,11 +168,13 @@ const reportCamera = (target: MapLibreMap, emit: Emit): void => {
 const fitTo = (
   target: MapLibreMap,
   data: MapData,
-  { animate, bottom }: { readonly animate: boolean; readonly bottom: number },
+  { animate, covered }: { readonly animate: boolean; readonly covered: MapInsets },
 ): void => {
   if (data.bounds !== null) {
     const [west, south, east, north] = data.bounds;
     const room = target.getContainer().clientHeight - FIT_PADDING * 2 - MIN_FIT_PX;
+    const bottom = Math.max(0, Math.min(covered.bottom, room));
+    const top = Math.max(0, Math.min(covered.top, room - bottom));
     target.fitBounds(
       [
         [west, south],
@@ -181,10 +182,10 @@ const fitTo = (
       ],
       {
         padding: {
-          top: FIT_PADDING,
+          top: FIT_PADDING + top,
           left: FIT_PADDING,
-          right: FIT_PADDING,
-          bottom: FIT_PADDING + Math.max(0, Math.min(bottom, room)),
+          right: FIT_PADDING + covered.right,
+          bottom: FIT_PADDING + bottom,
         },
         maxZoom: FIT_MAX_ZOOM,
         animate,
@@ -371,6 +372,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
   // The camera of the inline map while the map fills the page, when the runner moved it.
   let inlineView: { readonly center: [number, number]; readonly zoom: number } | null = null;
   let scrubber: MapScrubber | null = null;
+  let gestures: ReturnType<typeof pageGestures> | null = null;
   let cancelLimit = (): void => undefined;
   const animate = !prefersReducedMotion();
   const editable = options.interactive === "edit";
@@ -413,7 +415,8 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     }
   };
 
-  const covered = (): number => (expanded ? DOCK_PX : 0);
+  /** What a fit keeps free: the inline map is too low to keep the route out of its lens panel. */
+  const covered = (): MapInsets => (expanded ? insetsOf(editable, true) : NO_INSETS);
 
   /** Fits the camera to the size of the box, or keeps the view that the runner chose. */
   const settle = (target: MapLibreMap): void => {
@@ -421,7 +424,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     if (inlineView !== null && !expanded) {
       target.jumpTo(inlineView);
     } else if (!moved) {
-      fitTo(target, data, { animate: false, bottom: covered() });
+      fitTo(target, data, { animate: false, covered: covered() });
     }
   };
 
@@ -513,9 +516,10 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
       scrubber = startScrub(target, options.scrub, {
         animate,
         pins: !editable,
-        view: () => ({ expanded, bottom: covered() }),
+        view: () => ({ expanded, insets: insetsOf(editable, expanded) }),
       });
     }
+    gestures = pageGestures(target, host, options.afterMillis);
     map = target;
   };
 
@@ -525,6 +529,8 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     ready = false;
     scrubber?.remove();
     scrubber = null;
+    gestures?.remove();
+    gestures = null;
     map?.remove();
     map = null;
   };
@@ -554,7 +560,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
       leaveView();
       moved = false;
       if (map !== null) {
-        fitTo(map, data, { animate, bottom: covered() });
+        fitTo(map, data, { animate, covered: covered() });
       }
     },
     setExpanded: (next) => {
@@ -564,10 +570,10 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
       if (next) {
         const { lat, lng } = map.getCenter();
         inlineView = moved ? { center: [lng, lat], zoom: map.getZoom() } : null;
-        map.cooperativeGestures.disable();
       } else {
-        map.cooperativeGestures.enable();
+        scrubber?.clear();
       }
+      gestures?.setShared(!next);
       expanded = next;
       moved = !next && inlineView !== null;
       settle(map);

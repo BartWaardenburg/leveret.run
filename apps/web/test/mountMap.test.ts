@@ -189,6 +189,7 @@ const options = (interactive: MapOptions["interactive"]): MapOptions => ({
       waiting.delete(run);
     };
   },
+  afterMillis: () => () => undefined,
   markPlaces,
 });
 

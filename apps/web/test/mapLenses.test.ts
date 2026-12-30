@@ -1,16 +1,21 @@
 import { describe, expect, it, layer } from "@effect/vitest";
-import { routeLensRamps } from "@leveret/tokens/mapTheme";
+import { mapThemes, routeLensRamps } from "@leveret/tokens/mapTheme";
+import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { App } from "../src/app/App.ts";
 import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
 import { MapData, MAX_MAP_POINTS, runMapData } from "../src/app/map/mapData.ts";
+import { lanePath } from "../src/app/map/TrackDock.ts";
+import { mapCanvasStyle } from "../src/app/map/mapCss.ts";
 import { runDescriber } from "../src/app/map/scrubReadouts.ts";
 import { lensView } from "../src/app/pages/review/routeLenses.ts";
 import { AppRoute } from "../src/app/routes.ts";
@@ -212,5 +217,74 @@ describe("the readout of a run sample", () => {
   it("has no text for a missing value or after the last step", () => {
     expect(describeSample(1)).toMatchObject({ pace: null, power: null, step: "Rep 1" });
     expect(describeSample(2).step).toBeNull();
+  });
+});
+
+describe("the lane of the dock", () => {
+  const path = (seconds: ReadonlyArray<number>, ys: ReadonlyArray<number | null>): string =>
+    lanePath(
+      seconds,
+      Arr.map(seconds, (second) => second / (seconds.at(-1) ?? 1)),
+      ys,
+    );
+  const each = Arr.makeBy(2000, (index) => index);
+
+  it("draws one line through values at each second sample", () => {
+    const drawn = path(
+      each,
+      Arr.map(each, (index) => (index % 2 === 1 ? 0.5 : null)),
+    );
+    expect(drawn).toMatch(/^M0\.5 32\.0L/);
+    expect(drawn).toMatch(/L1000\.0 32\.0$/);
+    expect(Str.split(drawn, "M")).toHaveLength(2);
+    expect(Str.split(drawn, "L").length).toBeGreaterThan(900);
+  });
+
+  it("joins a sparse lane, breaks at a long gap, and draws a value alone as a dot", () => {
+    const sparse = Arr.map(each, (index) => (index % 60 === 0 ? 0.5 : null));
+    expect(Str.split(path(each, sparse), "M")).toHaveLength(2);
+    const paused = Arr.map(each, (index) => (index > 500 && index < 900 ? null : 0.5));
+    expect(Str.split(path(each, paused), "M")).toHaveLength(3);
+    expect(path([0, 1, 2], [null, 0.5, null])).toBe("M500.0 32.0h0");
+    expect(path([0, 1], [null, null])).toBe("");
+  });
+});
+
+describe("the style of the map", () => {
+  const rule = (selector: string): string =>
+    Arr.findFirst(Str.split(mapCanvasStyle, "\n"), (line) =>
+      Str.startsWith(`${selector} {`)(line),
+    ).pipe(Option.getOrElse(() => ""));
+  const channels = (hex: string): ReadonlyArray<number> =>
+    Arr.map([1, 3, 5], (at) => Number.parseInt(Str.slice(at, at + 2)(hex), 16));
+  const luminance = (rgb: ReadonlyArray<number>): number => {
+    const [red = 0, green = 0, blue = 0] = Arr.map(rgb, (value) =>
+      value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+
+  it("keeps the attribution readable over each area of the light map", () => {
+    const style = rule(".rr-map-attribution");
+    const pill = /background: (#[0-9A-F]{6})([0-9A-F]{2})/.exec(style);
+    const alpha = Number.parseInt(pill?.[2] ?? "0", 16) / 255;
+    expect(style).toContain(" color: var(--color-muted);");
+    const text = luminance(channels(palette.muted));
+    const { ground, heath, park, water, woods } = mapThemes.light;
+    for (const area of [ground, woods, park, heath, water]) {
+      const below = channels(area);
+      const back = luminance(
+        Arr.map(
+          channels(pill?.[1] ?? ""),
+          (value, at) => value * alpha + (below[at] ?? 0) * (1 - alpha),
+        ),
+      );
+      expect((back + 0.05) / (text + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("draws the focus ring of the map inside the box that clips it", () => {
+    expect(rule(".rr-map-canvas")).toContain("overflow: hidden");
+    expect(rule(".rr-map-canvas canvas:focus-visible")).toContain("outline-offset: -2px");
   });
 });

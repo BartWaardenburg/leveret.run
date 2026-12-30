@@ -191,6 +191,8 @@ export const LeveretMapMount = Mount.makeStream(
                   gestureText: GESTURE_TEXT,
                   afterTileLimit: (run) =>
                     Effect.runCallback(Effect.andThen(Effect.sleep(TILE_LIMIT), Effect.sync(run))),
+                  afterMillis: (millis, run) =>
+                    Effect.runCallback(Effect.andThen(Effect.sleep(millis), Effect.sync(run))),
                   markPlaces,
                 },
                 args.data,

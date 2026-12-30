@@ -54,6 +54,8 @@ export interface MapOptions {
   readonly gestureText: { readonly desktop: string; readonly touch: string };
   /** Calls `run` after the time that a new map waits for its tiles. The result cancels the call. */
   readonly afterTileLimit: (run: () => void) => () => void;
+  /** Calls `run` after a number of milliseconds. The result cancels the call. */
+  readonly afterMillis: (millis: number, run: () => void) => () => void;
   /**
    * The marks that show when `toPixels` places each mark. `offset` is the
    * number of pixels that the mark moves from that place.

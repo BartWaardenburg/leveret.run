@@ -6,6 +6,7 @@ import { mapReadout, scrubChannel, type ScrubSource } from "@leveret/ui/scrub/sc
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { MapData } from "../src/app/map/mapData.ts";
+import { intoRange } from "../src/app/map/mapInsets.ts";
 import type { LeveretMap, LeveretMapModule } from "../src/app/map/protocol.ts";
 import { leveretMapStyle } from "@leveret/tokens/mapStyle";
 
@@ -138,6 +139,9 @@ const probeContext = {
   getExtension: (): null => null,
 };
 
+/** The delayed calls of the map that no one cancelled. */
+const delays = new Set<{ readonly millis: number; readonly run: () => void }>();
+
 const frames: Array<() => void> = [];
 const passFrame = (): void => {
   for (const run of frames.splice(0)) {
@@ -159,11 +163,11 @@ const loadMount: Effect.Effect<LeveretMapModule> = Effect.promise(
   () => import("../src/app/map/mountMap.ts"),
 );
 
-const started = (key: string, interactive: "view" | "edit", height = HEIGHT) =>
+const started = (key: string, interactive: "view" | "edit", height = HEIGHT, width = WIDTH) =>
   Effect.gen(function* () {
     const mapModule = yield* loadMount;
     const channel = scrubChannel(key);
-    const host = sized(WIDTH, height);
+    const host = sized(width, height);
     const map: LeveretMap = mapModule.mountLeveretMap(
       host,
       {
@@ -173,6 +177,11 @@ const started = (key: string, interactive: "view" | "edit", height = HEIGHT) =>
         scrub: { channel, nearestPlace, nearestSorted, readout: mapReadout },
         gestureText: { desktop: "", touch: "" },
         afterTileLimit: () => () => undefined,
+        afterMillis: (millis, run) => {
+          const task = { millis, run };
+          delays.add(task);
+          return () => delays.delete(task);
+        },
         markPlaces: () => [],
       },
       data,
@@ -201,6 +210,7 @@ const started = (key: string, interactive: "view" | "edit", height = HEIGHT) =>
 describe("the scrub of a live map", () => {
   beforeEach(() => {
     vi.resetModules();
+    delays.clear();
     vi.doMock("maplibre-gl", () => fake);
     frames.length = 0;
     vi.stubGlobal("requestAnimationFrame", (run: () => void): number => frames.push(run));
@@ -283,8 +293,94 @@ describe("the scrub of a live map", () => {
       point(50, "chart");
       expect(target()?.eases).toHaveLength(0);
       point(110, "chart");
-      // The puck at x 1100 moves to 48 pixels from the right edge: 1100 - (900 - 48) = 248.
-      expect(target()?.eases).toStrictEqual([{ center: [0.698, 0.3], duration: 200 }]);
+      // The puck at x 1100 moves to 48 pixels from the buttons: 1100 - (900 - 50 - 48) = 298.
+      expect(target()?.eases).toStrictEqual([{ center: [0.748, 0.3], duration: 200 }]);
+      map.remove();
+    }),
+  );
+
+  it.effect("clears a pinned or hovered point when the map goes back into the page", () =>
+    Effect.gen(function* () {
+      const { channel, map, pointer, puck } = yield* started("close", "view");
+      for (const type of ["mousemove", "click"]) {
+        map.setExpanded(true);
+        pointer(type, 500, 300);
+        expect(channel.current()?.index).toBe(50);
+        map.setExpanded(false);
+        passFrame();
+        expect(channel.current()).toBeNull();
+        expect(puck()).toBeNull();
+      }
+      pointer("mousemove", 100, 300);
+      expect(channel.current()?.index).toBe(10);
+      map.remove();
+    }),
+  );
+
+  it.effect("pans a puck out from under the lens panel and the buttons of a phone", () =>
+    Effect.gen(function* () {
+      const { map, point, target } = yield* started("chrome", "view", 844, 390);
+      map.setExpanded(true);
+      const at = (lon: number, lat: number): void => {
+        map.setData({ ...data, track: [{ index: 0, lon, lat }] });
+        point(0, "strip");
+      };
+      at(0.2, 0.05);
+      // 84 pixels of panel and 48 of margin: the puck moves from y 50 to y 132.
+      expect(target()?.eases.at(-1)).toMatchObject({ center: [0.195, 0.34] });
+      at(0.35, 0.4);
+      // 50 pixels of buttons and 48 of margin: the puck moves from x 350 to x 292.
+      expect(target()?.eases.at(-1)).toMatchObject({ center: [0.253, 0.422] });
+      const count = target()?.eases.length;
+      at(0.2, 0.4);
+      expect(target()?.eases).toHaveLength(count ?? 0);
+      map.remove();
+    }),
+  );
+
+  it.effect("puts the readout under the puck below the lens panel", () =>
+    Effect.gen(function* () {
+      const { map, point, puck } = yield* started("legend", "view", 844, 390);
+      map.setExpanded(true);
+      map.setData({ ...data, track: [{ index: 0, lon: 0.2, lat: 0.14 }] });
+      point(0, "strip");
+      expect(puck()?.dataset["side"]).toBe("below");
+      map.remove();
+    }),
+  );
+
+  it("moves to the middle of a free part without room", () => {
+    expect(intoRange(106, 132, 80)).toBe(0);
+    expect(intoRange(140, 132, 80)).toBe(34);
+  });
+
+  it.effect("keeps the help text of a blocked wheel until MapLibre hides it", () =>
+    Effect.gen(function* () {
+      const { host, map, target } = yield* started("wheel", "view");
+      const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+      const seen: Array<string> = [];
+      const inner = host.appendChild(document.createElement("div"));
+      inner.addEventListener("wheel", () => seen.push("wheel"));
+      const wheel = (): boolean => inner.dispatchEvent(new Event("wheel", { bubbles: true }));
+      target()?.fire("cooperativegestureprevented");
+      clock.mockReturnValue(1030);
+      map.setExpanded(true);
+      wheel();
+      expect(target()?.gestures).toStrictEqual([]);
+      expect(seen).toStrictEqual([]);
+      const [wait] = delays;
+      expect(wait?.millis).toBe(90);
+      wait?.run();
+      wheel();
+      expect(target()?.gestures).toStrictEqual(["off"]);
+      expect(seen).toStrictEqual(["wheel"]);
+      map.setExpanded(false);
+      target()?.fire("cooperativegestureprevented");
+      map.setExpanded(true);
+      expect(delays.size).toBe(1);
+      map.setExpanded(false);
+      expect(delays.size).toBe(0);
+      expect(target()?.gestures).toStrictEqual(["off", "on", "on"]);
       map.remove();
     }),
   );

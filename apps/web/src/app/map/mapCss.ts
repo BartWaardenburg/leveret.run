@@ -28,6 +28,7 @@ export const mapCanvasStyle = `
 .rr-map-fallback { display: block; }
 .rr-map[data-state="live"] .rr-map-fallback { visibility: hidden; }
 .rr-map-canvas { position: absolute; inset: 0; overflow: hidden; }
+.rr-map-canvas canvas:focus-visible { outline: 2px solid var(--color-olive); outline-offset: -2px; border-radius: inherit; }
 .rr-map[data-state="failed"] .rr-map-canvas { display: none; }
 .rr-map[data-state="live"] .rr-map-canvas { background: var(--color-paper); }
 .rr-map[data-frame="review"] .rr-map-canvas { border-radius: 8px; }
@@ -62,7 +63,7 @@ export const mapCanvasStyle = `
 .rr-map-legend[data-kind="scale"] small { margin-left: 2px; color: var(--color-muted); }
 .rr-map-scale { position: absolute; left: 12px; bottom: 10px; z-index: 2; display: flex; flex-direction: column; gap: 2px; color: var(--color-muted); ${MICRO} font-variant-numeric: tabular-nums; pointer-events: none; }
 .rr-map-scale span { display: block; height: 4px; border: 1.5px solid var(--color-ink); border-top: 0; }
-.rr-map-attribution { position: absolute; right: 8px; bottom: 6px; z-index: 2; padding: 1px 4px; border-radius: 3px; background: #FCF7EECC; color: var(--color-label); font: 400 11px/12px Figtree, system-ui, sans-serif; text-decoration: none; }
+.rr-map-attribution { position: absolute; right: 8px; bottom: 6px; z-index: 2; padding: 1px 4px; border-radius: 3px; background: #FCF7EECC; color: var(--color-muted); font: 400 11px/12px Figtree, system-ui, sans-serif; text-decoration: none; }
 .rr-map[data-expanded="true"] { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: inherit; overflow: hidden; overscroll-behavior: contain; background: var(--color-paper); }
 .rr-map[data-expanded="true"]:focus { outline: none; }
 .rr-map[data-expanded="true"]::backdrop { overflow: hidden; overscroll-behavior: contain; }

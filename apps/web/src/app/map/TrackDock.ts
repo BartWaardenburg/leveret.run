@@ -56,18 +56,47 @@ const heightShares = (values: DockLane["values"]): ReadonlyArray<number | null> 
   });
 };
 
-/** The line through the values. A missing value makes a gap. */
-const lanePath = (xs: ReadonlyArray<number>, ys: ReadonlyArray<number | null>): string => {
-  const stride = Math.max(1, Math.ceil(xs.length / MAX_POINTS));
-  let isOpen = false;
+/** The seconds without a value that make a gap in a lane with a value each second. */
+const GAP_SECONDS = 10;
+
+/** The longest time between two joined values. A sparse lane joins values that are further apart. */
+const joinLimit = (seconds: ReadonlyArray<number>): number => {
+  const steps = Float64Array.from(
+    Arr.map(seconds.slice(1), (second, index) => second - (seconds[index] ?? second)),
+  ).toSorted();
+  return Math.max(GAP_SECONDS, 3 * (steps[steps.length >> 1] ?? 0));
+};
+
+/**
+ * The line through the values. It thins the samples that have a value, so a
+ * lane with a value at each second sample keeps its line. A long time
+ * without a value makes a gap, and a value alone makes a dot.
+ */
+export const lanePath = (
+  elapsedSec: ReadonlyArray<number>,
+  xs: ReadonlyArray<number>,
+  ys: ReadonlyArray<number | null>,
+): string => {
+  const known = Arr.flatMap(ys, (y, index) =>
+    y === null ? [] : [{ x: xs[index] ?? 0, y, second: elapsedSec[index] ?? 0 }],
+  );
+  const limit = joinLimit(Arr.map(known, ({ second }) => second));
+  const stride = Math.max(1, Math.ceil(known.length / MAX_POINTS));
+  const startsAt = (index: number): boolean => {
+    const before = known[index - 1];
+    const here = known[index];
+    return before === undefined || here === undefined || here.second - before.second > limit;
+  };
   let path = "";
-  for (let index = 0; index < xs.length; index += stride) {
-    const y = ys[index] ?? null;
-    if (y !== null) {
-      const x = (xs[index] ?? 0) * FRAME.width;
-      path += `${isOpen ? "L" : "M"}${x.toFixed(1)} ${(y * FRAME.height).toFixed(1)}`;
+  for (const [index, { x, y }] of known.entries()) {
+    const isStart = startsAt(index);
+    const isEnd = startsAt(index + 1);
+    if (isStart || isEnd || index % stride === 0) {
+      path += `${isStart ? "M" : "L"}${(x * FRAME.width).toFixed(1)} ${(y * FRAME.height).toFixed(1)}`;
     }
-    isOpen = y !== null;
+    if (isStart && isEnd) {
+      path += "h0";
+    }
   }
   return path;
 };
@@ -167,11 +196,12 @@ export const TrackDock = Html.component({
             })
             .children(
               h.path.attrs({
-                d: lanePath(xs, ys),
+                d: lanePath(elapsedSec, xs, ys),
                 fill: "none",
                 stroke: palette.deepOlive,
                 "stroke-width": "1.6",
                 "stroke-linejoin": "round",
+                "stroke-linecap": "round",
                 "vector-effect": "non-scaling-stroke",
               }),
             ),

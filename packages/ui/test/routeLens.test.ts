@@ -123,4 +123,13 @@ describe("the lenses of the picker", () => {
     expect(shownLenses(columns(2, { speedMps: [3, 3] }), false)).toStrictEqual(["pace"]);
     expect(shownLenses(columns(2, { speedMps: [0, 0.2] }), false)).toStrictEqual([]);
   });
+
+  it("hides the pace of a runner who stands but for one second", () => {
+    const standing = columns(10, {
+      elapsedSec: Arr.makeBy(10, (index) => index),
+      speedMps: Arr.makeBy(10, (index) => (index === 4 ? 0.6 : 0)),
+    });
+    expect(lensBands("pace", standing, zones).breaks).toStrictEqual([]);
+    expect(shownLenses(standing, false)).toStrictEqual([]);
+  });
 });
