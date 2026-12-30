@@ -255,6 +255,7 @@ private struct RowTag: View {
             .fixedSize()
             .foregroundStyle(text)
             .padding(.horizontal, 7)
+            .padding(.vertical, 2)
             .frame(minHeight: 18)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(fill))
     }
@@ -275,6 +276,7 @@ struct ResultPill: View {
         .fixedSize()
         .foregroundStyle(text)
         .padding(.horizontal, 9)
+        .padding(.vertical, 3)
         .frame(minHeight: 22)
         .background(Capsule().fill(fill))
     }

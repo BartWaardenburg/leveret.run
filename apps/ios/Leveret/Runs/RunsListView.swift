@@ -303,6 +303,7 @@ private struct SearchField: View {
                         .scaledFont(15)
                         .foregroundStyle(Tokens.Colour.muted)
                         .frame(width: PhoneLayout.touchTarget, height: 40)
+                        .padding(.vertical, -8)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -311,6 +312,7 @@ private struct SearchField: View {
             }
         }
         .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .frame(minHeight: 40)
         .background(Capsule().fill(Tokens.Colour.surface))
         .overlay(Capsule().strokeBorder(Tokens.Colour.fieldEdge, lineWidth: 1))
@@ -332,6 +334,7 @@ private struct FilterChipStyle: ButtonStyle {
             .lineLimit(1)
             .foregroundStyle(isSelected ? text : Tokens.Colour.ink)
             .padding(.horizontal, isSelected ? 14 : 13)
+            .padding(.vertical, 6)
             .frame(minHeight: 32)
             .background(Capsule().fill(isSelected ? fill : Tokens.Colour.surface))
             .overlay { if !isSelected { Capsule().strokeBorder(Tokens.Colour.chipEdge, lineWidth: 1) } }
