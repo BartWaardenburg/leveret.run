@@ -10,6 +10,12 @@
  * set a position: it would move the canvas below the fallback.
  */
 
+import { mapRouteThemes } from "@leveret/tokens/mapTheme";
+import { END_MARK_SIZE } from "./shownMarks.ts";
+
+/** The mark colours. The pages are light only. */
+const MARKS = mapRouteThemes.light;
+
 /** The micro label on a map: 11 px, 500, upper case, 0.08 em tracking. */
 const MICRO =
   "font-size: 11px; font-weight: 500; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase;";
@@ -37,11 +43,13 @@ export const mapCanvasStyle = `
 .rr-map-attribution { position: absolute; right: 8px; bottom: 6px; z-index: 2; padding: 1px 4px; border-radius: 3px; background: #FCF7EECC; color: var(--color-label); font: 400 11px/12px Figtree, system-ui, sans-serif; text-decoration: none; }
 .rr-map-attribution:hover, .rr-map-attribution:focus-visible { color: var(--color-ink); text-decoration: underline; }
 .rr-map-mark { box-sizing: border-box; border-radius: 50%; }
-.rr-map-mark[data-kind="start"] { width: 24px; height: 24px; display: grid; place-items: center; background: var(--color-surface); border: 2px solid var(--color-ink); }
-.rr-map-mark[data-kind="start"]::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--color-olive); }
-.rr-map-mark[data-kind="finish"] { width: 24px; height: 24px; background: var(--color-surface); border: 2px solid var(--color-ink); }
-.rr-map-mark[data-kind="distance"] { width: 22px; height: 22px; display: grid; place-items: center; background: var(--color-ink); border: 2px solid var(--color-surface); color: var(--color-paper); font: 600 11px/1 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-.rr-map-mark[data-kind="waypoint"] { width: 12px; height: 12px; background: var(--color-surface); border: 2px solid var(--color-deep-olive); cursor: grab; }
+.rr-map-mark[data-kind="start"], .rr-map-mark[data-kind="finish"] { width: ${END_MARK_SIZE}px; height: ${END_MARK_SIZE}px; display: grid; place-items: center; }
+.rr-map-mark[data-kind="start"] { background: ${MARKS.startFill}; border: 2.5px solid ${MARKS.startInk}; }
+.rr-map-mark[data-kind="start"]::after { content: ""; width: 7px; height: 8.8px; background: ${MARKS.startInk}; clip-path: polygon(0 0, 100% 50%, 0 100%); transform: translateX(0.9px); }
+.rr-map-mark[data-kind="finish"] { background: ${MARKS.finishFill}; border: 2.5px solid ${MARKS.finishInk}; }
+.rr-map-mark[data-kind="finish"]::after { content: ""; width: 7px; height: 7px; border-radius: 1px; background: ${MARKS.finishInk}; }
+.rr-map-mark[data-kind="distance"] { width: 17px; height: 17px; display: grid; place-items: center; background: ${MARKS.distanceFill}; border: 1px solid color-mix(in srgb, ${MARKS.distanceRing.color} ${MARKS.distanceRing.opacity * 100}%, transparent); color: ${MARKS.distanceNumber}; font: 600 11px/1 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.rr-map-mark[data-kind="waypoint"] { width: 12px; height: 12px; background: var(--color-surface); border: 2.2px solid var(--color-deep-olive); cursor: grab; }
 .rr-map-mark[data-kind="waypoint"][data-selected="true"] { width: 16px; height: 16px; border: 2.5px solid var(--color-deep-heather); box-shadow: 0 0 0 9px #C9A9C052; }
 .rr-sketch { position: relative; height: 100%; overflow: hidden; }
 .rr-sketch-ground { position: absolute; inset: 0; background-color: var(--color-paper); background-image: linear-gradient(to right, #E3D8C6 1px, transparent 1px), linear-gradient(to bottom, #E3D8C6 1px, transparent 1px); cursor: crosshair; touch-action: none; user-select: none; }

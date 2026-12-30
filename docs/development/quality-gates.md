@@ -24,7 +24,7 @@ pnpm verify:ci
 
 1. `pnpm check` (`vp check --deny-warnings`: format, oxlint with Effect and Leveret rules, and `tsrs` type check)
 2. `pnpm api:contract` (verifies `packages/contract/openapi.json` matches `LeveretApi`)
-3. `pnpm tokens:check` (verifies the written token files and the phone map style match `packages/tokens/src`)
+3. `pnpm tokens:check` (verifies the written token files and the two phone map styles match `packages/tokens/src`)
 4. `pnpm check:agent-adapters` (verifies `.claude/` and `.codex/` match `.agents/`)
 5. `pnpm check:knowledge-architecture` (verifies root routers, `docs/README.md`, `.agents/`, and fresh-clone rules)
 6. `pnpm check:comment-quality` (scans tracked source files for narration, edit history, and em-dashes)
@@ -77,7 +77,7 @@ oasdiff breaking /tmp/base-openapi.json packages/contract/openapi.json \
 
 - `pnpm api:contract:write`: regenerate `packages/contract/openapi.json` after changing `LeveretApi`.
 - `pnpm generate:agent-adapters`: regenerate `.claude/` and `.codex/` after changing `.agents/`.
-- `pnpm tokens:write`: write the CSS and Swift token files and `apps/ios/Leveret/Resources/leveret-map-style.json` after a change to `packages/tokens/src/tokens.ts` or `packages/tokens/src/mapStyle.ts`. Commit them with the change.
+- `pnpm tokens:write`: write the CSS and Swift token files and the two phone map styles in `apps/ios/Leveret/Resources/` after a change to a file in `packages/tokens/src`. Commit them with the change.
 - `pnpm ui:vectors:write`: write the shared geometry vectors in `packages/ui/vectors/` after a deliberate change to the chart geometry. The Swift charts read the same files.
 - `node scripts/sim-run.mjs status`: show the holder of the simulator lock and each booted simulator. `node scripts/sim-run.mjs stop` ends the run of the holder, or shuts down all simulators when no run holds the lock.
 - `pnpm env:scan`: run `varlock scan` against `.env.schema`.

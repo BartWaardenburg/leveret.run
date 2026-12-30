@@ -14,10 +14,9 @@ struct RouteMapSurface: View {
     var planned: [GeoPoint] = []
     /// The tone of each point on the map, for example the step of a run at that point.
     var tones: [MapRouteTone] = []
-    /// The colour of each point when the map draws the route on its own.
-    var colours: [Color] = []
 
     @Environment(LeveretPhoneModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     @State private var style: ResolvedMapStyle?
 
     var body: some View {
@@ -29,11 +28,11 @@ struct RouteMapSurface: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Route map")
             } else {
-                RouteMap(points: points, planned: planned, colours: colours, unit: model.units)
+                RouteMap(points: points, planned: planned, tones: tones, unit: model.units)
             }
         }
-        .task(id: model.mapSourceKey(for: points)) {
-            style = await model.mapStyle(for: points)
+        .task(id: model.mapSourceKey(for: points, scheme: MapScheme(colorScheme))) {
+            style = await model.mapStyle(for: points, scheme: MapScheme(colorScheme))
         }
     }
 }

@@ -447,7 +447,8 @@ public enum OfflineTileFetch {
 public enum OfflineMapStyle {
     /// The style with `tiles` as the tile URL template and `glyphs` as the glyph URL template.
     ///
-    /// Without `glyphs` the style has no `glyphs` key and no symbol layer, so MapLibre asks for no glyph file.
+    /// Without `glyphs` the style has no `glyphs` key and no layer with text, so MapLibre asks for no glyph file.
+    /// A symbol layer with only an image stays: the direction chevrons of the route need no glyph file.
     /// Returns `nil` when `style` is not a style object with the `leveret` source.
     public static func resolve(_ style: Data, tiles: String, glyphs: String?) -> Data? {
         guard
@@ -463,7 +464,7 @@ public enum OfflineMapStyle {
             root["glyphs"] = glyphs
         } else {
             root.removeValue(forKey: "glyphs")
-            root["layers"] = layers.filter { ($0["type"] as? String) != "symbol" }
+            root["layers"] = layers.filter { ($0["layout"] as? [String: Any])?["text-field"] == nil }
         }
         return try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
     }

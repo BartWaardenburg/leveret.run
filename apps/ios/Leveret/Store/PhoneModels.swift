@@ -768,4 +768,5 @@ struct MapSourceKey: Hashable, Sendable {
     var owner: String?
     /// `true` when the iPhone can draw the tiles of the server.
     var online: Bool
+    var scheme: MapScheme
 }

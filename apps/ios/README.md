@@ -67,7 +67,7 @@ Run one resolve at a time. Two resolves at the same time wait for the same artif
 
 ## Maps
 
-The map style is `Leveret/Resources/leveret-map-style.json`. `pnpm tokens:write` writes it from `packages/tokens/src/mapStyle.ts`. Do not edit the file by hand.
+The map styles are `leveret-map-style-light.json` and `leveret-map-style-dark.json` in `Leveret/Resources/`. `pnpm tokens:write` writes them from `packages/tokens/src/mapStyle.ts`. Do not edit the files by hand. The map loads the style of the colour scheme of iOS.
 
 `MapStyleLoader` fills the tile and glyph templates of the style, and `LeveretMapView` draws it with MapLibre. `RouteMapSurface` picks the source of a map in this order:
 

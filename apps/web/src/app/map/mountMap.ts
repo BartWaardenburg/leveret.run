@@ -10,6 +10,7 @@ import type {
   LeveretMap,
   LeveretMapModule,
   MapEvent,
+  MapImage,
   MapOptions,
   MapStyle,
   MapWaypoint,
@@ -209,16 +210,31 @@ interface PlacedMark {
   readonly marker: Marker;
 }
 
-/** Hides each mark that does not show at this zoom. */
-const showClearMarks = (
+/** Adds the white pixels of a distance field image, which the style then colours. */
+const addDistanceField = (target: MapLibreMap, { id, size, alpha }: MapImage): void => {
+  const data = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (const [index, value] of alpha.entries()) {
+    data[index * 4 + 3] = value;
+  }
+  target.addImage(id, { width: size, height: size, data }, { sdf: true });
+};
+
+/** Hides each mark that does not show at this zoom, and keeps the start and the finish apart. */
+const arrangeMarks = (
   target: MapLibreMap,
   data: MapData,
   placed: ReadonlyArray<PlacedMark>,
-  shownMarks: MapOptions["shownMarks"],
+  { markPlaces }: MapOptions,
 ): void => {
-  const shown = new Set(shownMarks(data.marks, ({ lon, lat }) => target.project([lon, lat])));
+  const offsets = new Map<PlacedMark["mark"], [number, number]>();
+  for (const { mark, offset } of markPlaces(data.marks, ({ lon, lat }) =>
+    target.project([lon, lat]),
+  )) {
+    offsets.set(mark, [offset.x, offset.y]);
+  }
   for (const { mark, marker } of placed) {
-    marker.getElement().style.visibility = shown.has(mark) ? "visible" : "hidden";
+    marker.getElement().style.visibility = offsets.has(mark) ? "visible" : "hidden";
+    marker.setOffset(offsets.get(mark) ?? [0, 0]);
   }
 };
 
@@ -356,7 +372,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     clearMarkers();
     marks = placeMarks(target, data);
     waypoints = placeWaypoints(target, data, editable, emit);
-    showClearMarks(target, data, marks, options.shownMarks);
+    arrangeMarks(target, data, marks, options);
   };
 
   const replay = (target: MapLibreMap): void => {
@@ -415,6 +431,13 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
         giveUp(event.error.message);
       }
     });
+    // MapLibre asks for a missing image before it lays out a tile. The
+    // `styleimagemissing` event comes after that, with a warning on the console.
+    target.setMissingStyleImageResolver((id) => {
+      if (id === options.chevron.id) {
+        addDistanceField(target, options.chevron);
+      }
+    });
     target.on("style.load", () => redraw(target));
     target.on("styledata", () => replay(target));
     target.on("load", () => {
@@ -427,7 +450,7 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     target.on("movestart", (event) => {
       moved ||= event.originalEvent !== undefined;
     });
-    target.on("zoom", () => showClearMarks(target, data, marks, options.shownMarks));
+    target.on("zoom", () => arrangeMarks(target, data, marks, options));
     target.on("moveend", () => reportCamera(target, emit));
     if (editable) {
       target.on("click", (event) =>

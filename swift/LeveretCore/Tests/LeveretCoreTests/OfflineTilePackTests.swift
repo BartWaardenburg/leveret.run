@@ -258,7 +258,9 @@ private func manifest(seq: Int, tileset: String) -> OfflinePackManifest {
 
 private let style = Data("""
 {"version":8,"glyphs":"__GLYPHS__","sources":{"leveret":{"type":"vector","tiles":["__TILES__"]}},
-"layers":[{"id":"water","type":"fill"},{"id":"places_label","type":"symbol"},{"id":"route_line","type":"line"}]}
+"layers":[{"id":"water","type":"fill"},{"id":"places_city","type":"symbol","layout":{"text-field":["get","name"]}},
+{"id":"route_line","type":"line","layout":{"line-cap":"round"}},
+{"id":"route_chevrons","type":"symbol","layout":{"icon-image":"leveret-chevron"}}]}
 """.utf8)
 
 @Test func theStyleTakesTheTileAndGlyphTemplates() throws {
@@ -267,16 +269,16 @@ private let style = Data("""
     #expect(root["glyphs"] as? String == "file:///f/{fontstack}/{range}.pbf")
     let source = (root["sources"] as? [String: Any])?["leveret"] as? [String: Any]
     #expect(source?["tiles"] as? [String] == ["file:///p/{z}/{x}/{y}.mvt"])
-    #expect((root["layers"] as? [Any])?.count == 3)
+    #expect((root["layers"] as? [Any])?.count == 4)
     #expect(!String(decoding: resolved, as: UTF8.self).contains("__"))
 }
 
-@Test func theStyleWithoutGlyphsHasNoSymbolLayer() throws {
+@Test func theStyleWithoutGlyphsKeepsTheChevronsAndHasNoTextLayer() throws {
     let resolved = try #require(OfflineMapStyle.resolve(style, tiles: "https://t/{z}/{x}/{y}.mvt", glyphs: nil))
     let root = try #require(try JSONSerialization.jsonObject(with: resolved) as? [String: Any])
     #expect(root["glyphs"] == nil)
     let ids = (root["layers"] as? [[String: Any]])?.compactMap { $0["id"] as? String }
-    #expect(ids == ["water", "route_line"])
+    #expect(ids == ["water", "route_line", "route_chevrons"])
     #expect(OfflineMapStyle.resolve(Data("[]".utf8), tiles: "t", glyphs: nil) == nil)
 }
 

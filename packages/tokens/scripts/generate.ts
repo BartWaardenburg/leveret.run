@@ -1,8 +1,8 @@
 /**
  * `pnpm tokens:check`: fails when a written token file differs from
  * `packages/tokens/src/tokens.ts`.
- * `pnpm tokens:write`: writes the CSS file, the Swift file and the phone map
- * style from the tokens.
+ * `pnpm tokens:write`: writes the CSS file, the Swift file and the two phone
+ * map styles from the tokens.
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import {
   CSS_FILE,
   cssText,
-  MAP_STYLE_FILE,
+  MAP_STYLE_FILES,
   mapStyleText,
   SWIFT_FILE,
   swiftText,
@@ -31,7 +31,9 @@ const program = Effect.gen(function* () {
   const outputs: ReadonlyArray<{ readonly file: string; readonly text: string }> = [
     { file: CSS_FILE, text: cssText() },
     { file: SWIFT_FILE, text: swiftText() },
-    { file: MAP_STYLE_FILE, text: yield* mapStyleText },
+    ...(yield* Effect.forEach(MAP_STYLE_FILES, ({ theme, file }) =>
+      Effect.map(mapStyleText(theme), (text) => ({ file, text })),
+    )),
   ];
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

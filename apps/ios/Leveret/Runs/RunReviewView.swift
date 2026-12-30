@@ -70,8 +70,7 @@ struct RunReviewView: View {
                         RouteMapSurface(
                             points: route,
                             planned: detail.planned?.route.map { RoutePolyline.decode($0.polyline) } ?? [],
-                            tones: stepTones(detail, steps: steps, count: route.count),
-                            colours: stepColours(detail, steps: steps, count: route.count)
+                            tones: stepTones(detail, steps: steps, count: route.count)
                         )
                         .frame(height: 220)
                     }
@@ -289,17 +288,6 @@ struct RunReviewView: View {
             .map { Double($0.0) }
         guard positioned.count == count else { return [] }
         return MapRouteTone.tones(elapsedSec: positioned, steps: steps)
-    }
-
-    /// The colour of the step kind at each route point. Without step results every point is olive.
-    private func stepColours(_ detail: RunDetail, steps: [RunStepResult], count: Int) -> [Color] {
-        guard let first = steps.first else { return [] }
-        let positioned = zip(detail.columns.elapsedSec, zip(detail.columns.lat, detail.columns.lon)).filter { $0.1.0 != nil && $0.1.1 != nil }
-        guard positioned.count == count else { return [] }
-        return positioned.map { elapsed, _ in
-            let step = steps.last { elapsed >= $0.startedAtSec } ?? first
-            return step.kind == .recovery ? Tokens.Colour.ochre : step.kind.colour
-        }
     }
 }
 

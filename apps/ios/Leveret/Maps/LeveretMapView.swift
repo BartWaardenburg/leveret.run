@@ -3,7 +3,7 @@ import LeveretCore
 import SwiftUI
 import UIKit
 
-/// A MapLibre map of one route in the Heath style, without rotation or pitch.
+/// A MapLibre map of one route in the Heath style of the colour scheme, without rotation or pitch.
 ///
 /// The route goes into the `leveret-route` source of the style after the style loads. The start, the finish and the
 /// numbered distance marks are annotation views, because they move apart in screen points at each zoom.
@@ -48,6 +48,7 @@ struct LeveretMapView: UIViewRepresentable {
         private var planned: [GeoPoint] = []
         private var tones: [MapRouteTone] = []
         private var unit: DistanceUnitChoice?
+        private var scheme: MapScheme = .light
         private var marks: [RouteMarkAnnotation] = []
         private var packBounds: GeoBounds?
         private var fitted = false
@@ -58,8 +59,9 @@ struct LeveretMapView: UIViewRepresentable {
             points = map.points
             tones = map.tones
             packBounds = map.style.packBounds
-            if routeChanged || map.unit != unit {
+            if routeChanged || map.unit != unit || map.style.scheme != scheme {
                 unit = map.unit
+                scheme = map.style.scheme
                 placeMarks(view)
             }
             view.minimumZoomLevel = packBounds == nil ? 0 : Double(OfflineMaps.zoomLevels.lowerBound)
@@ -69,6 +71,7 @@ struct LeveretMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            if let chevron = Self.chevron { style.setImage(chevron, forName: DesignTokens.Map.chevronImage) }
             feed(style)
         }
 
@@ -86,7 +89,7 @@ struct LeveretMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
-            (annotation as? RouteMarkAnnotation).map { RouteMarkView(kind: $0.kind) }
+            (annotation as? RouteMarkAnnotation).map { RouteMarkView(kind: $0.kind, theme: scheme.theme) }
         }
 
         func mapView(_ mapView: MLNMapView, didAdd annotationViews: [MLNAnnotationView]) {
@@ -108,7 +111,8 @@ struct LeveretMapView: UIViewRepresentable {
             guard marks.count > 1 else { return }
             let places = marks.map { view.convert($0.coordinate, toPointTo: view).place }
             let layout = RouteMarks.layout(
-                start: places[0], finish: places[1], marks: Array(places.dropFirst(2)), diameter: Double(RouteMarkStyle.diameter)
+                start: places[0], finish: places[1], marks: Array(places.dropFirst(2)), diameter: Double(RouteMarkStyle.endDiameter),
+                spacing: 0
             )
             let shown = Set(layout.shown)
             for (index, mark) in marks.enumerated() {
@@ -148,9 +152,9 @@ struct LeveretMapView: UIViewRepresentable {
             let source = MLNShapeSource(identifier: Self.plannedId, shape: line)
             style.addSource(source)
             let layer = MLNLineStyleLayer(identifier: Self.plannedId, source: source)
-            layer.lineColor = NSExpression(forConstantValue: UIColor(hex: DesignTokens.Palette.ink, alpha: 1))
-            layer.lineOpacity = NSExpression(forConstantValue: 0.3)
-            layer.lineWidth = NSExpression(forConstantValue: 6)
+            layer.lineColor = NSExpression(forConstantValue: UIColor(hex: scheme.theme.planned, alpha: 1))
+            layer.lineOpacity = NSExpression(forConstantValue: scheme.theme.plannedOpacity)
+            layer.lineWidth = NSExpression(forConstantValue: DesignTokens.Map.plannedWidth)
             layer.lineJoin = NSExpression(forConstantValue: "round")
             layer.lineCap = NSExpression(forConstantValue: "round")
             if let first = style.layers.first(where: { ($0 as? MLNForegroundStyleLayer)?.sourceIdentifier == "leveret-route" }) {
@@ -161,6 +165,21 @@ struct LeveretMapView: UIViewRepresentable {
         }
 
         private static let plannedId = "leveret-planned"
+
+        /// The direction chevron. MapLibre reads a template image as a distance field and gives it the colour of the style.
+        private static let chevron: UIImage? = {
+            let size = DesignTokens.Map.chevronSize
+            let pixels = DesignTokens.Map.chevronAlpha.flatMap { [$0, $0, $0, $0] }
+            guard
+                let provider = CGDataProvider(data: Data(pixels) as CFData),
+                let image = CGImage(
+                    width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil,
+                    shouldInterpolate: false, intent: .defaultIntent
+                )
+            else { return nil }
+            return UIImage(cgImage: image, scale: 1, orientation: .up).withRenderingMode(.alwaysTemplate)
+        }()
 
         /// Fits the route with 24 pt of space on each side. A view without a size waits for the map to load.
         private func fit(_ view: MLNMapView) {
@@ -197,34 +216,26 @@ private final class RouteMarkAnnotation: MLNPointAnnotation {
     required init?(coder: NSCoder) { nil }
 }
 
-/// A mark in the light colours of the map: a white disc with an ink ring for the start and the finish, with an olive
-/// dot in the start, and an ink disc with the number for a distance.
+/// A mark in the colours of the map theme: a disc with a ring. The start has a triangle, the finish has a square, and
+/// a distance mark has its number.
 private final class RouteMarkView: MLNAnnotationView {
-    init(kind: RouteMarkKind) {
+    init(kind: RouteMarkKind, theme: DesignTokens.Map.Theme) {
         super.init(annotation: nil, reuseIdentifier: nil)
-        let diameter = RouteMarkStyle.diameter
-        frame = CGRect(x: 0, y: 0, width: diameter, height: diameter)
         isUserInteractionEnabled = false
-        layer.cornerRadius = diameter / 2
-        let ink = UIColor(hex: DesignTokens.Palette.ink, alpha: 1)
         switch kind {
-        case .start, .finish:
-            backgroundColor = UIColor(hex: DesignTokens.Palette.surface, alpha: 1)
-            layer.borderColor = ink.cgColor
-            layer.borderWidth = RouteMarkStyle.ring
-            layer.zPosition = 1
-            if case .start = kind {
-                let dot = UIView(frame: bounds.insetBy(dx: diameter * 0.31, dy: diameter * 0.31))
-                dot.backgroundColor = UIColor(hex: DesignTokens.Palette.olive, alpha: 1)
-                dot.layer.cornerRadius = dot.bounds.width / 2
-                addSubview(dot)
-            }
+        case .start:
+            drawEnd(fill: theme.startFill, ink: theme.startInk, shape: RouteMarkStyle.startShape)
+        case .finish:
+            drawEnd(fill: theme.finishFill, ink: theme.finishInk, shape: RouteMarkStyle.finishShape)
         case let .distance(number):
-            backgroundColor = ink
+            drawDisc(
+                diameter: RouteMarkStyle.diameter, ring: RouteMarkStyle.ring, fill: theme.distanceFill,
+                ink: UIColor(hex: theme.distanceRing, alpha: theme.distanceRingOpacity)
+            )
             let label = UILabel(frame: bounds)
             label.text = "\(number)"
-            label.font = .systemFont(ofSize: RouteMarkStyle.numberSize, weight: .bold)
-            label.textColor = UIColor(hex: DesignTokens.Palette.paper, alpha: 1)
+            label.font = .systemFont(ofSize: RouteMarkStyle.numberSize, weight: .semibold)
+            label.textColor = UIColor(hex: theme.distanceNumber, alpha: 1)
             label.textAlignment = .center
             label.adjustsFontSizeToFitWidth = true
             addSubview(label)
@@ -233,4 +244,22 @@ private final class RouteMarkView: MLNAnnotationView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    private func drawDisc(diameter: CGFloat, ring: CGFloat, fill: UInt32, ink: UIColor) {
+        frame = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        backgroundColor = UIColor(hex: fill, alpha: 1)
+        layer.cornerRadius = diameter / 2
+        layer.borderColor = ink.cgColor
+        layer.borderWidth = ring
+    }
+
+    private func drawEnd(fill: UInt32, ink: UInt32, shape: (CGPoint) -> CGPath) {
+        let inkColour = UIColor(hex: ink, alpha: 1)
+        drawDisc(diameter: RouteMarkStyle.endDiameter, ring: RouteMarkStyle.endRing, fill: fill, ink: inkColour)
+        layer.zPosition = 1
+        let sign = CAShapeLayer()
+        sign.path = shape(CGPoint(x: bounds.midX, y: bounds.midY))
+        sign.fillColor = inkColour.cgColor
+        layer.addSublayer(sign)
+    }
 }

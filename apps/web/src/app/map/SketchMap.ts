@@ -14,7 +14,7 @@ import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { mapScale, zoomButtons } from "./mapControls.ts";
 import { MapData } from "./mapData.ts";
-import { shownMarks } from "./shownMarks.ts";
+import { markPlaces } from "./shownMarks.ts";
 
 /** What the sketch shows: the place at its centre, and the ground distance of one pixel. */
 export const SketchView = Schema.Struct({
@@ -344,13 +344,18 @@ export const SketchMap = Html.component({
               .children(drawnLines(h, view, data.lines)),
           ),
         Arr.map(
-          shownMarks(data.marks, (mark) => toPixels(view, mark)),
-          (mark, index) =>
-            h.div
+          markPlaces(data.marks, (mark) => toPixels(view, mark)),
+          ({ mark, offset }, index) => {
+            const { x, y } = toPixels(view, mark);
+            return h.div
               .key(`mark${index}`)
               .class("rr-map-mark")
-              .attrs({ "data-kind": mark.kind, style: placed(toPixels(view, mark)) })
-              .children(mark.label),
+              .attrs({
+                "data-kind": mark.kind,
+                style: placed({ x: x + offset.x, y: y + offset.y }),
+              })
+              .children(mark.label);
+          },
         ),
         Arr.map(shownWaypoints(data, view, press), (waypoint) =>
           h.div

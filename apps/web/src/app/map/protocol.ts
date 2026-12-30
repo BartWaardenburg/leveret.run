@@ -21,18 +21,35 @@ export type MapWaypoint = MapData["waypoints"][number];
  */
 type MapInteraction = "none" | "view" | "edit";
 
+/** A one-colour image of the style, as a signed distance field. */
+export interface MapImage {
+  readonly id: string;
+  /** The width and the height, in pixels. */
+  readonly size: number;
+  /** The alpha of each pixel from 0 to 255, row by row. */
+  readonly alpha: ReadonlyArray<number>;
+}
+
 /** The settings of one map. */
 export interface MapOptions {
   readonly style: MapStyle;
+  /** The direction chevron of the route line. */
+  readonly chevron: MapImage;
   readonly interactive: MapInteraction;
   readonly gestureText: { readonly desktop: string; readonly touch: string };
   /** Calls `run` after the time that a new map waits for its tiles. The result cancels the call. */
   readonly afterTileLimit: (run: () => void) => () => void;
-  /** The marks that show when `toPixels` places each mark. */
-  readonly shownMarks: (
+  /**
+   * The marks that show when `toPixels` places each mark. `offset` is the
+   * number of pixels that the mark moves from that place.
+   */
+  readonly markPlaces: (
     marks: MapData["marks"],
     toPixels: (mark: MapData["marks"][number]) => { readonly x: number; readonly y: number },
-  ) => MapData["marks"];
+  ) => ReadonlyArray<{
+    readonly mark: MapData["marks"][number];
+    readonly offset: { readonly x: number; readonly y: number };
+  }>;
 }
 
 /** What a map reports to its component. */
