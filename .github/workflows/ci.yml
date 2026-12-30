@@ -73,6 +73,7 @@ jobs:
           start "Comment quality" pnpm check:comment-quality
           start "Hidden unicode" pnpm check:hidden-unicode
           start "Content check" pnpm content:check
+          start "Script tests" pnpm test:scripts
 
           failed=0
           for i in "${!pids[@]}"; do
@@ -110,13 +111,13 @@ jobs:
           "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/base-openapi.json" packages/contract/openapi.json --fail-on ERR --err-ignore packages/contract/breaking-changes.txt
 
   test:
-    name: Test (${{ matrix.shard }}/4)
+    name: Test (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,11 +134,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/4
-
-      - name: Script tests
-        if: matrix.shard == 1
-        run: pnpm test:scripts
+        run: pnpm exec vp test run --no-isolate --shard=${{ matrix.shard }}/6
 
   # The Swift packages that run on Linux, and the generated Swift client against
   # packages/contract/openapi.json (docs/architecture/decisions/0014-testing-and-ci.md).
@@ -147,36 +144,48 @@ jobs:
     if: needs.changes.outputs.swift == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: swift:6.2@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Detect Swift toolchain
+        id: swift_env
+        run: |
+          swift --version
+          key=$(swift --version | sha256sum | cut -c1-12)
+          echo "key=${key}" >> "$GITHUB_OUTPUT"
 
       - name: Restore Swift generator build cache
         id: swift_tools_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: swift/LeveretAPI/Tools/.build
-          key: swift-tools-6.2-${{ hashFiles('swift/LeveretAPI/Tools/Package.swift', 'swift/LeveretAPI/Tools/Package.resolved') }}
+          key: swift-tools-${{ steps.swift_env.outputs.key }}-${{ hashFiles('swift/LeveretAPI/Tools/Package.swift', 'swift/LeveretAPI/Tools/Package.resolved') }}
 
       - name: Restore LeveretCore build cache
         id: swift_core_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: swift/LeveretCore/.build
-          key: swift-core-6.2-${{ hashFiles('swift/LeveretCore/Package.swift', 'swift/LeveretCore/Sources/**', 'swift/LeveretCore/Tests/**') }}
+          key: swift-core-${{ steps.swift_env.outputs.key }}-${{ hashFiles('swift/LeveretCore/Package.swift', 'swift/LeveretCore/Sources/**', 'swift/LeveretCore/Tests/**') }}
           restore-keys: |
-            swift-core-6.2-
+            swift-core-${{ steps.swift_env.outputs.key }}-
 
       - name: Restore LeveretAPI build cache
         id: swift_api_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: swift/LeveretAPI/.build
-          key: swift-api-6.2-${{ hashFiles('swift/LeveretAPI/Package.swift', 'swift/LeveretAPI/Package.resolved', 'swift/LeveretAPI/Sources/**', 'swift/LeveretAPI/Tests/**') }}
+          key: swift-api-${{ steps.swift_env.outputs.key }}-${{ hashFiles('swift/LeveretAPI/Package.swift', 'swift/LeveretAPI/Package.resolved', 'swift/LeveretAPI/Sources/**', 'swift/LeveretAPI/Tests/**') }}
           restore-keys: |
-            swift-api-6.2-
+            swift-api-${{ steps.swift_env.outputs.key }}-
+
+      - name: Restore cached source mtimes
+        run: |
+          node scripts/sync-build-mtimes.mjs restore swift/LeveretCore/.build/.source-mtimes.json swift/LeveretCore
+          node scripts/sync-build-mtimes.mjs restore swift/LeveretAPI/.build/.source-mtimes.json swift/LeveretAPI
+          node scripts/sync-build-mtimes.mjs restore swift/LeveretAPI/Tools/.build/.source-mtimes.json swift/LeveretAPI/Tools
 
       - name: Run Swift tests and generator check
         shell: bash
@@ -209,6 +218,16 @@ jobs:
             fi
           done
           exit "$failed"
+
+      - name: Save cached source mtimes
+        if: >-
+          steps.swift_tools_cache.outputs.cache-hit != 'true' ||
+          steps.swift_core_cache.outputs.cache-hit != 'true' ||
+          steps.swift_api_cache.outputs.cache-hit != 'true'
+        run: |
+          node scripts/sync-build-mtimes.mjs save swift/LeveretCore/.build/.source-mtimes.json swift/LeveretCore
+          node scripts/sync-build-mtimes.mjs save swift/LeveretAPI/.build/.source-mtimes.json swift/LeveretAPI
+          node scripts/sync-build-mtimes.mjs save swift/LeveretAPI/Tools/.build/.source-mtimes.json swift/LeveretAPI/Tools
 
       - name: Save Swift generator build cache
         if: steps.swift_tools_cache.outputs.cache-hit != 'true'
@@ -249,14 +268,13 @@ jobs:
         id: paths
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if git diff --quiet "${BASE_SHA}" HEAD -- apps/ios swift packages/contract/vectors .github/workflows/ci.yml; then
+          if git diff --quiet "${BASE_SHA}" HEAD -- apps/ios swift packages/contract/vectors .github/workflows/ci.yml scripts/sync-build-mtimes.mjs; then
             echo "ios=false" >> "$GITHUB_OUTPUT"
           else
             echo "ios=true" >> "$GITHUB_OUTPUT"
           fi
-          if [ "${EVENT_NAME}" = "pull_request" ] && git diff --quiet "${BASE_SHA}" HEAD -- swift packages/contract .github/workflows/ci.yml; then
+          if git diff --quiet "${BASE_SHA}" HEAD -- swift packages/contract .github/workflows/ci.yml scripts/sync-build-mtimes.mjs; then
             echo "swift=false" >> "$GITHUB_OUTPUT"
           else
             echo "swift=true" >> "$GITHUB_OUTPUT"
@@ -273,6 +291,29 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
+      # Boot the simulator before checkout and build so cold boot overlaps with compilation.
+      - name: Pre-boot iOS simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS-27-2" not in runtime:
+                  continue
+              for dev in devices:
+                  if dev.get("name") == "iPhone 17e" and dev.get("isAvailable"):
+                      print(dev["udid"])
+                      sys.exit(0)
+          ')
+          echo "udid=${udid}" >> "$GITHUB_OUTPUT"
+          if [ -n "$udid" ]; then
+            echo "Pre-booting iPhone 17e (${udid}) in background"
+            nohup xcrun simctl boot "$udid" </dev/null >/dev/null 2>&1 &
+            # Give CoreSimulatorService time to accept the boot request before the step exits.
+            sleep 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -284,8 +325,24 @@ jobs:
           path: ${{ runner.temp }}/ios/SourcePackages
           key: ios-spm-xcode27-${{ hashFiles('apps/ios/Leveret.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'swift/**/Package.resolved') }}
 
+      - name: Restore Xcode build cache
+        id: ios_derived_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ios/Build
+            ${{ runner.temp }}/ios/ModuleCache.noindex
+          key: ios-derived-xcode27-${{ hashFiles('apps/ios/Leveret.xcodeproj/project.pbxproj', 'apps/ios/Leveret.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/**', 'swift/**') }}
+          restore-keys: |
+            ios-derived-xcode27-
+
+      - name: Restore cached source mtimes
+        run: node scripts/sync-build-mtimes.mjs restore "$RUNNER_TEMP/ios/Build/.source-mtimes.json" apps/ios swift
+
       # The first resolve downloads the MapLibre framework, so it gets 3 attempts.
+      # Skip on cache hit because SourcePackages already holds the resolved packages.
       - name: Resolve the Swift packages
+        if: steps.ios_spm_cache.outputs.cache-hit != 'true'
         run: |
           for attempt in 1 2 3; do
             if xcodebuild -resolvePackageDependencies -project apps/ios/Leveret.xcodeproj -scheme Leveret \
@@ -304,11 +361,32 @@ jobs:
           key: ${{ steps.ios_spm_cache.outputs.cache-primary-key }}
 
       - name: Phone app tests
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
         run: |
+          if [ -n "$SIM_UDID" ]; then
+            destination="id=${SIM_UDID}"
+          else
+            destination="platform=iOS Simulator,name=iPhone 17e,OS=27.2"
+          fi
           xcodebuild test -quiet -project apps/ios/Leveret.xcodeproj -scheme Leveret \
-            -destination 'platform=iOS Simulator,name=iPhone 17e,OS=27.2' \
+            -destination "$destination" \
             -derivedDataPath "$RUNNER_TEMP/ios" -clonedSourcePackagesDirPath "$RUNNER_TEMP/ios/SourcePackages" \
+            -skipPackageUpdates -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Save cached source mtimes
+        if: steps.ios_derived_cache.outputs.cache-hit != 'true'
+        run: node scripts/sync-build-mtimes.mjs save "$RUNNER_TEMP/ios/Build/.source-mtimes.json" apps/ios swift
+
+      - name: Save Xcode build cache
+        if: steps.ios_derived_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ios/Build
+            ${{ runner.temp }}/ios/ModuleCache.noindex
+          key: ${{ steps.ios_derived_cache.outputs.cache-primary-key }}
 
   # Runs in parallel with the phone app simulator tests on a separate macOS runner.
   ios-device:
@@ -333,8 +411,15 @@ jobs:
           restore-keys: |
             swift-device-xcode27-
 
+      - name: Restore cached source mtimes
+        run: node scripts/sync-build-mtimes.mjs restore swift/LeveretDevice/.build/.source-mtimes.json swift/LeveretDevice swift/LeveretCore
+
       - name: LeveretDevice tests
         run: swift test --package-path swift/LeveretDevice
+
+      - name: Save cached source mtimes
+        if: steps.device_cache.outputs.cache-hit != 'true'
+        run: node scripts/sync-build-mtimes.mjs save swift/LeveretDevice/.build/.source-mtimes.json swift/LeveretDevice swift/LeveretCore
 
       - name: Save LeveretDevice build cache
         if: steps.device_cache.outputs.cache-hit != 'true'

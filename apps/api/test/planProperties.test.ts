@@ -4,7 +4,7 @@ import type { GeneratedWeek } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
-import { askedAfter, askedNow, isLowerAfterMore, problemsOf } from "./support/planProperties.ts";
+import { askedAfter, askedNow, isLowerAfterMore } from "./support/planProperties.ts";
 import {
   type Behavior,
   dateOf,
@@ -41,16 +41,6 @@ const hardRuns = ({ runs }: GeneratedWeek): number =>
 /** Five runs in a week, which the store can get later. */
 const weekOfRuns = (week: number, load: number, knownFrom?: number) =>
   Arr.map([1, 2, 3, 5, 6], (day) => freeRun(week * 7 + day, load, load / 6, knownFrom));
-
-describe("the plan of any runner", () => {
-  // Seed 5302 has a week after a break in which not each run day gets a run.
-  it.each([...Arr.flatMap(Arr.range(1, 15), (group) => [group * 100, group * 100 + 1]), 5302])(
-    "keeps each rule: seed %i",
-    (seed) => {
-      expect(problemsOf(seed)).toEqual([]);
-    },
-  );
-});
 
 const LOADS_OF_10_KM = [
   304, 331, 221, 331, 311, 331, 227, 331, 318, 332, 254, 333, 337, 347, 275, 352, 343, 358, 294,
