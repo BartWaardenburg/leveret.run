@@ -134,6 +134,9 @@ const stretchTest = <E>(
   });
 };
 
+/** The legend of the grade bands. */
+const bands = image("Grade: Under -5%, -5 to -2%, -2 to 2%, 2 to 5%, Over 5%");
+
 describe("the ground of a stretch", () => {
   stretchTest("shows the line on a map and the profile with its values", [climb], (play) =>
     Effect.gen(function* () {
@@ -142,7 +145,7 @@ describe("the ground of a stretch", () => {
       yield* play.expect(image("Elevation from 2 to 36 m over 1.20 km")).toExist();
       yield* play.expect(axis).toHaveText("0 km0.51");
       yield* play.expect(values).toHaveText("Gain mGrade %Low mHigh m342.8236");
-      yield* play.expect(Locator.inside(elevation, Locator.text("Over 5%"))).toExist();
+      yield* play.expect(Locator.inside(elevation, bands)).toExist();
     }),
   );
 

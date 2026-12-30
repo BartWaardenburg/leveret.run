@@ -214,6 +214,14 @@ export const mapRouteThemes: Readonly<Record<MapThemeName, MapRouteTheme>> = {
   },
 };
 
+/** The handle that adds a waypoint on the line of the route builder. The builder is light only. */
+export const mapInsertHandle = {
+  /** The ring, the plus, and the dashed lines to the waypoints beside it. */
+  ink: "#37422A",
+  halo: { color: "#37422A", opacity: 0.2 },
+  fill: "#FFFFFF",
+} as const satisfies Readonly<Record<string, string | MapTint>>;
+
 /** The widths of the parts of the route, in pixels. */
 export const MAP_ROUTE_WIDTHS = {
   line: 5,

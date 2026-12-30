@@ -1,7 +1,7 @@
 /**
  * The route builder at `/prepare/routes/new`, and at
  * `/prepare/routes/:routeId/edit` for a saved route, as Paper W4-02 and W4-03
- * draw it: the map with the toolbar and the legend, the elevation strip, the
+ * draw it: the map with its tools, the elevation strip, the
  * inspector, the router state, and the GPX export. The draft and its
  * history live in `builderState.ts`. The builder asks `POST /routes/snap`
  * 250 ms after the last change of a draft with two waypoints or more.
@@ -56,13 +56,15 @@ import {
   sketchAt,
   type SketchEvent,
   SketchMap,
+  sketchShows,
   SketchView,
 } from "../../map/SketchMap.ts";
 import { AppRoute } from "../../routes.ts";
-import { distanceText, UNIT_HEADS, unitOf } from "../../units.ts";
-import { ariaFlag, oldBanner } from "../../view.ts";
+import { distanceText, unitOf } from "../../units.ts";
+import { oldBanner } from "../../view.ts";
 import {
   builderInspector,
+  EXPORT_ROUTE_REF,
   type InspectorView,
   isSaving,
   REMOVE_WAYPOINT_REF,
@@ -79,6 +81,7 @@ import {
   DrawnLine,
   ExportOpener,
   initialBuilder,
+  insertOnLine,
   moveWaypoint,
   nudgeWaypoint,
   redo,
@@ -97,6 +100,7 @@ import {
   waypointDistancesM,
 } from "./builderState.ts";
 import { boundsOf, builderMapData } from "./builderMap.ts";
+import { builderToolbar, gradeSwitch } from "./builderTools.ts";
 import { elevationStrip } from "./ElevationStrip.ts";
 import { builderHeader } from "./PrepareHeader.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
@@ -131,9 +135,9 @@ const SCRUB_KEY = "builder";
 /** The centre of a new map: the Vondelpark in Amsterdam. */
 const DEFAULT_CENTRE: GeoPoint = { lat: 52.358, lon: 4.868 };
 
-/** The toolbar Export GPX button, and the one of the router state. */
+/** The Export GPX button of the inspector, and the one of the router state. */
 const EXPORT_REFS = {
-  toolbar: Html.ref("BuilderExportToolbar", "button"),
+  inspector: EXPORT_ROUTE_REF,
   banner: Html.ref("BuilderExportBanner", "button"),
 } satisfies Record<ExportOpener, unknown>;
 
@@ -160,6 +164,10 @@ const BuilderModel = Schema.Struct({
   mapFailed: Schema.Boolean,
   /** The last keyboard pan of the camera. A new `seq` moves the live map. */
   pan: Schema.Struct({ seq: Schema.Int, x: Schema.Finite, y: Schema.Finite }),
+  /** The number of the last reverse. A new number fits the live map when a part of the route is outside. */
+  fitOutsideSeq: Schema.Int,
+  /** The runner wants the colours of the grade on the line. */
+  grade: Schema.Boolean,
   name: Schema.String,
   nudging: Schema.NullOr(Schema.String),
   /** The waypoint whose Remove button took the focus last. */
@@ -222,6 +230,8 @@ const NEW_ROUTE: BuilderModel = {
   sketch: null,
   mapFailed: false,
   pan: { seq: 0, x: 0, y: 0 },
+  fitOutsideSeq: 0,
+  grade: false,
   name: "",
   nudging: null,
   focusId: null,
@@ -250,13 +260,21 @@ const openedModel = (saved: SavedRoute | null): BuilderModel => {
 
 /**
  * The model that shows a newer version of the saved route on the same map. The
- * numbers of the requests and of the pans go on, so an answer from before the
+ * numbers of the requests, the pans and the fits go on, so an answer from before the
  * change never counts for a later draft.
  */
 const reloadedModel = (
-  { seq, pan, camera, mapFailed }: BuilderModel,
+  { seq, pan, fitOutsideSeq, grade, camera, mapFailed }: BuilderModel,
   saved: SavedRoute,
-): BuilderModel => ({ ...openedModel(saved), seq, pan, camera, mapFailed });
+): BuilderModel => ({
+  ...openedModel(saved),
+  seq,
+  pan,
+  fitOutsideSeq,
+  grade,
+  camera,
+  mapFailed,
+});
 
 /** Opens the library, which names the saved route. */
 const goToRoutes = (name: string) =>
@@ -465,6 +483,13 @@ const homeBounds = ({ routes, lastRun }: HomeQueries): MapData["bounds"] => {
       );
 };
 
+/** The bounds of the line and the waypoints, or `null` without one. */
+const drawnBounds = (model: BuilderModel): MapData["bounds"] => {
+  const route = shownRoute(model);
+  const line = route === null ? [] : decodePolyline(route.polyline);
+  return boundsOf([...line, ...model.builder.draft.waypoints]);
+};
+
 /**
  * The view of the sketch map: the view that the runner used, else the drawn
  * data, else the place where the runner runs.
@@ -473,9 +498,7 @@ const sketchView = (model: BuilderModel, home: HomeQueries): SketchView => {
   if (model.sketch !== null) {
     return model.sketch;
   }
-  const route = shownRoute(model);
-  const line = route === null ? [] : decodePolyline(route.polyline);
-  const bounds = boundsOf([...line, ...model.builder.draft.waypoints]) ?? homeBounds(home);
+  const bounds = drawnBounds(model) ?? homeBounds(home);
   return bounds === null ? sketchAt(DEFAULT_CENTRE) : fitSketch(bounds);
 };
 
@@ -491,6 +514,13 @@ type MapEvent =
       readonly lat: number;
     }
   | { readonly _tag: "WaypointSelected"; readonly id: string }
+  | {
+      readonly _tag: "WaypointInserted";
+      readonly lon: number;
+      readonly lat: number;
+      readonly anchorLon: number;
+      readonly anchorLat: number;
+    }
   | { readonly _tag: "LensChosen" };
 
 /** The builder message of a map event. */
@@ -506,6 +536,10 @@ const mapMessage = (event: MapEvent): BuilderMessage | undefined => {
       return BuilderMessage.DraggedWaypoint({ id: event.id, lon: event.lon, lat: event.lat });
     case "WaypointSelected":
       return BuilderMessage.ChoseWaypoint({ id: event.id });
+    case "WaypointInserted": {
+      const { anchorLat, anchorLon, lat, lon } = event;
+      return BuilderMessage.InsertedWaypoint({ lon, lat, anchorLon, anchorLat });
+    }
     case "LensChosen":
       return undefined;
   }
@@ -527,6 +561,10 @@ const sketchMessage = (event: SketchEvent): BuilderMessage => {
       });
     case "WaypointSelected":
       return BuilderMessage.ChoseWaypoint({ id: event.id });
+    case "WaypointInserted": {
+      const { anchorLat, anchorLon, lat, lon, view } = event;
+      return BuilderMessage.InsertedWaypoint({ lon, lat, anchorLon, anchorLat, view });
+    }
   }
 };
 
@@ -551,95 +589,6 @@ const statusText = (model: BuilderModel, unit: DistanceUnit): string => {
       return "";
   }
 };
-
-/** The glyph paths of the toolbar on a 24 by 24 grid. */
-const GLYPHS = {
-  snap: ["M5 12.5l4.5 4.5L19 7.5"],
-  undo: ["M9 14L4 9l5-5", "M4 9h11a5 5 0 0 1 0 10h-3"],
-  redo: ["M15 14l5-5-5-5", "M20 9H9a5 5 0 0 0 0 10h3"],
-  outAndBack: ["M4 8h14", "M15 5l3 3-3 3", "M20 16H6", "M9 13l-3 3 3 3"],
-  reverse: ["M8 4v16", "M5 7l3-3 3 3", "M16 20V4", "M13 17l3 3 3-3"],
-  clear: ["M6 6l12 12", "M18 6L6 18"],
-  download: ["M12 3v12", "M7 10l5 5 5-5", "M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"],
-} satisfies Record<string, ReadonlyArray<string>>;
-
-/** One toolbar glyph, 16 px, in the current colour. */
-const glyph = (h: Html.H<BuilderMessage>, paths: ReadonlyArray<string>) =>
-  h.svg.attrs({ viewBox: "0 0 24 24", width: "16", height: "16", "aria-hidden": "true" }).children(
-    Arr.map(paths, (d, index) =>
-      h.path.key(String(index)).attrs({
-        d,
-        fill: "none",
-        stroke: "currentColor",
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
-      }),
-    ),
-  );
-
-/** The map toolbar of Paper, with Redo and Clear in the same style. */
-const toolbar = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
-  const { builder } = model;
-  const button = (
-    name: string,
-    paths: ReadonlyArray<string>,
-    message: BuilderMessage,
-    options: { readonly pressed?: boolean; readonly disabled?: boolean } = {},
-  ) =>
-    h.button
-      .key(name)
-      .attrs({
-        type: "button",
-        "aria-pressed": options.pressed === undefined ? undefined : ariaFlag(options.pressed),
-      })
-      .disabled(options.disabled ?? false)
-      .on("click", message)
-      .children(glyph(h, paths), name);
-  return h.div
-    .class("rr-builder-toolbar")
-    .attrs({ role: "toolbar", "aria-label": "Map tools" })
-    .children(
-      button("Snap to paths", GLYPHS.snap, BuilderMessage.ToggledSnap(), {
-        pressed: builder.draft.snapToPaths,
-      }),
-      button("Undo", GLYPHS.undo, BuilderMessage.Undid(), { disabled: builder.past.length === 0 }),
-      button("Redo", GLYPHS.redo, BuilderMessage.Redid(), {
-        disabled: builder.future.length === 0,
-      }),
-      button("Out & back", GLYPHS.outAndBack, BuilderMessage.ToggledOutAndBack(), {
-        pressed: builder.draft.outAndBack,
-      }),
-      button("Reverse", GLYPHS.reverse, BuilderMessage.Reversed(), {
-        disabled: builder.draft.waypoints.length < 2,
-      }),
-      button("Clear", GLYPHS.clear, BuilderMessage.Cleared(), {
-        disabled: builder.draft.waypoints.length === 0,
-      }),
-      h.button
-        .key("export")
-        .ref(EXPORT_REFS.toolbar)
-        .attrs({ type: "button" })
-        .disabled(readyRoute(model) === null)
-        .on("click", BuilderMessage.OpenedExport({ opener: "toolbar" }))
-        .children(glyph(h, GLYPHS.download), "Export GPX"),
-    );
-};
-
-/** The map legend of Paper. */
-const legend = (h: Html.H<BuilderMessage>, unit: DistanceUnit) =>
-  h.div
-    .class("rr-builder-legend")
-    .attr("aria-hidden", "true")
-    .children(
-      h.span.class("rr-micro").children("Legend"),
-      h.ul(
-        h.li.attr("data-kind", "route").children(h.i(), "Snapped route"),
-        h.li.attr("data-kind", "selected").children(h.i(), "Selected section"),
-        h.li.attr("data-kind", "distance").children(h.i(), `${UNIT_HEADS[unit]} pin`),
-        h.li.attr("data-kind", "waypoint").children(h.i(), "Waypoint"),
-      ),
-    );
 
 /** The router state of Paper W4-03 while the route service does not answer. */
 const serviceDownPanel = (h: Html.H<BuilderMessage>, canExport: boolean) =>
@@ -754,9 +703,13 @@ const HOST_KEYS: ReadonlyMap<string, BuilderMessage> = new Map<string, BuilderMe
 const hostKey = ({ key }: { readonly key: string }): BuilderMessage | undefined =>
   HOST_KEYS.get(key);
 
+/** Tells if a line has a grade. A synthetic profile is not terrain. */
+const hasGrade = (line: BuilderModel["line"]): boolean =>
+  line !== null && hasTerrain(line.route) && line.route.elevation.distanceM.length > 1;
+
 /**
- * The map stage: the map, the keyboard host over it, the toolbar, the
- * legend, and the status region of the route update.
+ * The map stage: the map, the keyboard host over it, the grade switch, the
+ * toolbar, and the status region of the route update.
  */
 const mapStage = (
   h: Html.H<BuilderMessage>,
@@ -765,7 +718,9 @@ const mapStage = (
   view: SketchView,
   mapDown: boolean,
 ) => {
-  const data = builderMapData(model.builder, model.line, unit);
+  const canGrade = hasGrade(model.line);
+  const grade = model.grade && canGrade;
+  const data = builderMapData(model.builder, model.line, unit, grade);
   return h.div.class("rr-builder-stage").children(
     MapCanvas(h, {
       key: "builder-map",
@@ -776,6 +731,7 @@ const mapStage = (
         frame: "builder",
         distanceUnit: unit,
         pan: model.pan,
+        fitOutsideSeq: model.fitOutsideSeq,
         controls: { fit: true, expand: false },
         scrubKey: SCRUB_KEY,
       },
@@ -794,15 +750,11 @@ const mapStage = (
       .class("rr-builder-host")
       .attrs({ tabindex: "0", role: "application", "aria-label": "Route map" })
       .on("keydown", hostKey, { preventDefault: true }),
-    h.div
-      .class("rr-builder-panels")
-      .children(
-        toolbar(h, model),
-        mapDown
-          ? h.p.class("rr-builder-offline").attr("role", "note").children("Map unavailable")
-          : null,
-        legend(h, unit),
-      ),
+    mapDown
+      ? h.p.class("rr-builder-offline").attr("role", "note").children("Map unavailable")
+      : null,
+    gradeSwitch(h, { on: grade, available: canGrade }),
+    builderToolbar(h, model.builder),
     h.p
       .class("rr-builder-status")
       .attrs({ role: "status", "data-state": model.request._tag })
@@ -825,6 +777,7 @@ const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView =
         : { gainM: route.elevationGainM, lossM: route.elevationLossM },
     shapeText: shapeText(model),
     preference: draft.preference,
+    snapToPaths: draft.snapToPaths,
     waypoints: Arr.map(draft.waypoints, (waypoint, index) => ({
       id: waypoint.id,
       distanceM: distances[index] ?? 0,
@@ -942,7 +895,7 @@ const keptBuilder = (model: BuilderModel): BuilderModel => ({
 
 /**
  * The route builder: the header of the draft, the map with its toolbar,
- * legend and keyboard host, the router state, the elevation strip, the
+ * grade switch and keyboard host, the router state, the elevation strip, the
  * inspector, and the export dialog.
  */
 export const RouteBuilder = Html.component({
@@ -995,6 +948,16 @@ export const RouteBuilder = Html.component({
           $.evolve({ sketch: (sketch) => view ?? sketch }),
           moveWaypoint($.model.builder, id, { lat, lon }),
         ),
+      InsertedWaypoint: ($, { anchorLat, anchorLon, lat, lon, view }) =>
+        edit(
+          $.evolve({ sketch: (sketch) => view ?? sketch }),
+          insertOnLine(
+            $.model.builder,
+            { lat: anchorLat, lon: anchorLon },
+            { lat, lon },
+            $.model.line,
+          ),
+        ),
       MovedSketch: ($, { view }) => $.evolve({ sketch: () => view }),
       ChoseWaypoint: ($, { id }) => $.evolve({ builder: selectWaypoint($.model.builder, id) }),
       AddedAtCentre: ($) => {
@@ -1022,7 +985,33 @@ export const RouteBuilder = Html.component({
       Undid: ($) => edit($, undo($.model.builder)),
       Redid: ($) => edit($, redo($.model.builder)),
       ToggledOutAndBack: ($) => edit($, toggleOutAndBack($.model.builder)),
-      Reversed: ($) => edit($, reverse($.model.builder)),
+      Reversed: ($) => {
+        const next = edit(
+          $.evolve({ fitOutsideSeq: $.model.fitOutsideSeq + 1 }),
+          reverse($.model.builder),
+        );
+        // Without a view of the runner, the sketch map fits the route at each change.
+        return $.model.sketch === null
+          ? next
+          : next.run(
+              HtmlCommand.measure(MAP_HOST_REF, (rect) =>
+                Option.match(rect, {
+                  onNone: () => Component.noop,
+                  onSome: ({ width, height }) => BuilderMessage.MeasuredMap({ width, height }),
+                }),
+              ),
+            );
+      },
+      MeasuredMap: ($, size) => {
+        const bounds = drawnBounds($.model);
+        return $.evolve({
+          sketch: (sketch) =>
+            sketch === null || bounds === null || sketchShows(sketch, bounds, size)
+              ? sketch
+              : fitSketch(bounds),
+        });
+      },
+      ToggledGrade: ($, { on }) => $.evolve({ grade: on }),
       Cleared: ($) =>
         edit($, clear($.model.builder)).run(HtmlCommand.focus(MAP_HOST_REF, () => Component.noop)),
       ChosePreference: ($, { preference }) => edit($, setPreference($.model.builder, preference)),

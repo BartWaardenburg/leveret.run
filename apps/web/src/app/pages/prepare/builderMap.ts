@@ -5,7 +5,8 @@ import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { type MapData, routeMapData } from "../../map/mapData.ts";
-import type { BuilderState, DrawnLine } from "./builderState.ts";
+import { type BuilderState, type DrawnLine, passesOf } from "./builderState.ts";
+import { gradeRuns } from "./gradeBands.ts";
 
 /** The positions of a list of points as `[lon, lat]`. */
 const positions = (points: ReadonlyArray<GeoPoint>): ReadonlyArray<readonly [number, number]> =>
@@ -78,13 +79,84 @@ const profileTrack = (
 };
 
 /**
+ * The line in the colours of its grade: one part for each band of the
+ * profile. A part starts at the place where the part before it ends.
+ */
+const gradeLines = (
+  points: ReadonlyArray<GeoPoint>,
+  profile: DrawnLine["route"]["elevation"],
+  track: MapData["track"],
+): MapData["lines"] => {
+  const along = cumulativeDistancesM(points);
+  const total = profile.distanceM[profile.distanceM.length - 1] ?? 0;
+  const scale = total > 0 ? (along[along.length - 1] ?? 0) / total : 0;
+  let next = 0;
+  return Arr.flatMap(gradeRuns(profile), ({ color, from, to }) => {
+    const start = track[from];
+    const end = track[to];
+    if (start === undefined || end === undefined) {
+      return [];
+    }
+    const startM = (profile.distanceM[from] ?? 0) * scale;
+    const endM = (profile.distanceM[to] ?? 0) * scale;
+    while ((along[next] ?? Infinity) <= startM) {
+      next += 1;
+    }
+    const first = next;
+    while ((along[next] ?? Infinity) < endM) {
+      next += 1;
+    }
+    return [
+      {
+        role: "line" as const,
+        tone: "route" as const,
+        color,
+        coordinates: positions([start, ...points.slice(first, next), end]),
+      },
+    ];
+  });
+};
+
+/**
+ * The legs that a drag of the line can take, each with the places of the two
+ * waypoints beside it. A waypoint that moved after the answer has its new place.
+ */
+const dragLegs = (
+  points: ReadonlyArray<GeoPoint>,
+  line: DrawnLine,
+  draft: BuilderState["draft"],
+): NonNullable<MapData["legs"]> => {
+  const passes = Arr.map(passesOf(line.draft), (pass) =>
+    Option.getOrElse(
+      Arr.findFirst(draft.waypoints, ({ id }) => id === pass.id),
+      () => pass,
+    ),
+  );
+  return Arr.flatMap(line.route.legs, (leg, index) => {
+    const from = passes[index];
+    const to = passes[index + 1];
+    return from === undefined || to === undefined
+      ? []
+      : [
+          {
+            from: { lon: from.lon, lat: from.lat },
+            to: { lon: to.lon, lat: to.lat },
+            coordinates: positions(points.slice(leg.startIndex, leg.endIndex + 1)),
+          },
+        ];
+  });
+};
+
+/**
  * The map of the builder: the route line, the legs next to the selected
  * waypoint, the start, the finish, a pin at each whole kilometre or mile, and the waypoints.
+ * With `grade`, the line has the colours of the grade bands, also next to the selected waypoint.
  */
 export const builderMapData = (
   { draft, selectedId }: BuilderState,
   line: DrawnLine | null,
   unit: DistanceUnit,
+  grade: boolean,
 ): MapData => {
   const points = line === null ? [] : decodePolyline(line.route.polyline);
   const base = routeMapData(points);
@@ -101,8 +173,13 @@ export const builderMapData = (
       lat: mark.y,
     }),
   );
+  const track = line === null ? [] : profileTrack(points, line.route.elevation.distanceM);
+  const colored = line === null || !grade ? [] : gradeLines(points, line.route.elevation, track);
   return {
-    lines: [...base.lines, ...(line === null ? [] : selectedLines(points, line, selectedId))],
+    lines:
+      colored.length > 0
+        ? colored
+        : [...base.lines, ...(line === null ? [] : selectedLines(points, line, selectedId))],
     marks: [...pins, ...base.marks],
     waypoints: Arr.map(draft.waypoints, (waypoint) => ({
       id: waypoint.id,
@@ -110,7 +187,8 @@ export const builderMapData = (
       lat: waypoint.lat,
       selected: waypoint.id === selectedId,
     })),
-    track: line === null ? [] : profileTrack(points, line.route.elevation.distanceM),
+    track,
+    legs: line === null ? [] : dragLegs(points, line, draft),
     bounds: base.bounds ?? boundsOf(draft.waypoints),
   };
 };

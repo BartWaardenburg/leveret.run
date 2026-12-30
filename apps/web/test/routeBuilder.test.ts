@@ -16,7 +16,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { gpxFromRoute } from "../src/app/gpx.ts";
 import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
-import { builderStyle } from "../src/app/pages/prepare/builderStyle.ts";
+import { SketchLineDrag } from "../src/app/map/SketchMap.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
   apiRoutes,
@@ -132,7 +132,7 @@ describe("the route builder", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const snap = HtmlLocator.role("button", { name: "Snap to paths" });
-        const back = HtmlLocator.role("button", { name: "Out & back" });
+        const back = HtmlLocator.role("button", { name: "Out and back" });
         yield* play.expect(snap).toHaveAttribute("aria-pressed", "true");
         yield* play.expect(back).toHaveAttribute("aria-pressed", "false");
         yield* play.click(snap);
@@ -318,23 +318,6 @@ describe("the route builder without a route service", () => {
         yield* play.expect(Locator.text("+12 m climb, -4 m descent")).toBeAbsent();
         yield* play.expect(Locator.text("No terrain data")).toExist();
         yield* play.expect(HtmlLocator.role("button", { name: "Retry" })).toExist();
-      }),
-    );
-  });
-});
-
-describe("the panels over the route map", () => {
-  const api = apiRoutes(prepareRoutes);
-
-  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("builder", (it) => {
-    it.effect("share one row that wraps, so the legend never covers the toolbar", () =>
-      Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const row = Locator.className("rr-builder-panels");
-        const toolbar = HtmlLocator.role("toolbar", { name: "Map tools" });
-        yield* play.expect(Locator.inside(row, toolbar)).toExist();
-        yield* play.expect(Locator.inside(row, Locator.className("rr-builder-legend"))).toExist();
-        expect(builderStyle).toMatch(/\.rr-builder-panels \{[^}]*flex-wrap: wrap/u);
       }),
     );
   });
@@ -562,6 +545,29 @@ describe("the route builder without map tiles", () => {
           .toHaveAttribute("style", "left: calc(50% + 0px); top: calc(50% + 0px)");
         yield* play.click(HtmlLocator.role("button", { name: "Redo" }));
         yield* play.expect(WAYPOINT_MARK).toHaveAttribute("style", at);
+      }),
+    );
+
+    it.effect("adds a waypoint with a drag of the line as one step of undo", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* pressSketch(play, [500, 350]);
+        yield* pressSketch(play, [500, 250]);
+        yield* passWait;
+        const before = sent(api, "POST").length;
+        yield* play.mounted(SketchLineDrag, {
+          type: "inserted",
+          lon: 4.872,
+          lat: 52.3625,
+          anchorLon: 4.868,
+          anchorLat: 52.3625,
+        });
+        yield* passWait;
+        const [body] = yield* snapBodies(api, before);
+        expect(body?.waypoints[1]).toStrictEqual({ lon: 4.872, lat: 52.3625 });
+        yield* play.expect(WAYPOINT_MARK).toHaveCount(3);
+        yield* play.click(HtmlLocator.role("button", { name: "Undo" }));
+        yield* play.expect(WAYPOINT_MARK).toHaveCount(2);
       }),
     );
 

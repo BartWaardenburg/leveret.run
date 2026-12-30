@@ -34,7 +34,7 @@ describe("a closed route that opens again", () => {
         );
         yield* play.mounted(LeveretMapMount, { type: "waypointMoved", id: "w4", ...A });
         if (outAndBack) {
-          yield* play.click(button("Out & back"));
+          yield* play.click(button("Out and back"));
         }
         yield* passWait;
         yield* play.type(routeName, "Canal");
@@ -45,7 +45,7 @@ describe("a closed route that opens again", () => {
         yield* pages.navigate(AppRoute.RouteEditor.href({ params: { routeId } }));
         yield* TestHost.settle;
         yield* play
-          .expect(button("Out & back"))
+          .expect(button("Out and back"))
           .toHaveAttribute("aria-pressed", String(outAndBack));
         yield* play.click(button("Trail"));
         yield* passWait;

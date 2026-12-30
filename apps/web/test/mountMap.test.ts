@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest"
 import { leveretMapStyle } from "@leveret/tokens/mapStyle";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import { startLineDrag } from "../src/app/map/lineDrag.ts";
 import type { MapData } from "../src/app/map/mapData.ts";
 import { markPlaces } from "../src/app/map/shownMarks.ts";
 import type { LeveretMapModule, MapEvent, MapOptions } from "../src/app/map/protocol.ts";
@@ -65,6 +66,11 @@ const fake = (() => {
     project([lng, lat]: readonly [number, number]): { readonly x: number; readonly y: number } {
       return { x: lng * this.scale, y: lat * this.scale };
     }
+    /** The canvas in its container, as the map puts it in the host. */
+    readonly canvas = document.createElement("canvas");
+    getCanvas(): HTMLElement {
+      return this.canvas;
+    }
     getZoom(): number {
       return 10;
     }
@@ -79,7 +85,16 @@ const fake = (() => {
       return this;
     }
     resize(): void {}
-    fitBounds(): void {}
+    readonly fits: Array<unknown> = [];
+    fitBounds(_bounds: unknown, move: unknown): void {
+      this.fits.push(move);
+    }
+    unproject([x, y]: readonly [number, number]): { readonly lng: number; readonly lat: number } {
+      return { lng: x / this.scale, lat: y / this.scale };
+    }
+    getContainer(): unknown {
+      return this.options["container"];
+    }
     remove(): void {
       this.removed = true;
     }
@@ -191,6 +206,7 @@ const options = (interactive: MapOptions["interactive"]): MapOptions => ({
   },
   afterMillis: () => () => undefined,
   markPlaces,
+  lineDrag: startLineDrag,
 });
 
 /** The roles of the lines of one GeoJSON write. */
@@ -447,6 +463,87 @@ describe("the map mount", () => {
       }
       target?.fire("moveend");
       expect(events.at(-1)).toMatchObject({ type: "moved", center: { lon: 5.002, lat: 52 } });
+    }),
+  );
+
+  it.effect("adds a waypoint with a drag of the line, and only on a map to edit", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const withLeg: MapData = {
+        ...route(COORDINATES),
+        legs: [
+          {
+            from: { lon: 0.1, lat: 0.1 },
+            to: { lon: 0.5, lat: 0.1 },
+            coordinates: [
+              [0.1, 0.1],
+              [0.5, 0.1],
+            ],
+          },
+        ],
+      };
+      const inserted = (interactive: MapOptions["interactive"]): ReadonlyArray<MapEvent> => {
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const events: Array<MapEvent> = [];
+        const map = mapModule.mountLeveretMap(host, options(interactive), withLeg, (event) =>
+          events.push(event),
+        );
+        for (const [type, clientY] of [
+          ["pointerdown", 100],
+          ["pointermove", 200],
+          ["pointerup", 200],
+        ] as const) {
+          const buttons = type === "pointerup" ? 0 : 1;
+          host.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              pointerType: "mouse",
+              buttons,
+              clientX: 300,
+              clientY,
+            }),
+          );
+        }
+        map.remove();
+        host.remove();
+        return Arr.filter(events, (event) => event.type === "waypointInserted");
+      };
+      expect(inserted("edit")).toStrictEqual([
+        {
+          type: "waypointInserted",
+          lon: 0.3,
+          lat: 0.2,
+          anchorLon: expect.closeTo(0.3, 9),
+          anchorLat: 0.1,
+        },
+      ]);
+      expect(inserted("view")).toStrictEqual([]);
+    }),
+  );
+
+  it.effect("fits a route that is outside the view, and leaves one inside it", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const host = document.createElement("div");
+      Object.defineProperties(host, { clientWidth: { value: 1000 }, clientHeight: { value: 700 } });
+      const map = mapModule.mountLeveretMap(
+        host,
+        options("edit"),
+        route(COORDINATES),
+        () => undefined,
+      );
+      const target = yield* lastMap;
+      const count = target?.fits.length ?? 0;
+      // The fake map has the north at the bottom.
+      map.setData({ ...route(COORDINATES), bounds: [0.1, 0.6, 0.9, 0.1] });
+      map.fitOutside();
+      expect(target?.fits).toHaveLength(count);
+      map.setData({ ...route(COORDINATES), bounds: [0.1, 0.6, 1.1, 0.1] });
+      map.fitOutside();
+      expect(target?.fits).toHaveLength(count + 1);
+      // The buttons and the tools at the foot stay free of the route.
+      expect(target?.fits.at(-1)).toMatchObject({ padding: { right: 70, bottom: 96 } });
     }),
   );
 

@@ -1,17 +1,23 @@
 /**
  * The map of the route builder without map tiles: a grid with the drawn line,
  * the marks and the waypoints. A click or a tap gives a place, a drag moves a
- * waypoint or the view, and the zoom buttons change the scale. The parent
- * holds the view, so the map does not move when the route grows.
+ * waypoint or the view or adds a waypoint on the line, and the zoom buttons
+ * change the scale. The parent holds the view, so the map does not move when
+ * the route grows.
  */
 import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import type { GeoPoint } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import { UiSchema } from "effect/ui";
+import * as Stream from "effect/Stream";
+import { Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { afterMillis } from "./afterMillis.ts";
+import { type LineInsert, type LineDragView, startLineDrag } from "./lineDrag.ts";
 import { mapButton, mapScale, zoomButtons } from "./mapControls.ts";
 import { SketchPuck } from "./sketchPuck.ts";
 import { MapData } from "./mapData.ts";
@@ -89,6 +95,19 @@ export const fitSketch = ([west, south, east, north]: NonNullable<
   return share > 0 ? { ...view, metresPerPixel: view.metresPerPixel * share } : view;
 };
 
+/** Tells if a view of `size` pixels shows the bounds as a whole. */
+export const sketchShows = (
+  view: SketchView,
+  [west, south, east, north]: NonNullable<MapData["bounds"]>,
+  size: { readonly width: number; readonly height: number },
+): boolean => {
+  const start = toPixels(view, { lat: north, lon: west });
+  const end = toPixels(view, { lat: south, lon: east });
+  return (
+    Math.max(-start.x, end.x) <= size.width / 2 && Math.max(-start.y, end.y) <= size.height / 2
+  );
+};
+
 const zoomSketch = (view: SketchView, delta: number): SketchView => ({
   ...view,
   metresPerPixel: Math.min(
@@ -114,6 +133,14 @@ const Press = Schema.Struct({
 });
 type Press = typeof Press.Type;
 
+/** A new waypoint, and the position on the line where its drag started. */
+const InsertedPlace = {
+  lon: Schema.Finite,
+  lat: Schema.Finite,
+  anchorLon: Schema.Finite,
+  anchorLat: Schema.Finite,
+};
+
 const SketchMessage = UiSchema.TaggedEnum({
   Pressed: { pointerId: Schema.Int, reach: Schema.Finite, at: Offset },
   Measured: { pointerId: Schema.Int, centre: Schema.NullOr(Offset) },
@@ -122,6 +149,7 @@ const SketchMessage = UiSchema.TaggedEnum({
   Cancelled: {},
   ClickedZoom: { delta: Schema.Finite },
   ClickedFit: {},
+  InsertedWaypoint: InsertedPlace,
 });
 
 /** What the sketch tells the builder. Each event that adds or moves a place holds the view. */
@@ -135,8 +163,66 @@ const SketchEvents = UiSchema.TaggedEnum({
     lat: Schema.Finite,
   },
   WaypointSelected: { id: Schema.String },
+  WaypointInserted: { view: SketchView, ...InsertedPlace },
 });
 export type SketchEvent = typeof SketchEvents.Type;
+
+const LineDragArgs = { data: MapData, view: SketchView };
+
+type SketchDragEvent = { readonly type: "taken" } | ({ readonly type: "inserted" } & LineInsert);
+
+/**
+ * The line drag on the ground of the sketch, which is the parent of the layer.
+ * `taken` tells that a finger which moved the ground now drags the line.
+ */
+export const SketchLineDrag = Mount.makeStream(
+  "SketchLineDrag",
+  { args: LineDragArgs },
+  (layer: HTMLElement, args, changes) =>
+    Stream.callback<SketchDragEvent>((queue) =>
+      Effect.gen(function* () {
+        const host = layer.parentElement ?? layer;
+        let current = args;
+        const view = (): LineDragView => {
+          const middle = { x: host.clientWidth / 2, y: host.clientHeight / 2 };
+          const { data, view: shown } = current;
+          return {
+            data,
+            project: (place) => {
+              const { x, y } = toPixels(shown, place);
+              return { x: x + middle.x, y: y + middle.y };
+            },
+            unproject: (pixel) => toPlace(shown, between(middle, pixel)),
+          };
+        };
+        const drag = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            startLineDrag({
+              host,
+              layer,
+              view,
+              afterMillis,
+              onTake: () => {
+                Queue.offerUnsafe(queue, { type: "taken" });
+              },
+              onInsert: (insert) => {
+                Queue.offerUnsafe(queue, { type: "inserted", ...insert });
+              },
+            }),
+          ),
+          ({ remove }) => Effect.sync(remove),
+        );
+        yield* Effect.forkScoped(
+          Stream.runForEach(changes, (next) =>
+            Effect.sync(() => {
+              current = next;
+              drag.refresh();
+            }),
+          ),
+        );
+      }),
+    ),
+);
 
 const SKETCH_REF = Html.ref("SketchMap", "div");
 
@@ -247,7 +333,7 @@ const drawnLines = <M>(h: Html.H<M>, view: SketchView, lines: MapData["lines"]) 
         "stroke-linecap": "round",
         "stroke-linejoin": "round",
       });
-    return [stroke("edge", palette.surface, width + 4), stroke("line", color, width)];
+    return [stroke("edge", palette.surface, width + 4), stroke("line", line.color ?? color, width)];
   });
 
 export const SketchMap = Html.component({
@@ -327,6 +413,10 @@ export const SketchMap = Html.component({
       return event === null ? next : next.emit(event);
     },
     Cancelled: ($) => $.evolve({ press: () => null }),
+    InsertedWaypoint: ($, insert) =>
+      $.evolve({ press: () => null }).emit(
+        SketchEvents.WaypointInserted({ view: $.props.view, ...insert }),
+      ),
     ClickedZoom: ($, { delta }) =>
       $.evolve({}).emit(SketchEvents.ViewMoved({ view: zoomSketch($.props.view, delta) })),
     ClickedFit: ($) => {
@@ -352,6 +442,25 @@ export const SketchMap = Html.component({
               .attrs({ x: "50%", y: "50%", overflow: "visible" })
               .children(drawnLines(h, view, data.lines)),
           ),
+        active
+          ? h.div
+              .key("insert")
+              .class("rr-insert")
+              .onMount(
+                SketchLineDrag({ data, view }).pipe(
+                  Mount.map((event) =>
+                    event.type === "taken"
+                      ? SketchMessage.Cancelled()
+                      : SketchMessage.InsertedWaypoint({
+                          lon: event.lon,
+                          lat: event.lat,
+                          anchorLon: event.anchorLon,
+                          anchorLat: event.anchorLat,
+                        }),
+                  ),
+                ),
+              )
+          : null,
         Arr.map(
           markPlaces(data.marks, (mark) => toPixels(view, mark)),
           ({ mark, offset }, index) => {

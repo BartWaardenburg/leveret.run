@@ -83,7 +83,7 @@ describe("the pages of a runner who chose miles", () => {
     [`/runs/${workoutRun.id}`, ["Pace /mi", "/mi avg", "PACE /MI"]],
     [`/runs/${gpsRun.id}`, ["0.62 mi", "/mi avg", "MI"]],
     ["/prepare", ["Distance", "mi", "Mapped"]],
-    ["/prepare/routes/new", ["Mi pin"]],
+    ["/prepare/routes/new", ["100 mi"]],
   ])("renders %s without a kilometre", ([path, texts]) =>
     Effect.gen(function* () {
       const markup = yield* markupOf(path);

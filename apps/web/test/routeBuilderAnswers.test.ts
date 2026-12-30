@@ -119,13 +119,36 @@ describe("the line on the map", () => {
       );
       yield* clickMap(play, A);
       yield* clickMap(play, B);
-      yield* play.click(button("Out & back"));
+      yield* play.click(button("Out and back"));
       yield* passWait;
       for (const place of places) {
         yield* clickMap(play, place);
         yield* passWait;
       }
       expect(yield* lastWaypoints(api)).toStrictEqual([A, ...places, B, ...Arr.reverse(places), A]);
+    }),
+  );
+});
+
+describe("a drag of the line on the live map", () => {
+  builderTest("adds one waypoint in the leg of its start", EDIT, ({ play, api }) =>
+    Effect.gen(function* () {
+      // The new place is beside the first leg, and the drag starts on the second one.
+      yield* play.mounted(LeveretMapMount, {
+        type: "waypointInserted",
+        lon: 4.866,
+        lat: 52.359,
+        anchorLon: 4.8705,
+        anchorLat: 52.364,
+      });
+      yield* passWait;
+      expect(yield* lastWaypoints(api)).toStrictEqual([A, B, { lat: 52.359, lon: 4.866 }, C]);
+      const fourth = HtmlLocator.role("button", { name: "Select waypoint 4" });
+      yield* play.expect(fourth).toExist();
+      yield* play.click(button("Undo"));
+      yield* play.expect(fourth).toBeAbsent();
+      yield* play.click(button("Redo"));
+      yield* play.expect(fourth).toExist();
     }),
   );
 });

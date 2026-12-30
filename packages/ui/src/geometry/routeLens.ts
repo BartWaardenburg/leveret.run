@@ -144,6 +144,13 @@ export const windowGrades = (
 const gradeStep = (grade: number): number =>
   Arr.filter(GRADE_BREAKS, (limit) => (limit < 0 ? grade >= limit : grade > limit)).length;
 
+const stepsOf = (grades: ReadonlyArray<number | null>): ReadonlyArray<number | null> =>
+  Arr.map(grades, (grade) => (grade === null ? null : gradeStep(grade)));
+
+/** The step of the grade at each sample from 0 to 4, or `null` for a route that is too short for a grade. */
+export const gradeSteps = (distanceM: Column, altitudeM: Column): ReadonlyArray<number | null> =>
+  stepsOf(windowGrades(distanceM, altitudeM));
+
 /** The power in the zones of the settings, or in fifths without a CP or with another number of zones. */
 const powerBands = (
   values: ReadonlyArray<number | null>,
@@ -188,7 +195,7 @@ export const lensBands = (lens: ValueLens, columns: LensColumns, zones: LensZone
       return inFifths(values);
     case "grade":
       return {
-        steps: Arr.map(values, (grade) => (grade === null ? null : gradeStep(grade))),
+        steps: stepsOf(values),
         breaks: GRADE_BREAKS,
         unit: "grade",
       };
