@@ -482,18 +482,27 @@ enum DemoSeed {
             let t = Double(index) / 80
             return GeoPoint(lat: centre.lat - 0.004 + 0.012 * t + 0.0035 * sin(t * 9), lon: centre.lon + 0.025 + 0.06 * t)
         }
+        // The profile climbs `climbs` times to `heightM`, so its gain is the climb of the route.
+        func profile(_ points: [GeoPoint], climbs: Double, heightM: Double) -> RouteElevation {
+            let length = RoutePolyline.lengthM(points)
+            let shares = (0...120).map { Double($0) / 120 }
+            return RouteElevation(
+                source: "terrain", distanceM: shares.map { $0 * length },
+                elevationM: shares.map { 8 + heightM * (1 - cos($0 * climbs * 2 * .pi)) / 2 }
+            )
+        }
         return [
             RouteRecord(
                 id: "demo-route-park", name: "Park loop", distanceM: RoutePolyline.lengthM(loop).rounded(), elevationGainM: 38, shape: .loop,
                 surfaceBreakdown: [BreakdownShare(label: "Asphalt", pct: 62), BreakdownShare(label: "Gravel", pct: 28), BreakdownShare(label: "Grass", pct: 10)],
                 waytypeBreakdown: [BreakdownShare(label: "Path", pct: 55), BreakdownShare(label: "Cycleway", pct: 30), BreakdownShare(label: "Road", pct: 15)],
-                polyline: RoutePolyline.encode(loop), changeSeq: 1
+                polyline: RoutePolyline.encode(loop), changeSeq: 1, elevation: profile(loop, climbs: 2, heightM: 19)
             ),
             RouteRecord(
                 id: "demo-route-river", name: "River path", distanceM: RoutePolyline.lengthM(river).rounded(), elevationGainM: 12, shape: .pointToPoint,
                 surfaceBreakdown: [BreakdownShare(label: "Asphalt", pct: 80), BreakdownShare(label: "Gravel", pct: 20)],
                 waytypeBreakdown: [BreakdownShare(label: "Cycleway", pct: 70), BreakdownShare(label: "Path", pct: 30)],
-                polyline: RoutePolyline.encode(river), changeSeq: 1
+                polyline: RoutePolyline.encode(river), changeSeq: 1, elevation: profile(river, climbs: 3, heightM: 4)
             ),
         ]
     }

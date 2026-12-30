@@ -24,6 +24,18 @@ struct RunReviewView: View {
     @State private var editing = false
     @State private var confirmsDelete = false
     @State private var trimming: RunDetail?
+    /// The selected point. The body does not read its index, so a scrub draws only the marks again.
+    @State private var scrub = MapScrub()
+    @State private var map = Memo<MapKey, RouteMapContent>()
+
+    /// What the map of the run follows from.
+    private struct MapKey: Equatable {
+        let run: RunRecord
+        let detail: RunDetail
+        let steps: [RunStepResult]
+        let scale: PowerScale
+        let zoneBoundariesPct: [Double]
+    }
 
     var body: some View {
         Group {
@@ -65,18 +77,12 @@ struct RunReviewView: View {
                 }
                 if let effect = detail.flatMap(model.predictionEffect(of:)) { PredictionEffectCard(effect: effect) }
                 if let detail {
-                    let route = detail.columns.route
-                    if route.count > 1 {
-                        RouteMapSurface(
-                            points: route,
-                            planned: detail.planned?.route.map { RoutePolyline.decode($0.polyline) } ?? [],
-                            tones: stepTones(detail, steps: steps, count: route.count)
-                        )
-                        .frame(height: 220)
-                    }
+                    let map = mapContent(run, detail, steps: steps, scale: scale)
+                    if map.track.line.count > 1 { RouteMapCard(content: map, scrub: scrub).frame(height: 220) }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Workout, power and HR")
-                        ReviewChart(detail: detail, steps: steps, scale: scale)
+                        ScrubReadout(run: run, track: map.track, scale: scale, scrub: scrub)
+                        ReviewChart(detail: detail, steps: steps, scale: scale, track: map.track, scrub: scrub)
                         FlowLegend {
                             if detail.columns.powerW.contains(where: { $0 != nil }) { legend(Tokens.Colour.olive, "Power \(scale.unit)") }
                             if detail.columns.heartRateBpm.contains(where: { $0 != nil }) { legend(Tokens.Colour.deepHeather, "HR bpm") }
@@ -86,6 +92,8 @@ struct RunReviewView: View {
                         }
                     }
                     .leveretCard()
+                    .background { ScrubHaptics(scrub: scrub, track: map.track, unit: model.units, steps: steps) }
+                    .onChange(of: map.track) { scrub.index = nil }
                     if steps.contains(where: { $0.isLap == true }) {
                         LapBreakdown(laps: steps, scale: scale)
                     } else if steps.contains(where: \.isRep) {
@@ -281,13 +289,77 @@ struct RunReviewView: View {
         }
     }
 
-    /// The map tone at each route point: the step and its side of the target, as on the web review.
-    private func stepTones(_ detail: RunDetail, steps: [RunStepResult], count: Int) -> [MapRouteTone] {
-        let positioned = zip(detail.columns.elapsedSec, zip(detail.columns.lat, detail.columns.lon))
-            .filter { $0.1.0 != nil && $0.1.1 != nil }
-            .map { Double($0.0) }
-        guard positioned.count == count else { return [] }
-        return MapRouteTone.tones(elapsedSec: positioned, steps: steps)
+    private func mapContent(_ run: RunRecord, _ detail: RunDetail, steps: [RunStepResult], scale: PowerScale) -> RouteMapContent {
+        let zones = model.settings.zoneBoundariesPct ?? SettingsRecord.defaultZoneBoundariesPct
+        return map.value(for: MapKey(run: run, detail: detail, steps: steps, scale: scale, zoneBoundariesPct: zones)) {
+            RouteMapContent(
+                run: run, track: detail.columns.track, planned: detail.planned?.route.map { RoutePolyline.decode($0.polyline) } ?? [],
+                steps: steps, scale: scale, zoneBoundariesPct: zones
+            )
+        }
+    }
+}
+
+/// The time, the power, the pace and the heart rate at the selected point, or the averages of the run without one.
+private struct ScrubReadout: View {
+    let run: RunRecord
+    let track: RouteTrack
+    let scale: PowerScale
+    let scrub: MapScrub
+
+    @Environment(LeveretPhoneModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var paces = Memo<RouteTrack, [Double?]>()
+
+    private struct Cell {
+        let label: String
+        let value: String
+        var unit: String?
+        var spokenUnit = ""
+    }
+
+    var body: some View {
+        let index = scrub.index(in: track)
+        let cells = cells(index)
+        // The columns keep their places while the values change. Large text gets one row for each value.
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading), count: typeSize.isAccessibilitySize ? 1 : 4)
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+            ForEach(cells, id: \.label) { cell in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cell.label)
+                        .scaledFont(10, weight: .medium)
+                        .tracking(0.8)
+                        .textCase(.uppercase)
+                        .foregroundStyle(Tokens.Colour.muted)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(cell.value).scaledFont(17, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
+                        if let unit = cell.unit { Text(unit).scaledFont(12).foregroundStyle(Tokens.Colour.muted) }
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(index == nil ? "Run averages" : "Selected point")
+        .accessibilityValue(cells.map { "\($0.label) \($0.value) \($0.spokenUnit)" }.joined(separator: ", "))
+        .scrubAdjustable(scrub, track: track)
+    }
+
+    private func cells(_ index: Int?) -> [Cell] {
+        let power = index.map { track.powerW[$0] } ?? run.averagePowerW
+        let pace = index.map { paces.value(for: track) { track.paces }[$0] } ?? run.paceSecPerKm
+        let heart = index.map { track.heartRateBpm[$0] } ?? run.averageHeartRateBpm
+        let unit = model.units
+        return [
+            Cell(label: "Time", value: RunFormat.duration(seconds: index.map { track.elapsedSec[$0] } ?? Double(run.durationSec))),
+            Cell(label: "Power", value: power.map(scale.number) ?? "-", unit: scale.unit, spokenUnit: scale.spokenUnit),
+            Cell(
+                label: "Pace", value: pace.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: unit.paceSymbol,
+                spokenUnit: unit.spokenPace
+            ),
+            Cell(label: "Heart", value: heart.map(RunFormat.whole) ?? "-", unit: "bpm", spokenUnit: "beats per minute"),
+        ]
     }
 }
 
@@ -386,10 +458,18 @@ private struct ReviewChart: View {
     let detail: RunDetail
     let steps: [RunStepResult]
     let scale: PowerScale
+    let track: RouteTrack
+    let scrub: MapScrub
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selection = Selection()
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     @State private var chartWidth: CGFloat = 0
+
+    /// The minute under the finger. SwiftUI does not observe it, so a scrub does not build the chart again.
+    @MainActor private final class Selection {
+        var minute: Double?
+    }
 
     private struct Sample: Identifiable {
         let id: Int
@@ -461,6 +541,10 @@ private struct ReviewChart: View {
         }
         .chartXScale(domain: 0...end)
         .chartYScale(domain: 0...1)
+        .chartXSelection(value: Binding { selection.minute } set: { minute in
+            selection.minute = minute
+            scrub.index = minute.flatMap { track.index(nearestElapsed: $0 * 60) }
+        })
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 if let anchor = proxy.plotFrame {
@@ -473,6 +557,10 @@ private struct ReviewChart: View {
                         if let power { laneTitle("Power \(scale.unit)", colour: Tokens.Colour.olive, above: power, plot: plot) }
                         if let heart { laneTitle("HR bpm", colour: Tokens.Colour.deepHeather, above: heart, plot: plot) }
                     }
+                    ChartScrub(track: track, scrub: scrub, plot: plot, end: end, lanes: [
+                        power.map { lane in samples.compactMap { sample in sample.power.map { (sample.minute, lane.position($0)) } } },
+                        heart.map { lane in samples.compactMap { sample in sample.heart.map { (sample.minute, lane.position($0)) } } },
+                    ].compactMap(\.self))
                 }
             }
         }
@@ -564,6 +652,48 @@ private struct ReviewChart: View {
             }
             return Sample(id: start, minute: Double(columns.elapsedSec[start]) / 60, power: mean(columns.powerW).map(scale.value), heart: mean(columns.heartRateBpm))
         }
+    }
+}
+
+/// The rule of the selected point through the lanes of the chart, with a dot on each line.
+private struct ChartScrub: View {
+    let track: RouteTrack
+    let scrub: MapScrub
+    let plot: CGRect
+    /// The last minute of the time axis.
+    let end: Double
+    /// The minute and the height of each drawn point of a lane. The heights go from 0 to 1.
+    let lanes: [[(minute: Double, height: Double)]]
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if let index = scrub.index(in: track) {
+            let theme = MapScheme(colorScheme).theme
+            let minute = track.elapsedSec[index] / 60
+            let x = plot.minX + min(1, minute / end) * plot.width
+            ZStack {
+                Rectangle()
+                    .fill(Color(hex: theme.puckCore))
+                    .frame(width: 1.2, height: plot.height)
+                    .position(x: x, y: plot.midY)
+                ForEach(lanes.indices, id: \.self) { lane in
+                    if let height = Self.height(at: minute, on: lanes[lane]) {
+                        ScrubDot(theme: theme).position(x: x, y: plot.maxY - height * plot.height)
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// The height of the drawn line at `minute`, or `nil` before its first point. The line ends before the last sample.
+    private static func height(at minute: Double, on line: [(minute: Double, height: Double)]) -> Double? {
+        guard let first = line.first, let last = line.last, minute >= first.minute else { return nil }
+        guard let after = line.firstIndex(where: { $0.minute >= minute }), after > 0 else { return minute > last.minute ? last.height : first.height }
+        let (from, to) = (line[after - 1], line[after])
+        let share = to.minute > from.minute ? (minute - from.minute) / (to.minute - from.minute) : 0
+        return from.height + (to.height - from.height) * share
     }
 }
 

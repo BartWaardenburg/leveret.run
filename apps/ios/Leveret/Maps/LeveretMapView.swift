@@ -1,37 +1,92 @@
 @preconcurrency import MapLibre
+import CoreLocation
 import LeveretCore
+import Observation
 import SwiftUI
 import UIKit
 
-/// A MapLibre map of one route in the Heath style of the colour scheme, without rotation or pitch.
+/// How a map answers touches.
+enum MapMode: Hashable, Sendable {
+    /// The map is a picture in a scroll view: it takes no touch, so a swipe always scrolls the page.
+    case inline
+    /// The runner moves, zooms and turns the map.
+    case interactive
+}
+
+/// Why the map does not show the position of the runner.
+enum MapLocationProblem: Hashable, Sendable {
+    case notAllowed
+    case notFound
+    /// The position is outside the offline pack, where the map has no tiles.
+    case outsidePack
+}
+
+/// The camera of one map: its scale and direction for the controls, and the moves that a control starts.
+@MainActor
+@Observable
+final class MapCamera {
+    /// The ground meters in one screen point at the middle of the map, or 0 before the map is ready.
+    fileprivate(set) var metersPerPoint = 0.0
+    /// The direction at the top of the map in degrees from north, from 0 to 360.
+    fileprivate(set) var heading = 0.0
+    var locationProblem: MapLocationProblem?
+    @ObservationIgnored fileprivate weak var driver: LeveretMapView.Coordinator?
+
+    /// `true` when the top of the map is not north.
+    var isTurned: Bool { min(heading, 360 - heading) > 0.5 }
+
+    /// Shows the whole route with the north at the top.
+    func fitRoute() { driver?.fitRoute() }
+    func turnNorth() { driver?.turnNorth() }
+    /// Shows the position of the runner and moves the map to it. The first call asks for the location permission.
+    func showLocation() { driver?.showLocation() }
+}
+
+/// A MapLibre map of one route in the Heath style of the colour scheme, without pitch.
 ///
 /// The route goes into the `leveret-route` source of the style after the style loads. The start, the finish and the
 /// numbered distance marks are annotation views, because they move apart in screen points at each zoom.
+/// The scrub puck is also an annotation view, so a scrub moves one view and feeds no source.
 /// With a pack, the camera centre stays inside the pack bounds and the zoom stays at 8 or more, so MapLibre asks
 /// for no tile outside the pack.
 struct LeveretMapView: UIViewRepresentable {
     let style: ResolvedMapStyle
-    let points: [GeoPoint]
+    let line: RouteLine
     /// The planned route, as a pale line under the route.
     var planned: [GeoPoint] = []
-    var tones: [MapRouteTone] = []
     var unit: DistanceUnitChoice = .km
+    var mode = MapMode.inline
+    /// The place of the scrub puck.
+    var puck: GeoPoint?
+    let camera: MapCamera
+    /// The parts of the map under the controls at its edges.
+    var insets = EdgeInsets()
+    /// Takes a tap on the map as its place and the greatest distance of a finger in meters.
+    var onTap: ((GeoPoint, Double) -> Void)?
 
     /// The space around the route when the map fits it.
-    private static let padding: CGFloat = 24
+    static let padding: CGFloat = 24
+    /// The greatest distance between a tap and the route line, in points.
+    static let tapReach: CGFloat = 24
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MLNMapView {
         let view = MLNMapView(frame: .zero, styleURL: style.url)
+        let isInteractive = mode == .interactive
         view.logoView.isHidden = true
         view.attributionButton.isHidden = true
         view.compassView.isHidden = true
-        view.allowsRotating = false
-        view.allowsTilting = false
+        view.isUserInteractionEnabled = isInteractive
+        view.isScrollEnabled = isInteractive
+        view.isZoomEnabled = isInteractive
+        view.isRotateEnabled = isInteractive
+        view.isPitchEnabled = false
         view.showsScale = false
         view.maximumZoomLevel = 18
+        view.automaticallyAdjustsContentInset = false
         view.delegate = context.coordinator
+        if isInteractive { context.coordinator.addTap(to: view) }
         context.coordinator.update(self, view: view)
         return view
     }
@@ -41,51 +96,219 @@ struct LeveretMapView: UIViewRepresentable {
         context.coordinator.update(self, view: view)
     }
 
-    /// The delegate of the map: it feeds the overlay sources and keeps the camera inside a pack.
+    static func dismantleUIView(_ view: MLNMapView, coordinator: Coordinator) {
+        view.showsUserLocation = false
+    }
+
+    /// The delegate of the map: it feeds the overlay sources, moves the puck and keeps the camera inside a pack.
     @MainActor
     final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate {
-        private var points: [GeoPoint] = []
+        private weak var view: MLNMapView?
+        private var camera: MapCamera?
+        private var line = RouteLine()
         private var planned: [GeoPoint] = []
-        private var tones: [MapRouteTone] = []
         private var unit: DistanceUnitChoice?
+        private var mode = MapMode.inline
+        private var insets = EdgeInsets()
+        private var onTap: ((GeoPoint, Double) -> Void)?
         private var scheme: MapScheme = .light
         private var marks: [RouteMarkAnnotation] = []
+        private var puck: RouteMarkAnnotation?
         private var packBounds: GeoBounds?
+        /// `true` after the first fit of the route.
         private var fitted = false
+        /// `true` while the map still shows the whole route, so a change of the insets fits it again.
+        private var showsWholeRoute = false
+        /// `true` from a tap on `My location` until the map moved to the position.
+        private var wantsLocation = false
+        private var isUpdating = false
+
+        private var points: [GeoPoint] { line.points }
+        private var isMotionReduced: Bool { UIAccessibility.isReduceMotionEnabled }
 
         func update(_ map: LeveretMapView, view: MLNMapView) {
-            let routeChanged = map.points != points || map.tones != tones || map.planned != planned
+            isUpdating = true
+            defer { isUpdating = false }
+            self.view = view
+            camera = map.camera
+            map.camera.driver = self
+            let isReframed = map.insets != insets
+            (mode, insets, onTap) = (map.mode, map.insets, map.onTap)
+            let isMoved = map.line.points != points || map.planned != planned
+            let isRecoloured = map.line != line
+            let isRestyled = map.style.scheme != scheme
+            line = map.line
             planned = map.planned
-            points = map.points
-            tones = map.tones
             packBounds = map.style.packBounds
-            if routeChanged || map.unit != unit || map.style.scheme != scheme {
+            if isMoved || isRestyled || map.unit != unit {
                 unit = map.unit
                 scheme = map.style.scheme
                 placeMarks(view)
             }
+            if isRestyled { removePuck(view) }
+            movePuck(to: map.puck, on: view)
             view.minimumZoomLevel = packBounds == nil ? 0 : Double(OfflineMaps.zoomLevels.lowerBound)
-            guard routeChanged, let style = view.style else { return }
-            feed(style)
-            fit(view)
+            guard let style = view.style else { return }
+            if isMoved || isRecoloured { feed(style) }
+            if isMoved || (isReframed && showsWholeRoute) { fit(view) }
         }
+
+        // MARK: Scrub
+
+        func addTap(to view: MLNMapView) {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+            for case let other as UITapGestureRecognizer in view.gestureRecognizers ?? [] where other.numberOfTapsRequired > 1 {
+                tap.require(toFail: other)
+            }
+            view.addGestureRecognizer(tap)
+        }
+
+        @objc private func tapped(_ tap: UITapGestureRecognizer) {
+            guard let view else { return }
+            let place = view.convert(tap.location(in: view), toCoordinateFrom: view)
+            let reach = Double(LeveretMapView.tapReach) * view.metersPerPoint(atLatitude: place.latitude)
+            onTap?(GeoPoint(lat: place.latitude, lon: place.longitude), reach)
+        }
+
+        /// Moves the puck to `point`. On an interactive map, the camera follows a puck that leaves the free part of the view.
+        private func movePuck(to point: GeoPoint?, on view: MLNMapView) {
+            guard let point else { return removePuck(view) }
+            let coordinate = CLLocationCoordinate2D(latitude: point.lat, longitude: point.lon)
+            if let puck {
+                guard puck.coordinate.latitude != point.lat || puck.coordinate.longitude != point.lon else { return }
+                puck.coordinate = coordinate
+            } else {
+                let added = RouteMarkAnnotation(.puck, at: point)
+                puck = added
+                view.addAnnotation(added)
+            }
+            if mode == .interactive { follow(coordinate, on: view) }
+        }
+
+        private func removePuck(_ view: MLNMapView) {
+            guard let puck else { return }
+            view.removeAnnotation(puck)
+            self.puck = nil
+        }
+
+        private func follow(_ coordinate: CLLocationCoordinate2D, on view: MLNMapView) {
+            let bounds = view.bounds
+            guard fitted, bounds.width > 0 else { return }
+            let free = MapViewport(
+                left: insets.leading, top: insets.top, right: bounds.width - insets.trailing, bottom: bounds.height - insets.bottom
+            )
+            guard let shift = free.shift(for: view.convert(coordinate, toPointTo: view).place) else { return }
+            showsWholeRoute = false
+            let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+            let from = view.convert(middle, toCoordinateFrom: view)
+            let to = view.convert(CGPoint(x: middle.x + shift.x, y: middle.y + shift.y), toCoordinateFrom: view)
+            let centre = view.centerCoordinate
+            let next = view.camera
+            next.centerCoordinate = inPack(CLLocationCoordinate2D(
+                latitude: centre.latitude + to.latitude - from.latitude, longitude: centre.longitude + to.longitude - from.longitude
+            ))
+            view.setCamera(next, withDuration: isMotionReduced ? 0 : 0.2, animationTimingFunction: CAMediaTimingFunction(name: .easeOut))
+        }
+
+        /// The nearest place inside the pack, or `coordinate` for online tiles.
+        private func inPack(_ coordinate: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+            guard let packBounds else { return coordinate }
+            return CLLocationCoordinate2D(
+                latitude: min(packBounds.north, max(packBounds.south, coordinate.latitude)),
+                longitude: min(packBounds.east, max(packBounds.west, coordinate.longitude))
+            )
+        }
+
+        // MARK: Controls
+
+        func fitRoute() {
+            guard let view else { return }
+            fit(view, duration: isMotionReduced ? 0 : 0.3)
+        }
+
+        func turnNorth() { view?.setDirection(0, animated: !isMotionReduced) }
+
+        func showLocation() {
+            guard let view else { return }
+            wantsLocation = true
+            // MapLibre asks for the permission when the runner has not answered yet.
+            view.showsUserLocation = true
+            switch view.locationManager.authorizationStatus {
+            case .denied, .restricted: refuseLocation(.notAllowed)
+            default: centreOnLocation(view)
+            }
+        }
+
+        private func centreOnLocation(_ view: MLNMapView) {
+            guard wantsLocation, let location = view.userLocation?.location, location.horizontalAccuracy >= 0 else { return }
+            wantsLocation = false
+            let place = GeoPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
+            guard packBounds?.contains(place) ?? true else {
+                camera?.locationProblem = .outsidePack
+                return
+            }
+            showsWholeRoute = false
+            view.setCenter(location.coordinate, animated: !isMotionReduced)
+        }
+
+        private func refuseLocation(_ problem: MapLocationProblem) {
+            guard wantsLocation else { return }
+            wantsLocation = false
+            view?.showsUserLocation = false
+            camera?.locationProblem = problem
+        }
+
+        func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) { centreOnLocation(mapView) }
+
+        func mapView(_ mapView: MLNMapView, didFailToLocateUserWithError error: any Error) {
+            // The system reports an unknown location while it still searches.
+            guard (error as? CLError)?.code != .locationUnknown else { return }
+            refuseLocation((error as? CLError)?.code == .denied ? .notAllowed : .notFound)
+        }
+
+        func mapView(_ mapView: MLNMapView, didChangeLocationManagerAuthorization manager: any MLNLocationManager) {
+            if [.denied, .restricted].contains(manager.authorizationStatus) { refuseLocation(.notAllowed) }
+        }
+
+        /// Gives the scale and the direction to the controls. SwiftUI allows no change of a value during its own update.
+        private func publish(_ view: MLNMapView) {
+            guard !isUpdating else {
+                Task { [weak self, weak view] in if let view { self?.publish(view) } }
+                return
+            }
+            guard let camera, view.bounds.width > 0 else { return }
+            let scale = view.metersPerPoint(atLatitude: view.centerCoordinate.latitude)
+            if abs(scale - camera.metersPerPoint) > 0.001 * scale { camera.metersPerPoint = scale }
+            if view.direction != camera.heading { camera.heading = view.direction }
+        }
+
+        // MARK: Map
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             if let chevron = Self.chevron { style.setImage(chevron, forName: DesignTokens.Map.chevronImage) }
             feed(style)
+            // The route is in view before the tiles are here, also when a slow network never completes the map.
+            if !fitted { fit(mapView) }
+        }
+
+        func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+            if !reason.isDisjoint(with: Self.gestures) { showsWholeRoute = false }
         }
 
         func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) {
             if !fitted { fit(mapView) }
             arrangeMarks(mapView)
+            publish(mapView)
         }
 
         func mapViewRegionIsChanging(_ mapView: MLNMapView) {
             arrangeMarks(mapView)
+            publish(mapView)
         }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             arrangeMarks(mapView)
+            publish(mapView)
         }
 
         func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
@@ -135,7 +358,7 @@ struct LeveretMapView: UIViewRepresentable {
         private func feed(_ style: MLNStyle) {
             let encoding = String.Encoding.utf8.rawValue
             if let route = style.source(withIdentifier: "leveret-route") as? MLNShapeSource {
-                route.shape = try? MLNShape(data: MapOverlay.routeGeoJSON(points, tones: tones), encoding: encoding)
+                route.shape = try? MLNShape(data: MapOverlay.routeGeoJSON(points, tones: line.tones, colours: line.colours), encoding: encoding)
             }
             feedPlanned(style)
         }
@@ -164,6 +387,10 @@ struct LeveretMapView: UIViewRepresentable {
             }
         }
 
+        private static let gestures: MLNCameraChangeReason = [
+            .gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom,
+        ]
+
         private static let plannedId = "leveret-planned"
 
         /// The direction chevron. MapLibre reads a template image as a distance field and gives it the colour of the style.
@@ -181,16 +408,23 @@ struct LeveretMapView: UIViewRepresentable {
             return UIImage(cgImage: image, scale: 1, orientation: .up).withRenderingMode(.alwaysTemplate)
         }()
 
-        /// Fits the route with 24 pt of space on each side. A view without a size waits for the map to load.
-        private func fit(_ view: MLNMapView) {
+        /// Fits the route with 24 pt of space on each side of the free part and the north at the top.
+        /// A view without a size waits for the map to load.
+        private func fit(_ view: MLNMapView, duration: TimeInterval = 0) {
             guard view.bounds.width > 0, view.bounds.height > 0, let box = GeoBounds.around(points + planned, paddingDegrees: 0) else { return }
-            let bounds = MLNCoordinateBounds(
-                sw: CLLocationCoordinate2D(latitude: box.south, longitude: box.west),
-                ne: CLLocationCoordinate2D(latitude: box.north, longitude: box.east)
+            let corners = [
+                CLLocationCoordinate2D(latitude: box.south, longitude: box.west), CLLocationCoordinate2D(latitude: box.north, longitude: box.east),
+            ]
+            let space = LeveretMapView.padding
+            view.setVisibleCoordinates(
+                corners, count: UInt(corners.count),
+                edgePadding: UIEdgeInsets(
+                    top: insets.top + space, left: insets.leading + space, bottom: insets.bottom + space, right: insets.trailing + space
+                ),
+                direction: 0, duration: duration, animationTimingFunction: nil, completionHandler: nil
             )
-            let inset = LeveretMapView.padding
-            view.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: inset, left: inset, bottom: inset, right: inset), animated: false, completionHandler: nil)
             fitted = true
+            showsWholeRoute = true
         }
     }
 }
@@ -200,6 +434,8 @@ private enum RouteMarkKind {
     case start
     case finish
     case distance(Int)
+    /// The point that the runner selected.
+    case puck
 }
 
 /// The place of one mark on the route.
@@ -216,8 +452,8 @@ private final class RouteMarkAnnotation: MLNPointAnnotation {
     required init?(coder: NSCoder) { nil }
 }
 
-/// A mark in the colours of the map theme: a disc with a ring. The start has a triangle, the finish has a square, and
-/// a distance mark has its number.
+/// A mark in the colours of the map theme: a disc with a ring. The start has a triangle, the finish has a square,
+/// a distance mark has its number, and the puck has a halo.
 private final class RouteMarkView: MLNAnnotationView {
     init(kind: RouteMarkKind, theme: DesignTokens.Map.Theme) {
         super.init(annotation: nil, reuseIdentifier: nil)
@@ -239,15 +475,25 @@ private final class RouteMarkView: MLNAnnotationView {
             label.textAlignment = .center
             label.adjustsFontSizeToFitWidth = true
             addSubview(label)
+        case .puck:
+            drawDisc(diameter: PuckStyle.halo, ring: 0, fill: theme.puckHalo, opacity: theme.puckHaloOpacity, ink: .clear)
+            layer.zPosition = 2
+            for (diameter, colour) in [(PuckStyle.ring, theme.puckRing), (PuckStyle.core, theme.puckCore)] {
+                let disc = CAShapeLayer()
+                let inset = (PuckStyle.halo - diameter) / 2
+                disc.path = CGPath(ellipseIn: bounds.insetBy(dx: inset, dy: inset), transform: nil)
+                disc.fillColor = UIColor(hex: colour, alpha: 1).cgColor
+                layer.addSublayer(disc)
+            }
         }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    private func drawDisc(diameter: CGFloat, ring: CGFloat, fill: UInt32, ink: UIColor) {
+    private func drawDisc(diameter: CGFloat, ring: CGFloat, fill: UInt32, opacity: Double = 1, ink: UIColor) {
         frame = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        backgroundColor = UIColor(hex: fill, alpha: 1)
+        backgroundColor = UIColor(hex: fill, alpha: opacity)
         layer.cornerRadius = diameter / 2
         layer.borderColor = ink.cgColor
         layer.borderWidth = ring

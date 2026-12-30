@@ -228,6 +228,15 @@ struct RunColumns: Codable, Hashable, Sendable {
         )
     }
 
+    /// The samples on one index for the map and the chart.
+    var track: RouteTrack {
+        RouteTrack(
+            elapsedSec: elapsedSec.map(Double.init), powerW: powerW, heartRateBpm: heartRateBpm, speedMps: speedMps, elevationM: altitudeM,
+            distanceM: distanceM,
+            positions: zip(lat, lon).map { lat, lon in lat.flatMap { lat in lon.map { GeoPoint(lat: lat, lon: $0) } } }
+        )
+    }
+
     /// The route points of the samples that have a position.
     var route: [GeoPoint] {
         zip(lat, lon).compactMap { pair in
@@ -339,7 +348,12 @@ struct SettingsRecord: Codable, Hashable, Sendable {
     var powerSourceMode: PowerSourceMode?
     /// The IANA time zone that gives the day of a run on the server, or `nil` in the demo.
     var timeZone: String?
+    /// The boundaries between the power zones in percent of the critical power, or `nil` in the demo and from an older cache.
+    var zoneBoundariesPct: [Double]?
     var changeSeq: Int
+
+    /// The boundaries of a runner who never changed them, from `DEFAULT_ZONE_BOUNDARIES_PCT` in the contract.
+    static let defaultZoneBoundariesPct: [Double] = [75, 85, 93, 100]
 
     /// The smoothing windows in seconds that `PATCH /settings` accepts (`PowerSmoothingSec` in the contract).
     static let powerSmoothingChoices: [Double] = [3, 10, 30]
@@ -421,6 +435,17 @@ enum RouteShapeChoice: String, Codable, Hashable, Sendable {
     }
 }
 
+/// The elevation profile of a route, from `ElevationProfile`: two columns of the same length, in meters.
+struct RouteElevation: Codable, Hashable, Sendable {
+    /// `terrain`, `file` or `synthetic`, or `nil` when the answer names none.
+    var source: String?
+    var distanceM: [Double]
+    var elevationM: [Double]
+
+    /// `false` for the invented profile of a server without terrain data.
+    var isMeasured: Bool { source != "synthetic" }
+}
+
 /// A saved route, from `SavedRoute`.
 struct RouteRecord: Codable, Hashable, Sendable, Identifiable {
     var id: String
@@ -433,8 +458,16 @@ struct RouteRecord: Codable, Hashable, Sendable, Identifiable {
     var waytypeBreakdown: [BreakdownShare]
     var polyline: String
     var changeSeq: Int
+    /// The elevation profile, or `nil` for a route without one and for a route from an older cache.
+    var elevation: RouteElevation?
 
     var points: [GeoPoint] { RoutePolyline.decode(polyline) }
+
+    /// The points and the measured elevation of the route on one index.
+    var track: RouteTrack {
+        let profile = elevation.flatMap { $0.isMeasured ? $0 : nil }
+        return RouteTrack(line: points, profileDistanceM: profile?.distanceM ?? [], profileElevationM: profile?.elevationM ?? [])
+    }
 }
 
 /// One attempt of a stretch, from `StretchAttempt`.
