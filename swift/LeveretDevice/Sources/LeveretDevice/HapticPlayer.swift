@@ -14,6 +14,8 @@ public enum HapticPattern: Hashable, Sendable {
     case overTarget
     /// The value of the step is under its target.
     case underTarget
+    /// A tap changed a choice on the screen, for example the direction of the map.
+    case selection
 }
 
 /// A short haptic pattern of a button that the runner holds.

@@ -14,13 +14,13 @@ import Testing
             .roadMajor,
         ])
 
-        #expect(RoutePackStyle.hexColor(of: .waterArea) == "#12202A")
-        #expect(RoutePackStyle.hexColor(of: .waterLine) == "#1C3444")
-        #expect(RoutePackStyle.hexColor(of: .woods) == "#1A2414")
-        #expect(RoutePackStyle.hexColor(of: .open) == "#1C1915")
-        #expect(RoutePackStyle.hexColor(of: .roadMajor) == "#3A403B")
-        #expect(RoutePackStyle.hexColor(of: .roadMinor) == "#262B28")
-        #expect(RoutePackStyle.hexColor(of: .path) == "#6E6754")
+        #expect(RoutePackStyle.hexColor(of: .waterArea) == "#102A38")
+        #expect(RoutePackStyle.hexColor(of: .waterLine) == "#245068")
+        #expect(RoutePackStyle.hexColor(of: .woods) == "#1C2E16")
+        #expect(RoutePackStyle.hexColor(of: .open) == "#261C23")
+        #expect(RoutePackStyle.hexColor(of: .roadMajor) == "#4A514B")
+        #expect(RoutePackStyle.hexColor(of: .roadMinor) == "#30362F")
+        #expect(RoutePackStyle.hexColor(of: .path) == "#8A8168")
     }
 
     @Test func widthTableMatchesAllZoomColumnsAndWholeRoute() {
@@ -70,6 +70,24 @@ import Testing
         #expect(RoutePackStyle.width(of: .roadMinor, spanM: 10_000, isWholeRoute: true) == nil)
         #expect(RoutePackStyle.width(of: .path, spanM: 10_000, isWholeRoute: true) == nil)
         #expect(RoutePackStyle.width(of: .roadMajor, spanM: 10_000, isWholeRoute: true) == 1.5)
+    }
+
+    @Test func waterHasAnEdgeOnTheThreeNearZooms() {
+        #expect(RoutePackStyle.shorelineHexColor == "#245068")
+        for span in [300.0, 600, 1_200] {
+            #expect(RoutePackStyle.shorelineWidth(spanM: span) == 1)
+            #expect(RoutePackStyle.shorelineWidth(spanM: span, isDimmed: true) == nil)
+        }
+        #expect(RoutePackStyle.shorelineWidth(spanM: 2_400) == nil)
+        #expect(RoutePackStyle.shorelineWidth(spanM: 0, isWholeRoute: true) == nil)
+    }
+
+    @Test func chevronsStandFurtherApartOnTheWideMaps() {
+        for span in [300.0, 600, 1_200] {
+            #expect(RoutePackStyle.chevronSpacing(spanM: span) == 28)
+        }
+        #expect(RoutePackStyle.chevronSpacing(spanM: 2_400) == 40)
+        #expect(RoutePackStyle.chevronSpacing(spanM: 0, isWholeRoute: true) == 40)
     }
 
     @Test func offRouteSpanRoundsDownToNearestColumn() {
