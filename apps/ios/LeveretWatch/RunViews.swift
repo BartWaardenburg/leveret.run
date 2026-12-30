@@ -90,46 +90,124 @@ private let noBackupText = "Storage full, no backup"
 
 // MARK: - Pre-run
 
-/// The armed pre-run screen: the workout with its goal and route, and at the bottom the three sensor checks, the
-/// power lock and the start. Only the part above the checks scrolls, so the runner sees each sensor at the start.
+/// The sizes of the pre-run screen in points: one set for the large cases and one set for the small cases.
 ///
-/// The Paper boards are A2-01 and A2-02.
+/// The Paper board A2-03 draws the large set at 49 mm and the small set at 41 mm.
+private struct ReadyMetrics {
+    let closeSize: CGFloat
+    let closeGlyph: CGFloat
+    let closeSpacing: CGFloat
+    let openName: CGFloat
+    let setting: CGFloat
+    let detailsTop: CGFloat
+    let detailsSpacing: CGFloat
+    let bandHeight: CGFloat
+    let bandRadius: CGFloat
+    let cellGlyph: CGFloat
+    let cellLabel: CGFloat
+    let cellWindow: CGFloat
+    let start: CGFloat
+    let startAnyway: CGFloat
+    let startLine: CGFloat
+
+    private static let large = ReadyMetrics(
+        closeSize: 28, closeGlyph: 12, closeSpacing: 7,
+        openName: 22, setting: 12.5, detailsTop: 11, detailsSpacing: 5,
+        bandHeight: 30, bandRadius: 9, cellGlyph: 8, cellLabel: 9, cellWindow: 10,
+        start: 21, startAnyway: 18, startLine: 7.6
+    )
+
+    private static let small = ReadyMetrics(
+        closeSize: 26, closeGlyph: fitted(11), closeSpacing: 6,
+        openName: 20, setting: 11.5, detailsTop: 7, detailsSpacing: 4,
+        bandHeight: 28, bandRadius: 8, cellGlyph: fitted(7), cellLabel: fitted(8.5), cellWindow: fitted(9.5),
+        start: fitted(21), startAnyway: fitted(18), startLine: fitted(7.6)
+    )
+
+    /// The width of the 41 mm screen.
+    private static let smallWidth: CGFloat = 176
+
+    static func metrics(width: CGFloat) -> ReadyMetrics { isSmall(width) ? small : large }
+
+    static func layout(width: CGFloat) -> ClockRowLayout {
+        let sizes = metrics(width: width)
+        guard isSmall(width) else {
+            let unit = width / WatchTypeScale.referenceWidth
+            return ClockRowLayout(
+                rowHeight: sizes.closeSize, contentTop: 39 * unit, leading: 18 * unit, side: 13 * unit, bottom: 13 * unit
+            )
+        }
+        let unit = width / smallWidth
+        return ClockRowLayout(
+            rowHeight: sizes.closeSize, contentTop: 34 * unit, leading: 14 * unit, side: 10 * unit, bottom: 10 * unit
+        )
+    }
+
+    /// `true` for the cases from 40 mm to 44 mm, which are at most 187 points wide.
+    private static func isSmall(_ width: CGFloat) -> Bool { width < 190 }
+
+    /// The size for the reference screen that gives live text of `size` points on the 41 mm screen.
+    private static func fitted(_ size: CGFloat) -> CGFloat {
+        size / WatchTypeScale.widthFactor(screenWidth: smallWidth)
+    }
+}
+
+/// The armed pre-run screen: the close button and the state on the clock row, then the run with its goal, route and
+/// active settings, and at the bottom the readiness band and the start. Only the part above the band scrolls, so the
+/// runner sees each sensor at the start.
+///
+/// The Paper board is A2-03.
 private struct ReadyView: View {
     let session: RunSession
     @State private var setsGoal = false
 
+    private let metrics = ReadyMetrics.metrics(width: WKInterfaceDevice.current().screenBounds.width)
+
     var body: some View {
-        ClockRowScreen {
-            // The state is the news of this row, so a small case drops the word before it.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    MicroLabel("Armed", size: 11, role: .live)
-                    state
-                }
-                .fixedSize()
+        ClockRowScreen(layout: ReadyMetrics.layout) {
+            HStack(spacing: metrics.closeSpacing) {
+                closeButton
                 state
             }
         } content: {
             VStack(spacing: 6) {
                 ScrollView { details }
                     .scrollBounceBehavior(.basedOnSize)
-                HStack(spacing: 5) {
-                    SensorPill(name: session.powerCheck.source == .pod ? "Pod" : "Watch", check: session.powerCheck.state)
-                    SensorPill(name: "GPS", check: session.gpsCheck)
-                    SensorPill(name: "HR", check: session.heartRateCheck)
-                }
-                lockLine
-                ForEach(warnings, id: \.self) { warning in
-                    Text(warning)
-                        .watchFont(.text(.semibold), size: 13, role: .live)
-                        .foregroundStyle(Tokens.Watch.under)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+                ReadinessBand(
+                    power: session.powerCheck, gps: session.gpsCheck, heartRate: session.heartRateCheck,
+                    windowSeconds: session.settings.powerSmoothing.seconds, metrics: metrics
+                )
+                if !warnings.isEmpty {
+                    VStack(spacing: 2) {
+                        ForEach(warnings, id: \.self) { warning in
+                            Text(warning)
+                                .watchFont(.text(.semibold), size: 13, role: .live)
+                                .foregroundStyle(Tokens.Watch.under)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
                 }
                 startButton
             }
         }
         .sheet(isPresented: $setsGoal) { RaceGoalView(store: session.goalStore) }
+    }
+
+    /// Leaves the screen without a run. The touch target is larger than the circle and takes no space in the row.
+    private var closeButton: some View {
+        Button { session.cancel() } label: {
+            Image(systemName: "xmark")
+                .watchFont(.text(.bold), size: metrics.closeGlyph, role: .live)
+                .foregroundStyle(Tokens.Watch.label)
+                .frame(width: metrics.closeSize, height: metrics.closeSize)
+                .background(Circle().fill(Tokens.Watch.raised))
+                .frame(width: Tokens.Watch.touchTarget, height: Tokens.Watch.touchTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Cancel")
+        .padding((metrics.closeSize - Tokens.Watch.touchTarget) / 2)
     }
 
     private var state: some View {
@@ -139,20 +217,10 @@ private struct ReadyView: View {
         )
     }
 
-    /// The run and its settings. This part scrolls when it is higher than the space above the checks.
+    /// The run and its settings. This part scrolls when it is higher than the space above the band.
     private var details: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    name
-                    Spacer(minLength: 4)
-                    minutes
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    name
-                    minutes
-                }
-            }
+        VStack(alignment: .leading, spacing: metrics.detailsSpacing) {
+            title
             if !session.plan.steps.isEmpty {
                 WorkoutStrip(plan: session.plan, activeIndex: nil, progress: nil)
                     .frame(height: 7)
@@ -164,21 +232,81 @@ private struct ReadyView: View {
             if session.plan.route != nil {
                 ReadyRouteRow(name: session.routeName)
             }
-            HStack(spacing: 10) {
-                MicroLabel("Auto-pause \(session.autoPauseEnabled ? "on" : "off")", size: 11)
-                MicroLabel("Water lock \(session.settings.waterLockAtStart ? "on" : "off")", size: 11)
+            if session.autoPauseEnabled || session.settings.waterLockAtStart {
+                activeSettings
             }
-            .frame(maxWidth: .infinity)
             if let lowPower = session.battery.lowPowerText {
                 Text(lowPower)
                     .watchFont(.text(.semibold), size: 13)
                     .foregroundStyle(Tokens.Watch.under)
-                    .frame(maxWidth: .infinity)
             }
-            Button("Cancel") { session.cancel() }
-                .buttonStyle(WatchButtonStyle(.secondary))
-                .padding(.top, 4)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 3)
+        .padding(.top, metrics.detailsTop)
+    }
+
+    /// The name of the run. A planned time or distance stands on the same line, or under the name when it does not fit.
+    @ViewBuilder private var title: some View {
+        if let planned = session.plan.plannedText(in: session.display) {
+            ViewThatFits(in: .horizontal) {
+                // A slightly smaller name keeps the time on its line before the time moves under it.
+                ForEach([15.5, 14.5], id: \.self) { size in
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        name(size: size)
+                        Spacer(minLength: 5)
+                        plannedLabel(planned)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    name(size: 15.5)
+                    plannedLabel(planned)
+                }
+            }
+        } else {
+            name(size: metrics.openName)
+        }
+    }
+
+    private func name(size: CGFloat) -> some View {
+        Text(session.plan.name)
+            .watchFont(.text(.bold), size: size)
+            .tracking(-0.02 * size)
+            .foregroundStyle(.white)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+    }
+
+    private func plannedLabel(_ text: String) -> some View {
+        Text(text)
+            .watchFont(.text(.semibold), size: 11.5)
+            .foregroundStyle(Tokens.Watch.label)
+            .lineLimit(1)
+    }
+
+    /// The settings that are on. A setting that is off has no text here.
+    private var activeSettings: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { settingLabels }
+            VStack(alignment: .leading, spacing: 2) { settingLabels }
+        }
+    }
+
+    @ViewBuilder private var settingLabels: some View {
+        if session.autoPauseEnabled { settingLabel("Auto-pause", symbol: "pause") }
+        if session.settings.waterLockAtStart { settingLabel("Water Lock", symbol: "drop") }
+    }
+
+    private func settingLabel(_ text: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .watchFont(.text(.bold), size: metrics.setting - 2)
+                .accessibilityHidden(true)
+            Text(text)
+                .watchFont(.text(.semibold), size: metrics.setting)
+                .lineLimit(1)
+        }
+        .foregroundStyle(Tokens.Watch.label)
     }
 
     private var warnings: [String] {
@@ -186,34 +314,50 @@ private struct ReadyView: View {
     }
 
     /// The start stays at the bottom of the screen, so it never scrolls away on a small case.
-    /// While a sensor searches, the same button starts without it.
+    ///
+    /// It is orange only on a watch with an Action Button, because that colour points at the button. While a sensor
+    /// searches, the same button starts without it.
     private var startButton: some View {
         Button {
             Task { await session.start() }
         } label: {
-            if session.allLocked {
-                HStack(spacing: 8) {
-                    if hasActionButton, !actionButtonIsRight { actionArrow("arrow.left") }
-                    VStack(spacing: 0) {
-                        if hasActionButton { MicroLabel("Action button", size: 10, colour: .white, role: .live) }
-                        Text("Start").watchFont(.text(.heavy), size: 19, role: .live)
-                    }
-                    .frame(maxWidth: .infinity)
-                    if hasActionButton, actionButtonIsRight { actionArrow("arrow.right") }
-                }
-            } else {
-                VStack(spacing: 0) {
+            VStack(spacing: 1) {
+                if session.allLocked {
+                    Text("Start")
+                        .watchFont(.text(.heavy), size: hasActionButton ? 22 : metrics.start, role: .live)
+                        .foregroundStyle(Tokens.Watch.actionInk)
+                    if hasActionButton { actionButtonHint }
+                } else {
                     Text("Start anyway")
-                    if missesPod { MicroLabel("Watch power", size: 10, role: .live) }
+                        .watchFont(.text(.bold), size: metrics.startAnyway, role: .live)
+                        .foregroundStyle(.white)
+                    if missesPod { startLine("Watch power", colour: Tokens.Watch.under) }
                 }
             }
         }
-        .buttonStyle(WatchButtonStyle.pinned(session.allLocked ? .action : .secondary))
+        .buttonStyle(WatchButtonStyle.pinned(startRole, minHeight: hasActionButton ? Tokens.Watch.primaryTarget : Tokens.Watch.touchTarget))
         .accessibilityLabel(session.allLocked ? "Start" : "Start anyway")
+        .accessibilityHint(missesPod ? "The run records watch power." : "")
     }
 
-    private func actionArrow(_ symbol: String) -> some View {
-        Image(systemName: symbol).watchFont(.text(.bold), size: 18, role: .live)
+    private var startRole: WatchButtonRole {
+        guard session.allLocked else { return .secondary }
+        return hasActionButton ? .action : .primary
+    }
+
+    private var actionButtonHint: some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(Tokens.Watch.actionInk)
+                .frame(width: 3, height: 8)
+            startLine("Action Button", colour: Tokens.Watch.actionInk)
+        }
+    }
+
+    /// The small line under the word of the start button.
+    private func startLine(_ text: String, colour: Color) -> some View {
+        MicroLabel(text, size: metrics.startLine, colour: colour, role: .live)
+            .fontWeight(.bold)
     }
 
     private var hasActionButton: Bool {
@@ -221,55 +365,34 @@ private struct ReadyView: View {
         return WatchHardware.hasActionButton(screenWidth: screen.width, screenHeight: screen.height)
     }
 
-    /// The Action button is on the side without the Digital Crown.
-    private var actionButtonIsRight: Bool { WKInterfaceDevice.current().crownOrientation == .left }
-
-    private var name: some View {
-        Text(session.plan.name)
-            .watchFont(.text(.bold), size: 17)
-            .foregroundStyle(.white)
-            .lineLimit(2)
-            .minimumScaleFactor(0.8)
-    }
-
-    @ViewBuilder private var minutes: some View {
-        if let planned = session.plan.plannedText(in: session.display) {
-            Text(planned)
-                .watchFont(.number, size: 15)
-                .foregroundStyle(Tokens.Watch.label)
-                .lineLimit(1)
-        }
-    }
-
     /// `true` while the runner expects a pod that is not connected. A start then records watch power.
     private var missesPod: Bool { session.powerCheck.source == .pod && session.powerCheck.state != .locked }
 
-    /// The source that a start locks and the power window, such as `Power: Pod` and `10 s`.
-    private var lockLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(session.powerCheck == .init(source: .pod, state: .searching) ? "Waiting for pod" : "Power: \(session.plannedPowerSource == .pod ? "Pod" : "Watch")")
-                .watchFont(.text(.semibold), size: 14, role: .live)
-                .foregroundStyle(.white)
-            Text("\(session.settings.powerSmoothing.seconds) s")
-                .watchFont(.number, size: 14, role: .live)
-                .foregroundStyle(Tokens.Watch.label)
+    /// The goal time and the power cap of a race. A tap opens the screen that sets them.
+    ///
+    /// The numbers get smaller together until the row fits, so the goal time never loses a digit.
+    private var goalRow: some View {
+        ViewThatFits(in: .horizontal) {
+            goalValues(goal: 17, cap: 14)
+            goalValues(goal: 15, cap: 12.5)
+            goalValues(goal: 12.5, cap: 11)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    /// The goal time and the power cap of a race. A tap opens the screen that sets them.
-    private var goalRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+    private func goalValues(goal: CGFloat, cap: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             MicroLabel("Goal", size: 11)
-            Spacer(minLength: 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(session.goalSec.map(WatchFormat.clock) ?? "Set goal")
-                .watchFont(.number, size: 17)
+                .watchFont(.number, size: goal)
                 .foregroundStyle(session.goalSec == nil ? Tokens.Watch.inTarget : .white)
-            if let cap = session.goalStore.race.powerCapW {
-                Text("≤\(WatchNumber.text(cap)) W")
-                    .watchFont(.number, size: 14)
+                .layoutPriority(1)
+            if let powerCap = session.goalStore.race.powerCapW {
+                Text("≤\(WatchNumber.text(powerCap)) W")
+                    .watchFont(.number, size: cap)
                     .foregroundStyle(Tokens.Watch.label)
             }
             Image(systemName: "chevron.right")
@@ -277,10 +400,7 @@ private struct ReadyView: View {
                 .foregroundStyle(Tokens.Watch.label)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .minimumScaleFactor(0.6)
     }
 }
 
@@ -302,25 +422,71 @@ struct ReadyRouteRow: View {
     }
 }
 
-/// One of the three equal sensor checks: a check mark when the sensor is ready.
-private struct SensorPill: View {
-    let name: String
-    let check: SensorCheck
+/// The three sensor checks in one band. A ready cell is quiet, and only a sensor that is not ready has a colour.
+private struct ReadinessBand: View {
+    let power: PowerSensorCheck
+    let gps: SensorCheck
+    let heartRate: SensorCheck
+    /// The length of the power window in seconds.
+    let windowSeconds: Int
+    let metrics: ReadyMetrics
 
     var body: some View {
-        HStack(spacing: 3) {
-            Text(name.uppercased())
-                .watchFont(.micro, size: 12, role: .live)
-            Image(systemName: symbol)
-                .watchFont(.text(.heavy), size: 11, role: .live)
+        let shape = RoundedRectangle(cornerRadius: metrics.bandRadius)
+        ShareRow(shares: shares) {
+            ReadinessCell(
+                name: power.source == .pod ? "Pod" : "Watch", check: power.state,
+                windowSeconds: windowSeconds, metrics: metrics
+            )
+            ReadinessCell(name: "GPS", check: gps, metrics: metrics).overlay(alignment: .leading) { divider }
+            ReadinessCell(name: "HR", check: heartRate, metrics: metrics).overlay(alignment: .leading) { divider }
         }
-        .foregroundStyle(colour)
+        .background(Tokens.Watch.band)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Tokens.Watch.hairline, lineWidth: 0.75))
+        // The cells leave no space for larger text: `WATCH` and `10 s` fill the power cell of a small case.
+        .environment(\.liveTextLimit, 1)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Tokens.Watch.hairline).frame(width: 0.75)
+    }
+
+    /// The power cell is the widest one, because it also holds the window. `Watch` is longer than `Pod`.
+    private var shares: [CGFloat] {
+        power.source == .pod ? [1.4 / 3.4, 1 / 3.4, 1 / 3.4] : [1.7 / 3.55, 1 / 3.55, 0.85 / 3.55]
+    }
+}
+
+/// One sensor of the ``ReadinessBand``: a symbol for its state and its name. The power cell adds its window when it is ready.
+private struct ReadinessCell: View {
+    let name: String
+    let check: SensorCheck
+    var windowSeconds: Int?
+    let metrics: ReadyMetrics
+
+    var body: some View {
+        HStack(spacing: 3.5) {
+            Image(systemName: symbol)
+                .watchFont(.text(.heavy), size: metrics.cellGlyph, role: .live)
+                .foregroundStyle(colour)
+            Text(name.uppercased())
+                .watchFont(.micro, size: metrics.cellLabel, role: .live)
+                .tracking(0.36)
+                .foregroundStyle(check == .locked ? .white : colour)
+            if check == .locked, let windowSeconds {
+                Text("\(windowSeconds) s")
+                    .watchFont(.text(.semibold), size: metrics.cellWindow, role: .live)
+                    .foregroundStyle(Tokens.Watch.label.opacity(0.7))
+                    .padding(.leading, 1)
+            }
+        }
         .lineLimit(1)
-        .minimumScaleFactor(0.5)
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, minHeight: 24)
-        .background(Capsule().fill(check == .locked ? Tokens.Watch.inTarget.opacity(0.14) : Tokens.Watch.raised))
-        .overlay(Capsule().strokeBorder(colour.opacity(0.6), lineWidth: 1))
+        .minimumScaleFactor(0.6)
+        .padding(.horizontal, 3)
+        .frame(maxWidth: .infinity)
+        .frame(height: metrics.bandHeight)
+        .background(check == .locked ? .clear : colour.opacity(0.18))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(valueLabel)
@@ -344,7 +510,7 @@ private struct SensorPill: View {
 
     private var valueLabel: String {
         switch check {
-        case .locked: return "Ready"
+        case .locked: return windowSeconds.map { "Ready, \($0) second average" } ?? "Ready"
         case .searching: return "Searching"
         case .unavailable: return "Not available"
         }

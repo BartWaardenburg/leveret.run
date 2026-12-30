@@ -65,6 +65,10 @@ enum Tokens {
         static let hairline = Color(hex: 0x1F2421)
         /// The Action Button orange, `#F0641E`. Only for the instant start and the marker cue.
         static let action = Color(hex: 0xF0641E)
+        /// Dark ink, `#10140B`. The text on the Action Button orange, where white has a contrast of only 3.2 to 1.
+        static let actionInk = Color(hex: 0x10140B)
+        /// The ground of the readiness band on the pre-run screen, `#141414`.
+        static let band = Color(hex: 0x141414)
         /// Deep heather, `#7D4470`. The ground of the hold-to-discard button.
         static let discard = Color(hex: DesignTokens.Palette.deepHeather)
         /// The minimum height of a watch touch target, also for buttons side by side.

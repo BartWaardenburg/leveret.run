@@ -147,32 +147,61 @@ struct WatchColumns<Content: View>: View {
     }
 }
 
+/// The distances of a ``ClockRowScreen`` in points, from the edges of the screen.
+struct ClockRowLayout {
+    /// The centre of the system clock from the top of the reference screen.
+    static let clockCentre: CGFloat = 22.5
+
+    /// The height of the title. The title has the same centre as the system clock.
+    let rowHeight: CGFloat
+    /// The top of the content.
+    let contentTop: CGFloat
+    /// The leading edge of the title.
+    let leading: CGFloat
+    /// The leading and the trailing edge of the content.
+    let side: CGFloat
+    /// The bottom edge of the content.
+    let bottom: CGFloat
+
+    /// The layout of a screen with a line of text as its title.
+    static func standard(width: CGFloat) -> ClockRowLayout {
+        let unit = width / WatchTypeScale.referenceWidth
+        return ClockRowLayout(rowHeight: 15 * unit, contentTop: 36 * unit, leading: 20 * unit, side: 9 * unit, bottom: 10 * unit)
+    }
+}
+
 /// A run screen that does not scroll: the title sits on the row of the system clock, and the content has the rest of
 /// the screen down to the round corners, as on the Paper boards.
 struct ClockRowScreen<Title: View, Content: View>: View {
+    /// The distances for a screen of a width in points.
+    var layout: (CGFloat) -> ClockRowLayout = ClockRowLayout.standard
     @ViewBuilder let title: () -> Title
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         GeometryReader { geometry in
             let unit = geometry.size.width / WatchTypeScale.referenceWidth
+            let layout = layout(geometry.size.width)
+            let rowTop = ClockRowLayout.clockCentre * unit - layout.rowHeight / 2
             VStack(alignment: .leading, spacing: 0) {
                 title()
                     // The clock leaves no space for a larger title.
                     .environment(\.liveTextLimit, 1)
                     .lineLimit(1)
-                    .padding(.leading, 11 * unit)
+                    .padding(.leading, layout.leading - layout.side)
                     // The system draws the clock at the end of this row, with a symbol before it.
-                    .padding(.trailing, 68 * unit)
+                    .padding(.trailing, 77 * unit - layout.side)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 15 * unit)
-                    .padding(.top, 15 * unit)
-                    .padding(.bottom, 6 * unit)
+                    .frame(height: layout.rowHeight)
+                    .padding(.top, rowTop)
+                    .padding(.bottom, layout.contentTop - rowTop - layout.rowHeight)
+                    // The touch target of a button in this row extends over the top of the content.
+                    .zIndex(1)
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .padding(.horizontal, 9 * unit)
-            .padding(.bottom, 10 * unit)
+            .padding(.horizontal, layout.side)
+            .padding(.bottom, layout.bottom)
         }
         .background(Tokens.Watch.ground)
         .ignoresSafeArea()
