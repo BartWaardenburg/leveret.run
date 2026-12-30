@@ -759,12 +759,36 @@
       "filter": [
         "all",
         [
-          "==",
+          "all",
           [
-            "get",
-            "kind"
+            "==",
+            [
+              "get",
+              "kind"
+            ],
+            "path"
           ],
-          "path"
+          [
+            "!",
+            [
+              "in",
+              [
+                "get",
+                "kind_detail"
+              ],
+              [
+                "literal",
+                [
+                  "cycleway",
+                  "footway",
+                  "pedestrian",
+                  "sidewalk",
+                  "crossing",
+                  "pier"
+                ]
+              ]
+            ]
+          ]
         ],
         [
           "==",
@@ -775,6 +799,9 @@
           "steps"
         ]
       ],
+      "layout": {
+        "line-join": "round"
+      },
       "paint": {
         "line-color": "#6F6048",
         "line-width": [
@@ -1857,7 +1884,7 @@
               ]
             ]
           ],
-          "#6F6048",
+          "#F3EEE3",
           "#FFFFFF"
         ],
         "line-width": [
@@ -1916,7 +1943,7 @@
                   ]
                 ]
               ],
-              0.8,
+              2.3,
               0.6
             ]
           ],
@@ -1967,7 +1994,7 @@
                   ]
                 ]
               ],
-              0.8,
+              2.3,
               0.6
             ]
           ],
@@ -2018,7 +2045,7 @@
                   ]
                 ]
               ],
-              1.5,
+              3,
               1.4
             ]
           ],
@@ -2069,7 +2096,7 @@
                   ]
                 ]
               ],
-              2,
+              3.5,
               2
             ]
           ],
@@ -2120,10 +2147,183 @@
                   ]
                 ]
               ],
-              3,
+              4.5,
               5
             ]
           ]
+        ]
+      }
+    },
+    {
+      "type": "line",
+      "source": "leveret",
+      "source-layer": "roads",
+      "id": "bridge_trail",
+      "minzoom": 13,
+      "filter": [
+        "all",
+        [
+          "all",
+          [
+            "==",
+            [
+              "get",
+              "kind"
+            ],
+            "path"
+          ],
+          [
+            "!",
+            [
+              "in",
+              [
+                "get",
+                "kind_detail"
+              ],
+              [
+                "literal",
+                [
+                  "cycleway",
+                  "footway",
+                  "pedestrian",
+                  "sidewalk",
+                  "crossing",
+                  "pier"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "!",
+          [
+            "==",
+            [
+              "get",
+              "kind_detail"
+            ],
+            "steps"
+          ]
+        ],
+        [
+          "to-boolean",
+          [
+            "get",
+            "is_bridge"
+          ]
+        ]
+      ],
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#6F6048",
+        "line-width": [
+          "interpolate",
+          [
+            "exponential",
+            1.6
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0.8,
+          14,
+          1.5,
+          16,
+          2,
+          18,
+          3
+        ],
+        "line-dasharray": [
+          3.3,
+          2.3
+        ]
+      }
+    },
+    {
+      "type": "line",
+      "source": "leveret",
+      "source-layer": "roads",
+      "id": "bridge_steps",
+      "minzoom": 13,
+      "filter": [
+        "all",
+        [
+          "all",
+          [
+            "==",
+            [
+              "get",
+              "kind"
+            ],
+            "path"
+          ],
+          [
+            "!",
+            [
+              "in",
+              [
+                "get",
+                "kind_detail"
+              ],
+              [
+                "literal",
+                [
+                  "cycleway",
+                  "footway",
+                  "pedestrian",
+                  "sidewalk",
+                  "crossing",
+                  "pier"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "==",
+          [
+            "get",
+            "kind_detail"
+          ],
+          "steps"
+        ],
+        [
+          "to-boolean",
+          [
+            "get",
+            "is_bridge"
+          ]
+        ]
+      ],
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#6F6048",
+        "line-width": [
+          "interpolate",
+          [
+            "exponential",
+            1.6
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0.8,
+          14,
+          1.5,
+          16,
+          2,
+          18,
+          3
+        ],
+        "line-dasharray": [
+          1,
+          1
         ]
       }
     },
@@ -2153,7 +2353,7 @@
         "text-letter-spacing": 0.1
       },
       "paint": {
-        "text-color": "#4F7682",
+        "text-color": "#3F5E68",
         "text-halo-color": "#F3EEE3",
         "text-halo-width": 1.4
       }
@@ -2200,7 +2400,7 @@
         "text-max-width": 8
       },
       "paint": {
-        "text-color": "#4F7682",
+        "text-color": "#3F5E68",
         "text-halo-color": "#C7DADF",
         "text-halo-width": 1.4
       }
@@ -2308,7 +2508,7 @@
         "text-size": 11
       },
       "paint": {
-        "text-color": "#7A7165",
+        "text-color": "#605950",
         "text-halo-color": "#F3EEE3",
         "text-halo-width": 1.4
       }
@@ -2346,7 +2546,7 @@
         "text-size": 11
       },
       "paint": {
-        "text-color": "#7A7165",
+        "text-color": "#605950",
         "text-halo-color": "#F3EEE3",
         "text-halo-width": 1.4
       }
@@ -2391,7 +2591,7 @@
         "text-max-width": 8
       },
       "paint": {
-        "text-color": "#5C6E45",
+        "text-color": "#4F5F3C",
         "text-halo-color": "#F3EEE3",
         "text-halo-width": 1.4
       }
@@ -2434,7 +2634,7 @@
         ]
       },
       "paint": {
-        "text-color": "#7A7165",
+        "text-color": "#6C645A",
         "text-halo-color": "#F3EEE3",
         "text-halo-width": 1.4
       }
@@ -2811,7 +3011,14 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#8A6C30",
+        "line-color": [
+          "coalesce",
+          [
+            "get",
+            "color"
+          ],
+          "#8A6C30"
+        ],
         "line-width": 5,
         "line-dasharray": [
           2,

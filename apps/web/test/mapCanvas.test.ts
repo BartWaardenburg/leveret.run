@@ -299,7 +299,7 @@ describe("the map data of a run", () => {
     expect(points).toBeLessThanOrEqual(MAX_MAP_POINTS + 4);
   });
 
-  it("draws a saved route as one route line with a start and no finish for a loop", () => {
+  it("draws a saved route as one route line with a finish and a start for a loop", () => {
     const data = routeMapData([
       { lat: 52, lon: 5 },
       { lat: 52.01, lon: 5.01 },
@@ -308,6 +308,11 @@ describe("the map data of a run", () => {
     expect(Arr.map(data.lines, (line) => [line.role, line.tone])).toStrictEqual([
       ["line", "route"],
     ]);
+    expect(Arr.map(data.marks, (mark) => mark.kind)).toStrictEqual(["finish", "start"]);
+  });
+
+  it("marks one position with a start and no finish", () => {
+    const data = routeMapData([{ lat: 52, lon: 5 }]);
     expect(Arr.map(data.marks, (mark) => mark.kind)).toStrictEqual(["start"]);
   });
 });

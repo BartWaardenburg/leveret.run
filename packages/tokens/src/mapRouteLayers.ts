@@ -88,7 +88,7 @@ export const routeLayers = (name: MapThemeName): Array<LayerSpecification> => {
       filter: ["all", isRole("line"), ["==", ["get", "tone"], "under"]],
       layout: { "line-join": "round" },
       paint: {
-        "line-color": tones.under,
+        "line-color": ["coalesce", ["get", "color"], tones.under],
         "line-width": MAP_ROUTE_WIDTHS.line,
         "line-dasharray": [2, 1.5],
       },

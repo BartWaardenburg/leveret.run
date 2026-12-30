@@ -4,7 +4,7 @@ import { leveretMapStyle } from "@leveret/tokens/mapStyle";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { MapData } from "../src/app/map/mapData.ts";
-import { endOffsets, shownMarks } from "../src/app/map/shownMarks.ts";
+import { markPlaces } from "../src/app/map/shownMarks.ts";
 import type { LeveretMapModule, MapEvent, MapOptions } from "../src/app/map/protocol.ts";
 
 /**
@@ -187,8 +187,7 @@ const options = (interactive: MapOptions["interactive"]): MapOptions => ({
       waiting.delete(run);
     };
   },
-  shownMarks,
-  endOffsets,
+  markPlaces,
 });
 
 /** The roles of the lines of one GeoJSON write. */
@@ -321,6 +320,36 @@ describe("the map mount", () => {
       expect(offsets(5)).toStrictEqual(["finish 10", "start -10"]);
       expect(offsets(5.012)).toStrictEqual(["finish 4", "start -4"]);
       expect(offsets(5.05)).toStrictEqual(["finish 0", "start 0"]);
+    }),
+  );
+
+  it.effect("keeps a distance pin clear of the moved start and finish of a loop", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const map = mount(mapModule, "view");
+      const target = yield* lastMap;
+      target?.fire("style.load");
+      const mark = (kind: "start" | "finish" | "distance", label: string, lon: number) =>
+        ({ kind, label, lon, lat: 52 }) as const;
+      map.setData({
+        ...route(COORDINATES),
+        marks: [
+          mark("distance", "1", 5.022),
+          mark("distance", "2", 4.978),
+          mark("distance", "3", 5.031),
+          mark("distance", "4", 4.969),
+          mark("finish", "", 5),
+          mark("start", "", 5),
+        ],
+      });
+      const visible = Arr.map(
+        Arr.filter(
+          fake.Marker.instances.slice(-6),
+          ({ element }) => element.style.visibility !== "hidden",
+        ),
+        ({ element }) => element.textContent,
+      );
+      expect(visible).toStrictEqual(["3", "4", "", ""]);
     }),
   );
 

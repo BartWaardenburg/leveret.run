@@ -48,7 +48,11 @@ export interface MapTheme {
   readonly boundary: string;
 }
 
-/** The base map colours of the Paper board M1-01. */
+/**
+ * The base map colours of the Paper board M1-01. The light labels of
+ * suburbs, green areas, water and roads are darker than on the board, so
+ * that each has a contrast of 4.5:1 on the fills that it crosses.
+ */
 export const mapThemes: Readonly<Record<MapThemeName, MapTheme>> = {
   light: {
     ground: "#F3EEE3",
@@ -71,10 +75,10 @@ export const mapThemes: Readonly<Record<MapThemeName, MapTheme>> = {
     trail: "#6F6048",
     trailHalo: "#F3EEE3",
     labelCity: "#3A362F",
-    labelSuburb: "#7A7165",
-    labelGreen: "#5C6E45",
-    labelWater: "#4F7682",
-    labelRoad: "#7A7165",
+    labelSuburb: "#6C645A",
+    labelGreen: "#4F5F3C",
+    labelWater: "#3F5E68",
+    labelRoad: "#605950",
     boundary: "#CFC3AE",
   },
   dark: {

@@ -77,7 +77,7 @@ The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/s
 - The base map is quiet. It has flat fills and thin lines, and it has no icons, no buildings in 3D and no hill shade.
 - Woods, parks, heath and sand each have their own fill. A national park or a nature reserve has a name and no fill, because one fill hides the woods and the heath in it.
 - A paved path is a solid line with a casing. An unpaved trail is a dashed line with a halo, and steps have short dashes. A runner can see the surface without a legend.
-- A bridge has a darker edge. A tunnel has short dashes in the fill of a built area.
+- A bridge has a darker edge. A trail and steps keep their dashes on a bridge. A tunnel has short dashes in the fill of a built area.
 - The route is the strongest mark on the map. It is a 5 px line in the tone of the workout step, on a 9 px casing. The light theme adds a thin edge, and the dark theme adds a glow.
 - Open chevrons on the route point in the direction of travel. They show from zoom 12.
 - A selected range is a heather edge with a core in the casing tone.
@@ -107,10 +107,10 @@ The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/s
 | Trail | `#6F6048` | `#C2B28D` |
 | Boundary | `#CFC3AE` | `#34312A` |
 | City, town, village name | `#3A362F` | `#E3D6C1` |
-| Suburb name | `#7A7165` | `#9A917F` |
-| Green area name | `#5C6E45` | `#9DB07A` |
-| Water name | `#4F7682` | `#6FA0B0` |
-| Road name | `#7A7165` | `#8F8676` |
+| Suburb name | `#6C645A` | `#9A917F` |
+| Green area name | `#4F5F3C` | `#9DB07A` |
+| Water name | `#3F5E68` | `#6FA0B0` |
+| Road name | `#605950` | `#8F8676` |
 
 | Route part | Light | Dark |
 | --- | --- | --- |
@@ -127,7 +127,7 @@ The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/s
 
 The tiles hold no polygons for OpenStreetMap heath, only name points. Heath without a `scrub`, `grassland` or `meadow` area shows the ground colour.
 
-The colours come from the board M1-01 of the Paper design file.
+The colours come from the board M1-01 of the Paper design file. The light names of suburbs, green areas, water and roads are darker than on the board. Each has a contrast of 4.5:1 or more on the fills that it crosses.
 
 ## Comparison
 

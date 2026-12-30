@@ -224,16 +224,16 @@ const arrangeMarks = (
   target: MapLibreMap,
   data: MapData,
   placed: ReadonlyArray<PlacedMark>,
-  { shownMarks, endOffsets }: MapOptions,
+  { markPlaces }: MapOptions,
 ): void => {
-  const toPixels = ({ lon, lat }: PlacedMark["mark"]) => target.project([lon, lat]);
-  const shown = new Set(shownMarks(data.marks, toPixels));
   const offsets = new Map<PlacedMark["mark"], [number, number]>();
-  for (const { mark, x, y } of endOffsets(data.marks, toPixels)) {
-    offsets.set(mark, [x, y]);
+  for (const { mark, offset } of markPlaces(data.marks, ({ lon, lat }) =>
+    target.project([lon, lat]),
+  )) {
+    offsets.set(mark, [offset.x, offset.y]);
   }
   for (const { mark, marker } of placed) {
-    marker.getElement().style.visibility = shown.has(mark) ? "visible" : "hidden";
+    marker.getElement().style.visibility = offsets.has(mark) ? "visible" : "hidden";
     marker.setOffset(offsets.get(mark) ?? [0, 0]);
   }
 };

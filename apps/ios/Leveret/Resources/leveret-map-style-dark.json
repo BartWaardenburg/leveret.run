@@ -759,12 +759,36 @@
       "filter": [
         "all",
         [
-          "==",
+          "all",
           [
-            "get",
-            "kind"
+            "==",
+            [
+              "get",
+              "kind"
+            ],
+            "path"
           ],
-          "path"
+          [
+            "!",
+            [
+              "in",
+              [
+                "get",
+                "kind_detail"
+              ],
+              [
+                "literal",
+                [
+                  "cycleway",
+                  "footway",
+                  "pedestrian",
+                  "sidewalk",
+                  "crossing",
+                  "pier"
+                ]
+              ]
+            ]
+          ]
         ],
         [
           "==",
@@ -775,6 +799,9 @@
           "steps"
         ]
       ],
+      "layout": {
+        "line-join": "round"
+      },
       "paint": {
         "line-color": "#C2B28D",
         "line-width": [
@@ -1857,7 +1884,7 @@
               ]
             ]
           ],
-          "#C2B28D",
+          "#171613",
           "#8F8672"
         ],
         "line-width": [
@@ -1916,7 +1943,7 @@
                   ]
                 ]
               ],
-              0.8,
+              2.3,
               0.6
             ]
           ],
@@ -1967,7 +1994,7 @@
                   ]
                 ]
               ],
-              0.8,
+              2.3,
               0.6
             ]
           ],
@@ -2018,7 +2045,7 @@
                   ]
                 ]
               ],
-              1.5,
+              3,
               1.2
             ]
           ],
@@ -2069,7 +2096,7 @@
                   ]
                 ]
               ],
-              2,
+              3.5,
               1.6
             ]
           ],
@@ -2120,10 +2147,183 @@
                   ]
                 ]
               ],
-              3,
+              4.5,
               5
             ]
           ]
+        ]
+      }
+    },
+    {
+      "type": "line",
+      "source": "leveret",
+      "source-layer": "roads",
+      "id": "bridge_trail",
+      "minzoom": 13,
+      "filter": [
+        "all",
+        [
+          "all",
+          [
+            "==",
+            [
+              "get",
+              "kind"
+            ],
+            "path"
+          ],
+          [
+            "!",
+            [
+              "in",
+              [
+                "get",
+                "kind_detail"
+              ],
+              [
+                "literal",
+                [
+                  "cycleway",
+                  "footway",
+                  "pedestrian",
+                  "sidewalk",
+                  "crossing",
+                  "pier"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "!",
+          [
+            "==",
+            [
+              "get",
+              "kind_detail"
+            ],
+            "steps"
+          ]
+        ],
+        [
+          "to-boolean",
+          [
+            "get",
+            "is_bridge"
+          ]
+        ]
+      ],
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#C2B28D",
+        "line-width": [
+          "interpolate",
+          [
+            "exponential",
+            1.6
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0.8,
+          14,
+          1.5,
+          16,
+          2,
+          18,
+          3
+        ],
+        "line-dasharray": [
+          3.3,
+          2.3
+        ]
+      }
+    },
+    {
+      "type": "line",
+      "source": "leveret",
+      "source-layer": "roads",
+      "id": "bridge_steps",
+      "minzoom": 13,
+      "filter": [
+        "all",
+        [
+          "all",
+          [
+            "==",
+            [
+              "get",
+              "kind"
+            ],
+            "path"
+          ],
+          [
+            "!",
+            [
+              "in",
+              [
+                "get",
+                "kind_detail"
+              ],
+              [
+                "literal",
+                [
+                  "cycleway",
+                  "footway",
+                  "pedestrian",
+                  "sidewalk",
+                  "crossing",
+                  "pier"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "==",
+          [
+            "get",
+            "kind_detail"
+          ],
+          "steps"
+        ],
+        [
+          "to-boolean",
+          [
+            "get",
+            "is_bridge"
+          ]
+        ]
+      ],
+      "layout": {
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#C2B28D",
+        "line-width": [
+          "interpolate",
+          [
+            "exponential",
+            1.6
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0.8,
+          14,
+          1.5,
+          16,
+          2,
+          18,
+          3
+        ],
+        "line-dasharray": [
+          1,
+          1
         ]
       }
     },
@@ -2811,7 +3011,14 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#E9B45C",
+        "line-color": [
+          "coalesce",
+          [
+            "get",
+            "color"
+          ],
+          "#E9B45C"
+        ],
         "line-width": 5,
         "line-dasharray": [
           2,

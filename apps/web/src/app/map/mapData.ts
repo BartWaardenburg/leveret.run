@@ -152,9 +152,8 @@ const toneLines = (
 };
 
 /**
- * The start mark, and the finish mark for a route that ends away from its
- * start. The map draws the marks in order, so the start stays visible on a
- * loop that ends close to it.
+ * The finish mark and the start mark, also for a loop: the map sets the two
+ * side by side. One position alone has only a start.
  */
 const endMarks = (positions: ReadonlyArray<Position | null>): ReadonlyArray<Mark> => {
   const known = Arr.filter(positions, (position): position is Position => position !== null);
@@ -164,7 +163,7 @@ const endMarks = (positions: ReadonlyArray<Position | null>): ReadonlyArray<Mark
     return [];
   }
   const start: Mark = { kind: "start", label: "", lon: first[0], lat: first[1] };
-  return first[0] === last[0] && first[1] === last[1]
+  return known.length < MIN_LINE_POINTS
     ? [start]
     : [{ kind: "finish", label: "", lon: last[0], lat: last[1] }, start];
 };

@@ -170,7 +170,7 @@ const PAVED_WIDTHS: Readonly<Record<MapThemeName, Stops>> = {
 };
 
 /** The width that each casing adds to its line at each stop, in pixels. */
-const EXTRA = { road: 2.5, trail: 2.5, paved: 1.8, bridge: 3.5 } as const;
+const EXTRA = { road: 2.5, trail: 2.5, paved: 1.8, bridge: 3.5, deck: 1.5 } as const;
 
 /** The base of the width curve: a line grows with the zoom, but slower than the ground. */
 const CURVE_BASE = 1.6;
@@ -321,13 +321,38 @@ const baseLayers = (name: MapThemeName): Array<LayerSpecification> => {
     isBridge,
     ["any", kindIn(ROAD_KINDS), isPavedPath, isUnpavedPath],
   ];
-  const bridgeWidth = (extra: number) =>
+  const bridgeWidth = (extra: number, trailExtra: number) =>
     roadWidth(extra, (zoom) => [
       "case",
       isUnpavedPath,
-      widthAt(WIDTHS.trail, zoom) + extra,
+      widthAt(WIDTHS.trail, zoom) + trailExtra,
       widthAt(paved, zoom) + extra,
     ]);
+  /** The dashed lines of the trails and the steps: on the ground, or on top of a bridge. */
+  const trailLines = (onBridge: boolean) =>
+    Arr.map(
+      [
+        { id: "trail", detail: ["!", detailIs("steps")], dash: [3.3, 2.3] },
+        { id: "steps", detail: detailIs("steps"), dash: [1, 1] },
+      ] satisfies ReadonlyArray<{
+        id: string;
+        detail: ExpressionSpecification;
+        dash: Array<number>;
+      }>,
+      ({ id, detail, dash }) =>
+        ({
+          ...roadLine,
+          id: onBridge ? `bridge_${id}` : id,
+          minzoom: onBridge ? 13 : 12,
+          filter: ["all", isUnpavedPath, detail, ...(onBridge ? [isBridge] : [])],
+          layout: { "line-join": "round" },
+          paint: {
+            "line-color": theme.trail,
+            "line-width": width(WIDTHS.trail),
+            "line-dasharray": dash,
+          },
+        }) satisfies LayerSpecification,
+    );
   return [
     { id: "background", type: "background", paint: { "background-color": theme.ground } },
     {
@@ -451,29 +476,7 @@ const baseLayers = (name: MapThemeName): Array<LayerSpecification> => {
         "line-width": width(WIDTHS.trail, EXTRA.trail),
       },
     },
-    {
-      ...roadLine,
-      id: "trail",
-      minzoom: 12,
-      filter: ["all", isUnpavedPath, ["!", detailIs("steps")]],
-      layout: { "line-join": "round" },
-      paint: {
-        "line-color": theme.trail,
-        "line-width": width(WIDTHS.trail),
-        "line-dasharray": [3.3, 2.3],
-      },
-    },
-    {
-      ...roadLine,
-      id: "steps",
-      minzoom: 12,
-      filter: ["all", kindIs("path"), detailIs("steps")],
-      paint: {
-        "line-color": theme.trail,
-        "line-width": width(WIDTHS.trail),
-        "line-dasharray": [1, 1],
-      },
-    },
+    ...trailLines(false),
     ...openRoads(true),
     {
       ...roadLine,
@@ -498,7 +501,7 @@ const baseLayers = (name: MapThemeName): Array<LayerSpecification> => {
       minzoom: 13,
       filter: isRunnableBridge,
       layout: { "line-join": "round" },
-      paint: { "line-color": theme.bridge, "line-width": bridgeWidth(EXTRA.bridge) },
+      paint: { "line-color": theme.bridge, "line-width": bridgeWidth(EXTRA.bridge, EXTRA.bridge) },
     },
     {
       ...roadLine,
@@ -514,12 +517,13 @@ const baseLayers = (name: MapThemeName): Array<LayerSpecification> => {
           kindIn(["major_road", "highway"]),
           theme.roadMajor,
           isUnpavedPath,
-          theme.trail,
+          theme.trailHalo,
           theme.pathPaved,
         ],
-        "line-width": bridgeWidth(0),
+        "line-width": bridgeWidth(0, EXTRA.deck),
       },
     },
+    ...trailLines(true),
   ];
 };
 

@@ -30,7 +30,9 @@ import {
 } from "../src/mapStyle.ts";
 import {
   mapRouteThemes,
+  type MapTheme,
   type MapThemeName,
+  mapThemes,
   routeLensRamps,
   routeToneColors,
 } from "../src/mapTheme.ts";
@@ -182,7 +184,11 @@ describe("the Leveret Heath map style", () => {
       ],
     ]);
     expect(tones.run).toBe(tones.in);
-    expect(under?.type === "line" ? under.paint?.["line-color"] : null).toBe(tones.under);
+    expect(under?.type === "line" ? under.paint?.["line-color"] : null).toStrictEqual([
+      "coalesce",
+      ["get", "color"],
+      tones.under,
+    ]);
   });
 
   it.effect("writes one phone file per theme, as the full style with two placeholders", () =>
@@ -242,6 +248,31 @@ describe("the Leveret Heath map style", () => {
     ]);
   });
 
+  it("keeps the dashes of a trail and of steps on a bridge", () => {
+    const { layers } = leveretMapStyle({ theme: "light", tiles: TILES, glyphs: null });
+    const dashOf = (id: string) =>
+      Option.getOrNull(
+        Option.map(
+          Arr.findFirst(layers, (layer) => layer.id === id),
+          (layer) => (layer.type === "line" ? layer.paint?.["line-dasharray"] : undefined),
+        ),
+      );
+    for (const [detail, own, bridge] of [
+      ["track", "trail", "bridge_trail"],
+      ["steps", "steps", "bridge_steps"],
+    ] as const) {
+      expect(
+        layersOf("roads", { kind: "path", kind_detail: detail, is_bridge: true }),
+      ).toStrictEqual(["trail_halo", own, "bridge_casing", "bridge_fill", bridge]);
+      expect(dashOf(bridge)).toBeDefined();
+      expect(dashOf(bridge)).toStrictEqual(dashOf(own));
+    }
+    expect(layersOf("roads", { kind: "path", kind_detail: "track" })).toStrictEqual([
+      "trail_halo",
+      "trail",
+    ]);
+  });
+
   it("labels each place in the layer of its size", () => {
     const labelled = (kind: string, detail: string) =>
       layersOf("places", { kind, kind_detail: detail });
@@ -275,13 +306,17 @@ describe("the Leveret Heath map style", () => {
     for (const zoom of [14, 16, 18]) {
       for (const [id, properties] of [
         ["roads_highway", { kind: "highway" }],
-        ["trail", { kind: "path", kind_detail: "track" }],
         ["path_paved", { kind: "path", kind_detail: "footway" }],
       ] as const) {
         const own = widthOf(id, properties, zoom);
         expect(widthOf("bridge_fill", properties, zoom)).toBeCloseTo(own, 1);
         expect(widthOf("bridge_casing", properties, zoom)).toBeCloseTo(own + 3.5, 1);
       }
+      const trail = { kind: "path", kind_detail: "track" };
+      const own = widthOf("trail", trail, zoom);
+      expect(widthOf("bridge_trail", trail, zoom)).toBeCloseTo(own, 1);
+      expect(widthOf("bridge_fill", trail, zoom)).toBeCloseTo(own + 1.5, 1);
+      expect(widthOf("bridge_casing", trail, zoom)).toBeCloseTo(own + 3.5, 1);
     }
   });
 
@@ -296,6 +331,23 @@ describe("the Leveret Heath map style", () => {
       }
       const { easy, in: inTarget, over, under } = routeToneColors[theme];
       expect(routeLensRamps[theme].target).toStrictEqual([easy, inTarget, over, under]);
+    }
+  });
+
+  it("keeps each light label at 4.5:1 or more on each fill that it crosses", () => {
+    const theme = mapThemes.light;
+    const surfaces: ReadonlyArray<readonly [keyof MapTheme, ReadonlyArray<keyof MapTheme>]> = [
+      ["labelCity", ["ground", "built", "woods"]],
+      ["labelSuburb", ["ground", "built"]],
+      ["labelRoad", ["ground", "built", "woods", "park", "heath", "sand"]],
+      ["labelGreen", ["ground", "woods", "park", "heath"]],
+      ["labelWater", ["ground", "woods", "water"]],
+    ];
+    for (const [label, fills] of surfaces) {
+      for (const fill of fills) {
+        const readable = contrast(theme[label], theme[fill]) >= 4.5;
+        expect([label, fill, readable]).toStrictEqual([label, fill, true]);
+      }
     }
   });
 
