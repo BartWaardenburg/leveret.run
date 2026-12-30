@@ -235,8 +235,8 @@ struct WatchButtonStyle: ButtonStyle {
     let isPinned: Bool
 
     /// A button of a screen that does not scroll, so all the actions of the screen are visible at each text size.
-    static func pinned(_ role: WatchButtonRole) -> WatchButtonStyle {
-        WatchButtonStyle(role, minHeight: Tokens.Watch.touchTarget, isPinned: true)
+    static func pinned(_ role: WatchButtonRole, minHeight: CGFloat = Tokens.Watch.touchTarget) -> WatchButtonStyle {
+        WatchButtonStyle(role, minHeight: minHeight, isPinned: true)
     }
 
     init(_ role: WatchButtonRole, minHeight: CGFloat? = nil, isPinned: Bool = false) {
@@ -269,7 +269,7 @@ struct WatchButtonStyle: ButtonStyle {
     private var foreground: Color {
         switch role {
         case .primary, .keep: return Tokens.Watch.ground
-        case .action: return .white
+        case .action: return Tokens.Watch.actionInk
         case .secondary, .outline: return Tokens.Watch.label
         }
     }

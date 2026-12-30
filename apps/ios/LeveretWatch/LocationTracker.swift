@@ -10,7 +10,7 @@ import Observation
 @MainActor
 @Observable
 final class LocationTracker {
-    /// The state of the GPS for the pill on the pre-run screen.
+    /// The state of the GPS for the readiness band of the pre-run screen.
     enum Lock: Equatable {
         case off
         case searching

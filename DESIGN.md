@@ -143,7 +143,12 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - At a large text size, a live screen lowers the growth of its text until its last row fits the height of the case.
 - The title of a run screen sits on the row of the system clock. The content uses the rest of the screen, down to the bottom edge. The pages of a run show no page dots.
 - The live, controls, paused, discard and interrupted screens do not scroll at any case size and text size. Their buttons are 48 points high and stay on the screen. When space is short, the paused screen drops the averages first, then the strip, and then the reason of the pause.
-- The pre-run screen always shows the state of the power sensor, the GPS and the heart rate above the start. Only the part above these checks scrolls. A pod that the runner expects shows as ready only when it is connected.
+- The pre-run screen has one readiness band above the start, with a cell for the power sensor, the GPS and the heart rate. The Paper board is A2-03. Only the part above the band scrolls.
+- A ready cell has a sage check and white text. A cell has a coloured fill only when its sensor is not ready: amber while the watch searches, and pink heather when the sensor is not available.
+- The power cell names the source, `Pod` or `Watch`, and shows the power window, such as `3 s`, when the source is ready. A pod that the runner expects shows as ready only when it is connected.
+- `Cancel` on the pre-run screen is a round close button on the row of the system clock. The state `READY` or `SEARCHING` stands next to it.
+- The pre-run screen shows `Auto-pause` and `Water Lock` only when the setting is on.
+- `Start` is Action Button orange `#F0641E` with dark ink `#10140B` only on a watch with an Action Button. On another watch it is sage. While a sensor is not ready, the button is grey and says `Start anyway`.
 - `LAP PACE` is the pace of the active step. In an open run, and in a step of 30 minutes or 6 km and longer, it is the pace of the open kilometer or mile. A press of the lap button in an open run starts a new lap.
 - The finish time is the largest number of the race screen. The gap next to it is that finish time minus the goal, and both have the colour of the gap.
 - A lap card covers the lower rows and moves nothing.
