@@ -47,10 +47,19 @@ import { mcpRoutes } from "./mcp/server.ts";
 import { makeMcpTokenService } from "./mcp/tokens.ts";
 import { routingConfig } from "./routing/config.ts";
 import { makeRouteService } from "./routing/service.ts";
-import { fetchValhallaSend, makeValhallaClient } from "./routing/valhalla.ts";
+import {
+  fetchValhallaSend,
+  makeValhallaClient,
+  normalizeValhallaSend,
+} from "./routing/valhalla.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
 import { UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
+import {
+  VALHALLA_CONTAINER_TIMEOUT_MS,
+  ValhallaRouter,
+  ValhallaRouterLive,
+} from "./ValhallaRouter.ts";
 import { makeWeatherKit, noWeather, weatherKitConfig } from "./weather/WeatherKit.ts";
 
 /** Names the D1 call of a failure or a defect. The caller turns it into an internal error. */
@@ -146,13 +155,26 @@ export default class Api extends Cloudflare.Worker<Api>()(
       onNone: () => noWeather,
       onSome: (config) => makeWeatherKit(config, httpClient, Clock.currentTimeMillis),
     });
-    const { valhallaUrl } = yield* routingConfig;
+    const { valhallaUrl, valhallaImage } = yield* routingConfig;
+    const valhallaRouters =
+      valhallaUrl === null && valhallaImage !== null
+        ? yield* ValhallaRouter.pipe(Effect.provide(ValhallaRouterLive))
+        : null;
     // One service per isolate, so the leg cache serves every request of the isolate.
     const routing = makeRouteService({
       valhalla:
-        valhallaUrl === null
-          ? null
-          : makeValhallaClient(fetchValhallaSend(valhallaUrl, httpClient)),
+        valhallaUrl !== null
+          ? makeValhallaClient(fetchValhallaSend(valhallaUrl, httpClient))
+          : valhallaRouters !== null
+            ? makeValhallaClient(
+                normalizeValhallaSend(
+                  (path, body) =>
+                    valhallaRouters.getByName("default", { locationHint: "weur" }).send(path, body),
+                  runInRequestContext,
+                ),
+                { timeoutMs: VALHALLA_CONTAINER_TIMEOUT_MS },
+              )
+            : null,
     });
 
     const storeOf = (userId: string) => userStores.getByName(userId);

@@ -25,6 +25,7 @@ import { routingConfig } from "../src/routing/config.ts";
 import { makeRouteService } from "../src/routing/service.ts";
 import {
   makeValhallaClient,
+  normalizeValhallaSend,
   type ValhallaPath,
   type ValhallaReply,
   type ValhallaSend,
@@ -427,17 +428,74 @@ describe("the routing configuration", () => {
   const read = (env: Readonly<Record<string, string>>) =>
     routingConfig.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))));
 
-  it.effect("selects the direct router without a URL and trims a trailing slash", () =>
+  it.effect("selects the direct router without a URL or image and trims values", () =>
     Effect.gen(function* () {
-      expect(yield* read({})).toStrictEqual({ valhallaUrl: null });
-      expect(yield* read({ VALHALLA_URL: "  " })).toStrictEqual({ valhallaUrl: null });
+      expect(yield* read({})).toStrictEqual({ valhallaUrl: null, valhallaImage: null });
+      expect(yield* read({ VALHALLA_URL: "  ", VALHALLA_IMAGE: "  " })).toStrictEqual({
+        valhallaUrl: null,
+        valhallaImage: null,
+      });
       expect(yield* read({ VALHALLA_URL: "http://localhost:8002/" })).toStrictEqual({
         valhallaUrl: "http://localhost:8002",
+        valhallaImage: null,
       });
       expect(yield* read({ VALHALLA_URL: "https://valhalla.example.org" })).toStrictEqual({
         valhallaUrl: "https://valhalla.example.org",
+        valhallaImage: null,
+      });
+      expect(yield* read({ VALHALLA_IMAGE: " leveret-valhalla:20261230 " })).toStrictEqual({
+        valhallaUrl: null,
+        valhallaImage: "leveret-valhalla:20261230",
       });
     }),
+  );
+
+  it.effect("applies a custom timeout on makeValhallaClient", () =>
+    Effect.gen(function* () {
+      const slow = makeValhallaClient(() => Effect.never, { timeoutMs: 20 });
+      const legFiber = yield* Effect.forkChild(
+        slow.routeLeg(VONDELPARK, RIJKSMUSEUM, "pedestrian"),
+      );
+      yield* TestClock.adjust("25 millis");
+      const exit = yield* Fiber.await(legFiber);
+      expect(Exit.isFailure(exit)).toBe(true);
+      const statusFiber = yield* Effect.forkChild(slow.status);
+      yield* TestClock.adjust("25 millis");
+      expect(yield* Fiber.join(statusFiber)).toBe(false);
+    }),
+  );
+
+  it.effect(
+    "falls back cleanly when a Durable Object RPC call rejects with a typed error or defect",
+    () =>
+      Effect.gen(function* () {
+        class SimulatedRpcError extends Schema.TaggedError<SimulatedRpcError>()(
+          "SimulatedRpcError",
+          { message: Schema.String },
+        ) {}
+
+        const rpcErrorSend = normalizeValhallaSend(
+          () => Effect.fail(new SimulatedRpcError({ message: "Durable Object reset" })),
+          (effect) => effect,
+        );
+        const defectSend = normalizeValhallaSend(
+          () => Effect.die("unexpected DO crash"),
+          (effect) => effect,
+        );
+
+        for (const send of [rpcErrorSend, defectSend]) {
+          const service = makeRouteService({ valhalla: makeValhallaClient(send) });
+          const snapped = yield* service.snap({
+            waypoints: [VONDELPARK, RIJKSMUSEUM],
+            preference: "pedestrian",
+            snapToPaths: true,
+          });
+          expect(snapped.fallbackReason).toBe("unavailable");
+          expect(snapped.legs[0]?.snapped).toBe(false);
+          const status = yield* service.status;
+          expect(status.state).toBe("unavailable");
+        }
+      }),
   );
 
   it.effect("stops on a URL that is not http: or https:", () =>

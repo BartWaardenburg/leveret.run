@@ -107,17 +107,15 @@ Rejected for the watch: MapKit `Map`. It needs a connection or a cache that the 
 #### Routing in the backend (slice 7)
 
 - The API hides the engine behind `RouteService` (`apps/api/src/routing/`). The contract has `POST /routes/snap`, `POST /routes/elevation` and `GET /routes/router`.
-- The API reads `VALHALLA_URL`. When the variable is set, the API calls that Valhalla server with a timeout of 4 s per call. When it is empty, the direct router draws straight legs with a synthetic elevation profile, and `GET /routes/router` reports `available: false`.
+- The API reads `VALHALLA_URL` and `VALHALLA_IMAGE`. When `VALHALLA_URL` is set, the API calls that Valhalla server with a 4 s timeout. When `VALHALLA_URL` is empty and `VALHALLA_IMAGE` is set, the API binds `ValhallaRouter` (`apps/api/src/ValhallaRouter.ts`), a Durable Object backed by a `standard-1` Cloudflare Container (`WEUR`, 5-minute idle timeout, 15 s call budget staying below the 20 s web client limit). Opening the route builder calls `GET /routes/router` (`/status`), which intentionally warms the sleeping container before the runner places waypoints. When both are empty, no container is declared, the direct router draws straight legs with a synthetic elevation profile, and `GET /routes/router` reports `configured: false, state: "unconfigured"`.
 - When Valhalla fails on one leg, the API draws that leg straight and marks it as not snapped. The web shows the share of snapped legs.
 - Valhalla takes the nearest path when no path is inside the search radius of 25 m. When the routed leg starts or ends more than 50 m from its waypoint, the API draws that leg straight and marks it as not snapped.
 - When `/route` or `/height` fails as a service (an answer of 5xx, a timeout, or a transport error), the API answers with direct legs for the whole route, `fallbackReason: "unavailable"`, and a synthetic profile.
 - `POST /routes` stores a climb of 0 for a route with a synthetic profile. A synthetic profile is not terrain.
 - `VALHALLA_URL` must be an `http:` or `https:` URL. Another value stops the Worker at start.
-- `tooling/valhalla/` builds the image of the Netherlands with elevation, tests it with `smoke.sh`, and sends it to the Cloudflare registry.
+- `tooling/valhalla/` builds the `linux/amd64` image of the Netherlands with elevation (`--platform=$BUILDPLATFORM` for Stage 1 tile build), tests it with `smoke.sh`, and publishes it to the Cloudflare registry.
 
-Spike C2-0 result: the Worker does not declare a Cloudflare Container yet. A conditional container declares itself only when `VALHALLA_IMAGE` is set. That proof needs a built graph on a scratch stage, and the graph build downloads the full extract of the Netherlands. Slice 7 did not run that build. Slice 7 ships `VALHALLA_URL` and the direct router. The container wrapper (`ValhallaRouter` and `VALHALLA_IMAGE`) is a follow-up. The contract and the web do not change when it lands.
-
-Spike 1 numbers: not measured. `tooling/valhalla/README.md` holds the record table. Until spike 1 passes, production sets `VALHALLA_URL` to the small virtual server of the fallback above, or leaves it empty.
+Spike 1 local numbers (measured, 2026-12-30, `leveret-valhalla:20261230` on `linux/amd64` under Mac emulation): image 1 633 MiB (< 8 GB), memory 64.4 MiB at rest / 103.2 MiB active, local cold start 1.96 s (1 run; Cloudflare image-pull and scheduling cold start remains to be measured on a deployed stage), warm `/route` 5.6 to 8.3 ms (5 runs, first hit 75.4 ms, < 300 ms), warm `/height` 1.5 to 2.4 ms (5 runs, first hit 46.1 ms). Full record in `tooling/valhalla/README.md`.
 
 Rejected: GraphHopper and Stadia as a service (storage terms). Rejected: OSRM (no elevation, weak for trails). BRouter stays the second choice: it needs little memory (128 MB heap, verified), but it has no map matching.
 

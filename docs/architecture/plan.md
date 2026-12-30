@@ -114,7 +114,7 @@ Done when: the prediction page shows the range, and the back-test report shows h
 - The builder on the web: click, snap, drag, undo, the profile.
 - GPX export.
 
-Status: the builder, the snap and elevation endpoints, the direct router and GPX export are in the code. The API reads a Valhalla server from `VALHALLA_URL`. The container wrapper and the spike 1 numbers of ADR 0007 are open (`tooling/valhalla/README.md`).
+Status: the builder, the snap and elevation endpoints, the direct router, GPX export, the conditional `ValhallaRouter` Cloudflare Container (`VALHALLA_IMAGE`), and local Spike 1 numbers are in the code (`tooling/valhalla/README.md`). Cloudflare cloud cold-start numbers follow the prod container deploy.
 
 Done when: the owner builds a route of 15 km in the builder and runs it.
 

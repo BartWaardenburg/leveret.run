@@ -7,8 +7,10 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 interface RoutingConfig {
-  /** The base URL of a Valhalla service without a trailing slash, or `null` for the direct router. */
+  /** The base URL of a Valhalla service without a trailing slash, or `null`. */
   readonly valhallaUrl: string | null;
+  /** The container image reference for the Valhalla Cloudflare Container, or `null`. */
+  readonly valhallaImage: string | null;
 }
 
 /** `VALHALLA_URL` is not an absolute `http:` or `https:` URL. */
@@ -24,19 +26,21 @@ const isHttpUrl = (text: string): boolean => {
 };
 
 /**
- * Reads `VALHALLA_URL`. An empty value selects the direct router. A value
- * that is not an `http:` or `https:` URL stops the Worker at start, so a
- * typing error does not hide as a router that never answers.
+ * Reads `VALHALLA_URL` and `VALHALLA_IMAGE`. Empty values select the direct
+ * router. A `VALHALLA_URL` that is not an `http:` or `https:` URL stops the
+ * Worker at start, so a typing error does not hide as a router that never
+ * answers.
  */
 export const routingConfig: Effect.Effect<RoutingConfig> = Effect.gen(function* () {
   const url = Str.trim(yield* Config.String("VALHALLA_URL").pipe(Config.withDefault("")));
-  if (url === "") {
-    return { valhallaUrl: null };
-  }
-  if (!isHttpUrl(url)) {
+  const image = Str.trim(yield* Config.String("VALHALLA_IMAGE").pipe(Config.withDefault("")));
+  if (url !== "" && !isHttpUrl(url)) {
     return yield* new InvalidValhallaUrl({
       message: "VALHALLA_URL must be an http: or https: URL.",
     });
   }
-  return { valhallaUrl: Str.replace(/\/+$/u, "")(url) };
+  return {
+    valhallaUrl: url === "" ? null : Str.replace(/\/+$/u, "")(url),
+    valhallaImage: image === "" ? null : image,
+  };
 }).pipe(Effect.orDie);
