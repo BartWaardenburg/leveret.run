@@ -12,8 +12,11 @@ const VALHALLA_PORT = 8002;
 /** Idle time before Cloudflare sleeps the Valhalla container instance (5 minutes). */
 const VALHALLA_INACTIVITY_MS = 5 * 60 * 1000;
 
-/** Timeout budget for container-backed Valhalla calls, allowing cold start from sleep. */
-export const VALHALLA_CONTAINER_TIMEOUT_MS = 25_000;
+/**
+ * Timeout budget for container-backed Valhalla calls. Stays below the 20 s web
+ * API client timeout so a stalled cold start returns the direct-leg fallback.
+ */
+export const VALHALLA_CONTAINER_TIMEOUT_MS = 15_000;
 
 /**
  * Cloudflare Container running the pre-built Netherlands Valhalla graph image.

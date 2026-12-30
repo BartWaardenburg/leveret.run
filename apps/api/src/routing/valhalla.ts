@@ -267,6 +267,40 @@ export const makeValhallaClient = (
   };
 };
 
+const errorText = (error: unknown): string =>
+  typeof error === "object" &&
+  error !== null &&
+  "message" in error &&
+  typeof error.message === "string"
+    ? error.message
+    : String(error);
+
+const isValhallaUnavailable = Schema.is(ValhallaUnavailable);
+
+/**
+ * Normalizes any typed transport failure (such as a Durable Object RPC error)
+ * or defect into `ValhallaUnavailable` so the routing service falls back cleanly.
+ */
+export const normalizeValhallaSend =
+  <E, R>(
+    raw: (path: ValhallaPath, body: unknown) => Effect.Effect<ValhallaReply, E, R>,
+    run: <A, E2>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2>,
+  ): ValhallaSend =>
+  (path, body) =>
+    raw(path, body).pipe(
+      Effect.mapError((error) =>
+        isValhallaUnavailable(error)
+          ? error
+          : new ValhallaUnavailable({ message: `Valhalla ${path} failed: ${errorText(error)}` }),
+      ),
+      Effect.catchDefect((defect) =>
+        Effect.fail(
+          new ValhallaUnavailable({ message: `Valhalla ${path} defect: ${errorText(defect)}` }),
+        ),
+      ),
+      run,
+    );
+
 /** The transport to a Valhalla service at `baseUrl` over an HTTP client. */
 export const fetchValhallaSend =
   (baseUrl: string, client: HttpClient.HttpClient): ValhallaSend =>

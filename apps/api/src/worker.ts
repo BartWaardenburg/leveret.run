@@ -47,7 +47,11 @@ import { mcpRoutes } from "./mcp/server.ts";
 import { makeMcpTokenService } from "./mcp/tokens.ts";
 import { routingConfig } from "./routing/config.ts";
 import { makeRouteService } from "./routing/service.ts";
-import { fetchValhallaSend, makeValhallaClient, ValhallaUnavailable } from "./routing/valhalla.ts";
+import {
+  fetchValhallaSend,
+  makeValhallaClient,
+  normalizeValhallaSend,
+} from "./routing/valhalla.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
 import { UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
@@ -163,20 +167,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
           ? makeValhallaClient(fetchValhallaSend(valhallaUrl, httpClient))
           : valhallaRouters !== null
             ? makeValhallaClient(
-                (path, body) =>
-                  valhallaRouters
-                    .getByName("default", { locationHint: "weur" })
-                    .send(path, body)
-                    .pipe(
-                      Effect.catchDefect((defect) =>
-                        Effect.fail(
-                          new ValhallaUnavailable({
-                            message: `Valhalla router ${path} defect: ${String(defect)}`,
-                          }),
-                        ),
-                      ),
-                      runInRequestContext,
-                    ),
+                normalizeValhallaSend(
+                  (path, body) =>
+                    valhallaRouters.getByName("default", { locationHint: "weur" }).send(path, body),
+                  runInRequestContext,
+                ),
                 { timeoutMs: VALHALLA_CONTAINER_TIMEOUT_MS },
               )
             : null,

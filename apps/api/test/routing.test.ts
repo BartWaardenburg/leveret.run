@@ -25,6 +25,7 @@ import { routingConfig } from "../src/routing/config.ts";
 import { makeRouteService } from "../src/routing/service.ts";
 import {
   makeValhallaClient,
+  normalizeValhallaSend,
   type ValhallaPath,
   type ValhallaReply,
   type ValhallaSend,
@@ -462,6 +463,39 @@ describe("the routing configuration", () => {
       yield* TestClock.adjust("25 millis");
       expect(yield* Fiber.join(statusFiber)).toBe(false);
     }),
+  );
+
+  it.effect(
+    "falls back cleanly when a Durable Object RPC call rejects with a typed error or defect",
+    () =>
+      Effect.gen(function* () {
+        class SimulatedRpcError extends Schema.TaggedError<SimulatedRpcError>()(
+          "SimulatedRpcError",
+          { message: Schema.String },
+        ) {}
+
+        const rpcErrorSend = normalizeValhallaSend(
+          () => Effect.fail(new SimulatedRpcError({ message: "Durable Object reset" })),
+          (effect) => effect,
+        );
+        const defectSend = normalizeValhallaSend(
+          () => Effect.die("unexpected DO crash"),
+          (effect) => effect,
+        );
+
+        for (const send of [rpcErrorSend, defectSend]) {
+          const service = makeRouteService({ valhalla: makeValhallaClient(send) });
+          const snapped = yield* service.snap({
+            waypoints: [VONDELPARK, RIJKSMUSEUM],
+            preference: "pedestrian",
+            snapToPaths: true,
+          });
+          expect(snapped.fallbackReason).toBe("unavailable");
+          expect(snapped.legs[0]?.snapped).toBe(false);
+          const status = yield* service.status;
+          expect(status.state).toBe("unavailable");
+        }
+      }),
   );
 
   it.effect("stops on a URL that is not http: or https:", () =>

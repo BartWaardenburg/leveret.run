@@ -7,8 +7,8 @@ The route builder snaps each leg of a drawn route to paths through a Valhalla se
 The API reads `VALHALLA_URL` and `VALHALLA_IMAGE` (`apps/api/src/routing/config.ts`).
 
 - `VALHALLA_URL` set: the API sends `/route`, `/height` and `/status` calls directly to that HTTP server.
-- `VALHALLA_IMAGE` set (with `VALHALLA_URL` empty): the API binds `ValhallaRouter` (`apps/api/src/ValhallaRouter.ts`), a Durable Object backed by a Cloudflare Container (`standard-1`, `WEUR`, 5-minute idle sleep) running that image.
-- Both empty: the API declares no container and uses the direct router. It draws straight legs and a synthetic elevation profile. `GET /routes/router` then reports `available: false`, and the web shows the "Route service unavailable" state.
+- `VALHALLA_IMAGE` set (with `VALHALLA_URL` empty): the API binds `ValhallaRouter` (`apps/api/src/ValhallaRouter.ts`), a Durable Object backed by a Cloudflare Container (`standard-1`, `WEUR`, 5-minute idle sleep) running that image. Opening the route builder calls `GET /routes/router` (`/status`), which intentionally warms the sleeping container before waypoint clicks.
+- Both empty: the API declares no container and uses the direct router. It draws straight legs and a synthetic elevation profile. `GET /routes/router` then reports `configured: false, state: "unconfigured"`, and the web shows the "Route service unavailable" state.
 
 Local development, CI and `pnpm test:stack` need no Docker and no router.
 
@@ -47,7 +47,7 @@ To use the local server in development, set `VALHALLA_URL=http://localhost:8002`
 tooling/valhalla/publish.sh leveret-valhalla:20261222
 ```
 
-The script pushes the image to the Cloudflare managed registry with `cf containers push`. It prints the registry reference as `VALHALLA_IMAGE=<reference>`. The Worker does not read `VALHALLA_IMAGE` yet: the container wrapper is a follow-up.
+The script pushes the image to the Cloudflare managed registry with `cf containers push` and prints `VALHALLA_IMAGE=<reference>`. Setting `VALHALLA_IMAGE` during `alchemy deploy` (either to that registry reference or to a local `linux/amd64` tag, which Alchemy publishes to `leveret-valhalla`) binds `ValhallaRouter` and `ValhallaContainer`.
 
 ## Data sources
 

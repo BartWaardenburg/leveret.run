@@ -61,7 +61,7 @@ Status: proposal, 2026-12-15. Each choice has a record in [decisions/](decisions
 | R2              | Original run files, compressed sample binaries, map tiles, and glyphs ([0003](decisions/0003-run-sample-storage.md))                                                                                   |
 | Cron            | The hourly account purge and the removal of expired sign-in rows                                                                                                                                       |
 | Durable Objects | One SQLite store per user: runs, plans, workouts, routes, settings ([0015](decisions/0015-phone-first.md))                                                                                             |
-| Valhalla        | External routing server called through `VALHALLA_URL` (empty falls back to the direct router); image built by hand with `tooling/valhalla/`, not a Worker Container yet ([0007](decisions/0007-maps-and-routes.md)) |
+| Valhalla        | External routing server via `VALHALLA_URL` or conditional `ValhallaRouter` Cloudflare Container via `VALHALLA_IMAGE` (both empty falls back to the direct router); image built with `tooling/valhalla/` ([0007](decisions/0007-maps-and-routes.md)) |
 
 No Workflow and no Queue exist. The request handler does the ingest. The store alarm of a user does the delayed work.
 
