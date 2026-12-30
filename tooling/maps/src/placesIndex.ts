@@ -92,7 +92,17 @@ const EARTH_RADIUS_KM = 6371;
 const DEG_TO_RAD = Math.PI / 180;
 
 const foldText = (value: string): string =>
-  Str.toLowerCase(Str.replace(/[\u0300-\u036f]/gu, "")(Str.normalize("NFD")(value)));
+  Str.trim(
+    Str.replace(
+      /[-\s]+/gu,
+      " ",
+    )(
+      Str.replace(
+        /['’‘`]/gu,
+        "",
+      )(Str.toLowerCase(Str.replace(/[\u0300-\u036f]/gu, "")(Str.normalize("NFD")(value)))),
+    ),
+  );
 
 const roundCoord = (value: number): number => Math.round(value * 100_000) / 100_000;
 
@@ -149,13 +159,28 @@ const numberProp = (
 
 const BASE_RANK: Readonly<Record<IndexedPlaceKind, number>> = {
   city: 0,
-  town: 10,
-  village: 20,
-  neighbourhood: 30,
-  park: 40,
-  forest: 40,
-  heath: 40,
-  water: 45,
+  town: 100,
+  village: 200,
+  neighbourhood: 300,
+  park: 400,
+  forest: 420,
+  heath: 440,
+  water: 460,
+};
+
+const isSettlementKind = (kind: IndexedPlaceKind): boolean =>
+  kind === "city" || kind === "town" || kind === "village" || kind === "neighbourhood";
+
+const tieBreakerOffset = (props: Readonly<Record<string, number | string | boolean>>): number => {
+  const population = numberProp(props, "population");
+  if (population !== null && population > 0) {
+    return Math.max(0, Math.min(4, 7 - Math.floor(Math.log10(population))));
+  }
+  const sortRank = numberProp(props, "sort_rank");
+  if (sortRank !== null && sortRank >= 0) {
+    return Math.max(0, Math.min(4, 4 - Math.floor(sortRank / 100)));
+  }
+  return 4;
 };
 
 const computeRank = (
@@ -163,8 +188,12 @@ const computeRank = (
   props: Readonly<Record<string, number | string | boolean>>,
 ): number => {
   const minZoom = numberProp(props, "min_zoom");
-  const zoomOffset = minZoom === null ? 5 : Math.max(0, Math.min(9, Math.round(minZoom)));
-  return BASE_RANK[kind] + zoomOffset;
+  const zoomScore = minZoom === null ? 10 : Math.max(0, Math.min(15, Math.round(minZoom)));
+  const tie = tieBreakerOffset(props);
+  if (isSettlementKind(kind)) {
+    return BASE_RANK[kind] + zoomScore * 5 + tie;
+  }
+  return BASE_RANK[kind] + Math.min(19, zoomScore + Math.min(4, tie));
 };
 
 const classifyPlaceLayer = (
@@ -292,12 +321,15 @@ const extractTileCandidates = (
 const dedupeRadiusKm = (kind: IndexedPlaceKind): number =>
   kind === "city" || kind === "town" || kind === "village" ? 5 : 2;
 
+const dedupeGroupOf = (kind: IndexedPlaceKind): string =>
+  isSettlementKind(kind) ? kind : "natural";
+
 const deduplicateCandidates = (
   candidates: ReadonlyArray<RawCandidate>,
 ): ReadonlyArray<RawCandidate> => {
   const groups = new Map<string, Array<RawCandidate>>();
   for (const candidate of candidates) {
-    const key = `${candidate.foldedName}\u0000${candidate.kind}`;
+    const key = `${candidate.foldedName}\u0000${dedupeGroupOf(candidate.kind)}`;
     const existing = groups.get(key);
     if (existing === undefined) {
       groups.set(key, [candidate]);
@@ -320,20 +352,22 @@ const deduplicateCandidates = (
   return Arr.flatten(Arr.fromIterable(groups.values()));
 };
 
-const parentKindsFor = (kind: IndexedPlaceKind): ReadonlyArray<IndexedPlaceKind> => {
+const parentKindTiersFor = (
+  kind: IndexedPlaceKind,
+): ReadonlyArray<ReadonlyArray<IndexedPlaceKind>> => {
   switch (kind) {
     case "city":
       return [];
     case "town":
-      return ["city"];
+      return [["city"]];
     case "village":
-      return ["city", "town"];
+      return [["city", "town"]];
     case "neighbourhood":
     case "park":
     case "forest":
     case "heath":
     case "water":
-      return ["city", "town", "village"];
+      return [["city", "town"], ["village"]];
   }
 };
 
@@ -356,24 +390,29 @@ const maxRegionDistanceKm = (kind: IndexedPlaceKind): number => {
 };
 
 const findRegion = (item: RawCandidate, anchors: ReadonlyArray<RawCandidate>): string => {
-  const allowed = parentKindsFor(item.kind);
-  if (allowed.length === 0) {
+  const tiers = parentKindTiersFor(item.kind);
+  if (tiers.length === 0) {
     return "";
   }
   const maxDist = maxRegionDistanceKm(item.kind);
-  let bestName = "";
-  let bestDist = maxDist;
-  for (const anchor of anchors) {
-    if (!allowed.includes(anchor.kind) || anchor.foldedName === item.foldedName) {
-      continue;
+  for (const tier of tiers) {
+    let bestName = "";
+    let bestDist = maxDist;
+    for (const anchor of anchors) {
+      if (!tier.includes(anchor.kind) || anchor.foldedName === item.foldedName) {
+        continue;
+      }
+      const dist = distanceKm(item.lon, item.lat, anchor.lon, anchor.lat);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        bestName = anchor.name;
+      }
     }
-    const dist = distanceKm(item.lon, item.lat, anchor.lon, anchor.lat);
-    if (dist <= bestDist) {
-      bestDist = dist;
-      bestName = anchor.name;
+    if (bestName !== "") {
+      return bestName;
     }
   }
-  return bestName;
+  return "";
 };
 
 const finalizePlaces = (candidates: ReadonlyArray<RawCandidate>): ReadonlyArray<IndexedPlace> => {
@@ -460,10 +499,16 @@ export const buildPlacesIndexFromSource = (
     const fallbackJson = yield* encodePlacesFile({ places: placesOnly }).pipe(
       Effect.mapError((cause) => new PlacesBuildError({ message: String(cause) })),
     );
+    const fallbackBytes = utf8ByteLength(fallbackJson);
+    if (fallbackBytes > maxBytes) {
+      return yield* new PlacesBuildError({
+        message: `Places-only index (${fallbackBytes} bytes) exceeds maximum size (${maxBytes} bytes).`,
+      });
+    }
     return {
       places: placesOnly,
       json: fallbackJson,
-      byteLength: utf8ByteLength(fallbackJson),
+      byteLength: fallbackBytes,
       fellBackToPlacesLayer: true,
     };
   });

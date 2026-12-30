@@ -33,7 +33,7 @@ Then build the place search index from the extracted archive:
 node tooling/maps/build-places-index.ts /tmp/leveret-maps/leveret.pmtiles /tmp/leveret-maps/places.json
 ```
 
-The script extracts places, named green POIs, and named water points, and excludes road names. If `places.json` exceeds 5 MB, it falls back to the `places` layer only and logs the entry count and byte size.
+The script scans zoom 14 (capped at the archive maximum) for `places`, named green `pois`, and named `water` points, and excludes road names. Zoom 14 is chosen intentionally for `water` and `pois` so build time stays short and `places.json` stays well under 5 MB. If `places.json` exceeds 5 MB, the script falls back to the `places` layer only and logs the entry count and byte size; if even that exceeds 5 MB, it fails with an error.
 
 ## Upload
 

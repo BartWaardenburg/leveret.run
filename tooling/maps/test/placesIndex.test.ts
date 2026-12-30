@@ -223,6 +223,11 @@ describe("buildPlacesIndexFromSource", () => {
           x: 3100,
           y: 2600,
         },
+        {
+          properties: { name: "Elden", kind: "locality", kind_detail: "village", min_zoom: 13 },
+          x: 2140,
+          y: 2045,
+        },
         { properties: { name: "Oudwijk", kind: "neighbourhood", min_zoom: 12 }, x: 2150, y: 2050 },
       ],
     },
@@ -230,6 +235,7 @@ describe("buildPlacesIndexFromSource", () => {
       name: "pois",
       features: [
         { properties: { name: "Wilhelminapark", kind: "park", min_zoom: 13 }, x: 2200, y: 2100 },
+        { properties: { name: "Hooge Kampse Plas", kind: "park", min_zoom: 13 }, x: 2600, y: 2200 },
         { properties: { name: "Amelisweerd", kind: "forest", min_zoom: 13 }, x: 2700, y: 2400 },
         { properties: { name: "Soesterduinen", kind: "heath", min_zoom: 13 }, x: 2900, y: 1600 },
         // Non-green POI must be excluded.
@@ -240,6 +246,8 @@ describe("buildPlacesIndexFromSource", () => {
       name: "water",
       features: [
         { properties: { name: "Kromme Rijn", min_zoom: 12 }, x: 2500, y: 2300 },
+        // Cross-kind duplicate of Hooge Kampse Plas in pois should be collapsed.
+        { properties: { name: "Hooge Kampse Plas", min_zoom: 13 }, x: 2610, y: 2210 },
         { properties: { kind: "river" }, x: 2500, y: 2350 },
       ],
     },
@@ -261,10 +269,12 @@ describe("buildPlacesIndexFromSource", () => {
           "Utrecht:city",
           "De Bilt:town",
           "Bunnik:village",
+          "Elden:village",
           "Oudwijk:neighbourhood",
+          "Hooge Kampse Plas:park",
+          "Wilhelminapark:park",
           "Amelisweerd:forest",
           "Soesterduinen:heath",
-          "Wilhelminapark:park",
           "Kromme Rijn:water",
         ]);
 
@@ -274,31 +284,49 @@ describe("buildPlacesIndexFromSource", () => {
         const deBilt = Option.getOrUndefined(
           Arr.findFirst(result.places, (p) => p.name === "De Bilt"),
         );
+        const bunnik = Option.getOrUndefined(
+          Arr.findFirst(result.places, (p) => p.name === "Bunnik"),
+        );
+        const elden = Option.getOrUndefined(
+          Arr.findFirst(result.places, (p) => p.name === "Elden"),
+        );
+        const oudwijk = Option.getOrUndefined(
+          Arr.findFirst(result.places, (p) => p.name === "Oudwijk"),
+        );
         const park = Option.getOrUndefined(
           Arr.findFirst(result.places, (p) => p.name === "Wilhelminapark"),
         );
         expect(utrecht?.region).toBe("");
-        expect(utrecht?.rank).toBe(5);
         expect(deBilt?.region).toBe("Utrecht");
+        // Neighbourhood resolves to the city Utrecht rather than closer village Elden.
+        expect(oudwijk?.region).toBe("Utrecht");
         expect(park?.region).toBe("Utrecht");
+        // min_zoom above 9 stays distinct (Bunnik z10 outranks Elden z13).
+        expect((bunnik?.rank ?? 999) < (elden?.rank ?? 0)).toBe(true);
         expect(result.byteLength).toBeGreaterThan(0);
       }),
   );
 
   it.effect(
-    "falls back to the places layer only when the combined index exceeds the byte guard",
+    "falls back to the places layer only when the combined index exceeds the byte guard and fails if places-only still exceeds it",
     () =>
       Effect.gen(function* () {
         const result = yield* buildPlacesIndexFromSource(memorySource(archiveBytes), {
-          maxBytes: 200,
+          maxBytes: 600,
         });
         expect(result.fellBackToPlacesLayer).toBe(true);
         expect(Arr.map(result.places, (p) => p.kind)).toEqual([
           "city",
           "town",
           "village",
+          "village",
           "neighbourhood",
         ]);
+
+        const tooSmall = yield* Effect.exit(
+          buildPlacesIndexFromSource(memorySource(archiveBytes), { maxBytes: 10 }),
+        );
+        expect(tooSmall._tag).toBe("Failure");
       }),
   );
 });

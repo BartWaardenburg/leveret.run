@@ -10,6 +10,7 @@ import * as Str from "effect/String";
 import { makeApiRoutes } from "../src/http/routes.ts";
 import { makeTileBackend, type MapTilesStore } from "../src/maps/backend.ts";
 import { PLACES_INDEX_KEY } from "../src/maps/placesIndex.ts";
+import { TileArchiveError } from "../src/maps/TileArchive.ts";
 import { makeSqliteBackend, openMemoryStore } from "./support/userStore.ts";
 
 interface StoredObject {
@@ -26,6 +27,14 @@ const jsonBytes = (places: ReadonlyArray<MapPlace>) =>
 const SAMPLE_PLACES: ReadonlyArray<MapPlace> = [
   { name: "Utrecht", kind: "city", region: "", lon: 5.1214, lat: 52.0907, rank: 5 },
   { name: "'s-Hertogenbosch", kind: "city", region: "", lon: 5.3037, lat: 51.6978, rank: 6 },
+  {
+    name: "Sint-Oedenrode",
+    kind: "town",
+    region: "Eindhoven",
+    lon: 5.4608,
+    lat: 51.5636,
+    rank: 14,
+  },
   { name: "Épinal", kind: "town", region: "", lon: 6.4494, lat: 48.1744, rank: 14 },
   { name: "Ede", kind: "town", region: "Arnhem", lon: 5.6654, lat: 52.0402, rank: 15 },
   {
@@ -48,33 +57,52 @@ const SAMPLE_PLACES: ReadonlyArray<MapPlace> = [
   { name: "Zuidberg", kind: "village", region: "Utrecht", lon: 5.21, lat: 52.17, rank: 22 },
 ];
 
-const makeTrackedStore = (objects: Map<string, StoredObject>) => {
+interface TrackedStoreOptions {
+  readonly fail?: () => boolean;
+  readonly onGet?: () => Effect.Effect<void>;
+}
+
+const makeTrackedStore = (
+  objects: Map<string, StoredObject>,
+  options: TrackedStoreOptions = {},
+) => {
   let getCount = 0;
   const store: MapTilesStore = {
     head: (key) => {
+      if (options.fail?.() === true) {
+        return Effect.fail(new TileArchiveError({ message: "R2 head failed." }));
+      }
       const item = objects.get(key);
       return Effect.succeed(item === undefined ? null : { etag: item.etag });
     },
-    get: (key, range) => {
-      getCount += 1;
-      const item = objects.get(key);
-      if (item === undefined) {
-        return Effect.succeed(null);
-      }
-      return Effect.succeed(
-        range === null
+    get: (key, range) =>
+      Effect.gen(function* () {
+        getCount += 1;
+        if (options.onGet !== undefined) {
+          yield* options.onGet();
+        }
+        if (options.fail?.() === true) {
+          return yield* new TileArchiveError({ message: "R2 get failed." });
+        }
+        const item = objects.get(key);
+        if (item === undefined) {
+          return null;
+        }
+        return range === null
           ? item
-          : { bytes: item.bytes.slice(range.offset, range.offset + range.length), etag: item.etag },
-      );
-    },
+          : {
+              bytes: item.bytes.slice(range.offset, range.offset + range.length),
+              etag: item.etag,
+            };
+      }),
   };
   return { store, getCount: () => getCount };
 };
 
-const openPlacesApp = (objects: Map<string, StoredObject>) =>
+const openPlacesApp = (objects: Map<string, StoredObject>, options: TrackedStoreOptions = {}) =>
   Effect.gen(function* () {
     const userStore = yield* openMemoryStore;
-    const tracked = makeTrackedStore(objects);
+    const tracked = makeTrackedStore(objects, options);
     const backend = {
       ...makeSqliteBackend(userStore),
       tiles: makeTileBackend(tracked.store, { archiveKey: "leveret.pmtiles", tilesUrl: null }),
@@ -108,6 +136,16 @@ describe("GET /map/places", () => {
         const denBosch = yield* get("?q=hertogen");
         const denBoschBody = yield* decodePlaces(yield* Effect.promise(() => denBosch.json()));
         expect(Arr.map(denBoschBody.places, (p) => p.name)).toEqual(["'s-Hertogenbosch"]);
+
+        for (const variant of ["’s-Hertogenbosch", "s hertogen"]) {
+          const res = yield* get(`?q=${encodeURIComponent(variant)}`);
+          const body = yield* decodePlaces(yield* Effect.promise(() => res.json()));
+          expect(Arr.map(body.places, (p) => p.name)).toEqual(["'s-Hertogenbosch"]);
+        }
+
+        const sint = yield* get(`?q=${encodeURIComponent("sint oedenrode")}`);
+        const sintBody = yield* decodePlaces(yield* Effect.promise(() => sint.json()));
+        expect(Arr.map(sintBody.places, (p) => p.name)).toEqual(["Sint-Oedenrode"]);
 
         const epinal = yield* get("?q=ep");
         const epinalBody = yield* decodePlaces(yield* Effect.promise(() => epinal.json()));
@@ -182,8 +220,63 @@ describe("GET /map/places", () => {
       for (const query of badQueries) {
         const response = yield* get(query);
         expect({ query, status: response.status }).toEqual({ query, status: 400 });
+        expect(response.headers.get("cache-control")).toBeNull();
       }
     }),
+  );
+
+  it.effect("does not set public cache-control on 500 error responses", () =>
+    Effect.gen(function* () {
+      const objects = new Map<string, StoredObject>([
+        [PLACES_INDEX_KEY, { bytes: yield* jsonBytes(SAMPLE_PLACES), etag: "places-v1" }],
+      ]);
+      const { get } = yield* openPlacesApp(objects, { fail: () => true });
+      const response = yield* get("?q=utrecht");
+      expect(response.status).toBe(500);
+      expect(response.headers.get("cache-control")).toBeNull();
+    }),
+  );
+
+  it.effect(
+    "deduplicates concurrent cold-start loads for the same etag and recovers after failure",
+    () =>
+      Effect.gen(function* () {
+        const objects = new Map<string, StoredObject>([
+          [PLACES_INDEX_KEY, { bytes: yield* jsonBytes(SAMPLE_PLACES), etag: "places-cold" }],
+        ]);
+        let shouldFail = false;
+        const { get, getCount } = yield* openPlacesApp(objects, {
+          fail: () => shouldFail,
+          onGet: () => Effect.yieldNow,
+        });
+
+        const responses = yield* Effect.all(
+          [get("?q=utrecht"), get("?q=utrecht"), get("?q=utrecht"), get("?q=utrecht")],
+          { concurrency: "unbounded" },
+        );
+        for (const response of responses) {
+          expect(response.status).toBe(200);
+          const body = yield* decodePlaces(yield* Effect.promise(() => response.json()));
+          expect(Arr.map(body.places, (p) => p.name)).toEqual(["Utrecht", "Oud-Utrecht"]);
+        }
+        expect(getCount()).toBe(1);
+
+        // Rotate etag and fail once, then verify the next retry succeeds.
+        objects.set(PLACES_INDEX_KEY, {
+          bytes: yield* jsonBytes([
+            { name: "Arnhem", kind: "city", region: "", lon: 5.9111, lat: 51.9851, rank: 5 },
+          ]),
+          etag: "places-v2",
+        });
+        shouldFail = true;
+        const failed = yield* get("?q=arnhem");
+        expect(failed.status).toBe(500);
+        shouldFail = false;
+        const recovered = yield* get("?q=arnhem");
+        expect(recovered.status).toBe(200);
+        const recoveredBody = yield* decodePlaces(yield* Effect.promise(() => recovered.json()));
+        expect(Arr.map(recoveredBody.places, (p) => p.name)).toEqual(["Arnhem"]);
+      }),
   );
 
   it.effect("returns 200 with an empty list when places.json is absent", () =>

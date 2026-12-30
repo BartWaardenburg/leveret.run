@@ -11,6 +11,7 @@ import {
   MapPlacesResponse,
 } from "@leveret/contract/Maps";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -49,14 +50,32 @@ interface CachedPlaces {
   readonly entries: ReadonlyArray<PreparedPlace>;
 }
 
+interface InFlightLoad {
+  readonly etag: string;
+  readonly deferred: Deferred.Deferred<ReadonlyArray<PreparedPlace>, InternalError>;
+}
+
 const decodePlacesJson = Schema.decodeUnknownEffect(Schema.fromJsonString(MapPlacesResponse));
 
 const EARTH_RADIUS_KM = 6371;
 const DEG_TO_RAD = Math.PI / 180;
 
-/** Folds case and strips combining diacritics for accent-insensitive search. */
+/**
+ * Folds case, strips combining diacritics and apostrophe variants, and
+ * normalizes hyphens and whitespace to single spaces.
+ */
 const foldPlaceText = (value: string): string =>
-  Str.toLowerCase(Str.replace(/[\u0300-\u036f]/gu, "")(Str.normalize("NFD")(value)));
+  Str.trim(
+    Str.replace(
+      /[-\s]+/gu,
+      " ",
+    )(
+      Str.replace(
+        /['’‘`]/gu,
+        "",
+      )(Str.toLowerCase(Str.replace(/[\u0300-\u036f]/gu, "")(Str.normalize("NFD")(value)))),
+    ),
+  );
 
 /** Parses `<lon>,<lat>` and checks globe coordinate bounds. */
 export const parsePlaceNear = (raw: string): Effect.Effect<PlaceNear, BadRequestError> => {
@@ -137,7 +156,27 @@ const searchEntries = (
  */
 export const makePlacesIndex = (store: MapTilesStore): PlacesIndex => {
   let cached: CachedPlaces | null = null;
+  let inFlight: InFlightLoad | null = null;
   const orPlacesError = orInternal("maps.places");
+
+  const fetchAndDecode = Effect.gen(function* () {
+    const stored = yield* orPlacesError(store.get(PLACES_INDEX_KEY, null));
+    if (stored === null) {
+      cached = null;
+      return [];
+    }
+    const text = new TextDecoder().decode(stored.bytes);
+    const parsed = yield* decodePlacesJson(text).pipe(
+      Effect.mapError((cause) => new TileArchiveError({ message: describeError(cause) })),
+      orPlacesError,
+    );
+    const entries = Arr.map(parsed.places, (place) => ({
+      place,
+      foldedName: foldPlaceText(place.name),
+    }));
+    cached = { etag: stored.etag, entries };
+    return entries;
+  });
 
   const loadEntries: Effect.Effect<ReadonlyArray<PreparedPlace>, InternalError> = Effect.gen(
     function* () {
@@ -149,22 +188,22 @@ export const makePlacesIndex = (store: MapTilesStore): PlacesIndex => {
       if (cached !== null && cached.etag === head.etag) {
         return cached.entries;
       }
-      const stored = yield* orPlacesError(store.get(PLACES_INDEX_KEY, null));
-      if (stored === null) {
-        cached = null;
-        return [];
+      if (inFlight !== null && inFlight.etag === head.etag) {
+        return yield* Deferred.await(inFlight.deferred);
       }
-      const text = new TextDecoder().decode(stored.bytes);
-      const parsed = yield* decodePlacesJson(text).pipe(
-        Effect.mapError((cause) => new TileArchiveError({ message: describeError(cause) })),
-        orPlacesError,
+      const deferred = yield* Deferred.make<ReadonlyArray<PreparedPlace>, InternalError>();
+      const current: InFlightLoad = { etag: head.etag, deferred };
+      inFlight = current;
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const exit = yield* Effect.exit(restore(fetchAndDecode));
+          if (inFlight === current) {
+            inFlight = null;
+          }
+          yield* Deferred.done(deferred, exit);
+          return yield* exit;
+        }),
       );
-      const entries = Arr.map(parsed.places, (place) => ({
-        place,
-        foldedName: foldPlaceText(place.name),
-      }));
-      cached = { etag: stored.etag, entries };
-      return entries;
     },
   );
 

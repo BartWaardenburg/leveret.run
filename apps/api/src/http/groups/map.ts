@@ -19,11 +19,13 @@ const withPublicCache = <A, E, R>(
 ): Effect.Effect<A, E, R | HttpServerRequest.HttpServerRequest> =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
     Effect.succeed(
-      HttpServerResponse.setHeader(
-        response,
-        "cache-control",
-        `public, max-age=${MAP_CACHE_MAX_AGE}`,
-      ),
+      response.status === 200
+        ? HttpServerResponse.setHeader(
+            response,
+            "cache-control",
+            `public, max-age=${MAP_CACHE_MAX_AGE}`,
+          )
+        : response,
     ),
   ).pipe(Effect.andThen(effect));
 

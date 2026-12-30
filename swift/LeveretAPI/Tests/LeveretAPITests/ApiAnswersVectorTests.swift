@@ -72,6 +72,7 @@ private let answerTypes: [String: RoundTrip] = [
     "routes.update": roundTrip(Schemas.RouteResponse.self),
     "routes.remove": roundTrip(Schemas.DeleteRouteResponse.self),
     "map.manifest": roundTrip(Schemas.MapManifest.self),
+    "map.places": roundTrip(Schemas.MapPlacesResponse.self),
     "stretches.list": roundTrip(Schemas.StretchListDocument.self),
     "stretches.create": roundTrip(Schemas.StretchResponse.self),
     "stretches.update": roundTrip(Schemas.StretchResponse.self),
