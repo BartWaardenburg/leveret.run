@@ -7,7 +7,7 @@
  * and never a 404.
  */
 import type { InternalError } from "@leveret/contract/Errors";
-import type { MapManifest } from "@leveret/contract/Maps";
+import type { MapManifest, MapPlacesResponse } from "@leveret/contract/Maps";
 import { MAP_FONTS } from "@leveret/tokens/mapStyle";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -15,6 +15,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Rec from "effect/Record";
+import type { PlaceSearchQuery } from "../maps/placesIndex.ts";
 import { etagMatches, quotedEtag } from "./etag.ts";
 
 /** The bytes of a tile or a glyph range, with its etag. */
@@ -37,6 +38,8 @@ export interface TileBackend {
     fontstack: string,
     range: string,
   ) => Effect.Effect<TileBytes | null, InternalError>;
+  /** Searches the place index in `MapTiles`. */
+  readonly places: (query: PlaceSearchQuery) => Effect.Effect<MapPlacesResponse, InternalError>;
 }
 
 /** The highest zoom that the tile route accepts. A higher zoom is a bad request. */

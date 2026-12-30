@@ -2316,6 +2316,31 @@
       "tilesetId": "tileset-id"
     }
   ],
+  "map.places": [
+    {
+      "places": [
+        {
+          "name": "Utrecht",
+          "kind": "city",
+          "region": "",
+          "lon": 5.1214,
+          "lat": 52.0907,
+          "rank": 1
+        },
+        {
+          "name": "De Hoge Veluwe",
+          "kind": "park",
+          "region": "Arnhem",
+          "lon": 5.8321,
+          "lat": 52.0789,
+          "rank": 40
+        }
+      ]
+    },
+    {
+      "places": []
+    }
+  ],
   "stretches.list": [
     {
       "version": 1,

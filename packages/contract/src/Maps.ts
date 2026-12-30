@@ -46,3 +46,71 @@ export const MapManifest = Schema.Struct({
 }).annotate({ identifier: "MapManifest" });
 
 export type MapManifest = typeof MapManifest.Type;
+
+/** The minimum trimmed length of a place search query. */
+export const MAP_PLACES_MIN_QUERY_LENGTH = 2;
+
+/** The maximum trimmed length of a place search query. */
+export const MAP_PLACES_MAX_QUERY_LENGTH = 64;
+
+/** The minimum number of places a search may ask for. */
+export const MAP_PLACES_MIN_LIMIT = 1;
+
+/** The maximum number of places a search may ask for. */
+export const MAP_PLACES_MAX_LIMIT = 8;
+
+/** The default number of places a search returns when `limit` is omitted. */
+export const MAP_PLACES_DEFAULT_LIMIT = 6;
+
+/** The kind of a named place in the search index. */
+export const MapPlaceKind = Schema.Literals([
+  "city",
+  "town",
+  "village",
+  "neighbourhood",
+  "park",
+  "forest",
+  "heath",
+  "water",
+]).annotate({ identifier: "MapPlaceKind" });
+
+export type MapPlaceKind = typeof MapPlaceKind.Type;
+
+/** One named place in the map search index and in `GET /map/places`. */
+export const MapPlace = Schema.Struct({
+  name: Schema.NonEmptyString,
+  kind: MapPlaceKind,
+  /** The name of the nearest larger place, or empty when none applies. */
+  region: Schema.String,
+  lon: Longitude,
+  lat: Latitude,
+  /** Importance rank where lower numbers rank higher. */
+  rank: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+}).annotate({ identifier: "MapPlace" });
+
+export type MapPlace = typeof MapPlace.Type;
+
+/** The answer of `GET /map/places`. */
+export const MapPlacesResponse = Schema.Struct({
+  places: Schema.Array(MapPlace),
+}).annotate({ identifier: "MapPlacesResponse" });
+
+export type MapPlacesResponse = typeof MapPlacesResponse.Type;
+
+/** Trimmed search query for `GET /map/places`. */
+export const MapPlaceQuery = Schema.Trim.check(
+  Schema.isMinLength(MAP_PLACES_MIN_QUERY_LENGTH),
+  Schema.isMaxLength(MAP_PLACES_MAX_QUERY_LENGTH),
+);
+
+/** Optional `<lon>,<lat>` bias coordinate for `GET /map/places`. */
+export const MapPlaceNear = Schema.String.check(
+  Schema.isPattern(/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/u),
+);
+
+/** Optional result count limit for `GET /map/places`. */
+export const MapPlacesLimit = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(MAP_PLACES_MIN_LIMIT),
+  Schema.isLessThanOrEqualTo(MAP_PLACES_MAX_LIMIT),
+);

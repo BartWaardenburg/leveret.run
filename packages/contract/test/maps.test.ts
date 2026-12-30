@@ -5,7 +5,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { MAP_MANIFEST_VERSION, MapManifest } from "../src/Maps.ts";
+import * as Str from "effect/String";
+import {
+  MAP_MANIFEST_VERSION,
+  MapManifest,
+  MapPlace,
+  MapPlaceNear,
+  MapPlaceQuery,
+  MapPlacesLimit,
+  MapPlacesResponse,
+} from "../src/Maps.ts";
 
 const MapManifestVector = Schema.Struct({
   version: Schema.Literal(MAP_MANIFEST_VERSION),
@@ -55,5 +64,52 @@ describe("the map manifest", () => {
     expect(decodeManifestExit(manifest)._tag).toBe("Failure");
     expect(decodeManifestExit({ ...manifest, bounds: null, version: 2 })._tag).toBe("Failure");
     expect(decodeManifestExit({ ...manifest, bounds: null })._tag).toBe("Success");
+  });
+});
+
+const decodePlaceExit = Schema.decodeUnknownExit(MapPlace);
+const decodePlacesResponseExit = Schema.decodeUnknownExit(MapPlacesResponse);
+const decodeQueryExit = Schema.decodeUnknownExit(MapPlaceQuery);
+const decodeNearExit = Schema.decodeUnknownExit(MapPlaceNear);
+const decodeLimitExit = Schema.decodeUnknownExit(MapPlacesLimit);
+
+describe("map places", () => {
+  it("decodes valid places and rejects unknown kinds or out-of-range coordinates", () => {
+    const place = {
+      name: "Utrecht",
+      kind: "city",
+      region: "",
+      lon: 5.1214,
+      lat: 52.0907,
+      rank: 1,
+    };
+    expect(decodePlaceExit(place)._tag).toBe("Success");
+    expect(decodePlacesResponseExit({ places: [place] })._tag).toBe("Success");
+    expect(decodePlacesResponseExit({ places: [] })._tag).toBe("Success");
+    expect(decodePlaceExit({ ...place, kind: "road" })._tag).toBe("Failure");
+    expect(decodePlaceExit({ ...place, name: "" })._tag).toBe("Failure");
+    expect(decodePlaceExit({ ...place, lon: 181 })._tag).toBe("Failure");
+    expect(decodePlaceExit({ ...place, lat: -91 })._tag).toBe("Failure");
+    expect(decodePlaceExit({ ...place, rank: -1 })._tag).toBe("Failure");
+    expect(decodePlaceExit({ ...place, rank: 1.5 })._tag).toBe("Failure");
+  });
+
+  it("validates query parameters q, near, and limit", () => {
+    expect(decodeQueryExit("ut")._tag).toBe("Success");
+    expect(decodeQueryExit("  Utrecht  ")).toMatchObject({ _tag: "Success", value: "Utrecht" });
+    expect(decodeQueryExit("a")._tag).toBe("Failure");
+    expect(decodeQueryExit(" a ")._tag).toBe("Failure");
+    expect(decodeQueryExit(Str.repeat(65)("a"))._tag).toBe("Failure");
+
+    expect(decodeNearExit("5.12,52.09")._tag).toBe("Success");
+    expect(decodeNearExit("-122.4194,37.7749")._tag).toBe("Success");
+    expect(decodeNearExit("5.12")._tag).toBe("Failure");
+    expect(decodeNearExit("abc,def")._tag).toBe("Failure");
+
+    expect(decodeLimitExit("1")).toMatchObject({ _tag: "Success", value: 1 });
+    expect(decodeLimitExit("8")).toMatchObject({ _tag: "Success", value: 8 });
+    expect(decodeLimitExit("0")._tag).toBe("Failure");
+    expect(decodeLimitExit("9")._tag).toBe("Failure");
+    expect(decodeLimitExit("2.5")._tag).toBe("Failure");
   });
 });

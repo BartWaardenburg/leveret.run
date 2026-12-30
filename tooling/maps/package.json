@@ -1,0 +1,12 @@
+{
+  "name": "@leveret/maps",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@mapbox/vector-tile": "3.0.0",
+    "effect": "catalog:",
+    "pbf": "5.2.1",
+    "pmtiles": "4.5.0"
+  }
+}

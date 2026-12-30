@@ -84,6 +84,7 @@ const BODIES: Readonly<Record<string, string>> = {
 
 const QUERIES: Readonly<Record<string, string>> = {
   "GET /account/export/files": "?archive=0",
+  "GET /map/places": "?q=utrecht",
   "GET /scheduled-runs": "?from=2100-01-01&to=2100-01-07",
   "DELETE /scheduled-runs/:scheduledRunId": "?baseRevision=1",
   "DELETE /workouts/:workoutId": "?baseRevision=1",

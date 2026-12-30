@@ -8252,6 +8252,124 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/MapPlacesResponse`.
+        public struct MapPlacesResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MapPlacesResponse/places`.
+            public var places: [Components.Schemas.MapPlace]
+            /// Creates a new `MapPlacesResponse`.
+            ///
+            /// - Parameters:
+            ///   - places:
+            public init(places: [Components.Schemas.MapPlace]) {
+                self.places = places
+            }
+            public enum CodingKeys: String, CodingKey {
+                case places
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.places = try container.decode(
+                    [Components.Schemas.MapPlace].self,
+                    forKey: .places
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "places"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MapPlace`.
+        public struct MapPlace: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MapPlace/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MapPlace/kind`.
+            public var kind: Components.Schemas.MapPlaceKind
+            /// - Remark: Generated from `#/components/schemas/MapPlace/region`.
+            public var region: Swift.String
+            /// - Remark: Generated from `#/components/schemas/MapPlace/lon`.
+            public var lon: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/MapPlace/lat`.
+            public var lat: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/MapPlace/rank`.
+            public var rank: Swift.Int
+            /// Creates a new `MapPlace`.
+            ///
+            /// - Parameters:
+            ///   - name:
+            ///   - kind:
+            ///   - region:
+            ///   - lon:
+            ///   - lat:
+            ///   - rank:
+            public init(
+                name: Swift.String,
+                kind: Components.Schemas.MapPlaceKind,
+                region: Swift.String,
+                lon: Swift.Double,
+                lat: Swift.Double,
+                rank: Swift.Int
+            ) {
+                self.name = name
+                self.kind = kind
+                self.region = region
+                self.lon = lon
+                self.lat = lat
+                self.rank = rank
+            }
+            public enum CodingKeys: String, CodingKey {
+                case name
+                case kind
+                case region
+                case lon
+                case lat
+                case rank
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.name = try container.decode(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.kind = try container.decode(
+                    Components.Schemas.MapPlaceKind.self,
+                    forKey: .kind
+                )
+                self.region = try container.decode(
+                    Swift.String.self,
+                    forKey: .region
+                )
+                self.lon = try container.decode(
+                    Swift.Double.self,
+                    forKey: .lon
+                )
+                self.lat = try container.decode(
+                    Swift.Double.self,
+                    forKey: .lat
+                )
+                self.rank = try container.decode(
+                    Swift.Int.self,
+                    forKey: .rank
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "name",
+                    "kind",
+                    "region",
+                    "lon",
+                    "lat",
+                    "rank"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MapPlaceKind`.
+        @frozen public enum MapPlaceKind: String, Codable, Hashable, Sendable, CaseIterable {
+            case city = "city"
+            case town = "town"
+            case village = "village"
+            case neighbourhood = "neighbourhood"
+            case park = "park"
+            case forest = "forest"
+            case heath = "heath"
+            case water = "water"
+        }
         /// - Remark: Generated from `#/components/schemas/MapManifest`.
         public struct MapManifest: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/MapManifest/version`.

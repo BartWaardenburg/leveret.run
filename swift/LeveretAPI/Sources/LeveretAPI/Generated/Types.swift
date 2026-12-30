@@ -171,6 +171,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /map/manifest`.
     /// - Remark: Generated from `#/paths//map/manifest/get(map.manifest)`.
     func map_manifest(_ input: Operations.Map_manifest.Input) async throws -> Operations.Map_manifest.Output
+    /// - Remark: HTTP `GET /map/places`.
+    /// - Remark: Generated from `#/paths//map/places/get(map.places)`.
+    func map_places(_ input: Operations.Map_places.Input) async throws -> Operations.Map_places.Output
     /// - Remark: HTTP `GET /stretches`.
     /// - Remark: Generated from `#/paths//stretches/get(stretches.list)`.
     func stretches_list(_ input: Operations.Stretches_list.Input) async throws -> Operations.Stretches_list.Output
@@ -747,6 +750,17 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//map/manifest/get(map.manifest)`.
     public func map_manifest(headers: Operations.Map_manifest.Input.Headers = .init()) async throws -> Operations.Map_manifest.Output {
         try await map_manifest(Operations.Map_manifest.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /map/places`.
+    /// - Remark: Generated from `#/paths//map/places/get(map.places)`.
+    public func map_places(
+        query: Operations.Map_places.Input.Query,
+        headers: Operations.Map_places.Input.Headers = .init()
+    ) async throws -> Operations.Map_places.Output {
+        try await map_places(Operations.Map_places.Input(
+            query: query,
+            headers: headers
+        ))
     }
     /// - Remark: HTTP `GET /stretches`.
     /// - Remark: Generated from `#/paths//stretches/get(stretches.list)`.

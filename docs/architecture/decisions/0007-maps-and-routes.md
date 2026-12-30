@@ -44,11 +44,13 @@ Facts that limit the design:
 | Route | Answer |
 | --- | --- |
 | `GET /map/manifest` | The `MapManifest`: `available`, `labels`, `tileUrlTemplate`, the zooms, the bounds and the `tilesetId` (the R2 `etag` of the archive). `cache-control: public, max-age=300`. |
+| `GET /map/places` | Searches `places.json` in `MapTiles` by `q` (2 to 64 trimmed characters), optional `near` (`<lon>,<lat>`), and optional `limit` (1 to 8, default 6). Folds case and diacritics, puts prefix matches before substring matches, then sorts by `rank` and distance to `near`. Answers 200 with an empty list when `places.json` is absent. `cache-control: public, max-age=300`. |
 | `GET /tiles/:z/:x/:y.mvt` | 200 with the tile and an `etag` of the archive and the tile. 304 on a matching `if-none-match` (weak comparison, a list, or `*`). 204 for a tile that the archive does not hold, above the highest zoom, or without an archive. 400 for a bad coordinate. |
 | `GET /tiles/fonts/:fontstack/:range.pbf` | 200 with the glyph file. 304 on a matching `if-none-match`. 404 when the file is absent. 400 for a font stack outside `MAP_FONTS` or a bad range. |
 
 - A tile that does not exist answers 204, not 404. MapLibre GL JS and MapLibre Native read 204 as an empty tile (inferred from their source).
 - The tile reader keeps the header and the directories of the archive in the isolate. A new R2 `etag` drops them, so an upload of a new archive needs no deploy. A tile read that gets a new `etag` reads the archive again. A miss compares the `etag` of the object with the cached header, so a tile that only the new archive holds is not a miss.
+- `tooling/maps/build-places-index.ts` builds `places.json` from the local PMTiles archive (places, named green POIs, and named water points, excluding roads, with a 5 MB guard that falls back to the `places` layer only). The API keeps the parsed index in the isolate and reloads it when the R2 `etag` of `places.json` changes.
 - The `etag` of a tile comes from the range read that got its bytes. The `tilesetId` of the manifest is the `etag` of the header that the reader used.
 - The tile and glyph answers carry `access-control-allow-origin: *`, so a web app on another origin can use this API as its `MAP_TILES_URL`.
 - With `MAP_TILES_URL`, the manifest points the clients at another tile host, and the tile route answers 204. The content security policy of the web lets a page read from an `https` host only.

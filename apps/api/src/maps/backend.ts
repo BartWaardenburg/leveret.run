@@ -11,6 +11,7 @@ import { sha256HexString } from "../auth/crypto.ts";
 import { orInternal } from "../errors/internalError.ts";
 import type { TileBackend, TileBytes } from "../http/tileRoutes.ts";
 import type { MapTilesConfig } from "./config.ts";
+import { makePlacesIndex } from "./placesIndex.ts";
 import { makeTileArchive, type TileArchiveError } from "./TileArchive.ts";
 
 /**
@@ -59,6 +60,8 @@ export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): T
     },
     config.archiveKey,
   );
+
+  const placesIndex = makePlacesIndex(store);
 
   const orManifestError = orInternal("maps.manifest");
   const manifest: Effect.Effect<MapManifest, InternalError> = Effect.gen(function* () {
@@ -110,6 +113,7 @@ export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): T
           ),
     glyphs: (fontstack, range) =>
       store.get(glyphKey(fontstack, range), null).pipe(orInternal("maps.glyphs")),
+    places: placesIndex.search,
   };
 };
 
@@ -118,4 +122,5 @@ export const noMapTiles: TileBackend = {
   manifest: Effect.succeed(absentManifest(false)),
   tile: () => Effect.succeed(null),
   glyphs: () => Effect.succeed(null),
+  places: () => Effect.succeed({ places: [] }),
 };
