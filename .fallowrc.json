@@ -8,6 +8,7 @@
     "commitlint.config.mjs",
     "scripts/*.mjs",
     "tooling/content-check/src/main.ts",
+    "tooling/maps/build-places-index.ts",
     "tooling/oxlint/*.ts",
     "packages/contract/scripts/main.ts",
     "packages/tokens/scripts/generate.ts",

@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "tooling/env"
+  - "tooling/maps"
 
 allowBuilds:
   sharp: false

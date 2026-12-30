@@ -20,6 +20,7 @@ const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
   "POST /auth/watch/code",
   "POST /auth/watch/poll",
   "GET /map/manifest",
+  "GET /map/places",
 ]);
 
 const WATCH_ALLOWED_ENDPOINT_KEYS: ReadonlySet<string> = new Set([

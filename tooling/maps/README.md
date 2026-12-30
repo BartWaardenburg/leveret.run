@@ -7,6 +7,7 @@ The API serves the vector tiles and the label glyphs of the Leveret maps from th
 | R2 key | Content |
 | --- | --- |
 | `leveret.pmtiles` (or the value of `PMTILES_KEY`) | A PMTiles v3 archive of the Protomaps basemap, cut to the Netherlands box `3.2,50.7,7.3,53.6`, zoom 0 to 15. |
+| `places.json` | The place search index built from `leveret.pmtiles` for `GET /map/places`. |
 | `fonts/<fontstack>/<range>.pbf` | The glyph files of `MAP_FONTS` for the ranges of `MAP_GLYPH_RANGES` (`packages/tokens/src/mapStyle.ts`). |
 
 The manifest sets `labels: true` only when `fonts/Noto Sans Regular/0-255.pbf` exists. The map then draws the label layers.
@@ -26,6 +27,14 @@ tooling/maps/build-netherlands.sh 20261221 /tmp/leveret-maps
 
 The script reads only the byte ranges of the Netherlands from the remote planet archive, so it does not download the planet.
 
+Then build the place search index from the extracted archive:
+
+```bash
+node tooling/maps/build-places-index.ts /tmp/leveret-maps/leveret.pmtiles /tmp/leveret-maps/places.json
+```
+
+The script extracts places, named green POIs, and named water points, and excludes road names. If `places.json` exceeds 5 MB, it falls back to the `places` layer only and logs the entry count and byte size.
+
 ## Upload
 
 The archive is too large for one upload request through the Cloudflare API. Use the S3 API of R2 with an R2 access key that can write to the `MapTiles` bucket.
@@ -36,6 +45,7 @@ The archive is too large for one upload request through the Cloudflare API. Use 
 
 ```bash
 aws s3 cp /tmp/leveret-maps/leveret.pmtiles "s3://<bucket>/leveret.pmtiles" --endpoint-url "$R2_ENDPOINT"
+aws s3 cp /tmp/leveret-maps/places.json "s3://<bucket>/places.json" --content-type "application/json" --endpoint-url "$R2_ENDPOINT"
 aws s3 cp /tmp/leveret-maps/fonts "s3://<bucket>/fonts" --recursive --endpoint-url "$R2_ENDPOINT"
 ```
 
