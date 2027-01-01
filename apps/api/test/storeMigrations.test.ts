@@ -170,6 +170,7 @@ describe("released store migrations", () => {
         "20 e13081e297f594d1",
         "21 8f1f3236eca8907c",
         "22 210a6c4a02414fc7",
+        "23 56e0379d4310e0ad",
       ]
     `);
     }),
@@ -305,6 +306,59 @@ describe("upgrades from each old store version", () => {
         Arr.map(plan, (row) => (typeof row["detail"] === "string" ? row["detail"] : "")),
       );
       expect(details).toContain("idx_cp_history_run");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("uses indexes for v23 lookups, prediction ordering, and revision ID range seeks", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* migrateStore(sql);
+      const explain = (query: string) =>
+        Effect.map(sql.exec(`EXPLAIN QUERY PLAN ${query}`), (rows) =>
+          Arr.join("\n")(
+            Arr.map(rows, (row) => (typeof row["detail"] === "string" ? row["detail"] : "")),
+          ),
+        );
+
+      expect(
+        yield* explain(
+          "SELECT shoe_id, SUM(distance_m) FROM runs WHERE shoe_id = 's-1' AND abs(distance_m) < 9e999 GROUP BY shoe_id",
+        ),
+      ).toContain("idx_runs_shoe_id");
+      expect(
+        yield* explain(
+          "UPDATE stretches SET route_id = NULL, change_seq = 1 WHERE route_id = 'r-1'",
+        ),
+      ).toContain("idx_stretches_route_id");
+      expect(
+        yield* explain(
+          "UPDATE scheduled_runs SET route_id = NULL, revision = revision + 1, updated_at = 1, change_seq = 1 WHERE route_id = 'r-1'",
+        ),
+      ).toContain("idx_scheduled_runs_route_id");
+      expect(yield* explain("DELETE FROM predictions WHERE date >= '2026-01-01'")).toContain(
+        "idx_predictions_date",
+      );
+      const latestPlan = yield* explain(
+        "SELECT date, distance_m, run_id, started_at FROM predictions WHERE distance_m = 10000 ORDER BY date DESC, started_at DESC, run_id DESC LIMIT 1",
+      );
+      expect(latestPlan).toContain("idx_predictions_distance_order");
+      expect(latestPlan).not.toContain("TEMP B-TREE");
+      expect(yield* explain("DELETE FROM race_predictions WHERE date >= '2026-01-01'")).toContain(
+        "idx_race_predictions_date",
+      );
+      expect(
+        yield* explain("SELECT MIN(tries) AS tries FROM stretch_matches WHERE state = 'pending'"),
+      ).toContain("idx_stretch_matches_pending");
+      const activeWorkoutsPlan = yield* explain(
+        "SELECT * FROM workouts WHERE deleted_at IS NULL ORDER BY updated_at DESC, id ASC",
+      );
+      expect(activeWorkoutsPlan).toContain("idx_workouts_active_updated");
+      expect(activeWorkoutsPlan).not.toContain("TEMP B-TREE");
+      const usedIdsPlan = yield* explain(
+        "SELECT id FROM scheduled_runs WHERE id >= 'plan.1.' AND id < 'plan.1/' UNION SELECT id FROM deleted_scheduled_runs WHERE id >= 'plan.1.' AND id < 'plan.1/'",
+      );
+      expect(usedIdsPlan).not.toContain("SCAN ");
+      expect(yield* sql.exec("PRAGMA foreign_key_check")).toEqual([]);
     }).pipe(Effect.scoped),
   );
 });

@@ -54,6 +54,7 @@ const RawWorkoutRow = Schema.Struct({
 });
 
 const IdRow = Schema.Struct({ id: Schema.String });
+const CountRow = Schema.Struct({ count: Schema.Finite });
 
 const decodeWorkout = (raw: unknown): Effect.Effect<SavedWorkout, UserStoreError> =>
   Effect.flatMap(decodeRow(RawWorkoutRow, "workouts.row", raw), (row) =>
@@ -177,8 +178,12 @@ const assertRoomForWorkout = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
   Effect.gen(function* () {
-    const rows = yield* sql.exec("SELECT id FROM workouts WHERE deleted_at IS NULL");
-    if (rows.length >= MAX_SAVED_WORKOUTS) {
+    const [raw] = yield* sql.exec(
+      "SELECT COUNT(*) AS count FROM workouts WHERE deleted_at IS NULL",
+    );
+    const count =
+      raw === undefined ? 0 : (yield* decodeRow(CountRow, "assertRoomForWorkout", raw)).count;
+    if (count >= MAX_SAVED_WORKOUTS) {
       return yield* invalid(`An account has at most ${MAX_SAVED_WORKOUTS} saved workouts.`);
     }
   });

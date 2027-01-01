@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
-import { itemConflict } from "./entities.ts";
+import { encodeJsonField, itemConflict } from "./entities.ts";
 import {
   decodeRow,
   type DeleteEntityResult,
@@ -40,6 +40,7 @@ import {
   readableList,
   readTimeZone,
   runDayOf,
+  RunIdsJson,
   textOf,
 } from "./store.ts";
 import { insertEffort, saveElevation, storedRange } from "./stretchMatching.ts";
@@ -133,30 +134,32 @@ const storedStretchOf = (
 export const listStretches = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredPartList<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const stretchRows = yield* sql.exec("SELECT * FROM stretches ORDER BY rowid DESC");
-    const attemptRows = yield* sql.exec(`${ATTEMPTS} ${ATTEMPT_ORDER}`);
-    const waitingRows = yield* sql.exec("SELECT DISTINCT stretch_id, state FROM stretch_matches");
-    const waitingIn = (state: "pending" | "unreadable"): ReadonlyArray<string> =>
-      Arr.map(
-        Arr.filter(waitingRows, (row) => row["state"] === state),
-        (row) => textOf(row["stretch_id"]),
-      );
-    const pending = new Set(waitingIn("pending"));
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const stretchRows = yield* sql.exec("SELECT * FROM stretches ORDER BY rowid DESC");
+      const attemptRows = yield* sql.exec(`${ATTEMPTS} ${ATTEMPT_ORDER}`);
+      const waitingRows = yield* sql.exec("SELECT DISTINCT stretch_id, state FROM stretch_matches");
+      const waitingIn = (state: "pending" | "unreadable"): ReadonlyArray<string> =>
+        Arr.map(
+          Arr.filter(waitingRows, (row) => row["state"] === state),
+          (row) => textOf(row["stretch_id"]),
+        );
+      const pending = new Set(waitingIn("pending"));
 
-    const attempts = yield* readableList(attemptRows, decodeStretchAttempt, "stretch_id");
-    const attemptsByStretch = Arr.groupBy(attempts.items, ({ stretchId }) => stretchId);
-    const stretches = yield* readableList(stretchRows, (raw) =>
-      Effect.map(decodeRow(RawStretchRow, "listStretches.row", raw), (row) =>
-        storedStretchOf(row, attemptsByStretch[row.id] ?? [], pending.has(row.id)),
-      ),
-    );
-    return {
-      ...stretches,
-      incompleteIds: Arr.dedupe([...attempts.unreadableIds, ...waitingIn("unreadable")]),
-    };
-  });
+      const attempts = yield* readableList(attemptRows, decodeStretchAttempt, "stretch_id");
+      const attemptsByStretch = Arr.groupBy(attempts.items, ({ stretchId }) => stretchId);
+      const stretches = yield* readableList(stretchRows, (raw) =>
+        Effect.map(decodeRow(RawStretchRow, "listStretches.row", raw), (row) =>
+          storedStretchOf(row, attemptsByStretch[row.id] ?? [], pending.has(row.id)),
+        ),
+      );
+      return {
+        ...stretches,
+        incompleteIds: Arr.dedupe([...attempts.unreadableIds, ...waitingIn("unreadable")]),
+      };
+    }),
+  );
 
 /** A stored stretch with its row, or `null` for an unknown identifier. */
 const findStretch = <R>(
@@ -231,14 +234,14 @@ const newStretchOf = <R>(
       input.source === undefined ? (input.attempts ?? []) : [],
       (attempt, index) => attemptOf(id, index, attempt),
     );
-    const runIds = new Set(
-      yield* Effect.filter(Arr.dedupe(Arr.map(attempts, ({ runId }) => runId)), (runId) =>
-        Effect.map(
-          sql.exec("SELECT id FROM runs WHERE id = ?", [runId]),
-          (rows) => rows.length > 0,
-        ),
-      ),
-    );
+    const uniqueRunIds = Arr.dedupe(Arr.map(attempts, ({ runId }) => runId));
+    const existingRuns =
+      uniqueRunIds.length === 0
+        ? []
+        : yield* sql.exec("SELECT id FROM runs WHERE id IN (SELECT value FROM json_each(?))", [
+            yield* encodeJsonField(RunIdsJson, "newStretchOf.runIds", uniqueRunIds),
+          ]);
+    const runIds = new Set(Arr.map(existingRuns, (row) => textOf(row["id"])));
     return {
       stretch: {
         id,
@@ -553,10 +556,11 @@ export const deleteStretch = <R>(
       yield* sql.exec("DELETE FROM stretch_matches WHERE stretch_id = ?", [stretchId]);
       yield* sql.exec("DELETE FROM stretch_attempts WHERE stretch_id = ?", [stretchId]);
       yield* sql.exec("DELETE FROM stretches WHERE id = ?", [stretchId]);
-      yield* sql.exec("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)", [
-        deletedStretchKey(stretchId),
-        changeSeq,
-      ]);
+      yield* sql.exec(
+        `INSERT INTO store_meta (key, value) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        [deletedStretchKey(stretchId), changeSeq],
+      );
       return { deletedId: stretchId, changeSeq };
     }),
   );

@@ -228,31 +228,35 @@ export const presentPlan = <R>(
 export const getPlan = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredPlan | null, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    const plan = yield* readPlan(sql);
-    return plan === null ? null : yield* presentPlan(sql, plan);
-  });
+  sql.transaction(
+    Effect.gen(function* () {
+      const plan = yield* readPlan(sql);
+      return plan === null ? null : yield* presentPlan(sql, plan);
+    }),
+  );
 
 /** Reads the plan with all that its generation stored, or `null` when none is saved. */
 export const getExportedPlan = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<ExportedPlan | null, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    const plan = yield* readPlan(sql);
-    if (plan === null) {
-      return null;
-    }
-    const { generation, ...stored } = plan;
-    return generation === null
-      ? stored
-      : {
-          ...stored,
-          generation: {
-            ...generation,
-            ...(yield* presentGeneration(sql, plan, generation)),
-          },
-        };
-  });
+  sql.transaction(
+    Effect.gen(function* () {
+      const plan = yield* readPlan(sql);
+      if (plan === null) {
+        return null;
+      }
+      const { generation, ...stored } = plan;
+      return generation === null
+        ? stored
+        : {
+            ...stored,
+            generation: {
+              ...generation,
+              ...(yield* presentGeneration(sql, plan, generation)),
+            },
+          };
+    }),
+  );
 
 /** Two goals with the same day and distance. The target time and the name can differ. */
 const isSameRace = (a: StoredPlan["goalRace"], b: StoredPlan["goalRace"]): boolean =>

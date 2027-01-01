@@ -67,7 +67,7 @@ export const makeAccountsSql = (db: DatabaseSync): AccountsSql => {
     query: (sql, params = []) => Effect.map(run(sql, params), toRows),
     execute: (sql, params = []) => Effect.asVoid(run(sql, params)),
     batch: (statements) =>
-      exec("BEGIN").pipe(
+      exec("BEGIN IMMEDIATE").pipe(
         Effect.andThen(
           Effect.forEach(statements, (statement) =>
             Effect.map(run(statement.sql, statement.params ?? []), toRows),

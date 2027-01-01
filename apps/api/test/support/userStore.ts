@@ -84,7 +84,7 @@ export const makeMemorySql = (db: DatabaseSync): UserStoreSql => {
           try: () => {
             const name = `sp_${depth}`;
             depth += 1;
-            db.exec(depth === 1 ? "BEGIN" : `SAVEPOINT ${name}`);
+            db.exec(depth === 1 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${name}`);
             return { depthAtEntry: depth, name };
           },
           catch: (error) =>

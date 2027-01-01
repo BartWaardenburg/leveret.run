@@ -4,7 +4,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 22;
+export const LATEST_SCHEMA_VERSION = 23;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -49,6 +49,8 @@ export const LATEST_SCHEMA_VERSION = 22;
  * count a pass two times, leave out a lap, or fail, when the runner had a long rest near an end of the
  * stretch.
  * Version 22 indexes `cp_history` by `run_id` so critical power updates and joins find a run directly.
+ * Version 23 indexes shoe mileage, route cleanups, prediction deletes and ordering, pending stretch
+ * matches, and active workouts, and drops the redundant `idx_predictions_distance_date` prefix index.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -552,5 +554,24 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
     version: 22,
     statements: [`CREATE INDEX IF NOT EXISTS idx_cp_history_run ON cp_history (run_id)`],
+  },
+  {
+    version: 23,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_runs_shoe_id ON runs (shoe_id) WHERE shoe_id IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_stretches_route_id ON stretches (route_id)
+        WHERE route_id IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_scheduled_runs_route_id ON scheduled_runs (route_id)
+        WHERE route_id IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_predictions_date ON predictions (date)`,
+      `CREATE INDEX IF NOT EXISTS idx_predictions_distance_order
+        ON predictions (distance_m, date, started_at, run_id)`,
+      `DROP INDEX IF EXISTS idx_predictions_distance_date`,
+      `CREATE INDEX IF NOT EXISTS idx_race_predictions_date ON race_predictions (date)`,
+      `CREATE INDEX IF NOT EXISTS idx_stretch_matches_pending
+        ON stretch_matches (tries, run_id) WHERE state = 'pending'`,
+      `CREATE INDEX IF NOT EXISTS idx_workouts_active_updated
+        ON workouts (updated_at DESC, id ASC) WHERE deleted_at IS NULL`,
+    ],
   },
 ];

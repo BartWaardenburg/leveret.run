@@ -727,19 +727,20 @@ export const revokeSessionBatch = (
     readonly securityEventId: string;
     readonly nowMs: number;
   },
-): Effect.Effect<void, AccountsStoreError> =>
-  Effect.asVoid(
+): Effect.Effect<void, AccountsStoreError> => {
+  const open = "token_hash = ? AND user_id = ? AND revoked_at IS NULL";
+  const params = [input.tokenHash, input.userId];
+  return Effect.asVoid(
     sql.batch([
       {
-        sql: "UPDATE sessions SET revoked_at = ? WHERE token_hash = ?",
-        params: [input.nowMs, input.tokenHash],
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+              SELECT ?, user_id, 'session_logout', ?, 'logout' FROM sessions WHERE ${open}`,
+        params: [input.securityEventId, input.nowMs, ...params],
       },
-      {
-        sql: "INSERT INTO security_events (id, user_id, kind, created_at, detail) VALUES (?, ?, ?, ?, ?)",
-        params: [input.securityEventId, input.userId, "session_logout", input.nowMs, "logout"],
-      },
+      { sql: `UPDATE sessions SET revoked_at = ? WHERE ${open}`, params: [input.nowMs, ...params] },
     ]),
   );
+};
 
 export const pruneExpiredWatchLinkCodes = (
   sql: AccountsSql,
@@ -1025,23 +1026,22 @@ export const revokeUserSessionByDeviceId = (
   },
 ): Effect.Effect<boolean, AccountsStoreError> =>
   Effect.gen(function* () {
-    const rows = yield* sql.query(
-      `UPDATE sessions
-       SET revoked_at = ?
-       WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL AND expires_at > ?
-       RETURNING device_id`,
-      [input.nowMs, input.userId, input.deviceId, input.nowMs],
-    );
-    const first = Arr.head(rows);
-    if (Option.isNone(first)) {
-      return false;
-    }
+    const active = "user_id = ? AND device_id = ? AND revoked_at IS NULL AND expires_at > ?";
+    const params = [input.userId, input.deviceId, input.nowMs];
+    const [, revoked = []] = yield* sql.batch([
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+              SELECT ?, user_id, 'session_revoked', ?, device_id FROM sessions WHERE ${active} LIMIT 1`,
+        params: [input.securityEventId, input.nowMs, ...params],
+      },
+      {
+        sql: `UPDATE sessions SET revoked_at = ? WHERE ${active} RETURNING device_id`,
+        params: [input.nowMs, ...params],
+      },
+    ]);
+    const first = Arr.head(revoked);
+    if (Option.isNone(first)) return false;
     yield* decodeOne(RevokedDeviceRow, "revokeUserSessionByDeviceId", first.value);
-    yield* sql.execute(
-      `INSERT INTO security_events (id, user_id, kind, created_at, detail)
-       VALUES (?, ?, 'session_revoked', ?, ?)`,
-      [input.securityEventId, input.userId, input.nowMs, input.deviceId],
-    );
     return true;
   });
 

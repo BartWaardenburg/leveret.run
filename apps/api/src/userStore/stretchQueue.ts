@@ -48,8 +48,13 @@ export const saveRunBox = <R>(
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.asVoid(
     sql.exec(
-      `INSERT OR REPLACE INTO run_boxes (run_id, min_lat, min_lon, max_lat, max_lon)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO run_boxes (run_id, min_lat, min_lon, max_lat, max_lon)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (run_id) DO UPDATE SET
+         min_lat = excluded.min_lat,
+         min_lon = excluded.min_lon,
+         max_lat = excluded.max_lat,
+         max_lon = excluded.max_lon`,
       [runId, box?.minLat ?? null, box?.minLon ?? null, box?.maxLat ?? null, box?.maxLon ?? null],
     ),
   );

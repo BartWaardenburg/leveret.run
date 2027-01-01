@@ -116,21 +116,6 @@ const isMcpTokenText = (value: string): boolean => /^lvr_mcp_[0-9a-f]{32}$/u.tes
 
 /** Builds the MCP token service on the accounts database. */
 export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
-  const tokenById = (
-    userId: string,
-    tokenId: string,
-  ): Effect.Effect<TokenRow | null, InternalError> =>
-    Effect.gen(function* () {
-      const rows = yield* sql
-        .query(`SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE id = ? AND user_id = ?`, [
-          tokenId,
-          userId,
-        ])
-        .pipe(orInternal("mcpTokens.tokenById"));
-      const [row] = yield* decodeAll(TokenRow, rows);
-      return row ?? null;
-    });
-
   /** The error of a refused insert: a conflict when a token has the identifier. */
   const createFailure = (
     id: string,
@@ -148,21 +133,21 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
   return {
     list: (userId) =>
       Effect.gen(function* () {
-        const tokenRows = yield* sql
-          .query(
-            `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC`,
-            [userId],
-          )
-          .pipe(orInternal("mcpTokens.list"));
-        const auditRows = yield* sql
-          .query(
-            `SELECT a.id, a.token_id, t.label, a.tool, a.outcome, a.created_at
-             FROM mcp_audit a LEFT JOIN mcp_tokens t ON t.id = a.token_id
-             WHERE a.user_id = ?
-             ORDER BY a.created_at DESC, a.id DESC
-             LIMIT ?`,
-            [userId, MCP_AUDIT_LIMIT],
-          )
+        const [tokenRows = [], auditRows = []] = yield* sql
+          .batch([
+            {
+              sql: `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC`,
+              params: [userId],
+            },
+            {
+              sql: `SELECT a.id, a.token_id, t.label, a.tool, a.outcome, a.created_at
+                    FROM mcp_audit a LEFT JOIN mcp_tokens t ON t.id = a.token_id
+                    WHERE a.user_id = ?
+                    ORDER BY a.created_at DESC, a.id DESC
+                    LIMIT ?`,
+              params: [userId, MCP_AUDIT_LIMIT],
+            },
+          ])
           .pipe(orInternal("mcpTokens.list"));
         const tokens = yield* decodeAll(TokenRow, tokenRows);
         const audit = yield* decodeAll(AuditRow, auditRows);
@@ -220,28 +205,27 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
 
     revoke: (userId, tokenId) =>
       Effect.gen(function* () {
-        const existing = yield* tokenById(userId, tokenId);
-        if (existing === null) {
-          return null;
-        }
-        if (existing.revoked_at !== null) {
-          return toToken(existing);
-        }
         const nowMs = yield* Clock.currentTimeMillis;
-        yield* sql
+        const [, , rows = []] = yield* sql
           .batch([
+            {
+              sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+                    SELECT ?, user_id, 'mcp_token_revoked', ?, id FROM mcp_tokens
+                    WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+              params: [randomId(), nowMs, tokenId, userId],
+            },
             {
               sql: "UPDATE mcp_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
               params: [nowMs, tokenId, userId],
             },
             {
-              sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
-                    VALUES (?, ?, 'mcp_token_revoked', ?, ?)`,
-              params: [randomId(), userId, nowMs, tokenId],
+              sql: `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE id = ? AND user_id = ?`,
+              params: [tokenId, userId],
             },
           ])
           .pipe(orInternal("mcpTokens.revoke"));
-        return toToken({ ...existing, revoked_at: nowMs });
+        const [row] = yield* decodeAll(TokenRow, rows);
+        return row === undefined ? null : toToken(row);
       }),
 
     revokeAll: (userId) =>
@@ -261,20 +245,24 @@ export const makeMcpTokenService = (sql: AccountsSql): McpTokenService => {
           return null;
         }
         const tokenHash = yield* sha256HexString(plaintext).pipe(orInternal("mcpTokens.verify"));
+        const nowMs = yield* Clock.currentTimeMillis;
         const rows = yield* sql
           .query(
-            `SELECT ${TOKEN_COLUMNS} FROM mcp_tokens WHERE token_hash = ? AND revoked_at IS NULL`,
-            [tokenHash],
+            `UPDATE mcp_tokens
+             SET last_used_at = max(coalesce(last_used_at, 0), ?)
+             WHERE token_hash = ? AND revoked_at IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM account_deletion_queue q
+                 WHERE q.user_id = mcp_tokens.user_id AND q.status = 'purging'
+               )
+             RETURNING ${TOKEN_COLUMNS}`,
+            [nowMs, tokenHash],
           )
           .pipe(orInternal("mcpTokens.verify"));
         const row = Arr.head(yield* decodeAll(TokenRow, rows));
         if (Option.isNone(row)) {
           return null;
         }
-        const nowMs = yield* Clock.currentTimeMillis;
-        yield* sql
-          .execute("UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?", [nowMs, row.value.id])
-          .pipe(orInternal("mcpTokens.verify"));
         return { tokenId: row.value.id, userId: row.value.user_id, scopes: row.value.scopes };
       }),
 

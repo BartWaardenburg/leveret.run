@@ -418,16 +418,18 @@ const RACE_REFUSALS = {
   "race-too-far": "The goal race is more than 52 weeks away.",
 } as const;
 
-/** Reads the identifiers with a prefix that a run has or had. */
+/** Reads the identifiers of a revision that a run has or had. */
 const readUsedIds = <R>(
   sql: UserStoreSql<R>,
-  prefix: string,
+  revision: number,
 ): Effect.Effect<ReadonlySet<string>, UserStoreError, R> =>
   Effect.gen(function* () {
+    // `'/'` (ASCII 47) directly follows `'.'` (46), so `[start, end)` seeks the PK index.
+    const [start, end] = [`plan.${revision}.`, `plan.${revision}/`];
     const rows = yield* sql.exec(
-      `SELECT id FROM scheduled_runs WHERE substr(id, 1, ?) = ?
-       UNION SELECT id FROM deleted_scheduled_runs WHERE substr(id, 1, ?) = ?`,
-      [prefix.length, prefix, prefix.length, prefix],
+      `SELECT id FROM scheduled_runs WHERE id >= ? AND id < ?
+       UNION SELECT id FROM deleted_scheduled_runs WHERE id >= ? AND id < ?`,
+      [start, end, start, end],
     );
     const ids = yield* Effect.forEach(rows, (raw) => decodeRow(RawIdRow, "generation.id", raw));
     return new Set(Arr.map(ids, ({ id }) => id));
@@ -449,11 +451,9 @@ const idsOf = <R>(
   revision: number,
   added: ReadonlyArray<SlottedPlanRun>,
 ): Effect.Effect<ReadonlyArray<string>, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const prefix = `plan.${revision}.`;
-    const used = yield* readUsedIds(sql, prefix);
-    return Arr.map(added, ({ slot }) => freeId(used, `${prefix}${Str.replace(":", ".")(slot)}`));
-  });
+  Effect.map(readUsedIds(sql, revision), (used) =>
+    Arr.map(added, ({ slot }) => freeId(used, `plan.${revision}.${Str.replace(":", ".")(slot)}`)),
+  );
 
 /** Tells if a stored plan has a date from before the check of `PUT /plan`. */
 const hasInvalidDate = ({ date }: GoalRace, adaptations: ReadonlyArray<PlanAdaptation>): boolean =>
