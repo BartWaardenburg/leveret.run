@@ -53,7 +53,9 @@ import {
   migrateStore,
   readableList,
   readableRow,
+  readableRows,
   readTimeZone,
+  RunIdsJson,
 } from "./store.ts";
 import { readWorkout, WorkoutJson } from "./workouts.ts";
 
@@ -589,7 +591,7 @@ const assertPlaceIsFree = <R>(
          ON other.plan_slot = gone.plan_slot
          OR other.run_id = gone.run_id
          OR (other.date = gone.date
-           AND other.id NOT IN (SELECT value FROM json_each(gone.day_run_ids)))
+           AND NOT EXISTS (SELECT 1 FROM json_each(gone.day_run_ids) WHERE value = other.id))
        WHERE gone.id = ?`,
       [id],
     );
@@ -826,17 +828,19 @@ export const getPlanContext = <R>(
   sql: UserStoreSql<R>,
   nowMs: number,
 ): Effect.Effect<PlanContext, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    const settings = yield* getSettings(sql);
-    const cpWatts = manualCpInUse(settings) ?? usableCpWatts(yield* readLatestFittedCpWatts(sql));
-    return {
-      timeZone: settings.timeZone,
-      today: localDateOf(nowMs, settings.timeZone),
-      cpWatts,
-      cpSource: cpWatts === null ? null : yield* readCpSource(sql, settings),
-      speedMps: yield* readSpeedMps(sql, nowMs),
-    };
-  });
+  sql.transaction(
+    Effect.gen(function* () {
+      const settings = yield* getSettings(sql);
+      const cpWatts = manualCpInUse(settings) ?? usableCpWatts(yield* readLatestFittedCpWatts(sql));
+      return {
+        timeZone: settings.timeZone,
+        today: localDateOf(nowMs, settings.timeZone),
+        cpWatts,
+        cpSource: cpWatts === null ? null : yield* readCpSource(sql, settings),
+        speedMps: yield* readSpeedMps(sql, nowMs),
+      };
+    }),
+  );
 
 const decodeRouteLine = (raw: SqlRow): Effect.Effect<PlannedRouteLine, UserStoreError> =>
   Effect.map(decodeRow(RawRouteLineRow, "scheduledRuns.route", raw), (row) => ({
@@ -847,21 +851,22 @@ const decodeRouteLine = (raw: SqlRow): Effect.Effect<PlannedRouteLine, UserStore
     watchPolyline: row.watch_polyline,
   }));
 
-const readRouteLine = <R>(
+const readRouteLines = <R>(
   sql: UserStoreSql<R>,
-  routeId: string,
-): Effect.Effect<PlannedRouteLine | null, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const first = Arr.head(
-      yield* sql.exec(
-        "SELECT id, name, distance_m, polyline, watch_polyline FROM routes WHERE id = ?",
-        [routeId],
-      ),
-    );
-    return Option.isNone(first)
-      ? null
-      : Option.getOrNull(yield* readableRow(first.value, decodeRouteLine));
-  });
+  routeIds: ReadonlyArray<string>,
+): Effect.Effect<ReadonlyArray<PlannedRouteLine>, UserStoreError, R> =>
+  routeIds.length === 0
+    ? Effect.succeed([])
+    : Effect.gen(function* () {
+        const idsJson = yield* encodeJsonField(RunIdsJson, "scheduledRuns.routeIds", routeIds);
+        const rows = yield* sql.exec(
+          `SELECT r.id, r.name, r.distance_m, r.polyline, r.watch_polyline
+           FROM json_each(?) AS ids JOIN routes AS r ON r.id = ids.value
+           ORDER BY ids.rowid ASC`,
+          [idsJson],
+        );
+        return yield* readableRows(rows, decodeRouteLine);
+      });
 
 /** Reads the planned runs from today to 6 days ahead, and each route that they use one time. */
 export const getPreparedSource = <R>(
@@ -878,19 +883,15 @@ export const getPreparedSource = <R>(
       });
       const runs = Arr.filter(listed.items, (run) => run.status === "planned");
       const routeIds = Arr.dedupe(
-        Arr.filter(
-          Arr.map(runs, (run) => run.routeId),
-          (routeId) => routeId !== undefined,
-        ),
+        Arr.flatMap(runs, (run) => (run.routeId === undefined ? [] : [run.routeId])),
       );
-      const routes = yield* Effect.forEach(routeIds, (routeId) => readRouteLine(sql, routeId));
       return {
         context,
         display: { changeSeq, distanceUnit, powerDisplay },
         goalRace: yield* readGoalRace(sql),
         runs,
         unreadableIds: listed.unreadableIds,
-        routes: Arr.filter(routes, (route) => route !== null),
+        routes: yield* readRouteLines(sql, routeIds),
       };
     }),
   );
@@ -901,21 +902,17 @@ export const getPlannedForRun = <R>(
   runId: string,
   nowMs: number,
 ): Effect.Effect<PlannedSource | null, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    yield* migrateStore(sql);
-    const first = Arr.head(
-      yield* sql.exec("SELECT * FROM scheduled_runs WHERE run_id = ?", [runId]),
-    );
-    if (Option.isNone(first)) {
-      return null;
-    }
-    const run = Option.getOrNull(yield* readableRow(first.value, decodeScheduledRun));
-    if (run === null) {
-      return null;
-    }
-    return {
-      context: yield* getPlanContext(sql, nowMs),
-      run,
-      route: run.routeId === undefined ? null : yield* readRouteLine(sql, run.routeId),
-    };
-  });
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql);
+      const first = Arr.head(
+        yield* sql.exec("SELECT * FROM scheduled_runs WHERE run_id = ?", [runId]),
+      );
+      if (Option.isNone(first)) return null;
+      const run = Option.getOrNull(yield* readableRow(first.value, decodeScheduledRun));
+      if (run === null) return null;
+      const [route = null] =
+        run.routeId === undefined ? [] : yield* readRouteLines(sql, [run.routeId]);
+      return { context: yield* getPlanContext(sql, nowMs), run, route };
+    }),
+  );

@@ -355,8 +355,8 @@ const weekLoadOf = <R>(
 ): Effect.Effect<number, UserStoreError, R> =>
   readNumber(
     sql,
-    "SELECT COALESCE(SUM(load), 0) AS value FROM fitness_daily WHERE date BETWEEN ? AND ?",
-    [monday, addDays(monday, 6)],
+    "SELECT COALESCE(SUM(load), 0) AS value FROM fitness_daily WHERE date >= ? AND date < ?",
+    [monday, addDays(monday, 7)],
   );
 
 /** Carries the answer out of a transaction that has to roll back. */

@@ -85,8 +85,13 @@ const RawAccountDeletionRow = Schema.Struct({
   scheduled_for: NullableFinite,
 });
 
-const RawCountRow = Schema.Struct({
-  count: Schema.Finite,
+const RawAccountCountsRow = Schema.Struct({
+  runs: Schema.Finite,
+  routes: Schema.Finite,
+  stretches: Schema.Finite,
+  shoes: Schema.Finite,
+  workouts: Schema.Finite,
+  scheduledRuns: Schema.Finite,
 });
 
 const RawBestEffortRow = Schema.Struct({
@@ -240,12 +245,17 @@ export const getRecords = <R>(
 
 const loadShoeMileageById = <R>(
   sql: UserStoreSql<R>,
+  shoeId: string | null = null,
 ): Effect.Effect<Map<string, number>, UserStoreError, R> =>
   Effect.gen(function* () {
     const rows = yield* sql.exec(
       // An infinite distance would hide each shoe.
-      `SELECT shoe_id, SUM(distance_m) AS total_distance_m FROM runs
-       WHERE shoe_id IS NOT NULL AND abs(distance_m) < 9e999 GROUP BY shoe_id`,
+      shoeId === null
+        ? `SELECT shoe_id, SUM(distance_m) AS total_distance_m FROM runs
+           WHERE shoe_id IS NOT NULL AND abs(distance_m) < 9e999 GROUP BY shoe_id`
+        : `SELECT shoe_id, SUM(distance_m) AS total_distance_m FROM runs
+           WHERE shoe_id = ? AND abs(distance_m) < 9e999 GROUP BY shoe_id`,
+      shoeId === null ? [] : [shoeId],
     );
     const map = new Map<string, number>();
     for (const raw of rows) {
@@ -279,16 +289,18 @@ const hydrateShoe = (
 export const listShoes = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredList<StoredShoe>, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const rows = yield* sql.exec("SELECT * FROM shoes ORDER BY change_seq ASC");
-    const mileageById = yield* loadShoeMileageById(sql);
-    return yield* readableList(rows, (raw) =>
-      Effect.flatMap(decodeRow(RawShoeRow, "listShoes.row", raw), (row) =>
-        hydrateShoe(row, mileageById.get(row.id) ?? 0),
-      ),
-    );
-  });
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const rows = yield* sql.exec("SELECT * FROM shoes ORDER BY change_seq ASC");
+      const mileageById = yield* loadShoeMileageById(sql);
+      return yield* readableList(rows, (raw) =>
+        Effect.flatMap(decodeRow(RawShoeRow, "listShoes.row", raw), (row) =>
+          hydrateShoe(row, mileageById.get(row.id) ?? 0),
+        ),
+      );
+    }),
+  );
 
 export const itemConflict = (item: string, id: string): PlanWriteError =>
   new PlanWriteError({
@@ -315,12 +327,9 @@ const readShoe = <R>(
 ): Effect.Effect<StoredShoe | null, UserStoreError, R> =>
   Effect.gen(function* () {
     const first = Arr.head(yield* sql.exec("SELECT * FROM shoes WHERE id = ?", [shoeId]));
-    if (Option.isNone(first)) {
-      return null;
-    }
+    if (Option.isNone(first)) return null;
     const row = yield* decodeRow(RawShoeRow, "readShoe.row", first.value);
-    const mileageById = yield* loadShoeMileageById(sql);
-    return yield* hydrateShoe(row, mileageById.get(shoeId) ?? 0);
+    return yield* hydrateShoe(row, (yield* loadShoeMileageById(sql, shoeId)).get(shoeId) ?? 0);
   });
 
 /**
@@ -964,37 +973,22 @@ export const updateSettings = <R>(
     }),
   );
 
-const readTableCount = <R>(
-  sql: UserStoreSql<R>,
-  table:
-    | "runs"
-    | "routes"
-    | "stretches"
-    | "shoes"
-    | "scheduled_runs"
-    | "workouts WHERE deleted_at IS NULL",
-): Effect.Effect<number, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const rows = yield* sql.exec(`SELECT COUNT(*) AS count FROM ${table}`);
-    const first = Arr.head(rows);
-    if (Option.isNone(first)) {
-      return 0;
-    }
-    const decoded = yield* decodeRow(RawCountRow, `readTableCount.${table}`, first.value);
-    return decoded.count;
-  });
-
 const readAccountCounts = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredAccountCounts, UserStoreError, R> =>
   Effect.gen(function* () {
-    const runs = yield* readTableCount(sql, "runs");
-    const routes = yield* readTableCount(sql, "routes");
-    const stretches = yield* readTableCount(sql, "stretches");
-    const shoes = yield* readTableCount(sql, "shoes");
-    const workouts = yield* readTableCount(sql, "workouts WHERE deleted_at IS NULL");
-    const scheduledRuns = yield* readTableCount(sql, "scheduled_runs");
-    return { runs, routes, stretches, shoes, workouts, scheduledRuns };
+    const [row] = yield* sql.exec(
+      `SELECT
+        (SELECT COUNT(*) FROM runs) AS runs,
+        (SELECT COUNT(*) FROM routes) AS routes,
+        (SELECT COUNT(*) FROM stretches) AS stretches,
+        (SELECT COUNT(*) FROM shoes) AS shoes,
+        (SELECT COUNT(*) FROM workouts WHERE deleted_at IS NULL) AS workouts,
+        (SELECT COUNT(*) FROM scheduled_runs) AS scheduledRuns`,
+    );
+    return row === undefined
+      ? { runs: 0, routes: 0, stretches: 0, shoes: 0, workouts: 0, scheduledRuns: 0 }
+      : yield* decodeRow(RawAccountCountsRow, "readAccountCounts", row);
   });
 
 /** The time of the scheduled deletion, or `null` without one. The store must be migrated. */
@@ -1016,12 +1010,14 @@ const readDeletionTime = <R>(
 export const getAccountDeletion = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredAccountDeletionState, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.gen(function* () {
-    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const scheduledForMs = yield* readDeletionTime(sql);
-    const counts = yield* readAccountCounts(sql);
-    return { scheduledForMs, counts };
-  });
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const scheduledForMs = yield* readDeletionTime(sql);
+      const counts = yield* readAccountCounts(sql);
+      return { scheduledForMs, counts };
+    }),
+  );
 
 /**
  * Closes the store when its deletion is due, and gives the time of the first

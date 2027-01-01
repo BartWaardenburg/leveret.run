@@ -5,9 +5,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { UserStoreSql } from "../src/userStore/schema.ts";
 import { applyScheduledRuns } from "../src/userStore/scheduledRuns.ts";
+import { deleteRun, getRun, listRuns, recordRun } from "../src/userStore/store.ts";
+import { getDeleteEffect } from "../src/userStore/trash.ts";
 import { openPlanApiWith, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
-import { recordingUpload } from "./support/runs.ts";
-import { interruptAfter } from "./support/userStore.ts";
+import { recordingUpload, runInput } from "./support/runs.ts";
+import { interruptAfter, openMemoryStore } from "./support/userStore.ts";
 
 const FULL = "full-token";
 const WATCH = "watch-token";
@@ -193,5 +195,67 @@ describe("the range of a run from a change number", () => {
       yield* ok(FULL, "POST", `${RUN}/restore?baseChangeSeq=${seen}`);
       expect(yield* stored).toEqual(before);
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("read transaction isolation and week-load boundaries", () => {
+  it.effect(
+    "keeps run rows and child rows consistent in getRun and listRuns under a concurrent delete",
+    () =>
+      Effect.gen(function* () {
+        const rawSql = yield* openMemoryStore;
+        const input = runInput("run-iso", "2026-12-22T07:00:00Z", {
+          bestPowers: [
+            { durationSec: 120, watts: 340 },
+            { durationSec: 300, watts: 310 },
+          ],
+        });
+        yield* Effect.orDie(recordRun(rawSql, input));
+
+        const interruptedGet = interruptAfter(rawSql, /FROM runs WHERE id = \?/u);
+        interruptedGet.arm(Effect.orDie(deleteRun(rawSql, "run-iso")));
+        const fetched = yield* Effect.orDie(getRun(interruptedGet.sql, "run-iso"));
+        expect(fetched?.bestPowers).toHaveLength(2);
+        expect(yield* Effect.orDie(getRun(rawSql, "run-iso"))).toBeNull();
+
+        yield* Effect.orDie(
+          recordRun(
+            rawSql,
+            runInput("run-iso-2", "2026-12-23T07:00:00Z", {
+              bestPowers: [{ durationSec: 300, watts: 305 }],
+            }),
+          ),
+        );
+        const interruptedList = interruptAfter(rawSql, /FROM runs ORDER BY started_at DESC/u);
+        interruptedList.arm(Effect.orDie(deleteRun(rawSql, "run-iso-2")));
+        const listed = yield* Effect.orDie(listRuns(interruptedList.sql));
+        expect(listed.items).toHaveLength(1);
+        expect(listed.items[0]?.bestPowers).toHaveLength(1);
+        expect((yield* Effect.orDie(listRuns(rawSql))).items).toHaveLength(0);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "includes Sunday load and excludes the following Monday in delete-effect weekLoad",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* openMemoryStore;
+        // 2026-12-21 is Monday; 2026-12-27 is Sunday; 2026-12-28 is the next Monday.
+        yield* Effect.orDie(recordRun(sql, runInput("mon-1", "2026-12-21T07:00:00Z")));
+        yield* Effect.orDie(recordRun(sql, runInput("sun-1", "2026-12-27T07:00:00Z")));
+        yield* Effect.orDie(recordRun(sql, runInput("mon-2", "2026-12-28T07:00:00Z")));
+
+        const monRun = yield* Effect.orDie(getRun(sql, "mon-1"));
+        const sunRun = yield* Effect.orDie(getRun(sql, "sun-1"));
+        const effect = yield* Effect.orDie(
+          getDeleteEffect(sql, "mon-1", Date.parse("2026-12-29T07:00:00Z")),
+        );
+        expect(monRun?.load).toBeGreaterThan(0);
+        expect(sunRun?.load).toBeGreaterThan(0);
+        expect(effect?.weekLoad).toEqual({
+          before: (monRun?.load ?? 0) + (sunRun?.load ?? 0),
+          after: sunRun?.load ?? 0,
+        });
+      }).pipe(Effect.scoped),
   );
 });

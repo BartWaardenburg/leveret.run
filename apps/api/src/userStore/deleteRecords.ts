@@ -33,8 +33,9 @@ export const recordDeletedRoute = <R>(
   changeSeq: number,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.asVoid(
-    sql.exec("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)", [
-      deletedRouteKey(routeId),
-      changeSeq,
-    ]),
+    sql.exec(
+      `INSERT INTO store_meta (key, value) VALUES (?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      [deletedRouteKey(routeId), changeSeq],
+    ),
   );

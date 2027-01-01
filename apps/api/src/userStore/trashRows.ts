@@ -131,6 +131,32 @@ const insertRow = <R>(
   );
 };
 
+const StretchIdRow = Schema.Struct({ id: Schema.String });
+const StretchIdsJson = Schema.fromJsonString(Schema.Array(Schema.String));
+
+/** The identifiers among `ids` that exist in `stretches`, read in one query. */
+const readExistingStretchIds = <R>(
+  sql: UserStoreSql<R>,
+  ids: ReadonlyArray<string>,
+): Effect.Effect<ReadonlySet<string>, UserStoreError, R> =>
+  ids.length === 0
+    ? Effect.succeed(new Set())
+    : Effect.gen(function* () {
+        const json = yield* Schema.encodeEffect(StretchIdsJson)(ids).pipe(
+          Effect.mapError(
+            (error) => new UserStoreError({ operation: "trash.stretches", message: String(error) }),
+          ),
+        );
+        const rows = yield* sql.exec(
+          "SELECT id FROM stretches WHERE id IN (SELECT value FROM json_each(?))",
+          [json],
+        );
+        const decoded = yield* Effect.forEach(rows, (row) =>
+          decodeRow(StretchIdRow, "trash.stretches", row),
+        );
+        return new Set(Arr.map(decoded, ({ id }) => id));
+      });
+
 /** Writes the rows of a run back. An attempt on a stretch that is gone stays away. */
 export const writeRunRows = <R>(
   sql: UserStoreSql<R>,
@@ -138,12 +164,20 @@ export const writeRunRows = <R>(
   changeSeq: number,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
+    const attemptRows = rowsOf(tables, "stretch_attempts");
+    const stretchIds = yield* readExistingStretchIds(
+      sql,
+      Arr.dedupe(
+        Arr.flatMap(attemptRows, (row) =>
+          Predicate.isString(row["stretch_id"]) ? [row["stretch_id"]] : [],
+        ),
+      ),
+    );
     for (const { table } of RUN_TABLES) {
       for (const row of rowsOf(tables, table)) {
         const isOrphan =
           table === "stretch_attempts" &&
-          (yield* sql.exec("SELECT id FROM stretches WHERE id = ?", [row["stretch_id"] ?? null]))
-            .length === 0;
+          (!Predicate.isString(row["stretch_id"]) || !stretchIds.has(row["stretch_id"]));
         if (!isOrphan) {
           yield* insertRow(
             sql,

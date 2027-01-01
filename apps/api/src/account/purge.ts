@@ -5,10 +5,10 @@
  * two runs:
  *
  * 1. The first run claims the queue row with one conditional UPDATE, and
- *    `findActiveSession` refuses each session of a claimed account. The run
- *    then closes the `UserStore` for good, so an upload that passed auth
- *    before the claim can no longer store a run. After the close it revokes
- *    every session, Watch code, and MCP token.
+ *    `findActiveSession` and MCP token verification refuse each credential of
+ *    a claimed account. The run then closes the `UserStore` for good, so an
+ *    upload that passed auth before the claim can no longer store a run. After
+ *    the close it revokes every session, Watch code, and MCP token.
  * 2. A later run, at least `PURGE_SETTLE_MS` after the close, deletes the
  *    R2 run objects, the `UserStore` data, and all accounts database rows.
  *    An upload that started before the close no longer writes by then.
